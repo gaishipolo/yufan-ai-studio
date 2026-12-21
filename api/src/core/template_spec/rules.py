@@ -19,6 +19,7 @@ from core.template_spec.models import (
     MAX_ALLOWED_MODELS,
     MAX_FRAME_PROMPT,
     MAX_FRAME_SLOTS,
+    MAX_FRAME_TARGET_SLOTS,
     MAX_PROMPT,
     MAX_SLOT_TAGS,
     MAX_SLOTS,
@@ -814,15 +815,25 @@ def _validate_frame_refs(spec: TemplateSpec) -> None:
             raise BadRequest(
                 f"帧插槽「{slot.key}」的原视频槽位不存在或不是固定视频"
             )
-        target_slot = by_key.get(frame.target_slot_key)
-        if (
-            target_slot is None
-            or target_slot.frame is not None
-            or target_slot.type != "image"
-            or target_slot.binding != "user"
-        ):
-            raise BadRequest(f"帧插槽「{slot.key}」的目标参考图槽位无效")
-        required_targets.setdefault(target_slot.key, slot.key)
+        target_keys = tuple(frame.target_slot_keys)
+        if not target_keys:
+            raise BadRequest(f"帧插槽「{slot.key}」至少需要一个目标参考图槽位")
+        if len(target_keys) > MAX_FRAME_TARGET_SLOTS:
+            raise BadRequest(
+                f"帧插槽「{slot.key}」最多引用 {MAX_FRAME_TARGET_SLOTS} 个目标参考图槽位"
+            )
+        if len(set(target_keys)) != len(target_keys):
+            raise BadRequest(f"帧插槽「{slot.key}」的目标参考图槽位不能重复")
+        for target_key in target_keys:
+            target_slot = by_key.get(target_key)
+            if (
+                target_slot is None
+                or target_slot.frame is not None
+                or target_slot.type != "image"
+                or target_slot.binding != "user"
+            ):
+                raise BadRequest(f"帧插槽「{slot.key}」的目标参考图槽位无效：{target_key}")
+            required_targets.setdefault(target_slot.key, slot.key)
     for target_key in required_targets:
         target_slot = by_key[target_key]
         if target_slot.min_count < 1:

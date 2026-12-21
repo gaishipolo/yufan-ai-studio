@@ -647,7 +647,7 @@ def _frame_payload(
                 "frame": {
                     "videoSlotKey": "clip",
                     "timeSec": time_sec,
-                    "targetSlotKey": "hero",
+                    "targetSlotKeys": ["hero"],
                     "prompt": "把背景换成海边",
                 },
             },

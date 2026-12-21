@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 from datetime import UTC, datetime
@@ -33,6 +34,7 @@ from modules.template_pack.frame_service import (
     _candidates_of,
     _input_frames,
     _load_inputs,
+    compose_frame_prompt,
 )
 from modules.template_pack.models import (
     TemplateFrameBatch,
@@ -126,6 +128,58 @@ def _finalize_if_done(
     return True
 
 
+async def _frame_references(
+    frame_key: str, slot_key: str, item: dict[str, Any]
+) -> tuple[FrameImageReference, ...]:
+    """按「原帧 → 目标参考槽顺序」组参考图，并按图片内容去重。
+
+    生图驱动（Agnes）会对参考图数组按内容去重、提示词里的 `{{Mixed N}}` 也按
+    去重后的数组编号；这里先按字节去重，Mixed 编号才和实际发出去的图片一一对应。
+    老批次（升级前写入的 inputs_json）只有单目标槽的三个字段，回退读它们。
+    """
+    targets = item.get("targets")
+    if not isinstance(targets, list):
+        legacy_key = str(item.get("targetSlotKey") or "")
+        legacy_storage = str(item.get("targetStorageKey") or "")
+        targets = (
+            [
+                {
+                    "slotKey": legacy_key,
+                    "storageKey": legacy_storage,
+                    "mime": str(item.get("targetMime") or "image/png"),
+                }
+            ]
+            if legacy_storage
+            else []
+        )
+    storage = get_storage()
+    seen: set[str] = set()
+    refs: list[FrameImageReference] = []
+
+    async def _add(ref_id: str, storage_key: str, mime: str) -> None:
+        data = await storage.get(storage_key)
+        if not data:
+            raise RuntimeError(f"参考图内容为空：{storage_key}")
+        digest = hashlib.sha256(data).hexdigest()
+        if digest in seen:
+            return
+        seen.add(digest)
+        refs.append(
+            FrameImageReference(id=ref_id, storage_key=storage_key, mime_type=mime or "image/png")
+        )
+
+    await _add(f"frame:{slot_key}", frame_key, "image/jpeg")
+    for index, target in enumerate(targets):
+        if not isinstance(target, dict):
+            continue
+        target_storage = str(target.get("storageKey") or "")
+        if not target_storage:
+            continue
+        target_key = str(target.get("slotKey") or f"target{index + 1}")
+        await _add(f"ref:{target_key}", target_storage, str(target.get("mime") or "image/png"))
+    return tuple(refs)
+
+
 async def _submit_pending(session: AsyncSession, batch: TemplateFrameBatch) -> None:
     """把批次里 pending 的候选提交为内部生图作业（失败逐候选标记）。"""
     inputs = _load_inputs(batch)
@@ -165,21 +219,30 @@ async def _submit_pending(session: AsyncSession, batch: TemplateFrameBatch) -> N
         if item.get("frameStorageKey") != frame_key:
             item["frameStorageKey"] = frame_key
             changed_inputs = True
-        target_slot_key = str(item.get("targetSlotKey") or "")
-        references = (
-            FrameImageReference(
-                id=f"frame:{slot_key}", storage_key=frame_key, mime_type="image/jpeg"
-            ),
-            FrameImageReference(
-                id=f"ref:{target_slot_key}",
-                storage_key=str(item.get("targetStorageKey") or ""),
-                mime_type=str(item.get("targetMime") or "image/png"),
-            ),
-        )
+        try:
+            references = await _frame_references(frame_key, slot_key, item)
+        except Exception as exc:  # noqa: BLE001 - 参考图读不到只影响该帧候选
+            logger.warning(
+                "帧候选参考图读取失败 batch=%s slot=%s", batch.id, slot_key, exc_info=True
+            )
+            for candidate in pending:
+                candidate.status = "failed"
+                candidate.error = f"参考图读取失败：{exc}"[:300]
+            continue
+        if len(references) < 2:
+            for candidate in pending:
+                candidate.status = "failed"
+                candidate.error = "目标参考图与原视频帧内容重复，没有可用的替换参考图"
+            continue
+        user_prompt = str(item.get("userPrompt") or item.get("prompt") or "")
+        prompt = compose_frame_prompt(user_prompt, len(references) - 1)
+        if item.get("prompt") != prompt:
+            item["prompt"] = prompt
+            changed_inputs = True
         request = FrameImageRequest(
             owner_id=batch.owner_id,
             model=batch.image_model,
-            prompt=str(item.get("prompt") or ""),
+            prompt=prompt,
             references=references,
             params=dict(inputs.get("imageParams") or {}),
             name="帧候选",

@@ -121,7 +121,7 @@ def to_core(payload: TemplateSpecIn) -> TemplateSpec:
                     FrameSpec(
                         video_slot_key=slot.frame.video_slot_key,
                         time_sec=slot.frame.time_sec,
-                        target_slot_key=slot.frame.target_slot_key,
+                        target_slot_keys=tuple(slot.frame.target_slot_keys),
                         prompt=slot.frame.prompt,
                     )
                     if slot.frame is not None

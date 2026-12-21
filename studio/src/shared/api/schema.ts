@@ -533,12 +533,12 @@ export interface FrameBatchFrameOut {
   frameSlotKey: string;
   frameIndex: number;
   timeSec: number;
-  targetSlotKey: string;
+  targetSlotKeys?: string[];
   prompt: string;
   candidates?: FrameCandidateOut[];
 }
 
-/** 创建候选批次：`version` 缺省取当前发布版本；`slotValues` 给每个目标图槽 1 张图。 */
+/** 创建候选批次：`version` 缺省取当前发布版本；`slotValues` 给各目标参考图槽 1 张图。 */
 export interface FrameBatchIn {
   version?: number | null;
   slotValues?: Record<string, string[]>;
@@ -2927,11 +2927,12 @@ export interface SpecCompileOut {
   slots?: CompiledSlotOut[];
 }
 
-/** 帧插槽元数据：从 `videoSlotKey` 视频的 `timeSec` 截帧，换掉 `targetSlotKey`。 */
+/** 帧插槽元数据：从 `videoSlotKey` 视频的 `timeSec` 截帧，
+按 `targetSlotKeys` 顺序用参考图槽位替换元素。 */
 export interface SpecFrameIn {
   videoSlotKey: string;
   timeSec: number;
-  targetSlotKey: string;
+  targetSlotKeys: string[];
   prompt: string;
 }
 

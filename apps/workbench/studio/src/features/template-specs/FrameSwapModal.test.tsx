@@ -65,7 +65,7 @@ const IMAGE_SLOTS: SpecSlotIn[] = [
     maxCount: 1,
     label: '帧替换',
     position: 5,
-    frame: {videoSlotKey: 'source', timeSec: 1, targetSlotKey: 'hero', prompt: '旧帧'},
+    frame: {videoSlotKey: 'source', timeSec: 1, targetSlotKeys: ['hero'], prompt: '旧帧'},
   },
 ];
 
@@ -73,7 +73,7 @@ const EXISTING_FRAME: FrameDraft = {
   key: 'frame_1',
   videoSlotKey: 'source',
   timeSec: 1,
-  targetSlotKey: 'hero',
+  targetSlotKeys: ['hero'],
   prompt: '旧帧',
   previewUrl: 'blob:existing',
 };
@@ -133,7 +133,9 @@ describe('截帧换元素弹窗', () => {
     const preview = screen.getByAltText('第 1 帧预览');
     expect(preview).toHaveAttribute('src', 'blob:frame-1');
 
-    await user.selectOptions(screen.getByLabelText('第 1 帧目标参考图槽'), 'hero');
+    await user.click(screen.getByRole('button', {name: '第 1 帧目标参考图槽'}));
+    await user.click(screen.getByRole('checkbox', {name: '主图'}));
+    await user.click(screen.getByRole('button', {name: '第 1 帧目标参考图槽'}));
     await user.type(screen.getByLabelText('第 1 帧提示词'), '把背景换成海边');
     const countInput = screen.getByLabelText('候选数');
     await user.clear(countInput);
@@ -150,7 +152,7 @@ describe('截帧换元素弹窗', () => {
         {
           videoSlotKey: 'source',
           timeSec: 1.23,
-          targetSlotKey: 'hero',
+          targetSlotKeys: ['hero'],
           prompt: '把背景换成海边',
         },
       ],
@@ -169,15 +171,35 @@ describe('截帧换元素弹窗', () => {
     expect(await screen.findByText('2 / 3 帧')).toBeInTheDocument();
   });
 
-  it('目标参考图槽下拉只列 image + user + 非帧槽', () => {
-    renderModal({frames: [EXISTING_FRAME]});
+  it('目标参考图槽多选只列 image + user + 非帧槽，并按选择顺序回传', async () => {
+    const user = userEvent.setup();
+    const {onSave} = renderModal({frames: [EXISTING_FRAME]});
 
-    const select = screen.getByLabelText('第 1 帧目标参考图槽') as HTMLSelectElement;
-    const values = Array.from(select.options).map(option => option.value);
-    expect(values).toEqual(['', 'hero', 'note']);
-    expect(values).not.toContain('pinned');
-    expect(values).not.toContain('clip');
-    expect(values).not.toContain('frame_1');
+    await user.click(screen.getByRole('button', {name: '第 1 帧目标参考图槽'}));
+    expect(screen.getByRole('checkbox', {name: '主图'})).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', {name: '细节'})).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', {name: '固定图'})).toBeNull();
+    expect(screen.queryByRole('checkbox', {name: '视频槽'})).toBeNull();
+    expect(screen.queryByRole('checkbox', {name: '帧替换'})).toBeNull();
+
+    /* 先取消原来的主图，再按「细节 → 主图」顺序勾选 */
+    await user.click(screen.getByRole('checkbox', {name: '主图'}));
+    await user.click(screen.getByRole('checkbox', {name: '细节'}));
+    await user.click(screen.getByRole('checkbox', {name: '主图'}));
+    await user.click(screen.getByRole('button', {name: '第 1 帧目标参考图槽'}));
+
+    expect(screen.getByText(/图2 = 细节；图3 = 主图/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', {name: '保存'}));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        frames: [
+          expect.objectContaining({
+            key: 'frame_1',
+            targetSlotKeys: ['note', 'hero'],
+          }),
+        ],
+      }),
+    );
   });
 
   it('达到 3 帧上限后截帧按钮禁用并给出说明', async () => {
@@ -186,7 +208,7 @@ describe('截帧换元素弹窗', () => {
       key: `frame_${index + 1}`,
       videoSlotKey: 'source',
       timeSec,
-      targetSlotKey: 'hero',
+      targetSlotKeys: ['hero'],
       prompt: `帧 ${index + 1}`,
       previewUrl: `blob:existing-${index}`,
     }));
@@ -210,7 +232,9 @@ describe('截帧换元素弹窗', () => {
     expect(onSave).not.toHaveBeenCalled();
     expect(await screen.findByRole('alert')).toHaveTextContent('目标参考图槽');
 
-    await user.selectOptions(screen.getByLabelText('第 1 帧目标参考图槽'), 'hero');
+    await user.click(screen.getByRole('button', {name: '第 1 帧目标参考图槽'}));
+    await user.click(screen.getByRole('checkbox', {name: '主图'}));
+    await user.click(screen.getByRole('button', {name: '第 1 帧目标参考图槽'}));
     await user.click(screen.getByRole('button', {name: '保存'}));
     expect(onSave).not.toHaveBeenCalled();
     expect(await screen.findByRole('alert')).toHaveTextContent('提示词');
@@ -256,7 +280,7 @@ describe('截帧换元素弹窗', () => {
       key: 'frame_2',
       videoSlotKey: 'source',
       timeSec: 2,
-      targetSlotKey: 'hero',
+      targetSlotKeys: ['hero'],
       prompt: '第二帧',
       previewUrl: 'blob:existing-2',
     };
@@ -271,7 +295,7 @@ describe('截帧换元素弹窗', () => {
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
         frames: [
-          expect.objectContaining({key: 'frame_1', prompt: '新背景', targetSlotKey: 'hero'}),
+          expect.objectContaining({key: 'frame_1', prompt: '新背景', targetSlotKeys: ['hero']}),
           expect.objectContaining({key: 'frame_2', prompt: '第二帧'}),
         ],
       }),
@@ -292,7 +316,7 @@ describe('截帧换元素弹窗', () => {
       key: 'frame_2',
       videoSlotKey: 'source2',
       timeSec: 3,
-      targetSlotKey: 'hero',
+      targetSlotKeys: ['hero'],
       prompt: '副视频帧',
       previewUrl: 'blob:existing-other',
     };
@@ -319,7 +343,7 @@ describe('截帧换元素弹窗', () => {
       key: 'frame_1',
       videoSlotKey: 'source',
       timeSec: 2,
-      targetSlotKey: 'hero',
+      targetSlotKeys: ['hero'],
       prompt: '旧帧',
     };
     renderModal({frames: [legacy]});

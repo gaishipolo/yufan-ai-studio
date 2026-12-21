@@ -1699,7 +1699,7 @@ describe('模板库 · 帧替换（候选帧面板 + compile/submit）', () => {
           frame: {
             videoSlotKey: 'source',
             timeSec: 1.5,
-            targetSlotKey: 'hero',
+            targetSlotKeys: ['hero'],
             prompt: '把背景换成海边',
           },
         },
@@ -1723,7 +1723,7 @@ describe('模板库 · 帧替换（候选帧面板 + compile/submit）', () => {
           frameSlotKey: 'frame_1',
           frameIndex: 0,
           timeSec: 1.5,
-          targetSlotKey: 'hero',
+          targetSlotKeys: ['hero'],
           prompt: '把背景换成海边',
           candidates: [
             {

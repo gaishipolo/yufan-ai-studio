@@ -8640,13 +8640,13 @@ select 项的一个互斥选项。
 | `frameSlotKey` | `string` | 是 |  |
 | `frameIndex` | `number` | 是 |  |
 | `timeSec` | `number` | 是 |  |
-| `targetSlotKey` | `string` | 是 |  |
+| `targetSlotKeys` | `string[]` | 否 |  |
 | `prompt` | `string` | 是 |  |
 | `candidates` | `FrameCandidateOut[]` | 否 |  |
 
 ### `FrameBatchIn`
 
-创建候选批次：`version` 缺省取当前发布版本；`slotValues` 给每个目标图槽 1 张图。
+创建候选批次：`version` 缺省取当前发布版本；`slotValues` 给各目标参考图槽 1 张图。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -11212,13 +11212,14 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 
 ### `SpecFrameIn`
 
-帧插槽元数据：从 `videoSlotKey` 视频的 `timeSec` 截帧，换掉 `targetSlotKey`。
+帧插槽元数据：从 `videoSlotKey` 视频的 `timeSec` 截帧，
+按 `targetSlotKeys` 顺序用参考图槽位替换元素。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `videoSlotKey` | `string` | 是 |  |
 | `timeSec` | `number` | 是 |  |
-| `targetSlotKey` | `string` | 是 |  |
+| `targetSlotKeys` | `string[]` | 是 |  |
 | `prompt` | `string` | 是 |  |
 
 ### `SpecGroupIn`

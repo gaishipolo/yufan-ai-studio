@@ -214,7 +214,7 @@ describe('draftOps：帧替换（replaceFrames）', () => {
   const FRAME_META = {
     videoSlotKey: 'source',
     timeSec: 1,
-    targetSlotKey: 'target',
+    targetSlotKeys: ['target'],
     prompt: '旧帧提示词',
   };
 
@@ -255,13 +255,13 @@ describe('draftOps：帧替换（replaceFrames）', () => {
           key: 'frame_1',
           videoSlotKey: 'source',
           timeSec: 1.25,
-          targetSlotKey: 'target',
+          targetSlotKeys: ['target'],
           prompt: '新帧提示词',
         },
         {
           videoSlotKey: 'source',
           timeSec: 2,
-          targetSlotKey: 'target',
+          targetSlotKeys: ['target'],
           prompt: '第二帧',
         },
       ],
@@ -291,7 +291,7 @@ describe('draftOps：帧替换（replaceFrames）', () => {
       frame: {
         videoSlotKey: 'source',
         timeSec: 1.25,
-        targetSlotKey: 'target',
+        targetSlotKeys: ['target'],
         prompt: '新帧提示词',
       },
     });
@@ -308,7 +308,7 @@ describe('draftOps：帧替换（replaceFrames）', () => {
       frame: {
         videoSlotKey: 'source',
         timeSec: 2,
-        targetSlotKey: 'target',
+        targetSlotKeys: ['target'],
         prompt: '第二帧',
       },
     });
@@ -327,7 +327,7 @@ describe('draftOps：帧替换（replaceFrames）', () => {
       kind: 'replaceFrames',
       videoSlotKey: 'source',
       frames: [
-        {key: 'frame_1', timeSec: 1.5, targetSlotKey: 'target', prompt: '换背景'},
+        {key: 'frame_1', timeSec: 1.5, targetSlotKeys: ['target'], prompt: '换背景'},
       ],
       candidateCount: 3,
       imageModel: 'agnes-image-2.5-flash',
@@ -344,7 +344,7 @@ describe('draftOps：帧替换（replaceFrames）', () => {
         slot('hero', {position: 0}),
         slot('target', {position: 1, minCount: 1, maxCount: 1}),
         frameSlot('frame_1', {position: 2}),
-        frameSlot('frame_2', {position: 3, frame: {...FRAME_META, targetSlotKey: 'hero'}}),
+        frameSlot('frame_2', {position: 3, frame: {...FRAME_META, targetSlotKeys: ['hero']}}),
         slot('note', {
           position: 4,
           filledText: '引用帧 {{slot:frame_1}}',
@@ -365,7 +365,7 @@ describe('draftOps：帧替换（replaceFrames）', () => {
           key: 'frame_2',
           videoSlotKey: 'source',
           timeSec: 3,
-          targetSlotKey: 'hero',
+          targetSlotKeys: ['hero'],
           prompt: '保留帧',
         },
       ],
@@ -447,7 +447,7 @@ describe('draftOps：帧替换（replaceFrames）', () => {
       videoSlotKey: 'source',
       frames: [1, 2, 3, 4].map(index => ({
         timeSec: index,
-        targetSlotKey: 'target',
+        targetSlotKeys: ['target'],
         prompt: '换背景',
       })),
       candidateCount: 3,
@@ -466,14 +466,14 @@ describe('draftOps：帧替换（replaceFrames）', () => {
       frameSlot('frame_1', {position: 2}),
       frameSlot('frame_2', {
         position: 3,
-        frame: {...FRAME_META, videoSlotKey: 'source2', targetSlotKey: 'hero'},
+        frame: {...FRAME_META, videoSlotKey: 'source2', targetSlotKeys: ['hero']},
       }),
     ]);
 
     const {draft: after} = applyDraftOp(before, {
       kind: 'replaceFrames',
       videoSlotKey: 'source2',
-      frames: [{key: 'frame_2', timeSec: 5, targetSlotKey: 'hero', prompt: '只改 source2'}],
+      frames: [{key: 'frame_2', timeSec: 5, targetSlotKeys: ['hero'], prompt: '只改 source2'}],
       candidateCount: 3,
       imageModel: 'agnes-image-2.5-flash',
     });

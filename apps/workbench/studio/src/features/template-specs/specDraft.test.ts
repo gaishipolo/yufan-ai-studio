@@ -970,7 +970,7 @@ describe('帧槽草稿支持', () => {
   const FRAME_META = {
     videoSlotKey: 'source',
     timeSec: 1.5,
-    targetSlotKey: 'hero',
+    targetSlotKeys: ['hero'],
     prompt: '把背景换成海边',
   };
 

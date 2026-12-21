@@ -5,8 +5,9 @@ import { SLOT_TYPE_LABELS, nextSlotKey } from './specDraft';
  * 模板帧替换（截帧换元素）的纯函数与共享类型。
  *
  * 截帧弹窗、槽位卡片、草稿操作共用这里的规则：
- * - 帧元数据就是契约里的 `SpecFrameIn`（`{videoSlotKey, timeSec, targetSlotKey, prompt}`）；
+ * - 帧元数据就是契约里的 `SpecFrameIn`（`{videoSlotKey, timeSec, targetSlotKeys, prompt}`）；
  * - 最多 3 帧、候选数 1–5（默认 1，超范围自动夹到 1 或 5）、帧提示词 ≤ 500 字；
+ * - 每帧可选多个目标参考图槽（最多 3 个）：原视频帧固定占第 1 张，参考图按所选槽顺序排后面；
  * - 尾帧时间 = `max(0, duration - 0.1)`（保留两位小数）；
  * - 目标参考图槽只能是「用户填」的图片槽（不能是固定槽 / 视频 / 帧槽）。
  */
@@ -16,6 +17,8 @@ export const FRAME_PROMPT_MAX = 500;
 export const FRAME_CANDIDATE_MIN = 1;
 export const FRAME_CANDIDATE_MAX = 5;
 export const FRAME_CANDIDATE_DEFAULT = 1;
+/** 每帧最多选几个目标参考图槽（与后端 MAX_FRAME_TARGET_SLOTS 一致；实际张数还受所选帧生图模型上限约束）。 */
+export const FRAME_TARGET_MAX = 3;
 
 /** 候选数一律收敛到 1–5 的整数：超过 5 变 5、低于 1 变 1，空/非数字回默认值 1。 */
 export function clampFrameCandidateCount(value: unknown): number {
@@ -34,7 +37,8 @@ export interface FrameDraft {
   key?: string;
   videoSlotKey?: string;
   timeSec: number;
-  targetSlotKey: string;
+  /** 目标参考图槽 key 列表：顺序即传给模型的参考图顺序（原帧之后依次是图2、图3…）。 */
+  targetSlotKeys: string[];
   prompt: string;
   previewUrl?: string;
   /** 预览图对应的 `videoSlotKey|timeSec`，时间点改动后据此重新取图 */
@@ -101,11 +105,20 @@ export function frameValidationError(
     if (!Number.isFinite(frame.timeSec) || frame.timeSec < 0) {
       return `第 ${label} 帧的时间点无效，请填不小于 0 的秒数`;
     }
-    const target = (frame.targetSlotKey ?? '').trim();
-    if (!target) {
+    const targets = (frame.targetSlotKeys ?? []).map(key => key.trim()).filter(Boolean);
+    if (!targets.length) {
       return `请为第 ${label} 帧选择目标参考图槽`;
     }
-    if (targetOptions && !targetOptions.some(option => option.value === target)) {
+    if (targets.length > FRAME_TARGET_MAX) {
+      return `第 ${label} 帧最多选择 ${FRAME_TARGET_MAX} 个目标参考图槽`;
+    }
+    if (new Set(targets).size !== targets.length) {
+      return `第 ${label} 帧的目标参考图槽不能重复`;
+    }
+    if (
+      targetOptions &&
+      targets.some(target => !targetOptions.some(option => option.value === target))
+    ) {
       return `第 ${label} 帧选择的目标参考图槽不可用，请重新选择`;
     }
     const prompt = (frame.prompt ?? '').trim();
@@ -130,20 +143,28 @@ export function frameDraftsFromSlots(
       key: slot.key,
       videoSlotKey: slot.frame?.videoSlotKey,
       timeSec: slot.frame?.timeSec ?? 0,
-      targetSlotKey: slot.frame?.targetSlotKey ?? '',
+      targetSlotKeys: [...(slot.frame?.targetSlotKeys ?? [])],
       prompt: slot.frame?.prompt ?? '',
     }));
 }
 
-/** 帧槽只读摘要：时间点 / 目标槽显示名 / 帧提示词。 */
+export interface FrameSlotSummary {
+  timeSec: number;
+  /** 各目标参考图槽的显示名，顺序与 `frame.targetSlotKeys` 一致。 */
+  targetLabels: string[];
+  prompt: string;
+}
+
+/** 帧槽只读摘要：时间点 / 目标槽显示名列表 / 帧提示词。 */
 export function frameSlotSummary(
   frame: SpecFrameIn,
   slots: readonly SpecSlotIn[],
-): {timeSec: number; targetLabel: string; prompt: string} {
-  const target = slots.find(slot => slot.key === frame.targetSlotKey);
+): FrameSlotSummary {
   return {
     timeSec: frame.timeSec,
-    targetLabel: target?.label?.trim() || frame.targetSlotKey,
+    targetLabels: frame.targetSlotKeys.map(
+      key => slots.find(slot => slot.key === key)?.label?.trim() || key,
+    ),
     prompt: frame.prompt,
   };
 }
@@ -178,9 +199,11 @@ export function sharedTargetFrames(
   frames: readonly FrameDraft[],
   index: number,
 ): number[] {
-  const target = (frames[index]?.targetSlotKey ?? '').trim();
-  if (!target) return [];
+  const targets = new Set(frames[index]?.targetSlotKeys ?? []);
+  if (!targets.size) return [];
   return frames
-    .map((frame, at) => (at !== index && frame.targetSlotKey === target ? at + 1 : 0))
+    .map((frame, at) =>
+      at !== index && (frame.targetSlotKeys ?? []).some(key => targets.has(key)) ? at + 1 : 0,
+    )
     .filter(item => item > 0);
 }

@@ -35,6 +35,9 @@ MAX_SLOT_REFS = 10
 MAX_SLOTS = 20
 #: 最多几个帧插槽（每个帧插槽对应一次「截帧换元素」）。
 MAX_FRAME_SLOTS = 3
+#: 一个帧插槽最多引用几个目标参考图槽位（每个槽一张图）。原视频帧固定占第 1 张，
+#: 目标槽的图按顺序排在后面；所选生图模型的参考图张数上限在创建批次时按模型再校验。
+MAX_FRAME_TARGET_SLOTS = 3
 #: 单帧提示词的编写上限。
 MAX_FRAME_PROMPT = 500
 #: 帧候选数（每个帧插槽生成几张候选新帧）的允许范围与默认值。
@@ -74,7 +77,8 @@ def prompt_limit_for_capability(capability: str | None) -> int:
 
 @dataclass(frozen=True, slots=True)
 class FrameSpec:
-    """帧插槽的元数据：从某个固定视频的某个时间点截帧，换掉目标参考图槽位的内容。
+    """帧插槽的元数据：从某个固定视频的某个时间点截帧，按 `target_slot_keys` 的顺序
+    用这些目标参考图槽位的内容替换画面元素（可多个槽）。
 
     帧插槽本身仍是一个普通的 `image / user / mixed / min=max=1` 槽位（见
     `rules._validate_slot`），`frame` 只描述「截哪一帧、换谁、怎么换」。
@@ -82,7 +86,7 @@ class FrameSpec:
 
     video_slot_key: str
     time_sec: float
-    target_slot_key: str
+    target_slot_keys: tuple[str, ...]
     prompt: str
 
 

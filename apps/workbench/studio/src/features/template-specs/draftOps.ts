@@ -226,15 +226,24 @@ function replaceFrames(
   const nonFrameSlots = slots.filter(slot => !slot.frame);
   const nonFrameByKey = new Map(nonFrameSlots.map(slot => [slot.key, slot]));
   for (let index = 0; index < frames.length; index += 1) {
-    const target = (frames[index].targetSlotKey ?? '').trim();
-    const slot = nonFrameByKey.get(target);
-    if (!slot || slot.type !== 'image' || (slot.binding ?? 'user') !== 'user') {
+    const targets = (frames[index].targetSlotKeys ?? [])
+      .map(key => key.trim())
+      .filter(Boolean);
+    if (!targets.length) {
       return unchanged(draft, [
-        {
-          message: `第 ${index + 1} 帧的目标参考图槽不存在或不可用`,
-          tone: 'error',
-        },
+        {message: `第 ${index + 1} 帧至少选择一个目标参考图槽`, tone: 'error'},
       ]);
+    }
+    for (const target of targets) {
+      const slot = nonFrameByKey.get(target);
+      if (!slot || slot.type !== 'image' || (slot.binding ?? 'user') !== 'user') {
+        return unchanged(draft, [
+          {
+            message: `第 ${index + 1} 帧的目标参考图槽不存在或不可用`,
+            tone: 'error',
+          },
+        ]);
+      }
     }
   }
 
@@ -280,7 +289,10 @@ function replaceFrames(
   });
 
   const selectedTargets = new Set(
-    frames.map(frame => (frame.targetSlotKey ?? '').trim()).filter(Boolean),
+    frames
+      .flatMap(frame => frame.targetSlotKeys ?? [])
+      .map(key => key.trim())
+      .filter(Boolean),
   );
   const newFrameSlots: SpecSlotIn[] = frames.map((frame, index) => {
     const key = keys[index] ?? nextSlotKey(slots, 'frame');
@@ -306,7 +318,9 @@ function replaceFrames(
       frame: {
         videoSlotKey,
         timeSec: roundFrameTime(frame.timeSec),
-        targetSlotKey: (frame.targetSlotKey ?? '').trim(),
+        targetSlotKeys: (frame.targetSlotKeys ?? [])
+          .map(key => key.trim())
+          .filter(Boolean),
         prompt: frame.prompt ?? '',
       },
     };

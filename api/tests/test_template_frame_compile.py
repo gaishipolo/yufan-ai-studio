@@ -15,6 +15,7 @@ from core.template_spec import (
     FRAME_CANDIDATE_MIN,
     MAX_FRAME_PROMPT,
     MAX_FRAME_SLOTS,
+    MAX_FRAME_TARGET_SLOTS,
     MAX_SLOT_REFS,
     FilledAsset,
     FilledSlot,
@@ -64,7 +65,7 @@ def _frame(
     position: int,
     *,
     video_slot_key: str = "source",
-    target_slot_key: str = "hero",
+    target_slot_keys: tuple[str, ...] = ("hero",),
     time_sec: float = 1.5,
     prompt: str = "把背景换成海边",
     **over: object,
@@ -82,7 +83,7 @@ def _frame(
         "frame": FrameSpec(
             video_slot_key=video_slot_key,
             time_sec=time_sec,
-            target_slot_key=target_slot_key,
+            target_slot_keys=target_slot_keys,
             prompt=prompt,
         ),
     }
@@ -206,8 +207,8 @@ def test_frame_refs_count_toward_reference_capacity() -> None:
             label="配乐",
         )
     )
-    slots.append(_frame("frame_1", 9, target_slot_key="img1"))
-    slots.append(_frame("frame_2", 10, target_slot_key="img1"))
+    slots.append(_frame("frame_1", 9, target_slot_keys=("img1",)))
+    slots.append(_frame("frame_2", 10, target_slot_keys=("img1",)))
     prompt = " ".join(
         [f"{{{{slot:img{index}}}}}" for index in range(1, 8)]
         + ["{{slot:source}}", "{{slot:frame_1}}", "{{slot:frame_2}}"]
@@ -270,9 +271,9 @@ def test_frame_slots_are_capped_at_three() -> None:
     [
         ({"video_slot_key": "missing"}, "原视频槽位不存在或不是固定视频"),
         ({"video_slot_key": "hero"}, "原视频槽位不存在或不是固定视频"),
-        ({"target_slot_key": "missing"}, "目标参考图槽位无效"),
+        ({"target_slot_keys": ("missing",)}, "目标参考图槽位无效"),
         (
-            {"target_slot_key": "frame_1"},
+            {"target_slot_keys": ("frame_1",)},
             "目标参考图槽位无效",
         ),
     ],
@@ -288,7 +289,7 @@ def test_frame_references_must_point_to_fixed_video_and_user_image(
 
 def test_frame_reference_to_another_frame_is_rejected() -> None:
     frame_1 = _frame("frame_1", 2)
-    frame_2 = _frame("frame_2", 3, target_slot_key="frame_1")
+    frame_2 = _frame("frame_2", 3, target_slot_keys=("frame_1",))
     spec = _spec(
         _source(0),
         _image("hero", 1),
@@ -298,6 +299,47 @@ def test_frame_reference_to_another_frame_is_rejected() -> None:
     )
     with pytest.raises(BadRequest, match="目标参考图槽位无效"):
         validate_spec(spec)
+
+
+def test_frame_target_slots_accept_multiple_and_keep_order() -> None:
+    spec = _spec(
+        _source(0),
+        _image("hero", 1),
+        _image("extra", 2),
+        _image("bg", 3),
+        _frame("frame_1", 4, target_slot_keys=("extra", "hero")),
+        prompt="{{slot:source}} {{slot:hero}} {{slot:extra}} {{slot:bg}} {{slot:frame_1}}",
+    )
+    validate_spec(spec)
+    frame_slot = next(slot for slot in spec.slots if slot.key == "frame_1")
+    assert frame_slot.frame is not None
+    assert frame_slot.frame.target_slot_keys == ("extra", "hero")
+
+
+def test_frame_target_slots_reject_duplicates_empty_and_overflow() -> None:
+    hero = _image("hero", 1)
+    with pytest.raises(BadRequest, match="目标参考图槽位不能重复"):
+        validate_spec(
+            _spec(_source(0), hero, _frame("frame_1", 2, target_slot_keys=("hero", "hero")))
+        )
+    with pytest.raises(BadRequest, match="至少需要一个目标参考图槽位"):
+        validate_spec(_spec(_source(0), hero, _frame("frame_1", 2, target_slot_keys=())))
+    total = MAX_FRAME_TARGET_SLOTS + 1
+    extra_slots = [_image(f"img{i}", i) for i in range(1, total + 1)]
+    keys = tuple(f"img{i}" for i in range(1, total + 1))
+    prompt = " ".join(
+        [f"{{{{slot:img{i}}}}}" for i in range(1, total + 1)]
+        + ["{{slot:source}}", "{{slot:frame_1}}"]
+    )
+    with pytest.raises(BadRequest, match=f"最多引用 {MAX_FRAME_TARGET_SLOTS} 个目标参考图槽位"):
+        validate_spec(
+            _spec(
+                _source(0),
+                *extra_slots,
+                _frame("frame_1", total + 1, target_slot_keys=keys),
+                prompt=prompt,
+            )
+        )
 
 
 def test_frame_target_must_be_required() -> None:

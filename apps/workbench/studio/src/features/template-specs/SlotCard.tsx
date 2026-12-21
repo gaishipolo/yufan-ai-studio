@@ -289,7 +289,7 @@ export function SlotCard({
         >
           <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-meta text-ink-soft">
             <span>时间点 {slot.frame.timeSec} 秒</span>
-            <span>目标参考图槽「{frameSummary.targetLabel}」</span>
+            <span>目标参考图槽{frameSummary.targetLabels.map(label => `「${label}」`).join('')}</span>
           </div>
           <p className="whitespace-pre-wrap text-body text-ink">{slot.frame.prompt}</p>
         </div>

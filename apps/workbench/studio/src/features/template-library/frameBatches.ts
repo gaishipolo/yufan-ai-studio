@@ -47,7 +47,7 @@ export function frameSignature(version: Pick<SpecVersionOut, 'slots'> | null | u
         slot.key,
         slot.frame?.videoSlotKey ?? '',
         slot.frame?.timeSec ?? 0,
-        slot.frame?.targetSlotKey ?? '',
+        (slot.frame?.targetSlotKeys ?? []).join(','),
         slot.frame?.prompt ?? '',
       ].join('~'),
     )
@@ -221,10 +221,11 @@ export function frameBatchSlotValues(
 ): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const slot of frameSlots) {
-    const target = slot.frame?.targetSlotKey;
-    if (!target || out[target]) continue;
-    const chosen = values[target] ?? [];
-    if (chosen[0]) out[target] = [chosen[0]];
+    for (const target of slot.frame?.targetSlotKeys ?? []) {
+      if (!target || out[target]) continue;
+      const chosen = values[target] ?? [];
+      if (chosen[0]) out[target] = [chosen[0]];
+    }
   }
   return out;
 }
@@ -236,9 +237,10 @@ export function missingFrameTargetKeys(
 ): string[] {
   const missing: string[] = [];
   for (const slot of frameSlots) {
-    const target = slot.frame?.targetSlotKey ?? '';
-    if (!target || missing.includes(target)) continue;
-    if (!(values[target] ?? []).length) missing.push(target);
+    for (const target of slot.frame?.targetSlotKeys ?? []) {
+      if (!target || missing.includes(target)) continue;
+      if (!(values[target] ?? []).length) missing.push(target);
+    }
   }
   return missing;
 }

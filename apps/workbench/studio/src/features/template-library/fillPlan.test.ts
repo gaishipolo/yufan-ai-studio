@@ -324,7 +324,7 @@ describe('fillPlan：帧槽（帧候选选择）', () => {
       key: 'frame_1',
       label: '帧替换',
       tagIds: [],
-      frame: {videoSlotKey: 'source', timeSec: 1.5, targetSlotKey: 'hero', prompt: '换背景'},
+      frame: {videoSlotKey: 'source', timeSec: 1.5, targetSlotKeys: ['hero'], prompt: '换背景'},
       ...overrides,
     });
   const frameVersion = (overrides: Partial<SpecVersionOut> = {}) =>

@@ -120,6 +120,34 @@ async def test_mixed_placeholders_are_translated_before_submit(
     assert captured["payload"]["prompt"] == "参照 图1 的配色，保留 图2 的轮廓"
 
 
+async def test_multi_reference_order_and_prompt_numbers_match(
+    captured: dict[str, Any],
+) -> None:
+    """三张参考图（原帧 + 两张替换参考图）：extra_body.image 顺序与提示词里的图号一一对应。"""
+    from modules.template_pack.frame_service import compose_frame_prompt
+
+    await AgnesDriver().submit(
+        _request(
+            prompt=compose_frame_prompt("把背景换成海边", 2),
+            reference_urls=(
+                "https://example.com/frame.png",
+                "https://example.com/ref-1.png",
+                "https://example.com/ref-2.png",
+            ),
+        )
+    )
+
+    assert captured["payload"]["extra_body"]["image"] == [
+        "https://example.com/frame.png",
+        "https://example.com/ref-1.png",
+        "https://example.com/ref-2.png",
+    ]
+    assert captured["payload"]["prompt"] == (
+        "图1 是待编辑的原视频画面帧，图2、图3 是替换元素参考图（按编号顺序对应）。"
+        "保持 图1 的构图、风格、光影与其他内容不变，仅按以下要求替换对应元素：把背景换成海边"
+    )
+
+
 async def test_prompt_without_mixed_is_sent_unchanged(
     captured: dict[str, Any],
 ) -> None:

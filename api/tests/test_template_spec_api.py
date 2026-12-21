@@ -2999,7 +2999,7 @@ def _frame_draft(
             "frame": {
                 "videoSlotKey": "source",
                 "timeSec": time_sec,
-                "targetSlotKey": "hero",
+                "targetSlotKeys": ["hero"],
                 "prompt": "把背景换成海边",
             },
         }
@@ -3026,7 +3026,7 @@ def test_frame_template_saves_publishes_and_reads_full_fields(client: TestClient
     assert saved_frame["frame"] == {
         "videoSlotKey": "source",
         "timeSec": 1.0,
-        "targetSlotKey": "hero",
+        "targetSlotKeys": ["hero"],
         "prompt": "把背景换成海边",
     }
     # 老槽位没有 frame 键 → None
@@ -3041,7 +3041,7 @@ def test_frame_template_saves_publishes_and_reads_full_fields(client: TestClient
     latest_frame = _frame_slot(latest)
     assert latest_frame["frame"]["videoSlotKey"] == "source"
     assert latest_frame["frame"]["timeSec"] == 1.0
-    assert latest_frame["frame"]["targetSlotKey"] == "hero"
+    assert latest_frame["frame"]["targetSlotKeys"] == ["hero"]
     assert latest_frame["frame"]["prompt"] == "把背景换成海边"
     assert spec["frameCandidateCount"] == 4
     assert spec["frameImageModel"] == IMAGE_MODEL
@@ -3049,10 +3049,30 @@ def test_frame_template_saves_publishes_and_reads_full_fields(client: TestClient
     detail = client.get(f"{API}/{draft['key']}", headers=headers).json()["data"]
     assert detail["draft"]["frameCandidateCount"] == 4
     assert detail["draft"]["frameImageModel"] == IMAGE_MODEL
-    assert _frame_slot(detail["draft"])["frame"]["targetSlotKey"] == "hero"
+    assert _frame_slot(detail["draft"])["frame"]["targetSlotKeys"] == ["hero"]
     assert detail["latest"]["frameCandidateCount"] == 4
     assert detail["latest"]["frameImageModel"] == IMAGE_MODEL
     assert _frame_slot(detail["latest"])["frame"]["timeSec"] == 1.0
+
+
+def test_legacy_single_target_slot_key_is_normalized(client: TestClient) -> None:
+    """老草稿的 targetSlotKey 单槽写法仍可保存，读回统一成 targetSlotKeys 列表。"""
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _frame_draft(video, first, second)
+    frame = _frame_slot(draft)["frame"]
+    frame["targetSlotKey"] = frame.pop("targetSlotKeys")[0]
+    saved = _save(client, headers, draft)
+    assert _frame_slot(saved["draft"])["frame"]["targetSlotKeys"] == ["hero"]
+
+
+def test_frame_target_slot_keys_reject_duplicates(client: TestClient) -> None:
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    draft = _frame_draft(video, first, second)
+    _frame_slot(draft)["frame"]["targetSlotKeys"] = ["hero", "hero"]
+    response = client.post(API, json=draft, headers=headers)
+    assert response.status_code == 422, response.text
 
 
 def test_legacy_template_frame_fields_default_when_missing(client: TestClient) -> None:

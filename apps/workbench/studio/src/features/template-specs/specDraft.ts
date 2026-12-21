@@ -568,7 +568,7 @@ function slotFingerprint(slot: SpecSlotIn, index: number) {
       ? {
           videoSlotKey: slot.frame.videoSlotKey,
           timeSec: slot.frame.timeSec,
-          targetSlotKey: slot.frame.targetSlotKey,
+          targetSlotKeys: [...slot.frame.targetSlotKeys],
           prompt: slot.frame.prompt,
         }
       : null,

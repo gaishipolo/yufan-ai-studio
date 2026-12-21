@@ -13,6 +13,7 @@ import {
   CoverImage,
   FormField,
   Modal,
+  MultiSelect,
   Select,
   TextInput,
 } from '@/shared/ui';
@@ -69,7 +70,7 @@ function revokeObjectUrl(url: string): void {
 /**
  * 截帧换元素弹窗：
  * - 固定参考视频播放器 + 截帧 / 首帧 / 尾帧快捷（最多 3 帧）；
- * - 逐帧编辑时间点、目标参考图槽（仅 user image 非帧槽）、帧提示词；
+ * - 逐帧编辑时间点、目标参考图槽（仅 user image 非帧槽，可多选，按所选顺序传图）、帧提示词；
  * - 模板级候选数（自由输入 1–5，超范围自动夹到 1/5）与帧生图模型；
  * - 0 帧保存 = 清空帧配置，先二次确认。
  */
@@ -273,7 +274,7 @@ export function FrameSwapModal({
           {
             videoSlotKey: selectedVideoSlot.key,
             timeSec: targetTime,
-            targetSlotKey: '',
+            targetSlotKeys: [],
             prompt: '',
             ...(previewUrl
               ? {previewUrl, previewSig: `${selectedVideoSlot.key}|${targetTime}`}
@@ -338,7 +339,7 @@ export function FrameSwapModal({
       ...(frame.key ? {key: frame.key} : {}),
       videoSlotKey: frame.videoSlotKey || selectedVideoSlot?.key || '',
       timeSec: roundFrameTime(frame.timeSec),
-      targetSlotKey: frame.targetSlotKey.trim(),
+      targetSlotKeys: frame.targetSlotKeys.map(key => key.trim()).filter(Boolean),
       prompt: frame.prompt.trim(),
     })),
     candidateCount,
@@ -498,20 +499,15 @@ export function FrameSwapModal({
                       <FormField
                         label={`第 ${index + 1} 帧目标参考图槽`}
                         htmlFor={`frame-target-${index}`}
-                        className="min-w-[180px] flex-1"
+                        className="min-w-[200px] flex-1"
                       >
-                        <Select
+                        <MultiSelect
                           id={`frame-target-${index}`}
-                          block
-                          aria-label={`第 ${index + 1} 帧目标参考图槽`}
-                          value={frame.targetSlotKey}
-                          options={[
-                            {value: '', label: '请选择目标参考图槽'},
-                            ...targetOptions,
-                          ]}
-                          onChange={event =>
-                            patchFrame(index, {targetSlotKey: event.target.value})
-                          }
+                          ariaLabel={`第 ${index + 1} 帧目标参考图槽`}
+                          options={targetOptions}
+                          value={frame.targetSlotKeys}
+                          onChange={values => patchFrame(index, {targetSlotKeys: values})}
+                          placeholder="请选择目标参考图槽（可多选）"
                         />
                       </FormField>
                       <Button
@@ -528,6 +524,19 @@ export function FrameSwapModal({
                     {shared.length > 0 && (
                       <span className="text-micro text-ink-mute">
                         与第 {shared.join('、')} 帧共用同一目标参考图槽
+                      </span>
+                    )}
+                    {frame.targetSlotKeys.length > 0 && (
+                      <span className="text-micro text-ink-mute">
+                        传图顺序：图1 = 原视频帧
+                        {frame.targetSlotKeys
+                          .map(
+                            (key, slotIndex) =>
+                              `；图${slotIndex + 2} = ${
+                                targetOptions.find(option => option.value === key)?.label ?? key
+                              }`,
+                          )
+                          .join('')}
                       </span>
                     )}
                     <FormField

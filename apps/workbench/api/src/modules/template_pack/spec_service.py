@@ -142,7 +142,7 @@ def _frame_data(frame: FrameSpec | None) -> dict[str, Any] | None:
     return {
         "videoSlotKey": frame.video_slot_key,
         "timeSec": frame.time_sec,
-        "targetSlotKey": frame.target_slot_key,
+        "targetSlotKeys": list(frame.target_slot_keys),
         "prompt": frame.prompt,
     }
 
@@ -154,7 +154,7 @@ def _frame_core(data: Mapping[str, Any] | None) -> FrameSpec | None:
     return FrameSpec(
         video_slot_key=frame.video_slot_key,
         time_sec=frame.time_sec,
-        target_slot_key=frame.target_slot_key,
+        target_slot_keys=tuple(frame.target_slot_keys),
         prompt=frame.prompt,
     )
 

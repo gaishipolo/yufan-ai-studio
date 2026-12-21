@@ -13,7 +13,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
@@ -25,6 +25,7 @@ from core.template_spec import (
     FRAME_CANDIDATE_MIN,
     MAX_ALLOWED_MODELS,
     MAX_FRAME_PROMPT,
+    MAX_FRAME_TARGET_SLOTS,
     MAX_PROMPT,
     MAX_SLOT_REFS,
     MAX_SLOT_TAGS,
@@ -66,12 +67,53 @@ class StrictIn(CamelModel):
 
 
 class SpecFrameIn(StrictIn):
-    """帧插槽元数据：从 `videoSlotKey` 视频的 `timeSec` 截帧，换掉 `targetSlotKey`。"""
+    """帧插槽元数据：从 `videoSlotKey` 视频的 `timeSec` 截帧，
+    按 `targetSlotKeys` 顺序用参考图槽位替换元素。
+    """
 
     video_slot_key: str = Field(pattern=_KEY)
     time_sec: float = Field(ge=0, allow_inf_nan=False)
-    target_slot_key: str = Field(pattern=_KEY)
+    target_slot_keys: list[Annotated[str, Field(pattern=_KEY)]] = Field(
+        min_length=1, max_length=MAX_FRAME_TARGET_SLOTS
+    )
     prompt: str = Field(min_length=1, max_length=MAX_FRAME_PROMPT)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_single_target(cls, data: Any) -> Any:
+        """老草稿 / 已发布快照只有单个 `targetSlotKey`：读入时归一成单元素列表。
+
+        新旧字段同时出现直接拒绝（`StrictIn` 也会拒未声明的键），避免「以哪个为准」
+        的不确定；新写入只认 `targetSlotKeys`。
+        """
+        if not isinstance(data, dict):
+            return data
+        source = dict(data)
+        new_key = (
+            "targetSlotKeys"
+            if "targetSlotKeys" in source
+            else ("target_slot_keys" if "target_slot_keys" in source else None)
+        )
+        old_key = (
+            "targetSlotKey"
+            if "targetSlotKey" in source
+            else ("target_slot_key" if "target_slot_key" in source else None)
+        )
+        if old_key is not None:
+            if new_key is not None:
+                raise ValueError(
+                    "帧配置同时包含 targetSlotKey 与 targetSlotKeys，请只保留 targetSlotKeys"
+                )
+            legacy = source.pop(old_key)
+            source["targetSlotKeys"] = [legacy] if legacy not in (None, "") else []
+        return source
+
+    @field_validator("target_slot_keys")
+    @classmethod
+    def _unique_targets(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("帧插槽的目标参考图槽位不能重复")
+        return value
 
 
 class SpecFrameOut(SpecFrameIn):

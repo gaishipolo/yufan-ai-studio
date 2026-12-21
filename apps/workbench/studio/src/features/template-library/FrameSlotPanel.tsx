@@ -474,9 +474,9 @@ export function FrameSlotPanel({
       <div className="flex flex-col gap-2">
         {frameSlots.map((slot, index) => {
           const frame = slot.frame!;
-          const target =
-            version.slots.find(item => item.key === frame.targetSlotKey)?.label?.trim() ||
-            frame.targetSlotKey;
+          const targetLabels = frame.targetSlotKeys.map(
+            key => version.slots.find(item => item.key === key)?.label?.trim() || key,
+          );
           const videoAssetId =
             version.slots.find(item => item.key === frame.videoSlotKey)?.assetId ?? '';
           const frameData = displayBatch?.frames?.find(
@@ -502,7 +502,7 @@ export function FrameSlotPanel({
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className="font-medium text-ink">帧 {index + 1}</span>
                     <span>时间点 {frame.timeSec} 秒</span>
-                    <span>目标参考图槽「{target}」</span>
+                    <span>目标参考图槽{targetLabels.map(label => `「${label}」`).join('')}</span>
                   </div>
                   <p className="mt-0.5 line-clamp-2 text-ink">{frame.prompt}</p>
                 </div>

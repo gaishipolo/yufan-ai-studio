@@ -9,7 +9,7 @@ from modules.template_pack.spec_schema import StrictIn
 
 
 class FrameBatchIn(StrictIn):
-    """创建候选批次：`version` 缺省取当前发布版本；`slotValues` 给每个目标图槽 1 张图。"""
+    """创建候选批次：`version` 缺省取当前发布版本；`slotValues` 给各目标参考图槽 1 张图。"""
 
     version: int | None = Field(default=None, ge=1)
     slot_values: dict[str, list[str]] = Field(default_factory=dict)
@@ -48,7 +48,7 @@ class FrameBatchFrameOut(CamelModel):
     frame_slot_key: str
     frame_index: int
     time_sec: float
-    target_slot_key: str
+    target_slot_keys: list[str] = Field(default_factory=list)
     prompt: str
     candidates: list[FrameCandidateOut] = Field(default_factory=list)
 

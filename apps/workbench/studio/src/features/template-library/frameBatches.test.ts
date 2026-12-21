@@ -31,7 +31,7 @@ import { frameSelectionError } from './frameBatches';
 
 function frameSlot(
   key: string,
-  targetSlotKey: string,
+  targetSlotKeys: string[],
   overrides: Partial<SpecSlotOut> = {},
 ): SpecSlotOut {
   return {
@@ -44,7 +44,7 @@ function frameSlot(
     tagIds: [],
     label: key,
     position: 0,
-    frame: {videoSlotKey: 'source', timeSec: 1.5, targetSlotKey, prompt: `帧 ${key}`},
+    frame: {videoSlotKey: 'source', timeSec: 1.5, targetSlotKeys, prompt: `帧 ${key}`},
     ...overrides,
   };
 }
@@ -58,7 +58,7 @@ function version(): SpecVersionOut {
     slots: [
       {key: 'source', type: 'video', binding: 'fixed', assetId: 'v1', position: 0},
       {key: 'hero', type: 'image', binding: 'user', minCount: 1, maxCount: 1, position: 1},
-      frameSlot('frame_1', 'hero', {position: 2}),
+      frameSlot('frame_1', ['hero'], {position: 2}),
     ],
   };
 }
@@ -102,7 +102,7 @@ function batch(overrides: Partial<FrameBatchOut> = {}): FrameBatchOut {
         frameSlotKey: 'frame_1',
         frameIndex: 0,
         timeSec: 1.5,
-        targetSlotKey: 'hero',
+        targetSlotKeys: ['hero'],
         prompt: '帧 frame_1',
         candidates: [candidate('c1'), candidate('c2', {candidateIndex: 1})],
       },
@@ -118,7 +118,7 @@ beforeEach(() => {
 });
 
 describe('frameBatches：帧签名 / 会话键 / 存储', () => {
-  it('帧签名包含 key/videoSlotKey/timeSec/targetSlotKey/prompt，任一项变化都变', () => {
+  it('帧签名包含 key/videoSlotKey/timeSec/targetSlotKeys/prompt，任一项变化都变', () => {
     const base = frameSignature(version());
     expect(frameSignature(version())).toBe(base);
     const changedTime = version();
@@ -130,7 +130,7 @@ describe('frameBatches：帧签名 / 会话键 / 存储', () => {
     const changedTarget = version();
     changedTarget.slots[2] = {
       ...changedTarget.slots[2],
-      frame: {...changedTarget.slots[2].frame!, targetSlotKey: 'other'},
+      frame: {...changedTarget.slots[2].frame!, targetSlotKeys: ['other']},
     };
     expect(frameSignature(changedTarget)).not.toBe(base);
     expect(frameSlotsOf(version()).map(slot => slot.key)).toEqual(['frame_1']);
@@ -278,7 +278,7 @@ describe('frameBatches：恢复 / 提交校验 / 请求槽值', () => {
   it('frameBatchSlotValues 取每个目标槽已填的第一张；缺失目标槽给出 key', () => {
     const slots = [
       ...frameSlotsOf(version()),
-      frameSlot('frame_2', 'extra', {position: 3, key: 'frame_2'}),
+      frameSlot('frame_2', ['extra'], {position: 3, key: 'frame_2'}),
     ];
     expect(frameBatchSlotValues(slots, {hero: ['a1', 'a2'], extra: ['b1']})).toEqual({
       hero: ['a1'],

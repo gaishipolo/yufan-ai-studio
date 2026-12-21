@@ -35,7 +35,7 @@ const FRAME = {
   maxCount: 1,
   label: '帧替换',
   position: 3,
-  frame: {videoSlotKey: 'source', timeSec: 1.5, targetSlotKey: 'hero', prompt: '把背景换成海边'},
+  frame: {videoSlotKey: 'source', timeSec: 1.5, targetSlotKeys: ['hero'], prompt: '把背景换成海边'},
 };
 
 describe('frameSwap 纯函数', () => {
@@ -66,14 +66,14 @@ describe('frameSwap 纯函数', () => {
     const options = targetSlotOptions([slot('hero', {label: '主图'})]);
     expect(frameValidationError([], options)).toBeNull();
     expect(
-      frameValidationError([{timeSec: 1, targetSlotKey: '', prompt: '换背景'}], options),
+      frameValidationError([{timeSec: 1, targetSlotKeys: [], prompt: '换背景'}], options),
     ).toContain('目标参考图槽');
     expect(
-      frameValidationError([{timeSec: 1, targetSlotKey: 'hero', prompt: '   '}], options),
+      frameValidationError([{timeSec: 1, targetSlotKeys: ['hero'], prompt: '   '}], options),
     ).toContain('提示词');
     expect(
       frameValidationError(
-        [{timeSec: 1, targetSlotKey: 'hero', prompt: 'x'.repeat(FRAME_PROMPT_MAX + 1)}],
+        [{timeSec: 1, targetSlotKeys: ['hero'], prompt: 'x'.repeat(FRAME_PROMPT_MAX + 1)}],
         options,
       ),
     ).toContain(String(FRAME_PROMPT_MAX));
@@ -81,17 +81,17 @@ describe('frameSwap 纯函数', () => {
       frameValidationError(
         Array.from({length: FRAME_MAX_COUNT + 1}, () => ({
           timeSec: 1,
-          targetSlotKey: 'hero',
+          targetSlotKeys: ['hero'],
           prompt: '换背景',
         })),
         options,
       ),
     ).toContain(String(FRAME_MAX_COUNT));
     expect(
-      frameValidationError([{timeSec: 1, targetSlotKey: 'fixed', prompt: '换背景'}], options),
+      frameValidationError([{timeSec: 1, targetSlotKeys: ['fixed'], prompt: '换背景'}], options),
     ).toContain('目标参考图槽');
     expect(
-      frameValidationError([{timeSec: 1.5, targetSlotKey: 'hero', prompt: '换背景'}], options),
+      frameValidationError([{timeSec: 1.5, targetSlotKeys: ['hero'], prompt: '换背景'}], options),
     ).toBeNull();
   });
 
@@ -102,7 +102,7 @@ describe('frameSwap 纯函数', () => {
       {
         ...FRAME,
         key: 'frame_2',
-        frame: {videoSlotKey: 'other', timeSec: 2, targetSlotKey: 'hero', prompt: '换人物'},
+        frame: {videoSlotKey: 'other', timeSec: 2, targetSlotKeys: ['hero'], prompt: '换人物'},
       },
     ];
     const drafts = frameDraftsFromSlots(slots);
@@ -110,7 +110,7 @@ describe('frameSwap 纯函数', () => {
     expect(drafts[0]).toMatchObject({
       key: 'frame_1',
       timeSec: 1.5,
-      targetSlotKey: 'hero',
+      targetSlotKeys: ['hero'],
       prompt: '把背景换成海边',
     });
     expect(frameDraftsFromSlots(slots, 'other').map(item => item.key)).toEqual(['frame_2']);
@@ -118,10 +118,8 @@ describe('frameSwap 纯函数', () => {
 
   it('帧槽摘要：目标槽显示名取目标槽 label，缺失回退 key', () => {
     const summary = frameSlotSummary(FRAME.frame, [slot('hero', {label: '主图'})]);
-    expect(summary).toEqual({timeSec: 1.5, targetLabel: '主图', prompt: '把背景换成海边'});
-    expect(
-      frameSlotSummary(FRAME.frame, []).targetLabel,
-    ).toBe('hero');
+    expect(summary).toEqual({timeSec: 1.5, targetLabels: ['主图'], prompt: '把背景换成海边'});
+    expect(frameSlotSummary(FRAME.frame, []).targetLabels).toEqual(['hero']);
   });
 
   it('可用性：无固定视频槽 / 无图片槽时明确提示', () => {
@@ -145,5 +143,33 @@ describe('frameSwap 纯函数', () => {
         [slot('hero')],
       ),
     ).toEqual({ok: true});
+  });
+
+  it('目标参考图槽可多选：超过上限、重复或未知槽都报错', () => {
+    const options = targetSlotOptions([
+      slot('hero', {label: '主图'}),
+      slot('extra', {label: '细节'}),
+      slot('bg', {label: '背景'}),
+      slot('logo', {label: '标志'}),
+    ]);
+    const baseFrame = {timeSec: 1, prompt: '换背景'};
+    expect(
+      frameValidationError(
+        [{...baseFrame, targetSlotKeys: ['extra', 'hero']}],
+        options,
+      ),
+    ).toBeNull();
+    expect(
+      frameValidationError(
+        [{...baseFrame, targetSlotKeys: ['hero', 'extra', 'bg', 'logo']}],
+        options,
+      ),
+    ).toContain('最多选择 3 个');
+    expect(
+      frameValidationError([{...baseFrame, targetSlotKeys: ['hero', 'hero']}], options),
+    ).toContain('不能重复');
+    expect(
+      frameValidationError([{...baseFrame, targetSlotKeys: ['hero', 'missing']}], options),
+    ).toContain('不可用');
   });
 });

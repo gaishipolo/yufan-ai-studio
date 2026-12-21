@@ -316,8 +316,8 @@ export const routes: MockRoute[] = [
             frameSlotKey: slot.key,
             frameIndex: index,
             timeSec: slot.frame?.timeSec ?? 0,
-            targetSlotKey:
-              slot.frame?.targetSlotKey ?? Object.keys(slotValues)[0] ?? 'Main',
+            targetSlotKeys:
+              slot.frame?.targetSlotKeys ?? [Object.keys(slotValues)[0] ?? 'Main'],
             prompt: slot.frame?.prompt ?? '替换对应元素',
           }))
         : [
@@ -325,7 +325,7 @@ export const routes: MockRoute[] = [
               frameSlotKey: 'frame_1',
               frameIndex: 0,
               timeSec: 1,
-              targetSlotKey: Object.keys(slotValues)[0] ?? 'Main',
+              targetSlotKeys: [Object.keys(slotValues)[0] ?? 'Main'],
               prompt: '替换对应元素',
             },
           ];

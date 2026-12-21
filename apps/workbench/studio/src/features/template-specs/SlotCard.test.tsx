@@ -475,7 +475,7 @@ describe('槽位卡片 · 帧槽与截帧入口', () => {
   const FRAME_META = {
     videoSlotKey: 'source',
     timeSec: 1.5,
-    targetSlotKey: 'hero',
+    targetSlotKeys: ['hero'],
     prompt: '把背景换成海边',
   };
   const HERO: SpecSlotIn = {

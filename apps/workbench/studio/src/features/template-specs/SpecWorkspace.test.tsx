@@ -2313,7 +2313,9 @@ describe('模板封装 · 帧替换（截帧换元素）', () => {
 
     await user.click(screen.getByRole('button', {name: '首帧'}));
     await screen.findByText('1 / 3 帧');
-    await user.selectOptions(screen.getByLabelText('第 1 帧目标参考图槽'), 'hero');
+    await user.click(screen.getByRole('button', {name: '第 1 帧目标参考图槽'}));
+    await user.click(screen.getByRole('checkbox', {name: '主图'}));
+    await user.click(screen.getByRole('button', {name: '第 1 帧目标参考图槽'}));
     await user.type(screen.getByLabelText('第 1 帧提示词'), '换成海边');
     const candidateInput = screen.getByLabelText('候选数');
     await user.clear(candidateInput);
@@ -2345,7 +2347,7 @@ describe('模板封装 · 帧替换（截帧换元素）', () => {
       frame: {
         videoSlotKey: 'source',
         timeSec: 0,
-        targetSlotKey: 'hero',
+        targetSlotKeys: ['hero'],
         prompt: '换成海边',
       },
     });
@@ -2389,7 +2391,7 @@ describe('模板封装 · 帧替换（截帧换元素）', () => {
           label: '帧替换',
           tagIds: [],
           position: 2,
-          frame: {videoSlotKey: 'source', timeSec: 1, targetSlotKey: 'hero', prompt: '旧帧'},
+          frame: {videoSlotKey: 'source', timeSec: 1, targetSlotKeys: ['hero'], prompt: '旧帧'},
         },
       ],
       frameCandidateCount: 3,

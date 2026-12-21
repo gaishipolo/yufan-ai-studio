@@ -85,11 +85,22 @@ def _is_expired(batch: TemplateFrameBatch, now: datetime | None = None) -> bool:
     return expires is not None and expires <= (now or utcnow())
 
 
-def compose_frame_prompt(prompt: str) -> str:
-    """候选生图的固定包装：Mixed 1 = 原视频帧，Mixed 2 = 用户参考图。"""
+def compose_frame_prompt(prompt: str, ref_count: int = 1) -> str:
+    """候选生图的固定包装：Mixed 1 = 原视频帧，Mixed 2..N+1 = 用户参考图（按传入顺序）。
+
+    参考图数量必须与最终传给生图模型的图片数一致（去重后）：提示词里的 Mixed N
+    按顺序映射到图片数组，数量对不上就会报「引用了不存在的素材」或图号错位。
+    """
+    count = max(1, int(ref_count))
+    if count == 1:
+        refs = "{{Mixed 2}} 是替换元素参考图。"
+    else:
+        numbers = "、".join(f"{{{{Mixed {i}}}}}" for i in range(2, count + 2))
+        refs = f"{numbers} 是替换元素参考图（按编号顺序对应）。"
     return (
-        "{{Mixed 1}} 是待编辑的原视频画面帧，{{Mixed 2}} 是替换元素参考图。"
-        "保持 {{Mixed 1}} 的构图、风格、光影与其他内容不变，仅按以下要求替换对应元素："
+        "{{Mixed 1}} 是待编辑的原视频画面帧，"
+        + refs
+        + "保持 {{Mixed 1}} 的构图、风格、光影与其他内容不变，仅按以下要求替换对应元素："
         + prompt
     )
 
@@ -176,6 +187,15 @@ def _input_frames(batch: TemplateFrameBatch) -> list[dict[str, Any]]:
     return [item for item in frames if isinstance(item, dict)]
 
 
+def frame_target_slot_keys(item: Mapping[str, Any]) -> list[str]:
+    """帧条目里的目标参考图槽列表（新数据 targetSlotKeys，老批次回退单槽 targetSlotKey）。"""
+    raw = item.get("targetSlotKeys")
+    if isinstance(raw, list):
+        return [str(value) for value in raw if str(value)]
+    single = str(item.get("targetSlotKey") or "")
+    return [single] if single else []
+
+
 def _candidate_out(candidate: TemplateFrameCandidate) -> FrameCandidateOut:
     return FrameCandidateOut(
         id=candidate.id,
@@ -212,7 +232,7 @@ def _batch_out(
                 frame_slot_key=slot_key,
                 frame_index=int(item.get("frameIndex") or 0),
                 time_sec=float(item.get("timeSec") or 0),
-                target_slot_key=str(item.get("targetSlotKey") or ""),
+                target_slot_keys=frame_target_slot_keys(item),
                 prompt=str(item.get("userPrompt") or item.get("prompt") or ""),
                 candidates=[_candidate_out(c) for c in by_slot.get(slot_key, [])],
             )
@@ -339,20 +359,21 @@ async def create_batch(
         frame = slot.frame
         if frame is None:  # pragma: no cover - frame_slots 已过滤
             continue
-        target_slot = by_key.get(frame.target_slot_key)
-        if target_slot is None:  # pragma: no cover - 已发布模板由 gate 保证
-            raise BadRequest(f"帧插槽「{slot.key}」的目标参考图槽位无效")
-        label = target_slot.label.strip() or target_slot.key
-        ids = [
-            str(item).strip()
-            for item in payload.slot_values.get(target_slot.key, [])
-            if str(item).strip()
-        ]
-        if not ids:
-            raise BadRequest(_target_missing_message(label))
-        if len(ids) != 1:
-            raise BadRequest(f"参考图槽位「{label}」只能选择 1 张素材")
-        target_ids[target_slot.key] = ids[0]
+        for target_key in frame.target_slot_keys:
+            target_slot = by_key.get(target_key)
+            if target_slot is None:  # pragma: no cover - 已发布模板由 gate 保证
+                raise BadRequest(f"帧插槽「{slot.key}」的目标参考图槽位无效")
+            label = target_slot.label.strip() or target_slot.key
+            ids = [
+                str(item).strip()
+                for item in payload.slot_values.get(target_slot.key, [])
+                if str(item).strip()
+            ]
+            if not ids:
+                raise BadRequest(_target_missing_message(label))
+            if len(ids) != 1:
+                raise BadRequest(f"参考图槽位「{label}」只能选择 1 张素材")
+            target_ids[target_slot.key] = ids[0]
         video_slot = by_key.get(frame.video_slot_key)
         if video_slot is None or not video_slot.asset_id:  # pragma: no cover - gate 保证
             raise BadRequest(f"帧插槽「{slot.key}」的原视频槽位不存在或不是固定视频")
@@ -383,6 +404,22 @@ async def create_batch(
     image_model = image_model_catalog().get(row.frame_image_model or "")
     if image_model is None:
         raise BadRequest("帧生图模型未选择或不可用")
+    # 生图接口的参考图张数是按所选模型走的：原视频帧占第 1 张，后面每个目标参考图槽
+    # 再占一张。这里按模型自己声明的上限校验，不能只按 Agnes 的 4 张写死。
+    max_references = max(0, int(getattr(image_model, "max_references", 0) or 0))
+    for slot in frame_slots:
+        frame = slot.frame
+        if frame is None:  # pragma: no cover - frame_slots 已过滤
+            continue
+        needed = 1 + len(frame.target_slot_keys)
+        if needed > max_references:
+            label = slot.label.strip() or slot.key
+            raise BadRequest(
+                f"帧插槽「{label}」需要 {needed} 张参考图"
+                f"（原视频帧 + {len(frame.target_slot_keys)} 个目标参考图槽），"
+                f"当前帧生图模型最多接受 {max_references} 张，"
+                "请减少目标参考图槽或更换帧生图模型"
+            )
     limit = settings.template_frame_max_active_batches_per_user
     if limit > 0 and await _count_active_batches(session, actor.id) >= limit:
         raise RateLimited(
@@ -395,17 +432,24 @@ async def create_batch(
         if frame is None:  # pragma: no cover
             continue
         video_slot = by_key[frame.video_slot_key]
-        target_slot = by_key[frame.target_slot_key]
         video_id = video_slot.asset_id or ""
-        target_id = target_ids[target_slot.key]
         video_ref = refs[video_id]
-        target_ref = refs[target_id]
         if video_ref.duration_ms and frame.time_sec > video_ref.duration_ms / 1000 + 0.05:
             label = slot.label.strip() or slot.key
             raise BadRequest(
                 f"帧插槽「{label}」的时间点 {frame.time_sec:g} 秒"
                 f"超出参考视频时长 {video_ref.duration_ms / 1000:g} 秒"
             )
+        target_keys = list(frame.target_slot_keys)
+        targets = [
+            {
+                "slotKey": target_key,
+                "assetId": target_ids[target_key],
+                "storageKey": refs[target_ids[target_key]].storage_key or "",
+                "mime": target_mimes[target_key],
+            }
+            for target_key in target_keys
+        ]
         frames_payload.append(
             {
                 "frameSlotKey": slot.key,
@@ -413,11 +457,9 @@ async def create_batch(
                 "videoAssetId": video_id,
                 "videoStorageKey": video_ref.storage_key,
                 "timeSec": frame.time_sec,
-                "targetSlotKey": target_slot.key,
-                "targetAssetId": target_id,
-                "targetStorageKey": target_ref.storage_key,
-                "targetMime": target_mimes[target_slot.key],
-                "prompt": compose_frame_prompt(frame.prompt),
+                "targetSlotKeys": target_keys,
+                "targets": targets,
+                "prompt": compose_frame_prompt(frame.prompt, len(target_keys)),
                 "userPrompt": frame.prompt,
             }
         )

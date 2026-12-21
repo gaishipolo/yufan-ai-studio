@@ -241,7 +241,7 @@ class TemplateSpecSlot(Base, UUIDMixin):
     #: core/template_spec/rules.py::validate_optional_slot_refs）。
     empty_text_from_anchor: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False)
-    #: 帧插槽元数据（JSON，可空）：`{videoSlotKey, timeSec, targetSlotKey, prompt}`。
+    #: 帧插槽元数据（JSON，可空）：`{videoSlotKey, timeSec, targetSlotKeys, prompt}`。
     #: 老版本行 / 普通槽位为 NULL。
     frame: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 

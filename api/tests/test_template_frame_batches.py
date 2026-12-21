@@ -105,7 +105,7 @@ def _frame_slot_payload(
     key: str,
     *,
     position: int,
-    target_slot_key: str,
+    target_slot_keys: list[str],
     label: str,
     prompt: str,
 ) -> dict[str, Any]:
@@ -121,7 +121,7 @@ def _frame_slot_payload(
         "frame": {
             "videoSlotKey": "source",
             "timeSec": 1.0,
-            "targetSlotKey": target_slot_key,
+            "targetSlotKeys": target_slot_keys,
             "prompt": prompt,
         },
     }
@@ -162,7 +162,7 @@ def _frame_template(
         _frame_slot_payload(
             "frame_1",
             position=base,
-            target_slot_key="hero",
+            target_slot_keys=["hero"],
             label="帧替换",
             prompt="把背景换成海边",
         )
@@ -172,7 +172,7 @@ def _frame_template(
             _frame_slot_payload(
                 "frame_2",
                 position=base + 1,
-                target_slot_key="extra",
+                target_slot_keys=["extra"],
                 label="帧替换2",
                 prompt="把细节换成红色",
             )
@@ -351,10 +351,10 @@ def test_create_worker_reconcile_select_compile_and_stream(
     batch_id = str(data["id"])
     assert len(data["frames"]) == 1
     frame = data["frames"][0]
-    assert (frame["frameSlotKey"], frame["frameIndex"], frame["targetSlotKey"]) == (
+    assert (frame["frameSlotKey"], frame["frameIndex"], frame["targetSlotKeys"]) == (
         "frame_1",
         0,
-        "hero",
+        ["hero"],
     )
     assert frame["timeSec"] == 1.0
     assert frame["prompt"] == "把背景换成海边"
@@ -1118,3 +1118,103 @@ def test_unregistered_frame_candidate_resolver_fails_closed() -> None:
             get_frame_reference_resolver()
     finally:
         register_frame_reference_resolver(SpecFrameReferenceResolver())
+
+def _multi_target_template(
+    client: TestClient, headers: dict[str, str]
+) -> tuple[str, str, str, str]:
+    video, first, second = spec_media(client, headers)
+    draft = spec_draft(video, first, second)
+    draft["slots"].append(
+        {
+            "key": "extra",
+            "type": "image",
+            "binding": "user",
+            "tagIds": [SPEC_TAG],
+            "minCount": 1,
+            "maxCount": 1,
+            "position": 3,
+            "label": "副图",
+        }
+    )
+    draft["prompt"] = f"{draft['prompt']} {{{{slot:extra}}}}\n{{{{slot:frame_1}}}}"
+    draft["frameCandidateCount"] = 1
+    draft["frameImageModel"] = IMAGE_MODEL
+    draft["slots"].append(
+        _frame_slot_payload(
+            "frame_1",
+            position=4,
+            target_slot_keys=["hero", "extra"],
+            label="帧替换多参考",
+            prompt="把背景换成海边",
+        )
+    )
+    spec_save(client, headers, draft)
+    published = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert published.status_code == 200, published.text
+    return str(draft["key"]), video, first, second
+
+
+def test_multi_target_references_keep_slot_order(
+    client: TestClient, fake_frame_image: FakeFrameImage
+) -> None:
+    headers = spec_headers(client)
+    key, _video, first, second = _multi_target_template(client, headers)
+
+    missing = _create_batch(client, headers, key, {"hero": [first]})
+    assert missing.status_code == 400, missing.text
+    assert "副图" in missing.json()["message"]
+
+    created = _create_batch(client, headers, key, {"hero": [first], "extra": [second]})
+    assert created.status_code == 201, created.text
+    data = created.json()["data"]
+    assert data["frames"][0]["targetSlotKeys"] == ["hero", "extra"]
+    batch_id = str(data["id"])
+
+    _run_worker(batch_id)
+    assert len(fake_frame_image.submitted) == 1
+    _job, request = fake_frame_image.submitted[0]
+    assert [ref.id for ref in request.references] == ["frame:frame_1", "ref:hero", "ref:extra"]
+    assert request.references[0].storage_key == f"template-frames/{batch_id}/frame_1.jpg"
+    assert request.references[1].storage_key == _asset_storage_key(first)
+    assert request.references[2].storage_key == _asset_storage_key(second)
+    assert request.prompt == compose_frame_prompt("把背景换成海边", 2)
+    assert "{{Mixed 2}}、{{Mixed 3}}" in request.prompt
+
+
+def test_duplicate_target_images_are_deduped_before_prompt(
+    client: TestClient, fake_frame_image: FakeFrameImage
+) -> None:
+    """两个目标槽填了同一张图：按内容去重后只传一张，提示词也只写 Mixed 2。"""
+    headers = spec_headers(client)
+    key, _video, first, _second = _multi_target_template(client, headers)
+    created = _create_batch(client, headers, key, {"hero": [first], "extra": [first]})
+    assert created.status_code == 201, created.text
+    batch_id = str(created.json()["data"]["id"])
+
+    _run_worker(batch_id)
+    assert len(fake_frame_image.submitted) == 1
+    _job, request = fake_frame_image.submitted[0]
+    assert [ref.id for ref in request.references] == ["frame:frame_1", "ref:hero"]
+    assert request.prompt == compose_frame_prompt("把背景换成海边", 1)
+    assert "{{Mixed 3}}" not in request.prompt
+
+
+def test_multi_target_references_check_model_max_references(
+    client: TestClient, fake_frame_image: FakeFrameImage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """参考图张数按所选生图模型声明的 max_references 校验，不只认 Agnes 的 4 张。"""
+    from dataclasses import replace
+
+    from modules.template_pack import frame_service
+
+    headers = spec_headers(client)
+    key, _video, first, second = _multi_target_template(client, headers)
+    real = frame_service.image_model_catalog()[IMAGE_MODEL]
+    monkeypatch.setattr(
+        frame_service,
+        "image_model_catalog",
+        lambda: {IMAGE_MODEL: replace(real, max_references=2)},
+    )
+    rejected = _create_batch(client, headers, key, {"hero": [first], "extra": [second]})
+    assert rejected.status_code == 400, rejected.text
+    assert "最多接受 2 张" in rejected.json()["message"]

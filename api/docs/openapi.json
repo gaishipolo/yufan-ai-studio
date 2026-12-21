@@ -22737,9 +22737,12 @@
             "type": "number",
             "title": "Timesec"
           },
-          "targetSlotKey": {
-            "type": "string",
-            "title": "Targetslotkey"
+          "targetSlotKeys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Targetslotkeys"
           },
           "prompt": {
             "type": "string",
@@ -22758,7 +22761,6 @@
           "frameSlotKey",
           "frameIndex",
           "timeSec",
-          "targetSlotKey",
           "prompt"
         ],
         "title": "FrameBatchFrameOut"
@@ -22791,7 +22793,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "FrameBatchIn",
-        "description": "创建候选批次：`version` 缺省取当前发布版本；`slotValues` 给每个目标图槽 1 张图。"
+        "description": "创建候选批次：`version` 缺省取当前发布版本；`slotValues` 给各目标参考图槽 1 张图。"
       },
       "FrameBatchOut": {
         "properties": {
@@ -32684,10 +32686,15 @@
             "minimum": 0.0,
             "title": "Timesec"
           },
-          "targetSlotKey": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9_]{0,39}$",
-            "title": "Targetslotkey"
+          "targetSlotKeys": {
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,39}$"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Targetslotkeys"
           },
           "prompt": {
             "type": "string",
@@ -32701,11 +32708,11 @@
         "required": [
           "videoSlotKey",
           "timeSec",
-          "targetSlotKey",
+          "targetSlotKeys",
           "prompt"
         ],
         "title": "SpecFrameIn",
-        "description": "帧插槽元数据：从 `videoSlotKey` 视频的 `timeSec` 截帧，换掉 `targetSlotKey`。"
+        "description": "帧插槽元数据：从 `videoSlotKey` 视频的 `timeSec` 截帧，\n按 `targetSlotKeys` 顺序用参考图槽位替换元素。"
       },
       "SpecGroupIn": {
         "properties": {

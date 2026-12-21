@@ -125,7 +125,7 @@ const VERSION: SpecVersionOut = {
       frame: {
         videoSlotKey: 'source',
         timeSec: 1.5,
-        targetSlotKey: 'hero',
+        targetSlotKeys: ['hero'],
         prompt: '把背景换成海边',
       },
     },
@@ -174,7 +174,7 @@ function makeBatch(overrides: Partial<FrameBatchOut> = {}): FrameBatchOut {
         frameSlotKey: 'frame_1',
         frameIndex: 0,
         timeSec: 1.5,
-        targetSlotKey: 'hero',
+        targetSlotKeys: ['hero'],
         prompt: '把背景换成海边',
         candidates: [candidate('c1'), candidate('c2', {candidateIndex: 1})],
       },
