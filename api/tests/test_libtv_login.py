@@ -140,7 +140,64 @@ def test_ensure_login_returns_true_when_token_exists(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setenv("BROWSER_9498_AUTO_LOGIN", "true")
     monkeypatch.setattr(libtv_login, "read_login_token", fake_token)
+    monkeypatch.setattr(libtv_login, "_canvas_now", lambda url: "project-id")
     assert asyncio.run(libtv_login.ensure_login("http://127.0.0.1:9498")) is True
+
+
+def test_open_canvas_does_nothing_when_canvas_already_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    evals: list[str] = []
+
+    class FakePage:
+        async def eval(self, expression: str):  # type: ignore[no-untyped-def]
+            evals.append(expression)
+            return "clicked"
+
+    monkeypatch.setattr(libtv_login, "_canvas_now", lambda url: "project-id")
+    assert asyncio.run(libtv_login._open_canvas(FakePage(), "http://127.0.0.1:9499")) is True
+    assert evals == []
+
+
+def test_open_canvas_clicks_new_canvas_and_waits_for_canvas_tab(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sequence = iter(["", "project-id"])
+
+    def fake_canvas(url: str) -> str:
+        return next(sequence, "project-id")
+
+    evals: list[str] = []
+
+    class FakePage:
+        async def eval(self, expression: str):  # type: ignore[no-untyped-def]
+            evals.append(expression)
+            if "location.href" in expression:
+                return True
+            return "clicked"
+
+    monkeypatch.setattr(libtv_login, "_canvas_now", fake_canvas)
+    assert asyncio.run(libtv_login._open_canvas(FakePage(), "http://127.0.0.1:9499")) is True
+    assert any("location.href" in e for e in evals)
+    assert any("新建画布创作" in e for e in evals)
+
+
+def test_ensure_login_opens_canvas_when_logged_in_without_canvas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened: list[str] = []
+
+    async def fake_token(url: str) -> str:
+        return "token"
+
+    async def fake_ensure_canvas(url: str) -> bool:
+        opened.append(url)
+        return True
+
+    monkeypatch.setenv("BROWSER_9498_AUTO_LOGIN", "true")
+    monkeypatch.setattr(libtv_login, "read_login_token", fake_token)
+    monkeypatch.setattr(libtv_login, "_canvas_now", lambda url: "")
+    monkeypatch.setattr(libtv_login, "ensure_canvas", fake_ensure_canvas)
+    assert asyncio.run(libtv_login.ensure_login("http://127.0.0.1:9498")) is True
+    assert opened == ["http://127.0.0.1:9498"]
 
 
 def test_ensure_login_starts_flow_and_dedupes(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -243,6 +243,82 @@ async def _poll_token(page: _Cdp, seconds: float) -> str | None:
     return None
 
 
+def _canvas_now(browser_url: str) -> str:
+    """浏览器当前是否开着画布页（同步读 CDP /json/list，失败视为没有）。"""
+    from modules.model_driver.libtv.executor import canvas_project_id
+
+    try:
+        return canvas_project_id(browser_url)
+    except Exception:  # noqa: BLE001 - 浏览器不可达/无画布都按「没有画布」处理
+        return ""
+
+
+_CANVAS_CLICK_JS = (
+    "(() => {"
+    " if (location.pathname.startsWith('/canvas')) return 'canvas';"
+    " const texts = ['新建画布创作', '新建画布'];"
+    " const clickable = Array.from(document.querySelectorAll('button, a, [role=\"button\"]'))"
+    "   .filter(e => texts.includes((e.innerText || '').trim()));"
+    " let el = clickable[clickable.length - 1];"
+    " if (!el) {"
+    "   el = Array.from(document.querySelectorAll('*')).find(e =>"
+    "     (!e.children || e.children.length === 0) && texts.includes((e.innerText || '').trim()));"
+    " }"
+    " if (!el) return '';"
+    " el.click();"
+    " return 'clicked';"
+    "})()"
+)
+
+
+async def _open_canvas(page: _Cdp, browser_url: str) -> bool:
+    """登录后在浏览器里打开一个画布页（当前无画布时才操作）。
+
+    站点首页的「新建画布创作」会创建/打开画布（可能是同一标签跳转，也可能是新标签），
+    所以统一以 CDP /json/list 里是否出现 /canvas?...projectId=... 为准。
+    """
+    if await asyncio.to_thread(_canvas_now, browser_url):
+        return True
+    await page.eval("(() => { location.href = 'https://www.libtv.com/'; return true; })()")
+    for _ in range(40):
+        await asyncio.sleep(0.5)
+        try:
+            action = await page.eval(_CANVAS_CLICK_JS)
+        except Exception:  # noqa: BLE001 - 导航过渡期页面上下文会短暂断开
+            continue
+        if action == "canvas":
+            if await asyncio.to_thread(_canvas_now, browser_url):
+                return True
+            continue
+        if action == "clicked":
+            for _ in range(30):
+                await asyncio.sleep(0.5)
+                if await asyncio.to_thread(_canvas_now, browser_url):
+                    return True
+            return False
+    return False
+
+
+async def ensure_canvas(browser_url: str) -> bool:
+    """确保该账号浏览器里有一个画布页；已有则不动，没有则自动点开一个。"""
+    url = (browser_url or "").strip().rstrip("/")
+    if not url:
+        return False
+    if await asyncio.to_thread(_canvas_now, url):
+        return True
+    try:
+        async with _page(url) as page:
+            opened = await _open_canvas(page, url)
+    except Exception as exc:  # noqa: BLE001 - 画布打不开不能把登录流程判死
+        logger.warning("LibTV 自动打开画布失败 %s：%s", url, exc)
+        return False
+    if opened:
+        logger.info("LibTV 已自动打开画布 %s", url)
+    else:
+        logger.warning("LibTV 登录成功但未找到「新建画布创作」/画布页未出现 %s", url)
+    return opened
+
+
 def _base_url() -> str:
     origins = get_settings().cors_origins or []
     origin = str(origins[0]).rstrip("/") if origins else "http://127.0.0.1:8080"
@@ -301,7 +377,17 @@ async def _qr_flow(browser_url: str, port: int) -> None:
         await feishu.send_image(png, caption=caption)
         token = await _poll_token(page, _QR_WAIT_SEC)
         if token:
-            await feishu.send_text(f"LibTV 账号 {port} 登录成功")
+            canvas_ok = False
+            try:
+                canvas_ok = await _open_canvas(page, browser_url)
+            except Exception as exc:  # noqa: BLE001 - 画布失败不影响登录成功结论
+                logger.warning("LibTV 登录后打开画布失败 %s：%s", browser_url, exc)
+            tail = (
+                "，已自动打开画布"
+                if canvas_ok
+                else "（登录成功但画布未自动打开，请在该浏览器里手动打开一个画布页）"
+            )
+            await feishu.send_text(f"LibTV 账号 {port} 登录成功{tail}")
         else:
             await feishu.send_text(f"LibTV 账号 {port} 登录二维码超时未扫码，稍后会再次检测并重发")
 
@@ -350,7 +436,17 @@ async def _sms_flow(browser_url: str, port: int, phone: str) -> None:
             raise RuntimeError(f"登录失败：{err}")
         logged = await _poll_token(page, 60.0)
         if logged:
-            await feishu.send_text(f"LibTV 账号 {port} 登录成功")
+            canvas_ok = False
+            try:
+                canvas_ok = await _open_canvas(page, browser_url)
+            except Exception as exc:  # noqa: BLE001 - 画布失败不影响登录成功结论
+                logger.warning("LibTV 登录后打开画布失败 %s：%s", browser_url, exc)
+            tail = (
+                "，已自动打开画布"
+                if canvas_ok
+                else "（登录成功但画布未自动打开，请在该浏览器里手动打开一个画布页）"
+            )
+            await feishu.send_text(f"LibTV 账号 {port} 登录成功{tail}")
         else:
             raise RuntimeError("提交验证码后未检测到登录态")
 
@@ -392,6 +488,12 @@ async def ensure_login(browser_url: str, *, force: bool = False) -> bool:
     if not force:
         try:
             if await read_login_token(url):
+                # 已登录但浏览器里没有画布页（如浏览器重启后只恢复首页）也自动补开一个
+                if not await asyncio.to_thread(_canvas_now, url):
+                    try:
+                        await ensure_canvas(url)
+                    except Exception as exc:  # noqa: BLE001 - 补画布失败不影响「已登录」结论
+                        logger.warning("LibTV 已登录但自动打开画布失败 %s：%s", url, exc)
                 return True
         except Exception as exc:  # noqa: BLE001 - 浏览器不可达时不能当未登录去点登录页
             logger.warning("LibTV 登录态检测失败 %s：%s", url, exc)
