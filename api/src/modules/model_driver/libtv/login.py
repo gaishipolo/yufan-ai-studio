@@ -281,21 +281,35 @@ async def _open_canvas(page: _Cdp, browser_url: str) -> bool:
     if await asyncio.to_thread(_canvas_now, browser_url):
         return True
     await page.eval("(() => { location.href = 'https://www.libtv.com/'; return true; })()")
+    ready = False
     for _ in range(40):
         await asyncio.sleep(0.5)
         try:
-            action = await page.eval(_CANVAS_CLICK_JS)
+            if await page.eval("document.readyState === 'complete'"):
+                ready = True
+                break
         except Exception:  # noqa: BLE001 - 导航过渡期页面上下文会短暂断开
             continue
+    if not ready:
+        return False
+    # 页面 complete 后 React 仍需一点时间挂事件；太早点按钮会「点了没反应」
+    await asyncio.sleep(3.0)
+    for _attempt in range(4):
+        if await asyncio.to_thread(_canvas_now, browser_url):
+            return True
+        try:
+            action = await page.eval(_CANVAS_CLICK_JS)
+        except Exception:  # noqa: BLE001
+            action = ""
         if action == "canvas":
-            if await asyncio.to_thread(_canvas_now, browser_url):
-                return True
+            await asyncio.sleep(1.0)
             continue
         if isinstance(action, str) and action.startswith("{"):
             try:
                 pos = json.loads(action)
                 x, y = float(pos["x"]), float(pos["y"])
             except (ValueError, KeyError, TypeError):
+                await asyncio.sleep(1.0)
                 continue
             # 必须发 CDP 真实鼠标事件：element.click() 不是可信手势，站点的「新建画布」不会响应
             await page.call(
@@ -306,11 +320,11 @@ async def _open_canvas(page: _Cdp, browser_url: str) -> bool:
                 "Input.dispatchMouseEvent",
                 {"type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1},
             )
-            for _ in range(30):
+            for _ in range(10):
                 await asyncio.sleep(0.5)
                 if await asyncio.to_thread(_canvas_now, browser_url):
                     return True
-            return False
+        await asyncio.sleep(1.0)
     return False
 
 

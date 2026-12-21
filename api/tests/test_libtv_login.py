@@ -160,10 +160,10 @@ def test_open_canvas_does_nothing_when_canvas_already_open(monkeypatch: pytest.M
 def test_open_canvas_clicks_new_canvas_and_waits_for_canvas_tab(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sequence = iter(["", "project-id"])
+    clicked = False
 
     def fake_canvas(url: str) -> str:
-        return next(sequence, "project-id")
+        return "project-id" if clicked else ""
 
     evals: list[str] = []
     calls: list[tuple[str, dict[str, object] | None]] = []
@@ -171,12 +171,15 @@ def test_open_canvas_clicks_new_canvas_and_waits_for_canvas_tab(
     class FakePage:
         async def eval(self, expression: str):  # type: ignore[no-untyped-def]
             evals.append(expression)
-            if "location.href" in expression:
+            if "location.href" in expression or "readyState" in expression:
                 return True
             return '{"x": 10, "y": 20}'
 
         async def call(self, method: str, params: dict[str, object] | None = None):  # type: ignore[no-untyped-def]
+            nonlocal clicked
             calls.append((method, params))
+            if params and params.get("type") == "mouseReleased":
+                clicked = True
             return {}
 
     monkeypatch.setattr(libtv_login, "_canvas_now", fake_canvas)
