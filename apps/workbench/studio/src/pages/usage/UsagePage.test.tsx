@@ -3,9 +3,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessProvider } from '@/shared/access/AccessProvider';
 import type {
+  UsageBreakdownItemOut,
   UsageCostOut,
   UsageOverviewOut,
   UsageRecordOut,
+  UsageTemplateUserOut,
 } from '@app/entities/usage/model/types';
 import type {
   UsageCostParams,
@@ -600,5 +602,85 @@ describe('用量看板 · 换区间时页面不抖', () => {
     render(<App />);
     const status = screen.getByTestId('usage-filter-status');
     expect(within(status).queryByText('更新中…')).toBeNull();
+  });
+});
+
+describe('用量看板 · 查看更多', () => {
+  it('数据未超过卡片展示上限时不出现「查看更多」', () => {
+    render(<App />);
+    expect(screen.queryByRole('button', { name: '查看更多' })).toBeNull();
+  });
+
+  it('用量构成：超过 8 项时可弹窗查看当前维度全部条目', () => {
+    const owners: UsageBreakdownItemOut[] = Array.from({ length: 12 }, (_, index) => {
+      const seq = String(index + 1).padStart(2, '0');
+      return {
+        dimension: 'owner',
+        key: `u_${seq}`,
+        label: `使用人 ${seq}`,
+        total: 100 - index,
+        quantity: 100 - index,
+        durationSec: 0,
+        share: (100 - index) / 100,
+      };
+    });
+    const model = overviewResult().breakdown[0]!;
+    mock.overview = {
+      data: overviewResult({ breakdown: [model, ...owners] }),
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+    render(<App />);
+
+    /* 默认「按模型」只有 1 项：没有入口 */
+    expect(screen.queryByRole('button', { name: '查看更多' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('radio', { name: '按使用人' }));
+    expect(screen.getByText('12 项')).toBeInTheDocument();
+    expect(screen.queryByText('使用人 09')).toBeNull(); /* 卡片只露前 8 项 */
+    fireEvent.click(screen.getByRole('button', { name: '查看更多' }));
+
+    const dialog = screen.getByRole('dialog', { name: '用量构成 · 按使用人' });
+    expect(within(dialog).getByText('使用人 01')).toBeInTheDocument();
+    expect(within(dialog).getByText('使用人 09')).toBeInTheDocument();
+    expect(within(dialog).getByText('使用人 12')).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('模板 × 使用人：超过 Top 10 时弹窗展示全部模板与使用人', () => {
+    const rows: UsageTemplateUserOut[] = Array.from({ length: 11 }, (_, index) => {
+      const seq = String(index + 1).padStart(2, '0');
+      return {
+        templateKey: 'tpl-top',
+        templateName: '模板 顶',
+        ownerId: `u_${seq}`,
+        ownerName: `用户 ${seq}`,
+        total: 100 - index,
+        succeeded: 100 - index,
+        quantity: 100 - index,
+      };
+    });
+    mock.overview = {
+      data: overviewResult({ templateUsers: rows }),
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+    render(<App />);
+
+    /* 卡片只显示 Top 10 使用人 */
+    expect(screen.queryByText('用户 11')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '查看更多' }));
+
+    const dialog = screen.getByRole('dialog', { name: '模板 × 使用人 · 全部' });
+    expect(within(dialog).getByText('用户 11')).toBeInTheDocument();
+    expect(within(dialog).getByText(/共 1 个模板 × 11 位使用人/)).toBeInTheDocument();
   });
 });
