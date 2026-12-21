@@ -166,18 +166,25 @@ def test_open_canvas_clicks_new_canvas_and_waits_for_canvas_tab(
         return next(sequence, "project-id")
 
     evals: list[str] = []
+    calls: list[tuple[str, dict[str, object] | None]] = []
 
     class FakePage:
         async def eval(self, expression: str):  # type: ignore[no-untyped-def]
             evals.append(expression)
             if "location.href" in expression:
                 return True
-            return "clicked"
+            return '{"x": 10, "y": 20}'
+
+        async def call(self, method: str, params: dict[str, object] | None = None):  # type: ignore[no-untyped-def]
+            calls.append((method, params))
+            return {}
 
     monkeypatch.setattr(libtv_login, "_canvas_now", fake_canvas)
     assert asyncio.run(libtv_login._open_canvas(FakePage(), "http://127.0.0.1:9499")) is True
     assert any("location.href" in e for e in evals)
     assert any("新建画布创作" in e for e in evals)
+    # 必须是 CDP 真实鼠标按下/抬起，不是 element.click()
+    assert [c[0] for c in calls] == ["Input.dispatchMouseEvent", "Input.dispatchMouseEvent"]
 
 
 def test_ensure_login_opens_canvas_when_logged_in_without_canvas(

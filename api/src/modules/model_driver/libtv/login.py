@@ -257,16 +257,17 @@ _CANVAS_CLICK_JS = (
     "(() => {"
     " if (location.pathname.startsWith('/canvas')) return 'canvas';"
     " const texts = ['新建画布创作', '新建画布'];"
-    " const clickable = Array.from(document.querySelectorAll('button, a, [role=\"button\"]'))"
-    "   .filter(e => texts.includes((e.innerText || '').trim()));"
-    " let el = clickable[clickable.length - 1];"
+    " const visible = e => e && e.getClientRects().length > 0;"
+    " let el = Array.from(document.querySelectorAll('button, a, [role=\"button\"]'))"
+    "   .filter(e => visible(e) && texts.includes((e.innerText || '').trim())).pop();"
     " if (!el) {"
     "   el = Array.from(document.querySelectorAll('*')).find(e =>"
-    "     (!e.children || e.children.length === 0) && texts.includes((e.innerText || '').trim()));"
+    "     (!e.children || e.children.length === 0) && visible(e)"
+    "     && texts.includes((e.innerText || '').trim()));"
     " }"
     " if (!el) return '';"
-    " el.click();"
-    " return 'clicked';"
+    " const r = el.getBoundingClientRect();"
+    " return JSON.stringify({x: r.x + r.width / 2, y: r.y + r.height / 2});"
     "})()"
 )
 
@@ -290,7 +291,21 @@ async def _open_canvas(page: _Cdp, browser_url: str) -> bool:
             if await asyncio.to_thread(_canvas_now, browser_url):
                 return True
             continue
-        if action == "clicked":
+        if isinstance(action, str) and action.startswith("{"):
+            try:
+                pos = json.loads(action)
+                x, y = float(pos["x"]), float(pos["y"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            # 必须发 CDP 真实鼠标事件：element.click() 不是可信手势，站点的「新建画布」不会响应
+            await page.call(
+                "Input.dispatchMouseEvent",
+                {"type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1},
+            )
+            await page.call(
+                "Input.dispatchMouseEvent",
+                {"type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1},
+            )
             for _ in range(30):
                 await asyncio.sleep(0.5)
                 if await asyncio.to_thread(_canvas_now, browser_url):
