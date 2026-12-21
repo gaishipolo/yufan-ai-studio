@@ -8,17 +8,17 @@
     "release": "libtv-canvas 1.2.0",
     "verified_node": "22.14.0"
   },
-  "note": "只读快照，按源仓库原相对路径复制，便于 bridge 直接引用；已接入运行时，bridge 按本清单校验后加载。release.json 仅作来源元数据，不用于校验（它 pin 了 18 个文件，多数与本链路无关）。例外：libtv/adapters/billing.mjs 在源仓库 main 分支不存在，是 2026-11-09 通过已登录浏览器 CDP 逆向「0 积分畅用」开关后补齐的本地实现，同样纳入本清单逐文件哈希校验。scripts/libtv_video.mjs 未复制，原 check 的发布哈希校验已由本清单自校验替代。本地补丁：tools/js-reverse-mcp/canvas-run.mjs 的 update() 为校验和遍历加了 readdir 瞬时 EINVAL 退避重试（SMB 网络盘并发写入时 libuv scandir 会短暂失败），其哈希已相应更新，与上游 commit 不同。",
+  "note": "只读快照，按源仓库原相对路径复制，便于 bridge 直接引用；已接入运行时，bridge 按本清单校验后加载。release.json 仅作来源元数据，不用于校验（它 pin 了 18 个文件，多数与本链路无关）。例外：libtv/adapters/billing.mjs 在源仓库 main 分支不存在，是 2026-11-09 通过已登录浏览器 CDP 逆向「0 积分畅用」开关后补齐的本地实现，同样纳入本清单逐文件哈希校验。scripts/libtv_video.mjs 未复制，原 check 的发布哈希校验已由本清单自校验替代。本地补丁：tools/js-reverse-mcp/canvas-run.mjs 的 update() 为校验和遍历加了 readdir 瞬时 EINVAL 退避重试（SMB 网络盘并发写入时 libuv scandir 会短暂失败），其哈希已相应更新，与上游 commit 不同；canvas-transport.mjs 的 loginHeaders 与 libtv/adapters/canvas-media.mjs 的 accountUploadUuid 兼容 libtv.com 域下的 usertoken/useruuid cookie（站点从 liblib.tv 迁到 libtv.com），哈希同样已更新。",
   "files": {
     "libtv/adapters/billing.mjs": "8ed9b4738550ddb223441bd078d0f3fb1de1074547b2e1ae33e18f307ecfc164",
-    "libtv/adapters/canvas-media.mjs": "beded28c1f1774326c0390635df404d45a2c0d876e40525581eabcd326df3f92",
+    "libtv/adapters/canvas-media.mjs": "1490de90323e16f01cac7d10c3fd6a65d74b560e67f2d0485674d1c1dcdbc568",
     "libtv/prompt-compiler.mjs": "18a6171056dcf7d4ed4fac507b9eac835d5e51e5cd95f32514edb7b1764bf946",
     "libtv/prompts/character.template.zh.txt": "314ef005f976ec1ebbc201ce9cc02b7c830c383c88a0d7fc0063d460655debeb",
     "libtv/prompts/product.template.zh.txt": "076e73e403d19563937b668990d8007507b0f2f940ea841732c7742f3ae08281",
     "libtv/prompts/scene.template.zh.txt": "608d18fd351dfa026c3361094bc4e088bdfc8be2aadc2b6f0ad688f819399d9e",
     "libtv/workbench/submit.mjs": "9d132390fcfe2a062d474ca3b167232ca5897efd0f7220cca4bb93c33fd3d2ff",
     "tools/js-reverse-mcp/canvas-run.mjs": "6df572ce1bde0187f7b181dee9e6915f486305c0d627b8858ab26a5f5bedab88",
-    "tools/js-reverse-mcp/canvas-transport.mjs": "2f088ed46bb2fd33d930de979c6e365a460133f3544af40e17070c2b3c593203",
+    "tools/js-reverse-mcp/canvas-transport.mjs": "b5de2f05096409fa9723ebe1e65a7a693bc123de04bf1e67dec50d1a879201c3",
     "tools/js-reverse-mcp/release.json": "7ba4e6f2639e19270221d45b6f6a622e74ce22d8fd427c041234fd9c6e90f02b"
   }
 }

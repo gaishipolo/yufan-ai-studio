@@ -55,7 +55,7 @@ export async function loginHeaders(endpoint) {
   const cdp = await Cdp.connect(endpoint);
   try {
     const {cookies} = await cdp.send('Storage.getCookies');
-    const siteCookies = cookies.filter(c => ['www.liblib.tv','.liblib.tv','liblib.tv'].includes(c.domain) && (c.expires <= 0 || c.expires > Date.now()/1000));
+    const siteCookies = cookies.filter(c => ['www.liblib.tv','.liblib.tv','liblib.tv','www.libtv.com','.www.libtv.com','.libtv.com','libtv.com'].includes(c.domain) && (c.expires <= 0 || c.expires > Date.now()/1000));
     const token = siteCookies.find(c => c.name === 'usertoken')?.value;
     if (!token) throw new Error('No LibTV login in the project browser. Run start-browser.ps1 and sign in.');
     return {token, webid:siteCookies.find(c=>c.name==='webid')?.value ?? '',

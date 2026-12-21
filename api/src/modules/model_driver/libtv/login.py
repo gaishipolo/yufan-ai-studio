@@ -103,8 +103,16 @@ async def _page(browser_url: str) -> AsyncIterator[_Cdp]:
         yield _Cdp(ws)
 
 
-#: 与 vendor loginHeaders 同口径：只认 liblib.tv 域的 usertoken。
-_TOKEN_DOMAINS = {"www.liblib.tv", ".liblib.tv", "liblib.tv"}
+#: 与 vendor loginHeaders 同口径：站点已从 liblib.tv 迁到 libtv.com，两个域的 usertoken 都认。
+_TOKEN_DOMAINS = {
+    "www.liblib.tv",
+    ".liblib.tv",
+    "liblib.tv",
+    "www.libtv.com",
+    ".www.libtv.com",
+    ".libtv.com",
+    "libtv.com",
+}
 
 
 def _cookie_token(cookies: list[dict[str, Any]]) -> str | None:

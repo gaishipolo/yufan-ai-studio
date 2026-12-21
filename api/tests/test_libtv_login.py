@@ -84,14 +84,21 @@ def test_auto_login_disabled_by_default_skips_detection(
     assert called == 0
 
 
-def test_cookie_token_only_accepts_liblib_domain_and_unexpired() -> None:
+def test_cookie_token_accepts_liblib_and_libtv_domains_and_unexpired() -> None:
     cookies = [
         {"name": "usertoken", "value": "wrong-domain", "domain": "example.com", "expires": 0},
         {"name": "usertoken", "value": "expired", "domain": ".liblib.tv", "expires": 1},
-        {"name": "usertoken", "value": "good", "domain": ".liblib.tv", "expires": 0},
+        {"name": "usertoken", "value": "legacy", "domain": ".liblib.tv", "expires": 0},
     ]
-    assert libtv_login._cookie_token(cookies) == "good"
+    assert libtv_login._cookie_token(cookies) == "legacy"
     assert libtv_login._cookie_token(cookies[:2]) is None
+    # 站点已迁到 libtv.com：登录 cookie 挂在 www.libtv.com，旧白名单会误判未登录。
+    assert (
+        libtv_login._cookie_token(
+            [{"name": "usertoken", "value": "new", "domain": "www.libtv.com", "expires": 0}]
+        )
+        == "new"
+    )
 
 
 def test_submit_code_rejects_bad_format_and_unknown_token() -> None:

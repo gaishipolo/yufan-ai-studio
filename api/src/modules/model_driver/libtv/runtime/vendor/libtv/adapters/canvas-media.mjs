@@ -22,7 +22,7 @@ export async function accountUploadUuid(endpoint) {
   const cdp=await Cdp.connect(endpoint);
   try {
     const {cookies}=await cdp.send('Storage.getCookies');
-    const value=cookies.find(c=>['www.liblib.tv','.liblib.tv','liblib.tv'].includes(c.domain)&&c.name==='useruuid')?.value;
+    const value=cookies.find(c=>['www.liblib.tv','.liblib.tv','liblib.tv','www.libtv.com','.www.libtv.com','.libtv.com','libtv.com'].includes(c.domain)&&c.name==='useruuid')?.value;
     if(!value)throw new Error('Missing normal website upload UUID; sign in again');
     return value;
   } finally {cdp.close();}
