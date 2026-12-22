@@ -14,13 +14,12 @@
 
 ## 模块级覆盖率
 
-**4 / 9** 个模块带 `mock.ts`。
+**3 / 8** 个模块带 `mock.ts`。
 
 | 模块 | mock.ts |
 | --- | --- |
 | `image` | — |
 | `library` | ✓ |
-| `llm` | ✓ |
 | `storyboards` | — |
 | `studio` | — |
 | `task-center` | — |

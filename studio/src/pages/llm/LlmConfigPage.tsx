@@ -27,6 +27,7 @@ import {
 import { cn } from '@/shared/lib/cn';
 import { ApiError } from '@/shared/api/types';
 import { useCan } from '@/shared/access/use-access';
+import { useOptionalRegistry } from '@/shared/registry/use-registry';
 import { RewriteDebugPanel } from './RewriteDebugPanel';
 
 /**
@@ -577,14 +578,18 @@ type LlmTab = 'chain' | 'providers' | 'debug';
 
 export default function LlmConfigPage() {
   const queryClient = useQueryClient();
+  const registry = useOptionalRegistry();
+  const canWrite = useCan('llm_config:write');
+  /** 「随机改写调试」调用的是模板模块的调试接口，只有注册了 templates 模块的产品才有。 */
+  const canDebugRewrite =
+    canWrite && (registry === null || registry.modules.some((m) => m.id === 'templates'));
   const [tab, setTab] = useState<LlmTab>(() => {
     const initial = new URLSearchParams(window.location.search).get('tab');
-    if (initial === 'debug') return 'debug';
+    if (initial === 'debug' && canDebugRewrite) return 'debug';
     return 'providers';
   });
   /** 只有这两个页签吃页头的通用提示；调试页各自显示自己的结果。 */
   const isConfigTab = tab === 'chain' || tab === 'providers';
-  const canWrite = useCan('llm_config:write');
   const [editor, setEditor] = useState<{ initial: Draft; name: string } | null>(null);
   const [deleting, setDeleting] = useState<LlmProviderOut | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -764,7 +769,7 @@ export default function LlmConfigPage() {
         items={[
           {value: 'chain', label: '默认模型与降级顺序'},
           {value: 'providers', label: '供应商配置'},
-          ...(canWrite
+          ...(canDebugRewrite
             ? [
                 {value: 'debug' as const, label: '随机改写调试'},
               ]
@@ -822,7 +827,7 @@ export default function LlmConfigPage() {
             )}
           </>
         )}
-        {tab === 'debug' && canWrite && (
+        {tab === 'debug' && canDebugRewrite && (
           <RewriteDebugPanel
             models={chainModels.map(model => ({
               id: model.id,

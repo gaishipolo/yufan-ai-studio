@@ -13,7 +13,7 @@ export default defineModule({
   routes: [
     {
       path: 'llm',
-      load: () => import('@app/pages/llm/LlmConfigPage'),
+      load: () => import('@/pages/llm/LlmConfigPage'),
       permissions: ['page:llm'],
       nav: {
         label: 'LLM 配置',

@@ -3,6 +3,8 @@ import { createTestQueryClient } from '@/test/query-client';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { RegistryProvider } from '@/shared/registry/RegistryProvider';
+import type { AppRegistry } from '@/shared/registry/types';
 import LlmConfigPage from './LlmConfigPage';
 
 // 这页包含多个弹窗交互，并行跑全量时偶发 5s 超时；单文件仍很快。
@@ -553,6 +555,30 @@ describe('LLM 配置页', () => {
 
     await switchTab(user, '随机改写调试');
     expect(await screen.findByRole('heading', {name: '随机改写调试'})).toBeInTheDocument();
+  });
+
+  it('没有 templates 模块的产品（混剪）不显示随机改写调试页签，?tab=debug 回落到供应商配置', async () => {
+    window.history.replaceState({}, '', '/llm?tab=debug');
+    const registry = {
+      products: [],
+      modules: [{ id: 'mixcut', routes: [] }],
+      routes: [],
+      navGroups: [],
+      slots: {},
+      declaredPermissions: [],
+    } as unknown as AppRegistry;
+    const client = createTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <RegistryProvider registry={registry}>
+          <LlmConfigPage />
+        </RegistryProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole('button', {name: '供应商配置'})).toBeInTheDocument();
+    expect(screen.queryByRole('button', {name: '随机改写调试'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', {name: '随机改写调试'})).not.toBeInTheDocument();
+    window.history.replaceState({}, '', '/');
   });
 
   it('模型可设为默认，并在当前默认模型上显示徽标', async () => {
