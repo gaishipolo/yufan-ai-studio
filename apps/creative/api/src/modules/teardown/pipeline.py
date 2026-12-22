@@ -62,6 +62,8 @@ SPLIT_LONG_SHOT_SEC = 5.0
 LLM_BUDGET_SEC = 17 * 60
 #: 模型返回不是合法 JSON 或输出超出 max_tokens 被截断时的最大重试次数（首次调用之外）。
 MAX_JSON_RETRIES = 3
+#: 因截断重试时自动放大 max_tokens 的上限（推理模型的思考 token 也计入该预算）。
+JSON_MAX_TOKENS_CEILING = 8192
 
 _SCD_TIME = re.compile(r"lavfi\.scd\.time=([0-9]+(?:\.[0-9]+)?)")
 
@@ -307,6 +309,16 @@ def parse_json_object(text: str) -> dict[str, Any]:
     return parsed
 
 
+def _messages_have_image(messages: Sequence[LlmMessage]) -> bool:
+    for message in messages:
+        content = message.content
+        if isinstance(content, (list, tuple)) and any(
+            isinstance(part, LlmImagePart) for part in content
+        ):
+            return True
+    return False
+
+
 async def _call_json(
     model: str,
     messages: list[LlmMessage],
@@ -319,10 +331,15 @@ async def _call_json(
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise PipelineError("拆解超过总时长预算")
+    params: dict[str, Any] = {"temperature": temperature, "max_tokens": max_tokens}
+    if _messages_have_image(messages):
+        # 视觉分析是带图的结构化提取：推理模型（如 MiniMax-M3.1-Flash）默认最高思考档
+        # 会把 max_tokens 全花在思考上（finish_reason=length 且正文为空），压低思考强度。
+        params["reasoning_effort"] = "low"
     request = LlmRequest(
         model=model,
         messages=tuple(messages),
-        params={"temperature": temperature, "max_tokens": max_tokens},
+        params=params,
     )
     complete_kwargs: dict[str, Any] = {
         "timeout_sec": min(120.0, remaining),
@@ -372,6 +389,7 @@ async def _call_json_retry(
     """
     tokens = 0
     last_error: ValueError | None = None
+    current_max_tokens = max_tokens
     for attempt in range(1, MAX_JSON_RETRIES + 2):
         current = list(messages)
         if last_error is not None:
@@ -395,7 +413,7 @@ async def _call_json_retry(
             parsed, used = await _call_json(
                 model,
                 current,
-                max_tokens=max_tokens,
+                max_tokens=current_max_tokens,
                 deadline=deadline,
                 temperature=temperature,
                 fallback_models=fallback_models,
@@ -403,6 +421,11 @@ async def _call_json_retry(
             return parsed, tokens + used
         except ValueError as exc:
             last_error = exc
+            if (
+                "finish_reason=length" in str(exc)
+                and current_max_tokens < JSON_MAX_TOKENS_CEILING
+            ):
+                current_max_tokens = min(current_max_tokens * 2, JSON_MAX_TOKENS_CEILING)
     assert last_error is not None
     raise last_error
 

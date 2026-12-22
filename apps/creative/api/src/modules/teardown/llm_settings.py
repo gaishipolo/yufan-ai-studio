@@ -339,7 +339,7 @@ FEATURES: tuple[FeatureSpec, ...] = (
             ("function_tags", "当前词表「功能标签」组，id=名称 用顿号连接；空时为「（无）」"),
             ("output_shape", "期望输出 JSON 的示例字符串"),
         ),
-        default_max_tokens=2400,
+        default_max_tokens=4096,
         default_concurrency=DEFAULT_VISUAL_CONCURRENCY,
     ),
     FeatureSpec(

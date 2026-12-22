@@ -2864,6 +2864,63 @@ def test_call_json_retry_caps_at_three_retries(monkeypatch: Any) -> None:
     assert len(calls) == 4
 
 
+def test_视觉消息默认带低思考强度且文本消息不带(
+    monkeypatch: Any,
+) -> None:
+    import time
+
+    from infra.llm import LlmImagePart, LlmMessage, LlmTextPart
+
+    calls = _json_retry_stub(monkeypatch, [('{"ok": true}', "stop")])
+    image_messages = [
+        LlmMessage(
+            role="user",
+            content=(LlmTextPart(text="看图"), LlmImagePart(data=b"x", media_type="image/jpeg")),
+        )
+    ]
+    asyncio.run(
+        pipeline._call_json_retry(
+            "p/m", image_messages, max_tokens=4096, deadline=time.monotonic() + 30
+        )
+    )
+    assert calls[0].params["reasoning_effort"] == "low"
+    assert calls[0].params["max_tokens"] == 4096
+
+    calls.clear()
+    asyncio.run(
+        pipeline._call_json_retry(
+            "p/m", [LlmMessage("user", "你好")], max_tokens=1000, deadline=time.monotonic() + 30
+        )
+    )
+    assert "reasoning_effort" not in calls[0].params
+
+
+def test_截断重试时自动放大max_tokens并有上限(monkeypatch: Any) -> None:
+    import time
+
+    calls = _json_retry_stub(
+        monkeypatch,
+        [("bad", "length"), ("bad", "length"), ('{"ok": true}', "stop")],
+    )
+    parsed, _tokens = asyncio.run(
+        pipeline._call_json_retry(
+            "p/m", [], max_tokens=100, deadline=time.monotonic() + 30
+        )
+    )
+    assert parsed == {"ok": True}
+    assert [c.params["max_tokens"] for c in calls] == [100, 200, 400]
+
+    calls.clear()
+    calls_capped = _json_retry_stub(monkeypatch, [("bad", "length")])
+    with pytest.raises(ValueError, match="截断"):
+        asyncio.run(
+            pipeline._call_json_retry(
+                "p/m", [], max_tokens=6000, deadline=time.monotonic() + 30
+            )
+        )
+    assert [c.params["max_tokens"] for c in calls_capped] == [6000, 8192, 8192, 8192]
+
+
 def test_run_pipeline_parallel_and_resume_with_checkpoint(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
