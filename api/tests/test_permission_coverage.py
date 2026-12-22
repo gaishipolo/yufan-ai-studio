@@ -452,11 +452,15 @@ def test_every_enforced_code_belongs_to_a_page_or_is_background_only(
 
     # 归属关系的权威就是接口侧的 `pages=`：不是从页面反推，直接读声明。
     declared_by_pages = {spec.code for spec in catalog.all() if spec.pages}
+    # 页面码本身可以直接用于 require（如运维面板区块复用 page:ops）；
+    # 只要它确实是已声明的页面码，就不是「没人认领的孤儿码」。
+    page_codes = {spec.code for spec in catalog.all() if spec.code in _page_codes()}
 
     orphans = sorted(
         code
         for code in enforcement
         if code not in declared_by_pages
+        and code not in page_codes
         and code not in BACKGROUND_ONLY_PERMISSIONS
         and not code.endswith("*")
         and code != "*"

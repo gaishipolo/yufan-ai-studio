@@ -335,6 +335,9 @@ class Settings(BaseSettings):
     asr_max_concurrency: int = Field(default=1, ge=1)
     asr_vad_filter: bool = False
     asr_model_root: str = ""
+    # 云端 ASR 供应商使用 {{audio_url}} 传入本地音频时，拼接同源媒体地址用的
+    # 公网基础地址（例如 http://8.148.228.101）；为空则该模式不可用。
+    asr_media_url_base: str = ""
     # prepare 一次最多准备多少条唯一原片；超过直接 400，不入队。
     mixcut_voiceover_max_assets: int = Field(default=200, ge=1, le=5000)
 

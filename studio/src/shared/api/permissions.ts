@@ -143,6 +143,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
   {
     group: '运维',
     items: [
+      { code: 'asr_config:read', name: '查看语音识别供应商配置与降级链', description: '' },
+      { code: 'asr_config:write', name: '修改语音识别供应商、密钥、降级链并发起真实转写（写权限可用已存密钥出网，只授予运维）', description: '' },
       { code: 'llm_config:read', name: '查看 LLM 供应商与模型配置', description: '' },
       { code: 'llm_config:write', name: '修改 LLM 供应商、网关、模型映射并发起连通测试（写权限可用已存密钥出网，只授予运维）', description: '' },
       { code: 'model_driver:config:read', name: '查看运行时配置', description: '查看域名白名单与供应商接入状态；密钥只显示脱敏掩码与指纹，不显示明文' },
@@ -153,6 +155,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
   {
     group: '页面',
     items: [
+      { code: 'page:asr', name: '语音识别配置', description: '关联接口：asr_config:read, asr_config:write', requires: ['asr_config:read', 'asr_config:write'], route: '/asr' },
       { code: 'page:image', name: '生图', description: '关联接口：catalog:read, image:create, image:delete, image:read, image:read:all, image:retry:any', requires: ['catalog:read', 'image:create', 'image:delete', 'image:read', 'image:read:all', 'image:retry:any'], route: '/image' },
       { code: 'page:library', name: '资产库', description: '关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:pack:member:any, library:pack:member:remove:any, library:pack:update:any, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update', requires: ['library:case:read', 'library:create', 'library:delete', 'library:delete:any', 'library:draft:review', 'library:generation:ingest', 'library:pack:member:any', 'library:pack:member:remove:any', 'library:pack:update:any', 'library:read', 'library:share', 'library:share:approve', 'library:share:approve:group', 'library:share:approve:team', 'library:share:direct', 'library:tag:manage', 'library:update'], route: '/library' },
       { code: 'page:llm', name: 'LLM 配置', description: '关联接口：llm_config:read, llm_config:write', requires: ['llm_config:read', 'llm_config:write'], route: '/llm' },
@@ -182,6 +185,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
 ];
 
 export const PERMISSION_CODES = [
+  'asr_config:read',
+  'asr_config:write',
   'catalog:read',
   'export:create',
   'export:delete',
@@ -246,6 +251,7 @@ export const PERMISSION_CODES = [
   'model_driver:read:all',
   'model_driver:refresh',
   'model_driver:retry:any',
+  'page:asr',
   'page:image',
   'page:library',
   'page:llm',

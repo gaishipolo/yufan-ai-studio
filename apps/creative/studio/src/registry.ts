@@ -4,6 +4,7 @@ import type { ProductDef } from '@/shared/config/products';
 import authModule from '@/modules/auth/module';
 import opsModule from '@/modules/ops/module';
 import llmModule from '@app/modules/llm/module';
+import asrModule from '@/modules/asr/module';
 import mixcutModule from '@app/modules/mixcut/module';
 import teardownModule from '@app/modules/teardown/module';
 import yytModule from '@app/modules/yyt/module';
@@ -32,6 +33,6 @@ export const CREATIVE_PRODUCTS: readonly ProductDef[] = [
 ];
 
 export const appRegistry = createRegistry(
-  [authModule, opsModule, llmModule, mixcutModule as AppModule, teardownModule as AppModule, yytModule as AppModule],
+  [authModule, opsModule, llmModule, asrModule, mixcutModule as AppModule, teardownModule as AppModule, yytModule as AppModule],
   CREATIVE_PRODUCTS,
 );

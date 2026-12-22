@@ -17,4 +17,13 @@ describe('creative registry · LLM 配置入口', () => {
       .filter((item) => item.product === 'teardown');
     expect(teardownNav.some((item) => item.path === '/llm')).toBe(false);
   });
+
+  it('语音识别配置挂在混剪产品下，权限码是 page:asr', () => {
+    const nav = appRegistry.navGroups
+      .flatMap((group) => group.items)
+      .find((item) => item.path === '/asr');
+    expect(nav?.product).toBe('mixcut');
+    expect(nav?.permissions).toEqual(['page:asr']);
+    expect(nav?.label).toBe('语音识别配置');
+  });
 });

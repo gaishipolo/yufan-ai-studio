@@ -5,6 +5,7 @@ import { HOME_PATH } from '@/shared/config/app';
 import authModule from '@/modules/auth/module';
 import opsModule from '@/modules/ops/module';
 import llmModule from '@/modules/llm/module';
+import asrModule from '@/modules/asr/module';
 
 /* ------------------------------------------------------------------
  * AI 工作台产品装配：只收集本应用 src/modules 下的模块 + 公共的登录模块。
@@ -19,6 +20,7 @@ const modules = [
   authModule,
   opsModule,
   llmModule,
+  asrModule,
   ...Object.keys(discovered)
     .sort()
     .map((path) => {

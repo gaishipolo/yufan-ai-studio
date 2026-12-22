@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **316** 个接口 / **15** 个模块
+> 版本 `0.2.0`｜共 **320** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -196,6 +196,8 @@ Authorization: Bearer <accessToken>
 
 | 权限码 | 名称 | 说明 |
 |---|---|---|
+| `asr_config:read` | 查看语音识别供应商配置与降级链 |  |
+| `asr_config:write` | 修改语音识别供应商、密钥、降级链并发起真实转写（写权限可用已存密钥出网，只授予运维） |  |
 | `llm_config:read` | 查看 LLM 供应商与模型配置 |  |
 | `llm_config:write` | 修改 LLM 供应商、网关、模型映射并发起连通测试（写权限可用已存密钥出网，只授予运维） |  |
 | `model_driver:config:read` | 查看运行时配置 | 查看域名白名单与供应商接入状态；密钥只显示脱敏掩码与指纹，不显示明文 |
@@ -206,6 +208,7 @@ Authorization: Bearer <accessToken>
 
 | 权限码 | 名称 | 说明 |
 |---|---|---|
+| `page:asr` | 语音识别配置 | 关联接口：asr_config:read, asr_config:write |
 | `page:image` | 生图 | 关联接口：catalog:read, image:create, image:delete, image:read, image:read:all, image:retry:any |
 | `page:library` | 资产库 | 关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:pack:member:any, library:pack:member:remove:any, library:pack:update:any, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update |
 | `page:llm` | LLM 配置 | 关联接口：llm_config:read, llm_config:write |
@@ -360,12 +363,13 @@ Authorization: Bearer <accessToken>
 | 混剪 | 70 | 见下方 `4.7` |
 | 创意拆解 | 60 | 见下方 `4.8` |
 | 柚柚兔数据 | 5 | 见下方 `4.9` |
-| 导出 | 6 | 见下方 `4.10` |
-| 资产库 | 49 | 见下方 `4.11` |
-| LLM 配置 | 7 | 见下方 `4.12` |
-| 模型驱动 | 14 | 见下方 `4.13` |
-| 模板封装 | 40 | 见下方 `4.14` |
-| 用量看板 | 3 | 见下方 `4.15` |
+| 语音识别配置 | 4 | 见下方 `4.10` |
+| 导出 | 6 | 见下方 `4.11` |
+| 资产库 | 49 | 见下方 `4.12` |
+| LLM 配置 | 7 | 见下方 `4.13` |
+| 模型驱动 | 14 | 见下方 `4.14` |
+| 模板封装 | 40 | 见下方 `4.15` |
+| 用量看板 | 3 | 见下方 `4.16` |
 
 ### 4.1 身份（42 个）
 
@@ -5117,7 +5121,100 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `items` | `TaskStateOut[]` | 否 |  |
 
-### 4.10 导出（6 个）
+### 4.10 语音识别配置（4 个）
+
+| 方法 | 路径 | 说明 | 鉴权 |
+|---|---|---|---|
+| `PUT` | `/api/v1/asr-config/chain` | 保存默认供应商与降级顺序（第一项为默认） | 🔒 |
+| `GET` | `/api/v1/asr-config/providers` | 列出语音识别供应商与降级链（密钥脱敏） | 🔒 |
+| `PUT` | `/api/v1/asr-config/providers` | 新增或更新语音识别供应商，下一次转写即生效 | 🔒 |
+| `DELETE` | `/api/v1/asr-config/providers/{name}` | 删除语音识别供应商配置 | 🔒 |
+
+#### `PUT /api/v1/asr-config/chain`
+
+**保存默认供应商与降级顺序（第一项为默认）**
+
+**请求体** `AsrChainIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `providers` | `string[]` | 否 |  |
+
+**响应** `ApiResponse<AsrProvidersOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `providers` | `AsrProviderOut[]` | 否 |  |
+| `chain` | `string[]` | 否 |  |
+| `chainError` | `string` | 否 |  |
+| `status` | `AsrStatusOut` | 是 |  |
+| `local` | `AsrLocalStatusOut` | 是 |  |
+| `recentFallbacks` | `AsrFallbackOut[]` | 否 |  |
+
+#### `GET /api/v1/asr-config/providers`
+
+**列出语音识别供应商与降级链（密钥脱敏）**
+
+**响应** `ApiResponse<AsrProvidersOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `providers` | `AsrProviderOut[]` | 否 |  |
+| `chain` | `string[]` | 否 |  |
+| `chainError` | `string` | 否 |  |
+| `status` | `AsrStatusOut` | 是 |  |
+| `local` | `AsrLocalStatusOut` | 是 |  |
+| `recentFallbacks` | `AsrFallbackOut[]` | 否 |  |
+
+#### `PUT /api/v1/asr-config/providers`
+
+**新增或更新语音识别供应商，下一次转写即生效**
+
+**请求体** `AsrProviderSaveIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `apiKey` | `string` | 否 |  |
+| `config` | `AsrHttpConfigIn` | 是 |  |
+
+**响应** `ApiResponse<AsrProviderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `source` | `string` | 否 | environment = 进程环境变量；database = 配置库；default = 默认值 |
+| `config` | `AsrHttpConfigIn \| null` | 否 |  |
+| `configError` | `string` | 否 |  |
+| `available` | `boolean` | 否 |  |
+| `reason` | `string` | 否 |  |
+| `model` | `string` | 否 |  |
+| `modelVersion` | `string` | 否 |  |
+| `language` | `string` | 否 |  |
+| `apiKeyConfigured` | `boolean` | 否 |  |
+| `apiKeyMasked` | `string` | 否 |  |
+| `apiKeyFingerprint` | `string` | 否 |  |
+
+#### `DELETE /api/v1/asr-config/providers/{name}`
+
+**删除语音识别供应商配置**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `name` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<AsrProvidersOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `providers` | `AsrProviderOut[]` | 否 |  |
+| `chain` | `string[]` | 否 |  |
+| `chainError` | `string` | 否 |  |
+| `status` | `AsrStatusOut` | 是 |  |
+| `local` | `AsrLocalStatusOut` | 是 |  |
+| `recentFallbacks` | `AsrFallbackOut[]` | 否 |  |
+
+### 4.11 导出（6 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -5237,7 +5334,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 **响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
-### 4.11 资产库（49 个）
+### 4.12 资产库（49 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -6739,7 +6836,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `rejectReason` | `string \| null` | 否 |  |
 | `trashedFromState` | `string \| null` | 否 |  |
 
-### 4.12 LLM 配置（7 个）
+### 4.13 LLM 配置（7 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -6897,7 +6994,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `promptTokens` | `number` | 否 |  |
 | `completionTokens` | `number` | 否 |  |
 
-### 4.13 模型驱动（14 个）
+### 4.14 模型驱动（14 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -7183,7 +7280,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `message` | `string` | 否 |  |
 | `data` | `modules__model_driver__schema__TaskOut \| null` | 否 |  |
 
-### 4.14 模板封装（40 个）
+### 4.15 模板封装（40 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -8366,7 +8463,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `frameImageModel` | `string` | 否 |  |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
-### 4.15 用量看板（3 个）
+### 4.16 用量看板（3 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -8459,6 +8556,117 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 ### `AspectRatio`（枚举）
 
 取值：`9:16`、`16:9`、`1:1`
+
+### `AsrChainIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `providers` | `string[]` | 否 |  |
+
+### `AsrFallbackOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `at` | `string` | 是 |  |
+| `provider` | `string` | 是 |  |
+| `error` | `string` | 是 |  |
+
+### `AsrHttpConfigIn`
+
+一个通用 HTTP 转写供应商的全部配置（不含名字与密钥）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `model` | `string` | 否 |  |
+| `mode` | `string` | 否 |  |
+| `url` | `string` | 否 |  |
+| `method` | `string` | 否 |  |
+| `headers` | `Record<string, string>` | 否 |  |
+| `authHeader` | `string` | 否 |  |
+| `authPrefix` | `string` | 否 |  |
+| `contentType` | `string` | 否 |  |
+| `bodyTemplate` | `string` | 否 |  |
+| `formFields` | `Record<string, string>` | 否 |  |
+| `fileField` | `string` | 否 |  |
+| `language` | `string` | 否 |  |
+| `timeoutSec` | `number` | 否 |  |
+| `maxDurationSec` | `number` | 否 |  |
+| `maxBytes` | `number` | 否 |  |
+| `textPath` | `string` | 否 |  |
+| `segmentsPath` | `string` | 否 |  |
+| `segmentText` | `string` | 否 |  |
+| `segmentStart` | `string` | 否 |  |
+| `segmentEnd` | `string` | 否 |  |
+| `timeUnit` | `string` | 否 |  |
+| `languagePath` | `string` | 否 |  |
+| `taskIdPath` | `string` | 否 |  |
+| `pollUrl` | `string` | 否 |  |
+| `pollMethod` | `string` | 否 |  |
+| `pollHeaders` | `Record<string, string>` | 否 |  |
+| `statusPath` | `string` | 否 |  |
+| `successValues` | `string[]` | 否 |  |
+| `failureValues` | `string[]` | 否 |  |
+| `resultUrlPath` | `string` | 否 |  |
+| `pollIntervalSec` | `number` | 否 |  |
+| `pollTimeoutSec` | `number` | 否 |  |
+
+### `AsrLocalStatusOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `available` | `boolean` | 是 |  |
+| `reason` | `string` | 否 |  |
+| `model` | `string` | 否 |  |
+| `modelVersion` | `string` | 否 |  |
+| `language` | `string` | 否 |  |
+
+### `AsrProviderOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `source` | `string` | 否 | environment = 进程环境变量；database = 配置库；default = 默认值 |
+| `config` | `AsrHttpConfigIn \| null` | 否 |  |
+| `configError` | `string` | 否 |  |
+| `available` | `boolean` | 否 |  |
+| `reason` | `string` | 否 |  |
+| `model` | `string` | 否 |  |
+| `modelVersion` | `string` | 否 |  |
+| `language` | `string` | 否 |  |
+| `apiKeyConfigured` | `boolean` | 否 |  |
+| `apiKeyMasked` | `string` | 否 |  |
+| `apiKeyFingerprint` | `string` | 否 |  |
+
+### `AsrProviderSaveIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `apiKey` | `string` | 否 |  |
+| `config` | `AsrHttpConfigIn` | 是 |  |
+
+### `AsrProvidersOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `providers` | `AsrProviderOut[]` | 否 |  |
+| `chain` | `string[]` | 否 |  |
+| `chainError` | `string` | 否 |  |
+| `status` | `AsrStatusOut` | 是 |  |
+| `local` | `AsrLocalStatusOut` | 是 |  |
+| `recentFallbacks` | `AsrFallbackOut[]` | 否 |  |
+
+### `AsrStatusOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `provider` | `string` | 否 |  |
+| `available` | `boolean` | 否 |  |
+| `reason` | `string` | 否 |  |
+| `model` | `string` | 否 |  |
+| `modelVersion` | `string` | 否 |  |
+| `language` | `string` | 否 |  |
+| `chain` | `string[]` | 否 |  |
 
 ### `AssetPatchIn`
 

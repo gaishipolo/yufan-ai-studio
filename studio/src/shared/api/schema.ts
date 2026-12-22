@@ -137,6 +137,108 @@ export interface AccountsOut {
   pageSize?: number;
 }
 
+/** AsrChainIn */
+export interface AsrChainIn {
+  providers?: string[];
+}
+
+/** AsrFallbackOut */
+export interface AsrFallbackOut {
+  at: string;
+  provider: string;
+  error: string;
+}
+
+/** 一个通用 HTTP 转写供应商的全部配置（不含名字与密钥）。 */
+export interface AsrHttpConfigIn {
+  model?: string;
+  mode?: string;
+  url?: string;
+  method?: string;
+  headers?: Record<string, string>;
+  authHeader?: string;
+  authPrefix?: string;
+  contentType?: string;
+  bodyTemplate?: string;
+  formFields?: Record<string, string>;
+  fileField?: string;
+  language?: string;
+  timeoutSec?: number;
+  maxDurationSec?: number;
+  maxBytes?: number;
+  textPath?: string;
+  segmentsPath?: string;
+  segmentText?: string;
+  segmentStart?: string;
+  segmentEnd?: string;
+  timeUnit?: string;
+  languagePath?: string;
+  taskIdPath?: string;
+  pollUrl?: string;
+  pollMethod?: string;
+  pollHeaders?: Record<string, string>;
+  statusPath?: string;
+  successValues?: string[];
+  failureValues?: string[];
+  resultUrlPath?: string;
+  pollIntervalSec?: number;
+  pollTimeoutSec?: number;
+}
+
+/** AsrLocalStatusOut */
+export interface AsrLocalStatusOut {
+  available: boolean;
+  reason?: string;
+  model?: string;
+  modelVersion?: string;
+  language?: string;
+}
+
+/** AsrProviderOut */
+export interface AsrProviderOut {
+  name: string;
+  /** environment = 进程环境变量；database = 配置库；default = 默认值 */
+  source?: string;
+  config?: AsrHttpConfigIn | null;
+  configError?: string;
+  available?: boolean;
+  reason?: string;
+  model?: string;
+  modelVersion?: string;
+  language?: string;
+  apiKeyConfigured?: boolean;
+  apiKeyMasked?: string;
+  apiKeyFingerprint?: string;
+}
+
+/** AsrProviderSaveIn */
+export interface AsrProviderSaveIn {
+  name: string;
+  apiKey?: string;
+  config: AsrHttpConfigIn;
+}
+
+/** AsrProvidersOut */
+export interface AsrProvidersOut {
+  providers?: AsrProviderOut[];
+  chain?: string[];
+  chainError?: string;
+  status: AsrStatusOut;
+  local: AsrLocalStatusOut;
+  recentFallbacks?: AsrFallbackOut[];
+}
+
+/** AsrStatusOut */
+export interface AsrStatusOut {
+  provider?: string;
+  available?: boolean;
+  reason?: string;
+  model?: string;
+  modelVersion?: string;
+  language?: string;
+  chain?: string[];
+}
+
 /** 改名 / 换标签。**不含可见性**：共享必须走申请单，否则审批就没有意义了。 */
 export interface AssetPatchIn {
   name?: string | null;
@@ -4808,6 +4910,14 @@ export interface modules__template_pack__spec_schema__TagParentIn {
 
 /** 键是 `METHOD path`，值是去掉 {code,message,data} 封套后的类型 */
 export interface EndpointData {
+  /** 保存默认供应商与降级顺序（第一项为默认） */
+  "PUT /api/v1/asr-config/chain": AsrProvidersOut;
+  /** 列出语音识别供应商与降级链（密钥脱敏） */
+  "GET /api/v1/asr-config/providers": AsrProvidersOut;
+  /** 新增或更新语音识别供应商，下一次转写即生效 */
+  "PUT /api/v1/asr-config/providers": AsrProviderOut;
+  /** 删除语音识别供应商配置 */
+  "DELETE /api/v1/asr-config/providers/{name}": AsrProvidersOut;
   /** 我的导出记录 */
   "GET /api/v1/exports": Page<ExportOut>;
   /** 创建导出（异步生成，202） */

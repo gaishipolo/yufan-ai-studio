@@ -7054,6 +7054,169 @@
         }
       }
     },
+    "/api/v1/asr-config/providers": {
+      "get": {
+        "tags": [
+          "语音识别配置"
+        ],
+        "summary": "列出语音识别供应商与降级链（密钥脱敏）",
+        "operationId": "get_providers_api_v1_asr_config_providers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AsrProvidersOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "语音识别配置"
+        ],
+        "summary": "新增或更新语音识别供应商，下一次转写即生效",
+        "operationId": "put_provider_api_v1_asr_config_providers_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AsrProviderSaveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AsrProviderOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/asr-config/providers/{name}": {
+      "delete": {
+        "tags": [
+          "语音识别配置"
+        ],
+        "summary": "删除语音识别供应商配置",
+        "operationId": "remove_provider_api_v1_asr_config_providers__name__delete",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AsrProvidersOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/asr-config/chain": {
+      "put": {
+        "tags": [
+          "语音识别配置"
+        ],
+        "summary": "保存默认供应商与降级顺序（第一项为默认）",
+        "operationId": "put_chain_api_v1_asr_config_chain_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AsrChainIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AsrProvidersOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/models": {
       "get": {
         "tags": [
@@ -17270,6 +17433,60 @@
         "type": "object",
         "title": "ApiResponse[AccountsOut]"
       },
+      "ApiResponse_AsrProviderOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AsrProviderOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[AsrProviderOut]"
+      },
+      "ApiResponse_AsrProvidersOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AsrProvidersOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[AsrProvidersOut]"
+      },
       "ApiResponse_BulkOut_": {
         "properties": {
           "code": {
@@ -21960,6 +22177,433 @@
         ],
         "title": "AspectRatio",
         "description": "画面比例：竖屏 / 横屏 / 方形。"
+      },
+      "AsrChainIn": {
+        "properties": {
+          "providers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Providers"
+          }
+        },
+        "type": "object",
+        "title": "AsrChainIn"
+      },
+      "AsrFallbackOut": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "title": "At"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "provider",
+          "error"
+        ],
+        "title": "AsrFallbackOut"
+      },
+      "AsrHttpConfigIn": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode",
+            "default": "sync"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "default": ""
+          },
+          "method": {
+            "type": "string",
+            "title": "Method",
+            "default": "POST"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Headers"
+          },
+          "authHeader": {
+            "type": "string",
+            "title": "Authheader",
+            "default": "Authorization"
+          },
+          "authPrefix": {
+            "type": "string",
+            "title": "Authprefix",
+            "default": "Bearer "
+          },
+          "contentType": {
+            "type": "string",
+            "title": "Contenttype",
+            "default": "json"
+          },
+          "bodyTemplate": {
+            "type": "string",
+            "title": "Bodytemplate",
+            "default": ""
+          },
+          "formFields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Formfields"
+          },
+          "fileField": {
+            "type": "string",
+            "title": "Filefield",
+            "default": "file"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language",
+            "default": ""
+          },
+          "timeoutSec": {
+            "type": "integer",
+            "title": "Timeoutsec",
+            "default": 120
+          },
+          "maxDurationSec": {
+            "type": "integer",
+            "title": "Maxdurationsec",
+            "default": 0
+          },
+          "maxBytes": {
+            "type": "integer",
+            "title": "Maxbytes",
+            "default": 0
+          },
+          "textPath": {
+            "type": "string",
+            "title": "Textpath",
+            "default": ""
+          },
+          "segmentsPath": {
+            "type": "string",
+            "title": "Segmentspath",
+            "default": ""
+          },
+          "segmentText": {
+            "type": "string",
+            "title": "Segmenttext",
+            "default": "text"
+          },
+          "segmentStart": {
+            "type": "string",
+            "title": "Segmentstart",
+            "default": "start"
+          },
+          "segmentEnd": {
+            "type": "string",
+            "title": "Segmentend",
+            "default": "end"
+          },
+          "timeUnit": {
+            "type": "string",
+            "title": "Timeunit",
+            "default": "sec"
+          },
+          "languagePath": {
+            "type": "string",
+            "title": "Languagepath",
+            "default": ""
+          },
+          "taskIdPath": {
+            "type": "string",
+            "title": "Taskidpath",
+            "default": ""
+          },
+          "pollUrl": {
+            "type": "string",
+            "title": "Pollurl",
+            "default": ""
+          },
+          "pollMethod": {
+            "type": "string",
+            "title": "Pollmethod",
+            "default": "GET"
+          },
+          "pollHeaders": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Pollheaders"
+          },
+          "statusPath": {
+            "type": "string",
+            "title": "Statuspath",
+            "default": ""
+          },
+          "successValues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Successvalues"
+          },
+          "failureValues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Failurevalues"
+          },
+          "resultUrlPath": {
+            "type": "string",
+            "title": "Resulturlpath",
+            "default": ""
+          },
+          "pollIntervalSec": {
+            "type": "number",
+            "title": "Pollintervalsec",
+            "default": 3.0
+          },
+          "pollTimeoutSec": {
+            "type": "integer",
+            "title": "Polltimeoutsec",
+            "default": 300
+          }
+        },
+        "type": "object",
+        "title": "AsrHttpConfigIn",
+        "description": "一个通用 HTTP 转写供应商的全部配置（不含名字与密钥）。"
+      },
+      "AsrLocalStatusOut": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "modelVersion": {
+            "type": "string",
+            "title": "Modelversion",
+            "default": ""
+          },
+          "language": {
+            "type": "string",
+            "title": "Language",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "available"
+        ],
+        "title": "AsrLocalStatusOut"
+      },
+      "AsrProviderOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "environment = 进程环境变量；database = 配置库；default = 默认值",
+            "default": "default"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AsrHttpConfigIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "configError": {
+            "type": "string",
+            "title": "Configerror",
+            "default": ""
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "default": false
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "modelVersion": {
+            "type": "string",
+            "title": "Modelversion",
+            "default": ""
+          },
+          "language": {
+            "type": "string",
+            "title": "Language",
+            "default": ""
+          },
+          "apiKeyConfigured": {
+            "type": "boolean",
+            "title": "Apikeyconfigured",
+            "default": false
+          },
+          "apiKeyMasked": {
+            "type": "string",
+            "title": "Apikeymasked",
+            "default": ""
+          },
+          "apiKeyFingerprint": {
+            "type": "string",
+            "title": "Apikeyfingerprint",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "AsrProviderOut"
+      },
+      "AsrProviderSaveIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "apiKey": {
+            "type": "string",
+            "title": "Apikey",
+            "default": ""
+          },
+          "config": {
+            "$ref": "#/components/schemas/AsrHttpConfigIn"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "config"
+        ],
+        "title": "AsrProviderSaveIn"
+      },
+      "AsrProvidersOut": {
+        "properties": {
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/AsrProviderOut"
+            },
+            "type": "array",
+            "title": "Providers"
+          },
+          "chain": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Chain"
+          },
+          "chainError": {
+            "type": "string",
+            "title": "Chainerror",
+            "default": ""
+          },
+          "status": {
+            "$ref": "#/components/schemas/AsrStatusOut"
+          },
+          "local": {
+            "$ref": "#/components/schemas/AsrLocalStatusOut"
+          },
+          "recentFallbacks": {
+            "items": {
+              "$ref": "#/components/schemas/AsrFallbackOut"
+            },
+            "type": "array",
+            "title": "Recentfallbacks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "local"
+        ],
+        "title": "AsrProvidersOut"
+      },
+      "AsrStatusOut": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider",
+            "default": ""
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "default": false
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "modelVersion": {
+            "type": "string",
+            "title": "Modelversion",
+            "default": ""
+          },
+          "language": {
+            "type": "string",
+            "title": "Language",
+            "default": ""
+          },
+          "chain": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Chain"
+          }
+        },
+        "type": "object",
+        "title": "AsrStatusOut"
       },
       "AssetPatchIn": {
         "properties": {
