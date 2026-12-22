@@ -916,6 +916,46 @@ def test_remake_items_include_cover_url(client: TestClient, api: str) -> None:
         client.delete(api + f"/teardown/creative/items/{item_id}")
 
 
+def test_media_proxy_urls_serve_cover_and_video(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """开启 STORAGE_MEDIA_PROXY：封面/视频地址改为同源签名地址，可直接取到字节（含 Range）。"""
+    from core.config import settings
+    from infra import get_storage
+
+    monkeypatch.setattr(settings, "storage_media_proxy", True)
+    item_id = "tdtestitem00000000000000000075"
+    _add_item(item_id)
+    cover_key = f"teardown/covers/{item_id}.jpg"
+    video_key = f"teardown/uploads/{item_id}.mp4"
+
+    async def seed() -> None:
+        storage = get_storage()
+        await storage.put(cover_key, b"\xff\xd8cover", "image/jpeg")
+        await storage.put(video_key, b"video-bytes", "video/mp4")
+
+    asyncio.run(seed())
+    try:
+        client.post(api + "/teardown/remake-items", json={"creativeIds": [item_id]})
+        rows = client.get(api + "/teardown/remake-items").json()["data"]
+        row = next(x for x in rows if x["creativeItemId"] == item_id)
+        cover_url = row["coverUrl"]
+        assert cover_url.startswith(f"{api}/media/{cover_key}?token=")
+        cover = client.get(cover_url)
+        assert cover.status_code == 200
+        assert cover.content == b"\xff\xd8cover"
+        assert cover.headers["content-type"] == "image/jpeg"
+
+        detail = client.get(api + f"/teardown/creative/items/{item_id}").json()["data"]
+        video_url = detail["videoUrl"]
+        assert video_url.startswith(f"{api}/media/{video_key}?token=")
+        part = client.get(video_url, headers={"Range": "bytes=0-4"})
+        assert part.status_code == 206
+        assert part.content == b"video"
+    finally:
+        client.delete(api + f"/teardown/creative/items/{item_id}")
+
+
 def test_normalize_comparison_and_script_helpers() -> None:
     from modules.teardown.compare import normalize_conclusion
     from modules.teardown.script_gen import normalize_script, split_points

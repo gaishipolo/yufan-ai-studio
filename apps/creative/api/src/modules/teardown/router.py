@@ -301,7 +301,11 @@ async def set_report_feedback(
     return ApiResponse.ok(await service.set_report_feedback(report_id, payload, actor))
 
 
-@router.delete("/reports/{report_id}/feedback", summary="取消本人对这份拆解结果的点踩与评价")
+@router.delete(
+    "/reports/{report_id}/feedback",
+    summary="取消本人对这份拆解结果的点踩与评价",
+    dependencies=[Depends(rate_limit("teardown.feedback", limit=30))],
+)
 async def clear_report_feedback(
     report_id: str,
     service: TeardownServiceDep,

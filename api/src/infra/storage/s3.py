@@ -333,9 +333,48 @@ class S3Storage:
         """
         return self._read_object(self._key(key), chunk_size)
 
-    async def _read_object(self, key: str, chunk_size: int) -> AsyncIterator[bytes]:
+    async def size(self, key: str) -> int | None:
+        """HEAD 对象返回字节数；对象不存在（404）返回 None，其他失败抛 StorageError。"""
+        key = self._key(key)
+
+        def _head() -> int:
+            response = self._client.head_object(Bucket=self.settings.bucket, Key=key)
+            return int(response.get("ContentLength") or 0)
+
+        try:
+            return await asyncio.to_thread(_head)
+        except ClientError as exc:
+            if _is_not_found(exc):
+                return None
+            raise StorageError(f"S3 探测失败（{key}）：{exc}") from exc
+        except BotoCoreError as exc:
+            raise StorageError(f"S3 探测失败（{key}）：{exc}") from exc
+
+    def iter_range(
+        self,
+        key: str,
+        *,
+        start: int = 0,
+        end: int | None = None,
+        chunk_size: int = 1024 * 1024,
+    ) -> AsyncIterator[bytes]:
+        """按字节闭区间 [start, end] 流式读对象（HTTP Range 语义）；end=None 读到末尾。"""
+        return self._read_object(self._key(key), chunk_size, start=start, end=end)
+
+    async def _read_object(
+        self,
+        key: str,
+        chunk_size: int,
+        *,
+        start: int = 0,
+        end: int | None = None,
+    ) -> AsyncIterator[bytes]:
         def _open() -> Any:
-            return self._client.get_object(Bucket=self.settings.bucket, Key=key)["Body"]
+            kwargs: dict[str, Any] = {"Bucket": self.settings.bucket, "Key": key}
+            if start > 0 or end is not None:
+                last = "" if end is None else str(end)
+                kwargs["Range"] = f"bytes={start}-{last}"
+            return self._client.get_object(**kwargs)["Body"]
 
         try:
             body = await asyncio.to_thread(_open)

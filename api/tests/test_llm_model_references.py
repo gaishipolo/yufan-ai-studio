@@ -34,6 +34,7 @@ from infra.runtime_settings.store import RuntimeConflict
 from modules.llm_config import migration
 from modules.llm_config.migration import migrate_legacy_default, rename_provider
 from modules.llm_config.store import ModelMapping, save_provider
+from modules.mixcut.classification_config import DEFAULT_USER_PROMPT_TEMPLATE
 from modules.mixcut.classification_settings import save_classification_settings
 
 ACTOR = "t"
@@ -101,6 +102,7 @@ async def _save_classification(model: str) -> None:
             session,
             model=model,
             system_prompt=PROMPT,
+            user_prompt_template=DEFAULT_USER_PROMPT_TEMPLATE,
             temperature=0.3,
             max_tokens=512,
             timeout_sec=60,

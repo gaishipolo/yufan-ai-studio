@@ -62,6 +62,7 @@ from infra.media_probe import (
     text_excerpt,
 )
 from infra.storage.base import ObjectStorage, StorageError
+from infra.storage.media_url import browser_media_url
 from modules.library import access
 from modules.library.errors import (
     AssetNotEditable,
@@ -1608,7 +1609,7 @@ class LibraryService:
         # proxy=False 时 307 到对象存储（仅适合不经 XHR 的直链消费方）。
         # 受保护封面组件走 XHR 取 blob，调用方应传 proxy=True 走同源转发。
         return Served.remote(
-            await self.storage.presigned_download_url(key), mime, headers=headers
+            await browser_media_url(key, storage=self.storage), mime, headers=headers
         )
 
     async def _find_duplicate(self, owner_id: str, digest: str, kind: str) -> LibraryAsset | None:
@@ -1772,10 +1773,12 @@ class LibraryService:
         return await self._to_out(row)
 
     async def _cover_url(self, key: str | None) -> str | None:
-        """封面地址：远端驱动现签，本地驱动仍是 `/static`（开发环境约定）。"""
+        """封面地址：默认沿用存储驱动的地址；开启媒体代理时走同源签名地址。"""
         if not key:
             return None
-        return await self.storage.presigned_download_url(key, expires_in=_COVER_URL_TTL_SEC)
+        return await browser_media_url(
+            key, expires_in=_COVER_URL_TTL_SEC, storage=self.storage
+        )
 
     async def _to_out(
         self,

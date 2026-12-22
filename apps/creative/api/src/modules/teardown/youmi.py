@@ -34,6 +34,7 @@ from core.exceptions import BadRequest
 from core.logging import get_logger
 from infra import get_storage
 from infra.runtime_settings.resolve import get_resolver
+from infra.storage.media_url import browser_media_url
 
 logger = get_logger(__name__)
 
@@ -452,7 +453,9 @@ async def _localize_covers(materials: list[YoumiMaterial]) -> list[str]:
                     if len(resp.content) > MAX_COVER_BYTES:
                         return
                     await storage.put(key, resp.content, content_type="image/jpeg")
-                out[index] = await storage.presigned_download_url(key, expires_in=6 * 3600)
+                out[index] = await browser_media_url(
+                    key, expires_in=6 * 3600, storage=storage
+                )
             except Exception as exc:  # noqa: BLE001 - 封面失败不影响搜索结果
                 logger.debug("有米云封面缓存失败 id=%s: %s", material.external_id, exc)
 
@@ -636,7 +639,7 @@ async def prepare_preview_url(payload: Any, external_id: str) -> tuple[str, str]
             target = Path(folder) / "video.mp4"
             await download_video_to_path(material, target)
             await storage.put_file(key, target, "video/mp4")
-    url = await storage.presigned_download_url(key, expires_in=6 * 3600)
+    url = await browser_media_url(key, expires_in=6 * 3600, storage=storage)
     return url, material.title
 
 

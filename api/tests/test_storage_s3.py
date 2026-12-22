@@ -27,8 +27,25 @@ class _FakeClient:
     def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> None:
         self.objects[Key] = Body
 
-    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
-        return {"Body": io.BytesIO(self.objects[Key])}
+    def head_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+        if Key not in self.objects:
+            from botocore.exceptions import ClientError
+
+            raise ClientError(
+                {"Error": {"Code": "404"}, "ResponseMetadata": {"HTTPStatusCode": 404}},
+                "HeadObject",
+            )
+        return {"ContentLength": len(self.objects[Key])}
+
+    def get_object(self, *, Bucket: str, Key: str, Range: str | None = None) -> dict[str, Any]:
+        data = self.objects[Key]
+        if Range:
+            _unit, _, spec = Range.partition("=")
+            start_text, _, end_text = spec.partition("-")
+            start = int(start_text) if start_text else 0
+            end = int(end_text) if end_text else len(data) - 1
+            data = data[start : end + 1]
+        return {"Body": io.BytesIO(data)}
 
     def delete_object(self, *, Bucket: str, Key: str) -> None:
         self.objects.pop(Key, None)
@@ -158,6 +175,27 @@ def test_oss_virtual_addressing_and_public_endpoint(monkeypatch: pytest.MonkeyPa
     asyncio_run(storage.put("assets/a.png", b"x"))
     assert "assets/a.png" in created[0][0].objects
     assert "assets/a.png" not in created[1][0].objects
+
+
+def test_size_and_iter_range(monkeypatch: pytest.MonkeyPatch) -> None:
+    storage, _ = _build(monkeypatch)
+    asyncio_run(storage.put("clips/a.mp4", b"0123456789"))
+
+    assert asyncio_run(storage.size("clips/a.mp4")) == 10
+    assert asyncio_run(storage.size("clips/missing.mp4")) is None
+
+    async def collect_part() -> bytes:
+        chunks = [chunk async for chunk in storage.iter_range("clips/a.mp4", start=2, end=5)]
+        return b"".join(chunks)
+
+    assert asyncio_run(collect_part()) == b"2345"
+
+    async def collect_open() -> bytes:
+        return b"".join([chunk async for chunk in storage.iter_range("clips/a.mp4", start=7)])
+
+    assert asyncio_run(collect_open()) == b"789"
+    # 不带 Range 时仍是完整内容
+    assert asyncio_run(storage.get("clips/a.mp4")) == b"0123456789"
 
 
 def test_rejects_unknown_signature_or_addressing() -> None:

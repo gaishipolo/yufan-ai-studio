@@ -24,6 +24,7 @@ from db.app_meta import get_json, set_json
 from db.base import utcnow
 from infra import get_queue, get_storage
 from infra.queue.base import Job
+from infra.storage.media_url import browser_media_url
 from modules.teardown import youmi
 from modules.teardown.builtin import G_CUSTOM, G_FORM, G_TECH_END, G_TECH_MID, G_TECH_OPEN
 from modules.teardown.insights import (
@@ -142,7 +143,9 @@ async def _presigned(key: str) -> str:
     if not key:
         return ""
     try:
-        return await get_storage().presigned_download_url(key, expires_in=PRESIGN_TTL_SEC)
+        return await browser_media_url(
+            key, expires_in=PRESIGN_TTL_SEC, storage=get_storage()
+        )
     except Exception as exc:  # noqa: BLE001 - 签名失败降级为空地址，不影响报告文本
         logger.warning("生成对象签名地址失败 key=%s: %s", key, exc)
         return ""

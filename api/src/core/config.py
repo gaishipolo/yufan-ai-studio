@@ -205,6 +205,9 @@ class Settings(BaseSettings):
     storage_driver: str = "local"
     storage_local_root: str = (_VAR_DIR / "storage").as_posix()
     storage_public_base: str = "/static"
+    # 浏览器读对象字节是否统一走同源媒体代理 `/api/v1/media/<key>?token=...`：
+    # 对象存储只在私网、页面却从公网入口访问时打开（否则浏览器会拦下直连内网地址的请求）。
+    storage_media_proxy: bool = False
 
     # 前端构建产物目录（`studio/dist`）。留空 = 后端只发接口，页面由 vite（开发）
     # 或 nginx（生产）发。填了就让后端把页面一起发了：页面与接口同源，生产只开

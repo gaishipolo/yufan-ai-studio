@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 
 from api.discovery import active_modules
 from api.errors import UnhandledErrorMiddleware, register_exception_handlers
+from api.media import router as media_router
 from api.middleware import (
     DEFAULT_RATE_LIMIT_EXCLUDE,
     GlobalRateLimitMiddleware,
@@ -482,6 +483,7 @@ def create_app() -> FastAPI:
         limit_per_min=settings.rate_limit_global_per_min,
         exclude=DEFAULT_RATE_LIMIT_EXCLUDE
         + (settings.api_prefix + "/health",)
+        + (settings.api_prefix + "/media",)
         + (("/assets",) if web_dist is not None else ()),
     )
     app.add_middleware(RequestContextMiddleware)
@@ -496,6 +498,8 @@ def create_app() -> FastAPI:
 
     register_exception_handlers(app)
     app.include_router(build_v1_router(), prefix=settings.api_prefix)
+    # 同源媒体代理（签名地址；不进 OpenAPI）：公网页面不能直连私网对象存储时由后端转发字节。
+    app.include_router(media_router, prefix=settings.api_prefix)
     # 运维端点挂根路径、不进 OpenAPI：抓取方是 Prometheus，不是登录用户，
     # 凭据是独立的 METRICS_TOKEN（见 api/ops.py）
     app.include_router(build_ops_router())

@@ -28,6 +28,7 @@ from collections.abc import Sequence
 
 from core.logging import get_logger
 from infra.storage.base import ObjectStorage, StorageError
+from infra.storage.media_url import browser_media_url
 
 __all__ = ["ARTIFACT_URL_TTL_SEC", "artifact_url", "artifact_urls", "is_object_key"]
 
@@ -71,7 +72,9 @@ async def artifact_urls(
             urls.append(value)
             continue
         try:
-            urls.append(await storage.presigned_download_url(value, expires_in=expires_in))
+            urls.append(
+                await browser_media_url(value, expires_in=expires_in, storage=storage)
+            )
         except StorageError as exc:
             logger.warning("产物地址签名失败，暂不给地址：%s（%s）", value, exc)
             urls.append("")

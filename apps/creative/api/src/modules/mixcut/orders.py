@@ -45,6 +45,7 @@ from infra.asr import ASR_MODEL_NAME, AsrUnavailable
 from infra.asr import get_status as get_asr_status
 from infra.media_probe import create_preview
 from infra.queue.base import Job
+from infra.storage.media_url import browser_media_url
 from modules.mixcut import transcripts as transcript_cache
 from modules.mixcut.errors import (
     MixcutFrameworkForbidden,
@@ -969,7 +970,9 @@ class MixcutOrderService:
         for row in page_rows:
             ref = active_refs[str(row[5])]
             cover_url = (
-                await storage.presigned_download_url(ref.cover_key, expires_in=6 * 3600)
+                await browser_media_url(
+                    ref.cover_key, expires_in=6 * 3600, storage=storage
+                )
                 if ref.cover_key
                 else None
             )
@@ -1697,10 +1700,8 @@ class MixcutOrderService:
             refs = await get_library_lookup().get_many(self.session, missing_ids)
             for asset_id, ref in refs.items():
                 if ref.state == LibraryAssetState.ACTIVE and ref.cover_key:
-                    fallback_covers[asset_id] = (
-                        await storage.presigned_download_url(
-                            ref.cover_key, expires_in=6 * 3600
-                        )
+                    fallback_covers[asset_id] = await browser_media_url(
+                        ref.cover_key, expires_in=6 * 3600, storage=storage
                     )
         for out in outs:
             for out_cut in out.cuts:
