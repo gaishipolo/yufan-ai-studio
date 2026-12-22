@@ -140,11 +140,12 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(screen.getByText('AI 猜的')).toBeInTheDocument();
     expect(screen.getByText('AI 起草')).toBeInTheDocument();
 
-    for (const col of ['段落', '功能标签', '证明的卖点', '台词·原文/中文', '画面上的字', '画面', '场景', '人物']) {
+    for (const col of ['段落', '功能标签', '证明的卖点', '台词·原文/中文', '画面', '场景', '人物']) {
       expect(screen.getByRole('columnheader', { name: col })).toBeInTheDocument();
     }
-    // 口播文案不再单独成列（并入台词列）
+    // 口播文案不再单独成列（并入台词列）；画面上的字也不再单独成列
     expect(screen.queryByRole('columnheader', { name: '口播文案' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: '画面上的字' })).toBeNull();
 
     const report = store.getReport('r-it-01-1');
     const last = report.result!.shots[report.result!.shots.length - 1];

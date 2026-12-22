@@ -891,13 +891,12 @@ export default function ItemDetailPage() {
                       <thead>
                         <tr className="border-b border-line bg-panel-soft/60 text-meta text-ink-mute">
                           <th className="sticky left-0 z-media w-10 bg-panel-soft px-2 py-2 text-center font-medium">#</th>
-                          <th className="w-14 px-2 py-2 font-medium">截图</th>
+                          <th className="w-16 px-2 py-2 font-medium">截图</th>
                           <th className="w-24 px-2 py-2 font-medium">时间</th>
                           <th className="w-24 px-2 py-2 font-medium">段落</th>
                           <th className="w-36 px-2 py-2 font-medium">功能标签</th>
                           <th className="w-36 px-2 py-2 font-medium">证明的卖点</th>
                           <th className="min-w-[180px] px-2 py-2 font-medium">台词·原文/中文</th>
-                          <th className="w-28 px-2 py-2 font-medium">画面上的字</th>
                           {shotFields.map((f) => (
                             <th key={f.key} className="min-w-[120px] px-2 py-2 font-medium">
                               {f.label}
@@ -925,10 +924,10 @@ export default function ItemDetailPage() {
                                   <img
                                     src={shot.keyframeUrl}
                                     alt={'镜头 ' + shot.index + ' 关键帧'}
-                                    className="h-12 w-9 rounded-md border border-line-soft object-cover"
+                                    className="h-20 w-14 rounded-md border border-line-soft object-cover"
                                   />
                                 ) : (
-                                  <CoverImage seed={shot.keyframeSeed} className="h-12 w-9 rounded-md" />
+                                  <CoverImage seed={shot.keyframeSeed} className="h-20 w-14 rounded-md" />
                                 )}
                               </td>
                               <td className="whitespace-nowrap px-2 py-2.5 font-mono text-meta tabular-nums text-ink-soft">{formatRange(shot.startSec, shot.endSec)}</td>
@@ -999,17 +998,6 @@ export default function ItemDetailPage() {
                                 {both && <span className="block text-ink-mute">{shot.transcriptOriginal}</span>}
                                 <span className="block text-ink-soft">{shot.transcriptZh || shot.transcriptOriginal || '—'}</span>
                               </td>
-                              <td className="px-2 py-2.5">
-                                {shot.onScreenText.length === 0 ? (
-                                  <span className="text-meta text-ink-mute">—</span>
-                                ) : (
-                                  <div className="flex flex-wrap gap-1">
-                                    {shot.onScreenText.map((t, i) => (
-                                      <Chip key={i}>{t}</Chip>
-                                    ))}
-                                  </div>
-                                )}
-                              </td>
                               {shotFields.map((f) => (
                                 <td key={f.key} className="px-2 py-2.5 text-meta leading-relaxed text-ink-soft">
                                   {shot.fields[f.key] || <span className="text-ink-mute">—</span>}
@@ -1042,10 +1030,10 @@ export default function ItemDetailPage() {
                               <img
                                 src={shot.keyframeUrl}
                                 alt={'镜头 ' + shot.index + ' 关键帧'}
-                                className="h-14 w-10 shrink-0 rounded-md border border-line-soft object-cover"
+                                className="h-20 w-14 shrink-0 rounded-md border border-line-soft object-cover"
                               />
                             ) : (
-                              <CoverImage seed={shot.keyframeSeed} className="h-14 w-10 shrink-0 rounded-md" />
+                              <CoverImage seed={shot.keyframeSeed} className="h-20 w-14 shrink-0 rounded-md" />
                             )}
                             <div className="min-w-0">
                               <p className="font-mono text-meta tabular-nums text-ink-mute">
@@ -1080,16 +1068,6 @@ export default function ItemDetailPage() {
                                 <span className="block text-ink-soft">{shot.transcriptZh || shot.transcriptOriginal || '—'}</span>
                               </dd>
                             </div>
-                            {shot.onScreenText.length > 0 && (
-                              <div className="flex gap-2">
-                                <dt className="w-16 shrink-0 text-ink-mute">画面上的字</dt>
-                                <dd className="flex flex-wrap gap-1">
-                                  {shot.onScreenText.map((t, i) => (
-                                    <Chip key={i}>{t}</Chip>
-                                  ))}
-                                </dd>
-                              </div>
-                            )}
                             {shotFields.map((f) =>
                               shot.fields[f.key] ? (
                                 <div key={f.key} className="flex gap-2">
