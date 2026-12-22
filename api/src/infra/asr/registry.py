@@ -294,6 +294,10 @@ def parse_http_config(name: str, raw: str | Mapping[str, Any]) -> AsrHttpConfig:
     auth_prefix = data.get("auth_prefix", "Bearer ")
     if not isinstance(auth_prefix, str):
         raise ValueError("auth_prefix 必须是字符串")
+    # 页面表单/Pydantic 会裁掉末尾空白，`Bearer ` 存成 `Bearer` 后拼出来是
+    # `Bearer<key>`（上游 401）。鉴权方案名后统一补一个空格；免鉴权前缀保持空串。
+    if auth_header and auth_prefix and not auth_prefix.endswith((" ", "\t")):
+        auth_prefix = auth_prefix + " "
     url = text_of("url")
     _check_placeholders("url", url, _SUBMIT_PLACEHOLDERS)
     url_sample = _replace_placeholders(url, dict.fromkeys(_SUBMIT_PLACEHOLDERS, "x"))

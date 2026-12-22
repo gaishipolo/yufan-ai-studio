@@ -239,7 +239,12 @@ class HttpAsrTranscriber:
         )
 
     def _auth_value(self) -> str:
-        return f"{self.cfg.auth_prefix}{self.api_key}" if self.api_key else ""
+        if not self.api_key:
+            return ""
+        prefix = self.cfg.auth_prefix
+        if prefix and not prefix.endswith((" ", "\t")):
+            prefix = prefix + " "
+        return f"{prefix}{self.api_key}"
 
     def _headers(
         self, extra: tuple[tuple[str, str], ...], ctx: Mapping[str, str]

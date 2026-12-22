@@ -77,6 +77,27 @@ def test_minimax_multipart上传与秒级句段映射(tmp_path: Path) -> None:
     assert result.model_version.startswith("http-demo-asr-1.0-")
 
 
+def test_鉴权前缀不带空格也按Bearer加空格发送(tmp_path: Path) -> None:
+    audio = _wav(tmp_path / "audio.wav", 0.5)
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["auth"] = request.headers.get("authorization", "")
+        return httpx.Response(200, json={"text": "ok"})
+
+    cfg = {
+        "model": "asr-1.0",
+        "url": "https://api.minimax.example/v1/speech_to_text",
+        "content_type": "multipart",
+        "form_fields": {"model": "{{model}}"},
+        "file_field": "file",
+        "auth_prefix": "Bearer",
+        "text_path": "text",
+    }
+    _run(cfg, audio, handler, api_key="sk-abc")
+    assert seen["auth"] == "Bearer sk-abc"
+
+
 def test_qwen_json同步_DataURI与毫秒映射(tmp_path: Path) -> None:
     audio = _wav(tmp_path / "audio.wav", 1.0)
     seen: dict[str, Any] = {}

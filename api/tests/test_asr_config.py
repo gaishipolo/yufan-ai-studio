@@ -131,6 +131,13 @@ def test_坏配置明确报错(patch: dict[str, object], match: str) -> None:
         parse_http_config("x", _qwen_config(**patch))
 
 
+def test_鉴权前缀缺尾部空格时自动补空格() -> None:
+    cfg = parse_http_config("x", _qwen_config(auth_prefix="Bearer"))
+    assert cfg.auth_prefix == "Bearer "
+    free = parse_http_config("x", _qwen_config(auth_header="", auth_prefix=""))
+    assert free.auth_prefix == ""
+
+
 def test_配置版本随配置变化而变() -> None:
     a = parse_http_config("qwen", _qwen_config(body_template='{"data":"{{audio_data_uri}}"}'))
     b = parse_http_config("qwen", _qwen_config(body_template='{"data":"{{audio_data_uri}}"}'))
