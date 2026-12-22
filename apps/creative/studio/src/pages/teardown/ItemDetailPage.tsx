@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Download,
+  ExternalLink,
   GitCompareArrows,
   ListPlus,
   Pause,
@@ -532,25 +533,31 @@ export default function ItemDetailPage() {
           )}
         </div>
 
-        <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-ink-mute">
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-meta text-ink-mute">
           <span>{item.sourceLabel}</span>
           <span>· 导入 {formatDateTime(item.createdAt)}</span>
+          <span>· 仅作拆解参考</span>
           {item.sourceUrl && (
-            <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="text-primary-deep underline underline-offset-2">
-              查看采集来源 ↗
+            <a
+              href={item.sourceUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-pill border border-primary/40 px-3 text-xs font-semibold text-primary transition-colors duration-200 ease-smooth hover:border-primary hover:bg-primary-soft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-offset-1 focus-visible:ring-offset-panel"
+            >
+              <ExternalLink size={13} />
+              查看采集来源
             </a>
           )}
-          <span>· 仅作拆解参考</span>
-        </p>
+        </div>
 
-        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-meta text-ink-soft">
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-meta text-ink-soft">
           <span className="inline-flex items-center gap-1.5">
             产品 <Chip>{product?.name ?? '未标产品'}</Chip>
           </span>
           {isDesktop && canManage && (
-            <button type="button" onClick={openClassify} className="text-meta text-primary-deep underline underline-offset-2 hover:text-ink">
+            <Button size="sm" icon={<Pencil size={13} />} onClick={openClassify}>
               编辑分类
-            </button>
+            </Button>
           )}
           <span>
             归属 <span className="font-medium text-ink">{item.competitorName}</span>

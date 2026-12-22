@@ -157,6 +157,13 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(screen.getByText(formatClock(last.startSec) + ' / ' + formatClock(32))).toBeInTheDocument();
   });
 
+  it('采集来源与编辑分类是明显的可点入口', () => {
+    renderDetail('it-02', ['*']);
+    const link = screen.getByRole('link', { name: /查看采集来源/ });
+    expect(link).toHaveAttribute('href', 'https://www.youcloud.com/creative/ym-k-02');
+    expect(screen.getByRole('button', { name: '编辑分类' })).toBeInTheDocument();
+  });
+
   it('拆解失败的详情页提供「继续拆解」，点击调用续跑接口', () => {
     renderDetail('it-07', ['*']);
     expect(screen.getByText('拆解失败')).toBeInTheDocument();
