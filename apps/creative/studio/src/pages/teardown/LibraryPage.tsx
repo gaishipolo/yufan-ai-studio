@@ -14,7 +14,7 @@ import {
   Select,
   Skeleton,
 } from '@/shared/ui';
-import { useCan } from '@/shared/access';
+import { useCan, useSubject } from '@/shared/access';
 import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
 import {
@@ -27,11 +27,12 @@ import {
   useTagGroups,
 } from '@app/entities/teardown/api/teardown.queries';
 import {
-  EMPTY_LIBRARY_FILTER,
+  DEFAULT_LIBRARY_FILTER,
   ORIGIN_OPTIONS,
   OWNERSHIP_OPTIONS,
   computeFacets,
   filterCreativeItems,
+  matchesOwner,
   techniqueTagNames,
   type LibraryFilter,
 } from '@app/entities/teardown/model/selectors';
@@ -70,6 +71,7 @@ export default function LibraryPage() {
   const navigate = useNavigate();
   const canAnalyze = useCan('teardown:analyze');
   const canManage = useCan('teardown:manage');
+  const subject = useSubject();
   const [params] = useSearchParams();
   const itemsQ = useCreativeItems();
   const productsQ = useProducts();
@@ -80,7 +82,7 @@ export default function LibraryPage() {
   const deleteItem = useDeleteCreative();
 
   const [filter, setFilter] = useState<LibraryFilter>(() => ({
-    ...EMPTY_LIBRARY_FILTER,
+    ...DEFAULT_LIBRARY_FILTER,
     productIds: params.get('productId') ? [params.get('productId') as string] : [],
     competitorIds: params.get('competitorId') ? [params.get('competitorId') as string] : [],
   }));
@@ -89,8 +91,38 @@ export default function LibraryPage() {
   const [batchOpen, setBatchOpen] = useState(false);
 
   const items = useMemo(() => itemsQ.data ?? [], [itemsQ.data]);
-  const filtered = useMemo(() => filterCreativeItems(items, filter), [items, filter]);
-  const facets = useMemo(() => computeFacets(items, filter), [items, filter]);
+  /** 归属用户范围（其余筛选的分母 / 左侧「全部创意」计数） */
+  const scopedItems = useMemo(
+    () => items.filter((i) => matchesOwner(i, filter.owner, subject.id)),
+    [items, filter.owner, subject.id],
+  );
+  const filtered = useMemo(
+    () => filterCreativeItems(items, filter, subject.id),
+    [items, filter, subject.id],
+  );
+  const facets = useMemo(
+    () => computeFacets(items, filter, subject.id),
+    [items, filter, subject.id],
+  );
+  /** 已有数据的归属用户（排除当前用户：它由「当前用户」选项单独提供） */
+  const ownerOptions = useMemo(() => {
+    const owners = new Map<string, { name: string; count: number }>();
+    for (const it of items) {
+      if (!it.ownerId) continue;
+      const cur = owners.get(it.ownerId) ?? { name: it.ownerName || '未知用户', count: 0 };
+      cur.count += 1;
+      owners.set(it.ownerId, cur);
+    }
+    const others = [...owners.entries()]
+      .filter(([id]) => id !== subject.id)
+      .sort((a, b) => b[1].count - a[1].count || a[1].name.localeCompare(b[1].name, 'zh'))
+      .map(([id, v]) => ({ value: id, label: `${v.name}（${v.count}）` }));
+    return [
+      { value: 'me', label: subject.name ? `当前用户（${subject.name}）` : '当前用户' },
+      { value: 'all', label: '全部用户' },
+      ...others,
+    ];
+  }, [items, subject.id, subject.name]);
   const products = productsQ.data ?? [];
   const competitors = competitorsQ.data ?? [];
   const tagGroups = tagGroupsQ.data ?? [];
@@ -106,6 +138,7 @@ export default function LibraryPage() {
     filter.competitorIds.length +
     (filter.ownership !== 'all' ? 1 : 0) +
     (filter.origin !== 'all' ? 1 : 0) +
+    (filter.owner !== 'me' ? 1 : 0) +
     filter.formTags.length +
     filter.techniqueTags.length +
     filter.customTags.length;
@@ -163,12 +196,12 @@ export default function LibraryPage() {
         title="创意库"
         meta={
           <span>
-            筛选结果 <span className="text-ink">{filtered.length}</span> 条 / 当前分类范围 {items.length} 条
+            筛选结果 <span className="text-ink">{filtered.length}</span> 条 / 当前分类范围 {scopedItems.length} 条
           </span>
         }
         actions={
           activeFilterCount > 0 ? (
-            <Button size="sm" variant="ghost" onClick={() => { setFilter({ ...EMPTY_LIBRARY_FILTER }); setSelected(new Set()); }}>
+            <Button size="sm" variant="ghost" onClick={() => { setFilter({ ...DEFAULT_LIBRARY_FILTER }); setSelected(new Set()); }}>
               清空筛选（{activeFilterCount}）
             </Button>
           ) : undefined
@@ -180,14 +213,14 @@ export default function LibraryPage() {
         <aside className="w-full shrink-0 rounded-card border border-line bg-panel p-3 lg:sticky lg:top-4 lg:w-60">
           <button
             type="button"
-            onClick={() => setFilter({ ...EMPTY_LIBRARY_FILTER })}
+            onClick={() => setFilter({ ...DEFAULT_LIBRARY_FILTER })}
             className={cn(
               'flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs transition-colors',
               activeFilterCount === 0 ? 'bg-primary text-white' : 'text-ink-soft hover:bg-panel-soft',
             )}
           >
             <span>全部创意</span>
-            <span className="font-mono tabular-nums">{items.length}</span>
+            <span className="font-mono tabular-nums">{scopedItems.length}</span>
           </button>
 
           <div className="mt-3">
@@ -264,6 +297,13 @@ export default function LibraryPage() {
                 value={filter.techniqueTags}
                 onChange={(v) => setFilter((f) => ({ ...f, techniqueTags: v }))}
                 placeholder="挑一个手法…"
+              />
+              <span className="ml-1 text-xs text-ink-mute">归属用户</span>
+              <Select
+                aria-label="归属用户"
+                value={filter.owner}
+                options={ownerOptions}
+                onChange={(e) => setFilter((f) => ({ ...f, owner: e.target.value }))}
               />
             </div>
 
@@ -382,7 +422,7 @@ export default function LibraryPage() {
               <EmptyState
                 icon={<Film size={26} />}
                 title="没有符合条件的视频"
-                action={<Button onClick={() => { setFilter({ ...EMPTY_LIBRARY_FILTER }); setSelected(new Set()); }}>清空筛选</Button>}
+                action={<Button onClick={() => { setFilter({ ...DEFAULT_LIBRARY_FILTER }); setSelected(new Set()); }}>清空筛选</Button>}
               />
             ) : (
               <div className="overflow-x-auto">

@@ -29,7 +29,7 @@ import {
   updateTemplate,
 } from './mockStore';
 import { buildStudioPrompt, clampDuration, reportToRows, STUDIO_PROMPT_LIMIT } from './format';
-import { EMPTY_LIBRARY_FILTER, computeFacets, filterCreativeItems } from './selectors';
+import { DEFAULT_LIBRARY_FILTER, EMPTY_LIBRARY_FILTER, computeFacets, filterCreativeItems } from './selectors';
 
 describe('创意拆解 mock 数据仓', () => {
   beforeEach(() => {
@@ -174,6 +174,15 @@ describe('创意拆解 mock 数据仓', () => {
 
     const facets = computeFacets(items, { ...EMPTY_LIBRARY_FILTER, ownership: 'self' });
     expect(facets.total).toBe(items.filter((i) => i.ownershipKind === 'self').length);
+
+    // 归属用户：默认当前用户；me 按当前登录用户 id 解析，指定 id 命中该用户
+    expect(DEFAULT_LIBRARY_FILTER.owner).toBe('me');
+    expect(EMPTY_LIBRARY_FILTER.owner).toBe('all');
+    expect(filterCreativeItems(items, { ...EMPTY_LIBRARY_FILTER, owner: 'me' }, 'u-demo').length).toBe(items.length);
+    expect(filterCreativeItems(items, { ...EMPTY_LIBRARY_FILTER, owner: 'me' }, 'u-other')).toEqual([]);
+    expect(filterCreativeItems(items, { ...EMPTY_LIBRARY_FILTER, owner: 'u-demo' }, 'u-other').length).toBe(items.length);
+    expect(computeFacets(items, { ...EMPTY_LIBRARY_FILTER, owner: 'all' }, 'u-other').total).toBe(items.length);
+    expect(computeFacets(items, { ...EMPTY_LIBRARY_FILTER, owner: 'me' }, 'u-other').total).toBe(0);
     expect((facets.product['p-01'] ?? 0) + (facets.product['p-02'] ?? 0) + (facets.product['p-03'] ?? 0) + (facets.product['__none__'] ?? 0)).toBe(facets.total);
   });
 

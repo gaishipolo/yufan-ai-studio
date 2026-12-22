@@ -36,9 +36,11 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
   };
 });
 
-function renderPage(permissions: string[] = ['*']) {
+function renderPage(permissions: string[] = ['*'], subjectOverrides: Partial<typeof GUEST_SUBJECT> = {}) {
   return render(
-    <AccessProvider subject={{ ...GUEST_SUBJECT, permissions }}>
+    <AccessProvider
+      subject={{ ...GUEST_SUBJECT, id: 'u-demo', name: '演示管理员', permissions, ...subjectOverrides }}
+    >
       <MemoryRouter>
         <LibraryPage />
       </MemoryRouter>
@@ -83,6 +85,45 @@ describe('创意库页面（mock）', () => {
     expect(screen.getByText('没有符合条件的视频')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '清空筛选' }));
     expectCountMeta();
+  });
+
+  it('归属用户筛选：默认当前用户，选项含当前用户/全部用户/已有数据的用户', () => {
+    renderPage();
+    const ownerSelect = screen.getByLabelText('归属用户') as HTMLSelectElement;
+    expect(ownerSelect.value).toBe('me');
+    const optionTexts = Array.from(ownerSelect.options).map((o) => o.textContent ?? '');
+    expect(optionTexts[0]).toContain('当前用户（演示管理员）');
+    expect(optionTexts[1]).toBe('全部用户');
+    // 当前用户已有数据且由「当前用户」选项代表，不重复列出
+    expect(optionTexts.some((t) => t === '演示管理员（13）')).toBe(false);
+    expect(screen.getByText('夜钓头灯实测：三档亮度对比，一开就亮')).toBeInTheDocument();
+
+    // 以其他账号登录：默认只展示自己（此处为空），可切全部用户 / 已有数据的用户
+    renderPage(['*'], { id: 'u-other', name: '新同学' });
+    const selects = screen.getAllByLabelText('归属用户') as HTMLSelectElement[];
+    const otherSelect = selects[selects.length - 1];
+    expect(otherSelect.value).toBe('me');
+    const otherOptions = Array.from(otherSelect.options).map((o) => o.textContent ?? '');
+    expect(otherOptions[0]).toContain('当前用户（新同学）');
+    expect(otherOptions[1]).toBe('全部用户');
+    expect(otherOptions).toContain('演示管理员（13）');
+  });
+
+  it('归属用户筛选：非当前用户数据需切到全部用户或指定用户才可见', () => {
+    renderPage(['*'], { id: 'u-other', name: '新同学' });
+    const ownerSelect = screen.getByLabelText('归属用户') as HTMLSelectElement;
+    expect(screen.queryByText('夜钓头灯实测：三档亮度对比，一开就亮')).toBeNull();
+    expect(document.body.textContent ?? '').toMatch(/筛选结果\s*0\s*条\s*\/\s*当前分类范围\s*0\s*条/);
+
+    fireEvent.change(ownerSelect, { target: { value: 'all' } });
+    expect(screen.getByText('夜钓头灯实测：三档亮度对比，一开就亮')).toBeInTheDocument();
+    expect(document.body.textContent ?? '').toMatch(/筛选结果\s*13\s*条\s*\/\s*当前分类范围\s*13\s*条/);
+
+    fireEvent.change(ownerSelect, { target: { value: 'u-demo' } });
+    expect(screen.getByText('夜钓头灯实测：三档亮度对比，一开就亮')).toBeInTheDocument();
+
+    fireEvent.change(ownerSelect, { target: { value: 'me' } });
+    expect(screen.queryByText('夜钓头灯实测：三档亮度对比，一开就亮')).toBeNull();
   });
 
   it('勾选：恰好 2 条已完成视频才可拆片对比；任意多条可加入翻拍片单', () => {
