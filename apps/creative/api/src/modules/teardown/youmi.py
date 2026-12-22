@@ -58,6 +58,11 @@ MAX_VIDEO_BYTES = 500 * 1024 * 1024
 MAX_COVER_BYTES = 10 * 1024 * 1024
 LOGIN_URL = "https://auth.youcloud.com/login?app_id=youshu"
 LOGIN_ATTEMPTS = 3
+#: 清旧登录态时保留的功能性 cookie（语言偏好决定登录页文案；清掉会回落英文导致选择器失效）
+_KEEP_LOGIN_COOKIES = frozenset({"localeLanguage"})
+#: 登录模式切换按钮 / 邮箱页签的文案（中英文页面都可能出现）
+_PASSWORD_TAB_RE = "密码登录|password"
+_EMAIL_TAB_RE = "邮箱登录|email"
 #: 单次搜索的总预算（秒）：前端搜索请求超时要大于它，否则用户只会看到笼统的 axios 超时
 SEARCH_BUDGET_SEC = 50.0
 #: 搜索时本地化封面的总预算（秒）：超预算的封面直接回退上游原地址，不拖住整个搜索
@@ -900,7 +905,9 @@ _FIELDS_JS = (
     ".filter((el) => el.offsetWidth || el.offsetHeight);"
     " const pw = inputs.find((el) => el.type === 'password');"
     " const acct = inputs.find((el) => el.type === 'text'"
-    "  && /手机号|邮箱|账号|请输入/.test(el.placeholder || ''));"
+    "  && (el.classList.contains('ymc-input__inner')"
+    "   || /手机号|邮箱|账号|请输入|phone|email|account/i.test(el.placeholder || '')))"
+    "  || inputs.find((el) => el.type === 'text' && !/^\\d{1,4}$/.test((el.value || '').trim()));"
     " if (!pw || !acct) return '';"
     " const c = (el) => { const r = el.getBoundingClientRect();"
     "  return {x: r.x + r.width/2, y: r.y + r.height/2}; };"
@@ -912,7 +919,8 @@ _AGREE_JS = (
     "(() => {"
     " const boxes = Array.from(document.querySelectorAll('input[type=checkbox]'));"
     " const agree = boxes.find((el) =>"
-    "  ((el.closest('label') || el.parentElement)?.innerText || '').includes('协议'));"
+    "  /协议|agree|agreement|terms|privacy/i.test("
+    "   (el.closest('label') || el.parentElement)?.innerText || ''));"
     " if (!agree) return 'none';"
     " if (agree.checked) return 'checked';"
     " const r = agree.getBoundingClientRect();"
@@ -929,7 +937,8 @@ _AGREE_JS = (
 _AGREE_CHECKED_JS = (
     "(() => { const boxes = Array.from(document.querySelectorAll('input[type=checkbox]'));"
     " const agree = boxes.find((el) =>"
-    "  ((el.closest('label') || el.parentElement)?.innerText || '').includes('协议'));"
+    "  /协议|agree|agreement|terms|privacy/i.test("
+    "   (el.closest('label') || el.parentElement)?.innerText || ''));"
     " return !!(agree && agree.checked); })()"
 )
 
@@ -956,9 +965,10 @@ _LOGIN_STATE_JS = (
     "  url: location.href,"
     "  sliderVisible: !!(slider && (slider.offsetWidth || slider.offsetHeight)),"
     "  sliderText,"
-    "  failed: /滑块验证不通过|验证失败|请刷新页面重试|请先完成滑块验证/.test(body),"
+    "  failed: /滑块验证不通过|验证失败|请刷新页面重试|请先完成滑块验证"
+    "|verification failed|try again|please refresh|complete the verification/i.test(body),"
     "  hasForm: !!document.querySelector('input[type=password]'),"
-    "  verifying: /登录中/.test(body)"
+    "  verifying: /登录中|logging in|signing in/i.test(body)"
     " });"
     "})()"
 )
@@ -970,6 +980,27 @@ async def _click_text(ws: Any, seq: list[int], selector: str, text: str) -> bool
         f" const els = Array.from(document.querySelectorAll({json.dumps(selector)}))"
         ".filter((el) => (el.offsetWidth || el.offsetHeight)"
         f" && (el.textContent || '').trim() === {json.dumps(text)});"
+        " const el = els[0]; if (!el) return '';"
+        " const r = el.getBoundingClientRect();"
+        " return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2});"
+        "})()"
+    )
+    val = await _cdp_eval(ws, seq, js)
+    if not val:
+        return False
+    pt = json.loads(str(val))
+    await _human_click(ws, seq, pt["x"], pt["y"])
+    return True
+
+
+async def _click_text_match(ws: Any, seq: list[int], selector: str, pattern: str) -> bool:
+    """按正则匹配元素文本并真实点击（中英文登录页文案不同，不能写死中文）。"""
+    js = (
+        "(() => {"
+        f" const test = new RegExp({json.dumps(pattern)}, 'i');"
+        f" const els = Array.from(document.querySelectorAll({json.dumps(selector)}))"
+        ".filter((el) => (el.offsetWidth || el.offsetHeight)"
+        " && test.test((el.textContent || '').trim()));"
         " const el = els[0]; if (!el) return '';"
         " const r = el.getBoundingClientRect();"
         " return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2});"
@@ -997,7 +1028,8 @@ async def _wait_login_form(ws: Any, seq: list[int]) -> bool:
                     " form: !!document.querySelector('input[type=password]'),"
                     " items: document.querySelectorAll('.product-list-dialog__list__item')"
                     ".length,"
-                    " passwordTab: /密码登录/.test(document.body.innerText || '')})",
+                    " passwordTab: /密码登录|password/i.test("
+                    "  document.body.innerText || '')})",
                 )
                 or "{}"
             )
@@ -1022,7 +1054,7 @@ async def _wait_login_form(ws: Any, seq: list[int]) -> bool:
         # 有米云默认停在「微信扫码 / 手机验证码」，密码框尚未挂载；必须先点
         # 「密码登录」，否则 _FIELDS_JS 永远找不到 input[type=password]。
         if not switched and st.get("ready") == "complete" and st.get("passwordTab"):
-            switched = await _click_text(ws, seq, ".toggle-btn", "密码登录")
+            switched = await _click_text_match(ws, seq, ".toggle-btn", _PASSWORD_TAB_RE)
             if switched:
                 await asyncio.sleep(0.6)
                 continue
@@ -1031,9 +1063,9 @@ async def _wait_login_form(ws: Any, seq: list[int]) -> bool:
 
 
 async def _switch_login_mode(ws: Any, seq: list[int], account: str) -> None:
-    if await _click_text(ws, seq, ".toggle-btn", "密码登录"):
+    if await _click_text_match(ws, seq, ".toggle-btn", _PASSWORD_TAB_RE):
         await asyncio.sleep(random.uniform(0.5, 0.9))
-    if "@" in account and await _click_text(ws, seq, ".tab", "邮箱登录"):
+    if "@" in account and await _click_text_match(ws, seq, ".tab", _EMAIL_TAB_RE):
         await asyncio.sleep(random.uniform(0.4, 0.8))
 
 
@@ -1070,7 +1102,8 @@ async def _fill_credentials(ws: Any, seq: list[int], account: str, password: str
             "(() => { const boxes = Array.from(document.querySelectorAll("
             "'input[type=checkbox]'));"
             " const agree = boxes.find((el) =>"
-            "  ((el.closest('label') || el.parentElement)?.innerText || '').includes('协议'));"
+            "  /协议|agree|agreement|terms|privacy/i.test("
+            "   (el.closest('label') || el.parentElement)?.innerText || ''));"
             " if (agree && !agree.checked) agree.click(); return true; })()",
         )
     return True
@@ -1094,7 +1127,10 @@ async def _wait_slider_result(ws: Any, seq: list[int], wait_sec: float = 6.0) ->
         st = json.loads(str(await _cdp_eval(ws, seq, _LOGIN_STATE_JS) or "{}"))
         if st.get("failed"):
             return "failed"
-        if not st.get("sliderVisible") or "验证通过" in str(st.get("sliderText") or ""):
+        slider_text = str(st.get("sliderText") or "")
+        if not st.get("sliderVisible") or re.search(
+            r"验证通过|verified|success|通过", slider_text, re.I
+        ):
             return "passed"
         await asyncio.sleep(0.12)
     return "timeout"
@@ -1188,7 +1224,8 @@ async def _click_login_button(ws: Any, seq: list[int]) -> bool:
         seq,
         "(() => { const els = Array.from(document.querySelectorAll('div, button, span'))"
         ".filter((el) => (el.offsetWidth || el.offsetHeight)"
-        " && (el.textContent || '').trim() === '登录' && el.children.length <= 1);"
+        " && /^(登录|登 录|log ?in|sign ?in)$/i.test((el.textContent || '').trim())"
+        " && el.children.length <= 1);"
         " const el = els[els.length - 1]; if (!el) return '';"
         " const r = el.getBoundingClientRect();"
         " return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2}); })()",
@@ -1270,6 +1307,23 @@ async def _auto_login() -> bool:
                 await _cdp_call(ws, seq, "Emulation.setFocusEmulationEnabled", {"enabled": True})
             with contextlib.suppress(Exception):
                 await _cdp_call(ws, seq, "Page.bringToFront")
+            # 先补回中文语言偏好再加载登录页：清旧 cookie 可能连同语言偏好一起清掉，
+            # 英文页文案与中文页不同，虽然选择器已兼容双语，仍优先保证页面是中文。
+            with contextlib.suppress(Exception):
+                await _cdp_call(ws, seq, "Network.enable")
+                await _cdp_call(
+                    ws,
+                    seq,
+                    "Network.setCookie",
+                    {
+                        "name": "localeLanguage",
+                        "value": "zh",
+                        "domain": ".youcloud.com",
+                        "path": "/",
+                    },
+                )
+                await _cdp_call(ws, seq, "Page.navigate", {"url": LOGIN_URL})
+                await _wait_fresh_document(ws, seq)
             for attempt in range(1, LOGIN_ATTEMPTS + 1):
                 if attempt > 1:
                     with contextlib.suppress(Exception):
@@ -1321,6 +1375,8 @@ async def _clear_youcloud_cookies() -> None:
             resp = await _cdp_call(ws, seq, "Network.getAllCookies")
             for cookie in (resp.get("result") or {}).get("cookies") or []:
                 if "youcloud" not in (cookie.get("domain") or ""):
+                    continue
+                if cookie.get("name") in _KEEP_LOGIN_COOKIES:
                     continue
                 await _cdp_call(
                     ws,

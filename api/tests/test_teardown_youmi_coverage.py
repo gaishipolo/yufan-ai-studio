@@ -272,19 +272,27 @@ def test_youmi_click_text_switch_mode_and_login_button(
 
     calls: list[tuple[str, str]] = []
 
-    async def fake_click_text(ws: Any, seq: Any, selector: str, text: str) -> bool:
-        calls.append((selector, text))
+    async def fake_click_text(ws: Any, seq: Any, selector: str, pattern: str) -> bool:
+        calls.append((selector, pattern))
         return len(calls) % 2 == 1
 
-    monkeypatch.setattr(a, "_click_text", fake_click_text)
+    monkeypatch.setattr(a, "_click_text_match", fake_click_text)
 
     async def run_switch() -> None:
         ws = FakeWS()
         await a._switch_login_mode(ws, [0], "user@x.com")
-        assert calls == [(".toggle-btn", "密码登录"), (".tab", "邮箱登录")]
+        assert calls == [
+            (".toggle-btn", a._PASSWORD_TAB_RE),
+            (".tab", a._EMAIL_TAB_RE),
+        ]
         calls.clear()
         await a._switch_login_mode(ws, [0], "user")
-        assert calls == [(".toggle-btn", "密码登录")]
+        assert calls == [(".toggle-btn", a._PASSWORD_TAB_RE)]
+
+        # 正则点击本身：命中/未命中
+        assert await a._click_text_match(ws, [0], ".a", "x") is False
+        vals[0] = json.dumps({"x": 3.0, "y": 4.0})
+        assert await a._click_text_match(ws, [0], ".a", "x") is True
 
     asyncio.run(run_switch())
 
@@ -1321,6 +1329,12 @@ def test_youmi_clear_cookies_and_force_relogin(
                 "result": {
                     "cookies": [
                         {"name": "sessionId", "value": "v", "domain": ".youcloud.com", "path": "/"},
+                        {
+                            "name": "localeLanguage",
+                            "value": "zh",
+                            "domain": ".youcloud.com",
+                            "path": "/",
+                        },
                         {"name": "x", "value": "v", "domain": "other.com", "path": "/"},
                     ]
                 }
@@ -1437,6 +1451,7 @@ def test_youmi_auto_login_branches(
     assert any("/json/close/t1" in url for url in closed)
     methods = [m["method"] for m in ws.sent]
     assert "Emulation.setFocusEmulationEnabled" in methods and "Page.bringToFront" in methods
+    assert "Network.setCookie" in methods
 
     # 第 1 次没进登录页，第 2 次输入框失败，第 3 次没找到滑块 → 失败
     closed.clear()
