@@ -22,7 +22,7 @@ from typing import Any, cast
 import imageio_ffmpeg
 
 from core.logging import get_logger
-from infra.asr import get_transcriber
+from infra.asr import ASR_MODEL_NAME, get_transcriber
 from infra.asr.audio import extract_audio
 from infra.llm import LlmImagePart, LlmMessage, LlmRequest, LlmTextPart
 from infra.llm import complete as llm_complete
@@ -307,6 +307,25 @@ def parse_json_object(text: str) -> dict[str, Any]:
     if not isinstance(parsed, dict):
         raise ValueError("模型返回不是 JSON 对象")
     return parsed
+
+
+def _asr_info(
+    transcript: Any = None, *, status: str, error: str = ""
+) -> dict[str, Any]:
+    """整理「实际用了哪个 ASR」的信息（写入检查点与报告结果，供详情页展示）。"""
+    provider = str(getattr(transcript, "provider", "") or "")
+    if not provider:
+        legacy_model = str(getattr(transcript, "model", "") or "")
+        if legacy_model:
+            provider = "local" if legacy_model == ASR_MODEL_NAME else legacy_model
+    return {
+        "status": status,
+        "provider": provider,
+        "model": str(getattr(transcript, "upstream_model", "") or ""),
+        "model_version": str(getattr(transcript, "model_version", "") or ""),
+        "degraded": bool(getattr(transcript, "degraded", False)),
+        "error": error,
+    }
 
 
 def _messages_have_image(messages: Sequence[LlmMessage]) -> bool:
@@ -721,6 +740,7 @@ async def run_pipeline(
     asr_done = False
     language = ""
     transcript_error = ""
+    asr_info: dict[str, Any] = _asr_info(status="")
     raw_segments: list[dict[str, Any]] = []
     translated = False
     try:
@@ -752,6 +772,7 @@ async def run_pipeline(
                     for s in spans
                 ],
                 "asr_done": asr_done,
+                "asr": dict(asr_info),
                 "language": language,
                 "transcript_error": transcript_error,
                 "raw_segments": [dict(seg) for seg in raw_segments],
@@ -868,11 +889,22 @@ async def run_pipeline(
         raw_segments = checkpoint_segments
         language = str(saved.get("language") or "")
         transcript_error = str(saved.get("transcript_error") or "")
+        saved_asr = saved.get("asr")
+        if isinstance(saved_asr, Mapping):
+            asr_info = {
+                "status": str(saved_asr.get("status") or ""),
+                "provider": str(saved_asr.get("provider") or ""),
+                "model": str(saved_asr.get("model") or ""),
+                "model_version": str(saved_asr.get("model_version") or ""),
+                "degraded": bool(saved_asr.get("degraded")),
+                "error": str(saved_asr.get("error") or transcript_error),
+            }
         asr_done = True
     else:
         raw_segments = []
         language = ""
         transcript_error = ""
+        asr_info = _asr_info(status="skipped")
         if meta.has_audio:
             try:
                 with tempfile.TemporaryDirectory(prefix="teardown-asr-") as folder:
@@ -885,6 +917,7 @@ async def run_pipeline(
                         asyncio.to_thread(transcriber.transcribe, audio_path, ""),
                         timeout=600.0,
                     )
+                asr_info = _asr_info(transcript, status="ok")
                 detected = str(getattr(transcript, "language", "") or "").strip().lower()
                 raw_segments = [
                     {
@@ -902,6 +935,7 @@ async def run_pipeline(
                 language = detected if raw_segments else ""
             except Exception as exc:  # noqa: BLE001 - ASR 失败降级为「无口播文本」
                 transcript_error = f"口播转写失败：{exc}"
+                asr_info = _asr_info(status="failed", error=transcript_error)
         asr_done = True
     await flush()
 
@@ -1208,9 +1242,17 @@ async def run_pipeline(
     if language and not language.startswith("zh") and not translated:
         warnings.append("外文台词尚未翻译")
 
+    if not asr_info.get("status"):
+        asr_info["status"] = (
+            "failed" if transcript_error else ("skipped" if not meta.has_audio else "ok")
+        )
+    if transcript_error and not asr_info.get("error"):
+        asr_info["error"] = transcript_error
+
     result: dict[str, Any] = {
         "transcript_language": language,
         "translated": translated,
+        "asr": dict(asr_info),
         "transcript_segments": [
             {
                 "start_sec": s["start_sec"],

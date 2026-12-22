@@ -269,6 +269,8 @@ def test_降级链第一个失败自动切第二个并记录原因(monkeypatch: 
                 language="zh",
                 model=self.name,
                 model_version="v",
+                provider=self.name,
+                upstream_model=f"upstream-{self.name}",
             )
 
     monkeypatch.setattr(asr_infra, "get_resolver", lambda: _Resolver())
@@ -278,6 +280,9 @@ def test_降级链第一个失败自动切第二个并记录原因(monkeypatch: 
     result = ChainTranscriber().transcribe(Path("audio.wav"), "zh")
     assert calls == ["first", "second"]
     assert result.text == "兜底结果"
+    assert result.provider == "second"
+    assert result.upstream_model == "upstream-second"
+    assert result.degraded is True
     fallback = recent_fallbacks()[-1]
     assert fallback["provider"] == "first" and "upstream boom" in fallback["error"]
 

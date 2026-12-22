@@ -201,6 +201,8 @@ class HttpAsrTranscriber:
             language=detected or lang,
             model=self.cfg.name,
             model_version=config_version(self.cfg),
+            provider=self.cfg.name,
+            upstream_model=self.cfg.model,
         )
 
     async def _transcribe_chunk(self, chunk: _Chunk, language: str) -> Transcript:
@@ -388,6 +390,8 @@ class HttpAsrTranscriber:
             language=detected or language,
             model=cfg.name,
             model_version=config_version(cfg),
+            provider=cfg.name,
+            upstream_model=cfg.model,
         )
 
     # ---------- {{audio_url}}：临时上传对象存储并取可访问地址 ----------

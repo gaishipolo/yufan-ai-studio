@@ -136,9 +136,21 @@ class TeardownManualEditsOut(CamelModel):
     shots: list[TeardownManualEditShotOut] = Field(default_factory=list)
 
 
+class ReportAsrOut(CamelModel):
+    """本次拆解实际使用的语音识别信息（供详情页展示与排查）。"""
+
+    status: str = "unknown"  # ok | failed | skipped | unknown
+    provider: str = ""  # local / 云端供应商名（如 minimax）
+    model: str = ""  # 上游模型名（如 asr-1.0 / small）
+    model_version: str = ""
+    degraded: bool = False
+    error: str = ""
+
+
 class ReportResultOut(CamelModel):
     transcript_language: str = ""
     translated: bool = False
+    asr: ReportAsrOut = Field(default_factory=ReportAsrOut)
     transcript_segments: list[TranscriptSegmentOut] = Field(default_factory=list)
     shots: list[ReportShotOut] = Field(default_factory=list)
     structure_segments: list[StructureSegmentOut] = Field(default_factory=list)

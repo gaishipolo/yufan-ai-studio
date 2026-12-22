@@ -11305,6 +11305,19 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `name` | `string` | 是 |  |
 
+### `ReportAsrOut`
+
+本次拆解实际使用的语音识别信息（供详情页展示与排查）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | `string` | 否 |  |
+| `provider` | `string` | 否 |  |
+| `model` | `string` | 否 |  |
+| `modelVersion` | `string` | 否 |  |
+| `degraded` | `boolean` | 否 |  |
+| `error` | `string` | 否 |  |
+
 ### `ReportFeedbackAdminItemOut`
 
 运维面板「拆解结果反馈」的一行：点踩记录 + 视频标题 + 处理状态。
@@ -11413,6 +11426,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `transcriptLanguage` | `string` | 否 |  |
 | `translated` | `boolean` | 否 |  |
+| `asr` | `ReportAsrOut` | 否 |  |
 | `transcriptSegments` | `TranscriptSegmentOut[]` | 否 |  |
 | `shots` | `ReportShotOut[]` | 否 |  |
 | `structureSegments` | `StructureSegmentOut[]` | 否 |  |

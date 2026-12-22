@@ -32882,6 +32882,43 @@
         ],
         "title": "RenameProviderIn"
       },
+      "ReportAsrOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "unknown"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider",
+            "default": ""
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "modelVersion": {
+            "type": "string",
+            "title": "Modelversion",
+            "default": ""
+          },
+          "degraded": {
+            "type": "boolean",
+            "title": "Degraded",
+            "default": false
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ReportAsrOut",
+        "description": "本次拆解实际使用的语音识别信息（供详情页展示与排查）。"
+      },
       "ReportFeedbackAdminItemOut": {
         "properties": {
           "id": {
@@ -33276,6 +33313,9 @@
             "type": "boolean",
             "title": "Translated",
             "default": false
+          },
+          "asr": {
+            "$ref": "#/components/schemas/ReportAsrOut"
           },
           "transcriptSegments": {
             "items": {

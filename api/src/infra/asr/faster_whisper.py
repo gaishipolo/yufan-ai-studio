@@ -103,4 +103,6 @@ class FasterWhisperTranscriber:
             language=str(getattr(info, "language", "") or language),
             model="faster-whisper",
             model_version=self.model_version,
+            provider="local",
+            upstream_model=self.model,
         )

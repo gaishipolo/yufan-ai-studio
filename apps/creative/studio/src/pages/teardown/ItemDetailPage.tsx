@@ -93,6 +93,27 @@ function langLabel(language: string): string {
   return language.toUpperCase() + '（自动识别）';
 }
 
+function asrUsageLabel(
+  asr?: {
+    status?: string;
+    provider?: string;
+    model?: string;
+    degraded?: boolean;
+    error?: string;
+  } | null,
+): string {
+  if (!asr || !asr.status || asr.status === 'unknown') return '未记录（旧版拆解结果）';
+  if (asr.status === 'skipped') return '未转写（视频无音轨）';
+  if (asr.status === 'failed') return `转写失败${asr.error ? `：${asr.error}` : ''}`;
+  if (!asr.provider) return '未记录（旧版拆解结果）';
+  const provider =
+    asr.provider === 'local' || asr.provider === 'faster-whisper'
+      ? '本地 faster-whisper'
+      : asr.provider;
+  const model = asr.model ? `（${asr.model}）` : '';
+  return `${provider}${model}${asr.degraded ? ' · 已降级' : ''}`;
+}
+
 const chipForm = 'inline-flex items-center rounded-xs border border-gold-line bg-warn-soft px-1.5 py-px text-meta leading-[16px] text-warn-deep';
 const chipTech = 'inline-flex items-center rounded-xs border border-primary-line bg-primary-soft px-1.5 py-px text-meta leading-[16px] text-primary-deep';
 const chipCustom = 'inline-flex items-center rounded-xs border border-line bg-panel-soft px-1.5 py-px text-meta leading-[16px] text-ink-soft';
@@ -583,6 +604,17 @@ export default function ItemDetailPage() {
               识别语言：{res ? langLabel(res.transcriptLanguage) : item.language === 'zh' ? '中文（自动识别）' : langLabel(item.language)}
               {res && res.transcriptSegments.length > 0 ? ' · 部分词级时间' : ''}
             </p>
+            {res && (
+              <p
+                className={
+                  res.asr?.status === 'failed'
+                    ? 'mt-1 text-meta text-danger-deep'
+                    : 'mt-1 text-meta text-ink-soft'
+                }
+              >
+                语音识别：{asrUsageLabel(res.asr)}
+              </p>
+            )}
           </Panel>
 
           <Panel className="p-3.5">

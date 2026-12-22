@@ -21,6 +21,11 @@ class Transcript:
     language: str
     model: str
     model_version: str
+    #: 实际完成转写的供应商（local / 云端供应商名）与上游模型名，供展示与排查。
+    provider: str = ""
+    upstream_model: str = ""
+    #: 是否经历过降级（主供应商失败/不可用后切到后续供应商）。
+    degraded: bool = False
 
 
 @dataclass(frozen=True, slots=True)

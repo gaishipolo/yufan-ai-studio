@@ -161,9 +161,19 @@ export interface ManualEdits {
   shots: ManualEditShot[];
 }
 
+export interface ReportAsrUsage {
+  status: string;
+  provider: string;
+  model: string;
+  modelVersion: string;
+  degraded: boolean;
+  error: string;
+}
+
 export interface ReportResult {
   transcriptLanguage: string;
   translated: boolean;
+  asr?: ReportAsrUsage | null;
   transcriptSegments: TranscriptSegment[];
   shots: ReportShot[];
   structureSegments: StructureSegment[];

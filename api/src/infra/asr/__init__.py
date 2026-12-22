@@ -11,6 +11,7 @@ from __future__ import annotations
 import threading
 from collections import deque
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -122,7 +123,10 @@ class ChainTranscriber:
                 continue
             try:
                 transcriber = _provider_transcriber(name, values, settings)
-                return transcriber.transcribe(path, language)
+                transcript = transcriber.transcribe(path, language)
+                if errors:
+                    transcript = replace(transcript, degraded=True)
+                return transcript
             except Exception as exc:  # noqa: BLE001 - 失败就降级到下一个供应商
                 message = str(exc) or type(exc).__name__
                 errors.append(f"{name}: {message}")
