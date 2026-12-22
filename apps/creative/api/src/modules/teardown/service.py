@@ -64,6 +64,9 @@ from modules.teardown.schema import (
     ComparisonConclusionOut,
     CreativeItemOut,
     CreativeTagSummaryOut,
+    ReportFeedbackAdminItemOut,
+    ReportFeedbackAdminListOut,
+    ReportFeedbackHandleIn,
     ReportFeedbackIn,
     ReportFeedbackListOut,
     ReportFeedbackOut,
@@ -1860,7 +1863,7 @@ class TeardownService:
         return row
 
     async def list_report_feedback(self, report_id: str) -> ReportFeedbackListOut:
-        """某份拆解报告的全部点踩与评价（所有能看结果的用户可见）。"""
+        """某份拆解报告的全部反馈（点赞 + 点踩，所有能看结果的用户可见）。"""
         await self._report_row(report_id)
         rows = list(
             await self.session.scalars(
@@ -1880,20 +1883,31 @@ class TeardownService:
                 item_id=row.item_id,
                 user_id=row.user_id,
                 user_name=names.get(row.user_id, "") or "未知用户",
+                kind=row.kind,
                 comment=row.comment,
+                handled=row.handled,
+                handled_note=row.handled_note,
+                handled_by=row.handled_by,
+                handled_at=row.handled_at,
                 created_at=row.created_at,
                 updated_at=row.updated_at,
             )
             for row in rows
         ]
-        return ReportFeedbackListOut(items=items, total=len(items))
+        dislikes = sum(1 for row in rows if row.kind != "like")
+        likes = sum(1 for row in rows if row.kind == "like")
+        return ReportFeedbackListOut(items=items, total=dislikes, like_total=likes)
 
     async def set_report_feedback(
         self, report_id: str, payload: ReportFeedbackIn, actor: CurrentUser
     ) -> ReportFeedbackListOut:
-        """点踩这份拆解报告的整体结果并写评价（评价选填）；已点踩过则修改评价。"""
+        """点赞或点踩这份拆解报告的整体结果（互斥二选一）；点踩可写评价；再次提交是修改/切换。"""
         report = await self._report_row(report_id)
-        comment = (payload.comment or "").strip()
+        kind = (payload.kind or "dislike").strip()
+        if kind not in ("like", "dislike"):
+            raise BadRequest("反馈类型不合法，只能是 like 或 dislike")
+        # 点赞不需要评价：统一清空，避免「点赞还挂着点踩时的评价文字」。
+        comment = "" if kind == "like" else (payload.comment or "").strip()
         row = await self.session.scalar(
             select(TeardownReportFeedback).where(
                 TeardownReportFeedback.report_id == report_id,
@@ -1906,19 +1920,28 @@ class TeardownService:
                     report_id=report_id,
                     item_id=report.item_id,
                     user_id=actor.id,
+                    kind=kind,
                     comment=comment,
                 )
             )
         else:
+            changed = row.kind != kind or row.comment != comment
+            row.kind = kind
             row.comment = comment
             row.item_id = report.item_id
+            if changed:
+                # 用户改了反馈（切换赞/踩或改了评价）：旧的处理结论作废，重新进入待处理。
+                row.handled = False
+                row.handled_note = ""
+                row.handled_by = ""
+                row.handled_at = None
         await self.session.commit()
         return await self.list_report_feedback(report_id)
 
     async def clear_report_feedback(
         self, report_id: str, actor: CurrentUser
     ) -> ReportFeedbackListOut:
-        """取消本人的点踩与评价（幂等：本来没点踩也返回成功）。"""
+        """取消本人的点赞/点踩与评价（幂等：本来没投过也返回成功）。"""
         await self._report_row(report_id)
         await self.session.execute(
             delete(TeardownReportFeedback).where(
@@ -1928,6 +1951,127 @@ class TeardownService:
         )
         await self.session.commit()
         return await self.list_report_feedback(report_id)
+
+    @staticmethod
+    def _admin_feedback_item(
+        row: TeardownReportFeedback,
+        *,
+        titles: dict[str, str],
+        names: dict[str, str],
+    ) -> ReportFeedbackAdminItemOut:
+        return ReportFeedbackAdminItemOut(
+            id=row.id,
+            report_id=row.report_id,
+            item_id=row.item_id,
+            item_title=titles.get(row.item_id, ""),
+            user_id=row.user_id,
+            user_name=names.get(row.user_id, "") or "未知用户",
+            comment=row.comment,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+            handled=row.handled,
+            handled_note=row.handled_note,
+            handled_by=row.handled_by,
+            handled_by_name=names.get(row.handled_by, "") if row.handled_by else "",
+            handled_at=row.handled_at,
+        )
+
+    async def list_feedback_for_ops(
+        self, *, status: str = "open", limit: int = 100
+    ) -> ReportFeedbackAdminListOut:
+        """运维面板闭环：点踩反馈队列（可按待处理/已处理/全部筛选），按时间倒序。"""
+        state = (status or "open").strip()
+        if state not in ("open", "handled", "all"):
+            raise BadRequest("状态筛选不合法，只能是 open / handled / all")
+        base = select(TeardownReportFeedback).where(
+            TeardownReportFeedback.kind == "dislike"
+        )
+        if state == "open":
+            base = base.where(TeardownReportFeedback.handled.is_(False))
+        elif state == "handled":
+            base = base.where(TeardownReportFeedback.handled.is_(True))
+        rows = list(
+            await self.session.scalars(
+                base.order_by(
+                    TeardownReportFeedback.created_at.desc(),
+                    TeardownReportFeedback.id.desc(),
+                ).limit(limit)
+            )
+        )
+        open_total = int(
+            await self.session.scalar(
+                select(func.count())
+                .select_from(TeardownReportFeedback)
+                .where(
+                    TeardownReportFeedback.kind == "dislike",
+                    TeardownReportFeedback.handled.is_(False),
+                )
+            )
+            or 0
+        )
+        handled_total = int(
+            await self.session.scalar(
+                select(func.count())
+                .select_from(TeardownReportFeedback)
+                .where(
+                    TeardownReportFeedback.kind == "dislike",
+                    TeardownReportFeedback.handled.is_(True),
+                )
+            )
+            or 0
+        )
+        item_ids = sorted({row.item_id for row in rows if row.item_id})
+        titles: dict[str, str] = {}
+        if item_ids:
+            item_rows = await self.session.execute(
+                select(TeardownItem.id, TeardownItem.title).where(TeardownItem.id.in_(item_ids))
+            )
+            titles = {item_id: title for item_id, title in item_rows.all()}
+        names = await user_names(
+            self.session,
+            [row.user_id for row in rows] + [row.handled_by for row in rows if row.handled_by],
+        )
+        return ReportFeedbackAdminListOut(
+            items=[
+                self._admin_feedback_item(row, titles=titles, names=names) for row in rows
+            ],
+            open_total=open_total,
+            handled_total=handled_total,
+        )
+
+    async def handle_report_feedback(
+        self,
+        feedback_id: str,
+        payload: ReportFeedbackHandleIn,
+        actor: CurrentUser,
+    ) -> ReportFeedbackAdminItemOut:
+        """运维面板：标记点踩反馈已处理（可带处理备注）或重新打开。"""
+        row = await self.session.get(TeardownReportFeedback, feedback_id)
+        if row is None:
+            raise NotFound("反馈不存在")
+        if row.kind == "like":
+            raise BadRequest("点赞记录不需要处理")
+        note = (payload.note or "").strip()
+        if payload.handled:
+            row.handled = True
+            row.handled_note = note
+            row.handled_by = actor.id
+            row.handled_at = utcnow()
+        else:
+            row.handled = False
+            row.handled_note = ""
+            row.handled_by = ""
+            row.handled_at = None
+        await self.session.commit()
+        await self.session.refresh(row)
+        title_row = await self.session.execute(
+            select(TeardownItem.title).where(TeardownItem.id == row.item_id)
+        )
+        title = str(title_row.scalar() or "")
+        names = await user_names(
+            self.session, [row.user_id] + ([row.handled_by] if row.handled_by else [])
+        )
+        return self._admin_feedback_item(row, titles={row.item_id: title}, names=names)
 
     async def update_report_tags(self, report_id: str, payload: ReportTagUpdateIn) -> ReportOut:
         # 锁报告行再读改写整份 result：并发改标签/修订不再因「后写覆盖先写」丢修改。

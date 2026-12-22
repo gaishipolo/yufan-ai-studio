@@ -20,6 +20,9 @@ from modules.teardown.schema import (
     CreateReportIn,
     CreativeItemOut,
     OkOut,
+    ReportFeedbackAdminItemOut,
+    ReportFeedbackAdminListOut,
+    ReportFeedbackHandleIn,
     ReportFeedbackIn,
     ReportFeedbackListOut,
     ReportOut,
@@ -246,7 +249,36 @@ async def get_report(
     return ApiResponse.ok(await service.get_report(report_id))
 
 
-@router.get("/reports/{report_id}/feedback", summary="拆解报告反馈：点踩与评价列表")
+# ---------------- 拆解结果反馈（报告页：点赞/点踩；运维面板：点踩处理队列） ----------------
+# 运维面板的「拆解结果反馈」区块与运维页同一道门：page:ops。
+OpsFeedbackDep = Annotated[CurrentUser, Depends(require("page:ops"))]
+
+
+@router.get("/feedback", summary="运维：拆解结果反馈队列（点踩，按处理状态筛选）")
+async def list_feedback_for_ops(
+    service: TeardownServiceDep,
+    actor: OpsFeedbackDep,
+    status: Annotated[str, Query(max_length=16)] = "open",
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+) -> ApiResponse[ReportFeedbackAdminListOut]:
+    return ApiResponse.ok(await service.list_feedback_for_ops(status=status, limit=limit))
+
+
+@router.put(
+    "/feedback/{feedback_id}/handle",
+    summary="运维：标记/撤销点踩反馈的处理状态（可带处理备注）",
+    dependencies=[Depends(rate_limit("teardown.feedback.handle", limit=60))],
+)
+async def handle_report_feedback(
+    feedback_id: str,
+    payload: ReportFeedbackHandleIn,
+    service: TeardownServiceDep,
+    actor: OpsFeedbackDep,
+) -> ApiResponse[ReportFeedbackAdminItemOut]:
+    return ApiResponse.ok(await service.handle_report_feedback(feedback_id, payload, actor))
+
+
+@router.get("/reports/{report_id}/feedback", summary="拆解报告反馈：点赞/点踩与评价列表")
 async def get_report_feedback(
     report_id: str,
     service: TeardownServiceDep,

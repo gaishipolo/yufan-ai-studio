@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **309** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **311** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -346,7 +346,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 58 | 见下方 `4.8` |
+| 创意拆解 | 60 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 49 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -3464,7 +3464,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（58 个）
+### 4.8 创意拆解（60 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3488,6 +3488,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/creative/youmi/search` | 有米云搜索（按曝光量取前 10 条） | 🔒 |
 | `GET` | `/api/v1/teardown/creative/youmi/status` | 有米云采集状态 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/youmi/status` | 设置有米云采集状态 | 🔒 |
+| `GET` | `/api/v1/teardown/feedback` | 运维：拆解结果反馈队列（点踩，按处理状态筛选） | 🔒 |
+| `PUT` | `/api/v1/teardown/feedback/{feedback_id}/handle` | 运维：标记/撤销点踩反馈的处理状态（可带处理备注） | 🔒 |
 | `GET` | `/api/v1/teardown/insights` | AI 洞察统计与已缓存结论 | 🔒 |
 | `POST` | `/api/v1/teardown/insights/summary` | 生成 AI 洞察归纳（按筛选范围与数据指纹缓存） | 🔒 |
 | `POST` | `/api/v1/teardown/items/{item_id}/reports` | 发起拆解 | 🔒 |
@@ -3506,7 +3508,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `DELETE` | `/api/v1/teardown/remake-items/{creative_item_id}` | 移出翻拍片单 | 🔒 |
 | `POST` | `/api/v1/teardown/reports/batch` | 批量开始拆解（跳过不可用视频） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}` | 拆解报告状态与结果 | 🔒 |
-| `GET` | `/api/v1/teardown/reports/{report_id}/feedback` | 拆解报告反馈：点踩与评价列表（所有可查看结果的用户可见） | 🔒 |
+| `GET` | `/api/v1/teardown/reports/{report_id}/feedback` | 拆解报告反馈：点赞/点踩与评价列表 | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/feedback` | 点踩这份拆解结果并写评价（选填，可修改） | 🔒 |
 | `DELETE` | `/api/v1/teardown/reports/{report_id}/feedback` | 取消本人对这份拆解结果的点踩与评价 | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/resume` | 继续拆解（复用已完成阶段与镜头，仅失败报告可用） | 🔒 |
@@ -4041,6 +4043,57 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `status` | `string` | 否 |  |
 
+#### `GET /api/v1/teardown/feedback`
+
+**运维：拆解结果反馈队列（点踩，按处理状态筛选）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `status` | query | `string` | 否 |  |
+| `limit` | query | `number` | 否 |  |
+
+**响应** `ApiResponse<ReportFeedbackAdminListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ReportFeedbackAdminItemOut[]` | 否 |  |
+| `openTotal` | `number` | 否 |  |
+| `handledTotal` | `number` | 否 |  |
+
+#### `PUT /api/v1/teardown/feedback/{feedback_id}/handle`
+
+**运维：标记/撤销点踩反馈的处理状态（可带处理备注）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `feedback_id` | path | `string` | 是 |  |
+
+**请求体** `ReportFeedbackHandleIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `handled` | `boolean` | 否 |  |
+| `note` | `string` | 否 | 处理备注（选填，最多 500 字） |
+
+**响应** `ApiResponse<ReportFeedbackAdminItemOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `reportId` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `itemTitle` | `string` | 否 |  |
+| `userId` | `string` | 是 |  |
+| `userName` | `string` | 否 |  |
+| `comment` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `handled` | `boolean` | 否 |  |
+| `handledNote` | `string` | 否 |  |
+| `handledBy` | `string` | 否 |  |
+| `handledByName` | `string` | 否 |  |
+| `handledAt` | `string \| null` | 否 |  |
+
 #### `GET /api/v1/teardown/insights`
 
 **AI 洞察统计与已缓存结论**
@@ -4465,7 +4518,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 #### `GET /api/v1/teardown/reports/{report_id}/feedback`
 
-**拆解报告反馈：点踩与评价列表（所有可查看结果的用户可见）**
+**拆解报告反馈：点赞/点踩与评价列表**
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
@@ -4477,6 +4530,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `items` | `ReportFeedbackOut[]` | 否 |  |
 | `total` | `number` | 否 |  |
+| `likeTotal` | `number` | 否 |  |
 
 #### `PUT /api/v1/teardown/reports/{report_id}/feedback`
 
@@ -4490,7 +4544,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `comment` | `string` | 否 | 评价文字（选填，最多 1000 字） |
+| `kind` | `string` | 否 | like=点赞，dislike=点踩 |
+| `comment` | `string` | 否 | 评价文字（选填，最多 1000 字；仅点踩可填） |
 
 **响应** `ApiResponse<ReportFeedbackListOut>`（前端取 `res.data`）
 
@@ -4498,6 +4553,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `items` | `ReportFeedbackOut[]` | 否 |  |
 | `total` | `number` | 否 |  |
+| `likeTotal` | `number` | 否 |  |
 
 #### `DELETE /api/v1/teardown/reports/{report_id}/feedback`
 
@@ -4513,6 +4569,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `items` | `ReportFeedbackOut[]` | 否 |  |
 | `total` | `number` | 否 |  |
+| `likeTotal` | `number` | 否 |  |
 
 #### `POST /api/v1/teardown/reports/{report_id}/resume`
 
@@ -10858,26 +10915,68 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `name` | `string` | 是 |  |
 
-### `ReportFeedbackIn`
+### `ReportFeedbackAdminItemOut`
 
-对拆解报告整体结果点踩并写评价（评价选填，最多 1000 字）。
+运维面板「拆解结果反馈」的一行：点踩记录 + 视频标题 + 处理状态。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `comment` | `string` | 否 | 评价文字（选填，最多 1000 字） |
+| `id` | `string` | 是 |  |
+| `reportId` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `itemTitle` | `string` | 否 |  |
+| `userId` | `string` | 是 |  |
+| `userName` | `string` | 否 |  |
+| `comment` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `handled` | `boolean` | 否 |  |
+| `handledNote` | `string` | 否 |  |
+| `handledBy` | `string` | 否 |  |
+| `handledByName` | `string` | 否 |  |
+| `handledAt` | `string \| null` | 否 |  |
+
+### `ReportFeedbackAdminListOut`
+
+运维面板反馈列表：筛选后的条目 + 待处理/已处理总数。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ReportFeedbackAdminItemOut[]` | 否 |  |
+| `openTotal` | `number` | 否 |  |
+| `handledTotal` | `number` | 否 |  |
+
+### `ReportFeedbackHandleIn`
+
+标记/撤销点踩反馈的处理状态（可带处理备注）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `handled` | `boolean` | 否 |  |
+| `note` | `string` | 否 | 处理备注（选填，最多 500 字） |
+
+### `ReportFeedbackIn`
+
+对拆解报告整体结果反馈：点赞或点踩（互斥二选一）；点踩可写评价（选填，最多 1000 字）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `kind` | `string` | 否 | like=点赞，dislike=点踩 |
+| `comment` | `string` | 否 | 评价文字（选填，最多 1000 字；仅点踩可填） |
 
 ### `ReportFeedbackListOut`
 
-一份拆解报告的反馈汇总：全部点踩评价（按时间倒序）与点踩总数。
+一份拆解报告的反馈汇总：全部反馈（按时间倒序）、点踩总数与点赞总数。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `items` | `ReportFeedbackOut[]` | 否 |  |
 | `total` | `number` | 否 |  |
+| `likeTotal` | `number` | 否 |  |
 
 ### `ReportFeedbackOut`
 
-一份拆解报告上的一条点踩反馈（含评价文字与评价人显示名）。
+一份拆解报告上的一条反馈（点赞或点踩，含评价文字与评价人显示名）。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -10886,7 +10985,12 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `itemId` | `string` | 否 |  |
 | `userId` | `string` | 是 |  |
 | `userName` | `string` | 否 |  |
+| `kind` | `string` | 否 |  |
 | `comment` | `string` | 否 |  |
+| `handled` | `boolean` | 否 |  |
+| `handledNote` | `string` | 否 |  |
+| `handledBy` | `string` | 否 |  |
+| `handledAt` | `string \| null` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
 

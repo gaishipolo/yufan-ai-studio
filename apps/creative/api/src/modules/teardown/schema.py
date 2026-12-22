@@ -170,29 +170,78 @@ class ReportOut(CamelModel):
 
 
 class ReportFeedbackOut(CamelModel):
-    """一份拆解报告上的一条点踩反馈（含评价文字与评价人显示名）。"""
+    """一份拆解报告上的一条反馈（点赞或点踩，含评价文字与评价人显示名）。"""
 
     id: str
     report_id: str
     item_id: str = ""
     user_id: str
     user_name: str = ""
+    #: 反馈类型：like（点赞）/ dislike（点踩）
+    kind: str = "dislike"
     comment: str = ""
+    #: 点踩是否已处理（运维闭环）
+    handled: bool = False
+    handled_note: str = ""
+    handled_by: str = ""
+    handled_at: UtcDateTime | None = None
     created_at: UtcDateTime
     updated_at: UtcDateTime
 
 
 class ReportFeedbackIn(CamelModel):
-    """对拆解报告整体结果点踩并写评价（评价选填，最多 1000 字）。"""
+    """对拆解报告整体结果反馈：点赞或点踩（互斥二选一）；点踩可写评价（选填，最多 1000 字）。"""
 
-    comment: str = Field(default="", max_length=1000, description="评价文字（选填，最多 1000 字）")
+    kind: str = Field(
+        default="dislike", pattern="^(like|dislike)$", description="like=点赞，dislike=点踩"
+    )
+    comment: str = Field(
+        default="", max_length=1000, description="评价文字（选填，最多 1000 字；仅点踩可填）"
+    )
 
 
 class ReportFeedbackListOut(CamelModel):
-    """一份拆解报告的反馈汇总：全部点踩评价（按时间倒序）与点踩总数。"""
+    """一份拆解报告的反馈汇总：全部反馈（按时间倒序）、点踩总数与点赞总数。"""
 
     items: list[ReportFeedbackOut] = Field(default_factory=list)
+    #: 点踩总数
     total: int = 0
+    #: 点赞总数
+    like_total: int = 0
+
+
+class ReportFeedbackAdminItemOut(CamelModel):
+    """运维面板「拆解结果反馈」的一行：点踩记录 + 视频标题 + 处理状态。"""
+
+    id: str
+    report_id: str
+    item_id: str
+    item_title: str = ""
+    user_id: str
+    user_name: str = ""
+    comment: str = ""
+    created_at: UtcDateTime
+    updated_at: UtcDateTime
+    handled: bool = False
+    handled_note: str = ""
+    handled_by: str = ""
+    handled_by_name: str = ""
+    handled_at: UtcDateTime | None = None
+
+
+class ReportFeedbackAdminListOut(CamelModel):
+    """运维面板反馈列表：筛选后的条目 + 待处理/已处理总数。"""
+
+    items: list[ReportFeedbackAdminItemOut] = Field(default_factory=list)
+    open_total: int = 0
+    handled_total: int = 0
+
+
+class ReportFeedbackHandleIn(CamelModel):
+    """标记/撤销点踩反馈的处理状态（可带处理备注）。"""
+
+    handled: bool = True
+    note: str = Field(default="", max_length=500, description="处理备注（选填，最多 500 字）")
 
 
 class CreativeTagSummaryOut(CamelModel):

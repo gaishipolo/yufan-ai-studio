@@ -1,5 +1,6 @@
 import { Clapperboard, GitCompareArrows, Package, Sparkles, Swords } from 'lucide-react';
 import { defineModule } from '@/shared/registry/define-module';
+import ReportFeedbackOpsSection from '@app/features/teardown/ui/ReportFeedbackOpsSection';
 
 /** 创意拆解产品：顶栏独立切换，侧栏为 创意库 / 产品 / 竞品 / 拆片对比 / AI 洞察。 */
 export default defineModule({
@@ -52,5 +53,9 @@ export default defineModule({
       load: () => import('@app/pages/teardown/ItemDetailPage'),
       permissions: ['page:teardown-library'],
     },
+  ],
+  slots: [
+    // 运维面板「拆解结果反馈」闭环区块（点踩处理队列）：挂到公共 OpsPage 的插槽
+    { name: 'ops.sections', component: ReportFeedbackOpsSection, order: 20 },
   ],
 });

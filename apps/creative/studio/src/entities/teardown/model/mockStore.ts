@@ -13,6 +13,8 @@ import type {
   OwnershipKind,
   Product,
   RemakeItemView,
+  ReportFeedbackAdminItem,
+  ReportFeedbackAdminList,
   ReportFeedbackItem,
   ReportFeedbackList,
   ReportResult,
@@ -1681,7 +1683,7 @@ export function updateScript(id: string, script: ScriptBody): ScriptDraft {
   return rec;
 }
 
-/* ---------------- 报告反馈（点踩 + 评价） ---------------- */
+/* ---------------- 报告反馈（点赞/点踩 + 评价 + 运维处理） ---------------- */
 
 const MOCK_FEEDBACK_USER = { id: 'u-demo', name: '演示管理员' };
 
@@ -1692,23 +1694,38 @@ export function listReportFeedback(reportId: string): ReportFeedbackList {
   const items = s.feedbacks
     .filter((f) => f.reportId === reportId)
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
-  return { items, total: items.length };
+  const dislikes = items.filter((f) => (f.kind ?? 'dislike') !== 'like').length;
+  const likes = items.length - dislikes;
+  return { items, total: dislikes, likeTotal: likes };
 }
 
-export function setReportFeedback(reportId: string, comment: string): ReportFeedbackList {
+export function setReportFeedback(
+  reportId: string,
+  kind: 'like' | 'dislike',
+  comment: string,
+): ReportFeedbackList {
   advanceState();
   const s = getState();
   const report = s.reports.find((r) => r.id === reportId);
   if (!report) throw new StoreError('拆解报告不存在', 404);
-  const text = comment.trim();
+  if (kind !== 'like' && kind !== 'dislike') throw new StoreError('反馈类型不合法', 400);
+  const text = kind === 'like' ? '' : comment.trim();
   if (text.length > 1000) throw new StoreError('评价最多 1000 字', 400);
   const now = new Date().toISOString();
   const existing = s.feedbacks.find(
     (f) => f.reportId === reportId && f.userId === MOCK_FEEDBACK_USER.id,
   );
   if (existing) {
+    const changed = (existing.kind ?? 'dislike') !== kind || existing.comment !== text;
+    existing.kind = kind;
     existing.comment = text;
     existing.updatedAt = now;
+    if (changed) {
+      existing.handled = false;
+      existing.handledNote = '';
+      existing.handledBy = '';
+      existing.handledAt = null;
+    }
   } else {
     s.feedbacks.push({
       id: nextId('fb'),
@@ -1716,7 +1733,12 @@ export function setReportFeedback(reportId: string, comment: string): ReportFeed
       itemId: report.itemId,
       userId: MOCK_FEEDBACK_USER.id,
       userName: MOCK_FEEDBACK_USER.name,
+      kind,
       comment: text,
+      handled: false,
+      handledNote: '',
+      handledBy: '',
+      handledAt: null,
       createdAt: now,
       updatedAt: now,
     });
@@ -1732,6 +1754,68 @@ export function clearReportFeedback(reportId: string): ReportFeedbackList {
     (f) => !(f.reportId === reportId && f.userId === MOCK_FEEDBACK_USER.id),
   );
   return listReportFeedback(reportId);
+}
+
+function toAdminFeedback(item: ReportFeedbackItem): ReportFeedbackAdminItem {
+  const s = getState();
+  const row = s.items.find((i) => i.id === item.itemId);
+  return {
+    id: item.id,
+    reportId: item.reportId,
+    itemId: item.itemId,
+    itemTitle: row?.title ?? '',
+    userId: item.userId,
+    userName: item.userName,
+    comment: item.comment,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+    handled: Boolean(item.handled),
+    handledNote: item.handledNote ?? '',
+    handledBy: item.handledBy ?? '',
+    handledByName: item.handledBy ? MOCK_FEEDBACK_USER.name : '',
+    handledAt: item.handledAt ?? null,
+  };
+}
+
+export function listFeedbackForOps(
+  status: 'open' | 'handled' | 'all' = 'open',
+): ReportFeedbackAdminList {
+  advanceState();
+  const s = getState();
+  const dislikes = s.feedbacks.filter((f) => (f.kind ?? 'dislike') !== 'like');
+  const openTotal = dislikes.filter((f) => !f.handled).length;
+  const handledTotal = dislikes.length - openTotal;
+  const list = dislikes
+    .filter((f) => (status === 'open' ? !f.handled : status === 'handled' ? f.handled : true))
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))
+    .map(toAdminFeedback);
+  return { items: list, openTotal, handledTotal };
+}
+
+export function handleReportFeedback(
+  feedbackId: string,
+  handled: boolean,
+  note = '',
+): ReportFeedbackAdminItem {
+  advanceState();
+  const s = getState();
+  const row = s.feedbacks.find((f) => f.id === feedbackId);
+  if (!row) throw new StoreError('反馈不存在', 404);
+  if ((row.kind ?? 'dislike') === 'like') throw new StoreError('点赞记录不需要处理', 400);
+  const text = note.trim();
+  if (text.length > 500) throw new StoreError('处理备注最多 500 字', 400);
+  if (handled) {
+    row.handled = true;
+    row.handledNote = text;
+    row.handledBy = MOCK_FEEDBACK_USER.id;
+    row.handledAt = new Date().toISOString();
+  } else {
+    row.handled = false;
+    row.handledNote = '';
+    row.handledBy = '';
+    row.handledAt = null;
+  }
+  return toAdminFeedback(row);
 }
 
 export function getLanAddress(path: string): LanAddress {

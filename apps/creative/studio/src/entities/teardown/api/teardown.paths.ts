@@ -50,6 +50,10 @@ export const teardownPaths = {
     feedback: (id: string) => P + '/reports/' + enc(id) + '/feedback',
     scripts: (reportId: string) => P + '/reports/' + enc(reportId) + '/scripts',
   },
+  feedback: {
+    list: P + '/feedback',
+    handle: (id: string) => P + '/feedback/' + enc(id) + '/handle',
+  },
   compare: {
     list: P + '/compare',
     create: P + '/compare',

@@ -14,6 +14,9 @@ import type {
   OwnershipKind,
   Product,
   RemakeItemView,
+  ReportFeedbackAdminItem,
+  ReportFeedbackAdminList,
+  ReportFeedbackKind,
   ReportFeedbackList,
   ReportRevisionInput,
   ReportTagUpdateInput,
@@ -134,9 +137,10 @@ export const teardownApi = {
       api.post<TeardownReportView>(p.reports.create(itemId), body),
     updateTags: (id: string, body: ReportTagUpdateInput) => api.put<TeardownReportView>(p.reports.tags(id), body),
     revise: (id: string, body: ReportRevisionInput) => api.put<TeardownReportView>(p.reports.revise(id), body),
-    /* 报告整体结果的反馈：点踩 + 评价（选填）；提交即点踩，再次提交是修改评价，取消点踩删自己的那条 */
+    /* 报告整体结果的反馈：点赞/点踩互斥二选一；点踩可选填评价；再次提交是修改/切换；取消删自己的那条 */
     feedback: (id: string) => api.get<ReportFeedbackList>(p.reports.feedback(id)),
-    setFeedback: (id: string, comment: string) => api.put<ReportFeedbackList>(p.reports.feedback(id), { comment }),
+    setFeedback: (id: string, body: { kind: ReportFeedbackKind; comment?: string }) =>
+      api.put<ReportFeedbackList>(p.reports.feedback(id), body),
     clearFeedback: (id: string) => api.delete<ReportFeedbackList>(p.reports.feedback(id)),
     createBatch: (body: { itemIds: string[]; templateId: string }) =>
       api.post<BatchReportResult>(p.reports.batch, body),
@@ -171,6 +175,13 @@ export const teardownApi = {
   },
   mobile: {
     lanAddress: (path: string) => api.get<LanAddress>(p.mobile.lanAddress, { path }),
+  },
+  /* 运维面板闭环：点踩反馈队列与处理（page:ops 权限） */
+  feedback: {
+    list: (params?: { status?: 'open' | 'handled' | 'all' }) =>
+      api.get<ReportFeedbackAdminList>(p.feedback.list, params),
+    handle: (id: string, body: { handled: boolean; note?: string }) =>
+      api.put<ReportFeedbackAdminItem>(p.feedback.handle(id), body),
   },
   insights: {
     overview: (filter?: InsightFilter) =>

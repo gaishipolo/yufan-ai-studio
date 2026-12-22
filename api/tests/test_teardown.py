@@ -148,7 +148,7 @@ def test_report_feedback_upsert_edit_cancel_and_visibility(
     try:
         empty = client.get(url)
         assert empty.status_code == 200, empty.text
-        assert empty.json()["data"] == {"items": [], "total": 0}
+        assert empty.json()["data"] == {"items": [], "total": 0, "likeTotal": 0}
 
         # 点踩 + 评价
         created = client.put(url, json={"comment": "镜头分错了"})
@@ -205,6 +205,164 @@ def test_report_feedback_upsert_edit_cancel_and_visibility(
         # 不存在的报告 404
         missing = client.get(api + "/teardown/reports/not-found/feedback")
         assert missing.status_code == 404
+    finally:
+        asyncio.run(cleanup())
+
+
+def test_report_feedback_like_dislike_are_mutually_exclusive(
+    client: TestClient, api: str
+) -> None:
+    """点赞/点踩互斥：同一用户同一报告只保留一条，可切换；点赞不保存评价。"""
+    from modules.teardown.models import TeardownReportFeedback
+
+    item_id = "tdtestitem00000000000000000073"
+    report_id = "tdtestreport000000000000000073"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+
+    async def cleanup() -> None:
+        async with get_session_factory()() as session:
+            await session.execute(
+                delete(TeardownReportFeedback).where(TeardownReportFeedback.item_id == item_id)
+            )
+            await session.execute(delete(TeardownReport).where(TeardownReport.id == report_id))
+            await session.execute(delete(TeardownItem).where(TeardownItem.id == item_id))
+            await session.commit()
+
+    url = api + f"/teardown/reports/{report_id}/feedback"
+    try:
+        liked = client.put(url, json={"kind": "like", "comment": "应被忽略"})
+        assert liked.status_code == 200, liked.text
+        data = liked.json()["data"]
+        assert data["likeTotal"] == 1 and data["total"] == 0
+        assert data["items"][0]["kind"] == "like"
+        assert data["items"][0]["comment"] == ""
+
+        # 切换为点踩：同一条记录改类型，带评价
+        disliked = client.put(url, json={"kind": "dislike", "comment": "分镜理解错了"})
+        data = disliked.json()["data"]
+        assert data["likeTotal"] == 0 and data["total"] == 1
+        assert len(data["items"]) == 1
+        assert data["items"][0]["kind"] == "dislike"
+        assert data["items"][0]["comment"] == "分镜理解错了"
+
+        # 再切回点赞：评价清空
+        again = client.put(url, json={"kind": "like"})
+        data = again.json()["data"]
+        assert data["likeTotal"] == 1 and data["total"] == 0
+        assert data["items"][0]["comment"] == ""
+
+        # 非法类型 422
+        bad = client.put(url, json={"kind": "love"})
+        assert bad.status_code == 422
+
+        # 取消：整条删除
+        cleared = client.delete(url)
+        data = cleared.json()["data"]
+        assert data["likeTotal"] == 0 and data["total"] == 0 and data["items"] == []
+    finally:
+        asyncio.run(cleanup())
+
+
+def test_report_feedback_ops_queue_and_handle(client: TestClient, api: str) -> None:
+    """运维闭环：点踩队列按处理状态筛选，标记已处理带备注与处理人，可重新打开。"""
+    from library_support import make_user
+
+    from modules.teardown.models import TeardownReportFeedback
+
+    item_id = "tdtestitem00000000000000000074"
+    report_id = "tdtestreport000000000000000074"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+
+    async def cleanup() -> None:
+        async with get_session_factory()() as session:
+            await session.execute(
+                delete(TeardownReportFeedback).where(TeardownReportFeedback.item_id == item_id)
+            )
+            await session.execute(delete(TeardownReport).where(TeardownReport.id == report_id))
+            await session.execute(delete(TeardownItem).where(TeardownItem.id == item_id))
+            await session.commit()
+
+    feedback_url = api + f"/teardown/reports/{report_id}/feedback"
+    ops_url = api + "/teardown/feedback"
+    try:
+        # 默认账号（演示超管）点踩；另一条点赞不进入处理队列
+        resp = client.put(feedback_url, json={"kind": "dislike", "comment": "整体结构不对"})
+        mine = resp.json()["data"]
+        fb_id = mine["items"][0]["id"]
+
+        login = client.post(
+            f"{api}/identity/login",
+            json={"username": "admin", "password": "admin@12345"},
+        )
+        admin_headers = {"Authorization": "Bearer " + login.json()["data"]["accessToken"]}
+        # 没有 page:ops 的普通只读账号：看报告反馈可以，进运维队列 403
+        _plain, plain_headers = make_user(client, admin_headers, ["teardown:read"])
+        denied = client.get(ops_url, headers=plain_headers)
+        assert denied.status_code == 403
+        assert "page:ops" in denied.json()["message"]
+        # 带 page:ops 的账号可以处理
+        ops_user, ops_headers = make_user(client, admin_headers, ["page:ops", "teardown:read"])
+
+        listed = client.get(ops_url, params={"status": "open"}, headers=ops_headers)
+        assert listed.status_code == 200, listed.text
+        data = listed.json()["data"]
+        row = next(item for item in data["items"] if item["id"] == fb_id)
+        assert row["itemTitle"] == "测试视频"
+        assert row["comment"] == "整体结构不对"
+        assert row["handled"] is False and row["handledNote"] == ""
+        assert data["openTotal"] >= 1
+
+        handled = client.put(
+            f"{api}/teardown/feedback/{fb_id}/handle",
+            json={"handled": True, "note": "已调整拆解提示词"},
+            headers=ops_headers,
+        )
+        assert handled.status_code == 200, handled.text
+        row = handled.json()["data"]
+        assert row["handled"] is True
+        assert row["handledNote"] == "已调整拆解提示词"
+        assert row["handledBy"] == ops_user["id"]
+        assert row["handledByName"]
+        assert row["handledAt"]
+
+        # 已处理队列里有它，待处理队列里没有
+        handled_list = client.get(ops_url, params={"status": "handled"}, headers=ops_headers)
+        assert any(item["id"] == fb_id for item in handled_list.json()["data"]["items"])
+        open_list = client.get(ops_url, params={"status": "open"}, headers=ops_headers)
+        assert all(item["id"] != fb_id for item in open_list.json()["data"]["items"])
+
+        # 用户改了评价 → 处理结论作废，重新回到待处理
+        edited = client.put(
+            feedback_url, json={"kind": "dislike", "comment": "补充：逐镜头也有问题"}
+        )
+        assert edited.status_code == 200
+        open_list = client.get(ops_url, params={"status": "open"}, headers=ops_headers)
+        row = next(item for item in open_list.json()["data"]["items"] if item["id"] == fb_id)
+        assert row["handled"] is False and row["handledNote"] == ""
+
+        # 重新标记后可以撤销处理（重新打开）
+        client.put(
+            f"{api}/teardown/feedback/{fb_id}/handle",
+            json={"handled": True, "note": "已处理"},
+            headers=ops_headers,
+        )
+        reopened = client.put(
+            f"{api}/teardown/feedback/{fb_id}/handle",
+            json={"handled": False},
+            headers=ops_headers,
+        )
+        assert reopened.status_code == 200
+        assert reopened.json()["data"]["handled"] is False
+        assert reopened.json()["data"]["handledNote"] == ""
+
+        # 不存在的反馈 404；非法状态 400
+        missing = client.put(
+            api + "/teardown/feedback/nope/handle", json={"handled": True}, headers=ops_headers
+        )
+        assert missing.status_code == 404
+        assert client.get(ops_url, params={"status": "xx"}, headers=ops_headers).status_code == 400
     finally:
         asyncio.run(cleanup())
 

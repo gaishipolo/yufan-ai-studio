@@ -265,14 +265,22 @@ export interface CreativeItemView {
   structureFormula: string;
 }
 
+export type ReportFeedbackKind = 'like' | 'dislike';
+
 export interface ReportFeedbackItem {
   id: string;
   reportId: string;
   itemId: string;
   userId: string;
   userName: string;
-  /** 评价文字（选填；空串 = 只点踩没写评价） */
+  /** 反馈类型：like=点赞 / dislike=点踩（同一用户同一报告只保留一条） */
+  kind?: ReportFeedbackKind;
+  /** 评价文字（选填，仅点踩可填；空串 = 只点踩没写评价） */
   comment: string;
+  handled?: boolean;
+  handledNote?: string;
+  handledBy?: string;
+  handledAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -281,6 +289,31 @@ export interface ReportFeedbackList {
   items: ReportFeedbackItem[];
   /** 点踩总数（每人一条） */
   total: number;
+  /** 点赞总数（每人一条） */
+  likeTotal?: number;
+}
+
+export interface ReportFeedbackAdminItem {
+  id: string;
+  reportId: string;
+  itemId: string;
+  itemTitle: string;
+  userId: string;
+  userName: string;
+  comment: string;
+  createdAt: string;
+  updatedAt: string;
+  handled: boolean;
+  handledNote: string;
+  handledBy: string;
+  handledByName: string;
+  handledAt: string | null;
+}
+
+export interface ReportFeedbackAdminList {
+  items: ReportFeedbackAdminItem[];
+  openTotal: number;
+  handledTotal: number;
 }
 
 export interface ComparisonStageDiff {

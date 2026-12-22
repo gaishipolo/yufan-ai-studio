@@ -4399,12 +4399,130 @@
         }
       }
     },
+    "/api/v1/teardown/feedback": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "运维：拆解结果反馈队列（点踩，按处理状态筛选）",
+        "operationId": "list_feedback_for_ops_api_v1_teardown_feedback_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16,
+              "default": "open",
+              "title": "Status"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReportFeedbackAdminListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/feedback/{feedback_id}/handle": {
+      "put": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "运维：标记/撤销点踩反馈的处理状态（可带处理备注）",
+        "operationId": "handle_report_feedback_api_v1_teardown_feedback__feedback_id__handle_put",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "feedback_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Feedback Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportFeedbackHandleIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReportFeedbackAdminItemOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/reports/{report_id}/feedback": {
       "get": {
         "tags": [
           "创意拆解"
         ],
-        "summary": "拆解报告反馈：点踩与评价列表（所有可查看结果的用户可见）",
+        "summary": "拆解报告反馈：点赞/点踩与评价列表",
         "operationId": "get_report_feedback_api_v1_teardown_reports__report_id__feedback_get",
         "security": [
           {
@@ -18838,6 +18956,60 @@
         "type": "object",
         "title": "ApiResponse[RefreshOut]"
       },
+      "ApiResponse_ReportFeedbackAdminItemOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportFeedbackAdminItemOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ReportFeedbackAdminItemOut]"
+      },
+      "ApiResponse_ReportFeedbackAdminListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportFeedbackAdminListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ReportFeedbackAdminListOut]"
+      },
       "ApiResponse_ReportFeedbackListOut_": {
         "properties": {
           "code": {
@@ -31263,40 +31435,7 @@
         ],
         "title": "RenameProviderIn"
       },
-      "ReportFeedbackIn": {
-        "properties": {
-          "comment": {
-            "type": "string",
-            "maxLength": 1000,
-            "title": "Comment",
-            "description": "评价文字（选填，最多 1000 字）",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "title": "ReportFeedbackIn",
-        "description": "对拆解报告整体结果点踩并写评价（评价选填，最多 1000 字）。"
-      },
-      "ReportFeedbackListOut": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ReportFeedbackOut"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total",
-            "default": 0
-          }
-        },
-        "type": "object",
-        "title": "ReportFeedbackListOut",
-        "description": "一份拆解报告的反馈汇总：全部点踩评价（按时间倒序）与点踩总数。"
-      },
-      "ReportFeedbackOut": {
+      "ReportFeedbackAdminItemOut": {
         "properties": {
           "id": {
             "type": "string",
@@ -31308,7 +31447,11 @@
           },
           "itemId": {
             "type": "string",
-            "title": "Itemid",
+            "title": "Itemid"
+          },
+          "itemTitle": {
+            "type": "string",
+            "title": "Itemtitle",
             "default": ""
           },
           "userId": {
@@ -31334,6 +31477,210 @@
             "type": "string",
             "format": "date-time",
             "title": "Updatedat"
+          },
+          "handled": {
+            "type": "boolean",
+            "title": "Handled",
+            "default": false
+          },
+          "handledNote": {
+            "type": "string",
+            "title": "Handlednote",
+            "default": ""
+          },
+          "handledBy": {
+            "type": "string",
+            "title": "Handledby",
+            "default": ""
+          },
+          "handledByName": {
+            "type": "string",
+            "title": "Handledbyname",
+            "default": ""
+          },
+          "handledAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handledat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "reportId",
+          "itemId",
+          "userId",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "ReportFeedbackAdminItemOut",
+        "description": "运维面板「拆解结果反馈」的一行：点踩记录 + 视频标题 + 处理状态。"
+      },
+      "ReportFeedbackAdminListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReportFeedbackAdminItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "openTotal": {
+            "type": "integer",
+            "title": "Opentotal",
+            "default": 0
+          },
+          "handledTotal": {
+            "type": "integer",
+            "title": "Handledtotal",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ReportFeedbackAdminListOut",
+        "description": "运维面板反馈列表：筛选后的条目 + 待处理/已处理总数。"
+      },
+      "ReportFeedbackHandleIn": {
+        "properties": {
+          "handled": {
+            "type": "boolean",
+            "title": "Handled",
+            "default": true
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Note",
+            "description": "处理备注（选填，最多 500 字）",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ReportFeedbackHandleIn",
+        "description": "标记/撤销点踩反馈的处理状态（可带处理备注）。"
+      },
+      "ReportFeedbackIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "pattern": "^(like|dislike)$",
+            "title": "Kind",
+            "description": "like=点赞，dislike=点踩",
+            "default": "dislike"
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Comment",
+            "description": "评价文字（选填，最多 1000 字；仅点踩可填）",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ReportFeedbackIn",
+        "description": "对拆解报告整体结果反馈：点赞或点踩（互斥二选一）；点踩可写评价（选填，最多 1000 字）。"
+      },
+      "ReportFeedbackListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReportFeedbackOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "likeTotal": {
+            "type": "integer",
+            "title": "Liketotal",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ReportFeedbackListOut",
+        "description": "一份拆解报告的反馈汇总：全部反馈（按时间倒序）、点踩总数与点赞总数。"
+      },
+      "ReportFeedbackOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "itemId": {
+            "type": "string",
+            "title": "Itemid",
+            "default": ""
+          },
+          "userId": {
+            "type": "string",
+            "title": "Userid"
+          },
+          "userName": {
+            "type": "string",
+            "title": "Username",
+            "default": ""
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "default": "dislike"
+          },
+          "comment": {
+            "type": "string",
+            "title": "Comment",
+            "default": ""
+          },
+          "handled": {
+            "type": "boolean",
+            "title": "Handled",
+            "default": false
+          },
+          "handledNote": {
+            "type": "string",
+            "title": "Handlednote",
+            "default": ""
+          },
+          "handledBy": {
+            "type": "string",
+            "title": "Handledby",
+            "default": ""
+          },
+          "handledAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handledat"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
           }
         },
         "type": "object",
@@ -31345,7 +31692,7 @@
           "updatedAt"
         ],
         "title": "ReportFeedbackOut",
-        "description": "一份拆解报告上的一条点踩反馈（含评价文字与评价人显示名）。"
+        "description": "一份拆解报告上的一条反馈（点赞或点踩，含评价文字与评价人显示名）。"
       },
       "ReportOut": {
         "properties": {

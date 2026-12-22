@@ -30,6 +30,8 @@ export const teardownKeys = {
   reports: (itemId: string) => ['teardown', 'reports', itemId] as const,
   report: (id: string) => ['teardown', 'report', id] as const,
   reportFeedback: (id: string) => ['teardown', 'report-feedback', id] as const,
+  feedbackAdminRoot: ['teardown', 'feedback-admin'] as const,
+  feedbackAdmin: (status: string) => ['teardown', 'feedback-admin', status] as const,
   compare: (id: string) => ['teardown', 'compare', id] as const,
   compareHistoryRoot: ['teardown', 'compare-history'] as const,
   compareHistory: ['teardown', 'compare-history'] as const,
@@ -396,10 +398,11 @@ export function useReportFeedback(reportId: string | undefined) {
 export function useSetReportFeedback() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (vars: { reportId: string; comment: string }) =>
-      teardownApi.reports.setFeedback(vars.reportId, vars.comment),
+    mutationFn: (vars: { reportId: string; kind: 'like' | 'dislike'; comment?: string }) =>
+      teardownApi.reports.setFeedback(vars.reportId, { kind: vars.kind, comment: vars.comment }),
     onSuccess: (data, vars) => {
       qc.setQueryData(teardownKeys.reportFeedback(vars.reportId), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.feedbackAdminRoot });
     },
   });
 }
@@ -410,7 +413,26 @@ export function useClearReportFeedback() {
     mutationFn: (reportId: string) => teardownApi.reports.clearFeedback(reportId),
     onSuccess: (data, reportId) => {
       qc.setQueryData(teardownKeys.reportFeedback(reportId), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.feedbackAdminRoot });
     },
+  });
+}
+
+/* ---------------- 运维面板：拆解结果反馈队列 ---------------- */
+
+export function useFeedbackAdminList(status: 'open' | 'handled' | 'all') {
+  return useQuery({
+    queryKey: teardownKeys.feedbackAdmin(status),
+    queryFn: () => teardownApi.feedback.list({ status }),
+  });
+}
+
+export function useHandleFeedback() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; handled: boolean; note?: string }) =>
+      teardownApi.feedback.handle(vars.id, { handled: vars.handled, note: vars.note }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: teardownKeys.feedbackAdminRoot }),
   });
 }
 

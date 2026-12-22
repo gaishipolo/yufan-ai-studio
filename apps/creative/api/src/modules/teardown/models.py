@@ -215,5 +215,21 @@ class TeardownReportFeedback(Base, UUIDMixin, TimestampMixin):
     report_id: Mapped[str] = mapped_column(String(32), nullable=False)
     item_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     user_id: Mapped[str] = mapped_column(String(32), nullable=False)
-    #: 评价文字（选填，空串 = 只点踩没写评价）
+    #: 反馈类型：like（点赞）/ dislike（点踩）；同一用户对同一报告只能二选一
+    kind: Mapped[str] = mapped_column(
+        String(16), default="dislike", server_default="dislike", nullable=False
+    )
+    #: 评价文字（选填，仅点踩可填；空串 = 只点踩没写评价）
     comment: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    #: 点踩的处理状态（运维面板闭环用；点赞不需要处理）
+    handled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    #: 处理备注（选填，标记已处理时填写）
+    handled_note: Mapped[str] = mapped_column(
+        Text, default="", server_default="", nullable=False
+    )
+    handled_by: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
+    )
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

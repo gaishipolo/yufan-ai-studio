@@ -2538,26 +2538,66 @@ export interface RenameProviderIn {
   name: string;
 }
 
-/** 对拆解报告整体结果点踩并写评价（评价选填，最多 1000 字）。 */
+/** 运维面板「拆解结果反馈」的一行：点踩记录 + 视频标题 + 处理状态。 */
+export interface ReportFeedbackAdminItemOut {
+  id: string;
+  reportId: string;
+  itemId: string;
+  itemTitle?: string;
+  userId: string;
+  userName?: string;
+  comment?: string;
+  createdAt: string;
+  updatedAt: string;
+  handled?: boolean;
+  handledNote?: string;
+  handledBy?: string;
+  handledByName?: string;
+  handledAt?: string | null;
+}
+
+/** 运维面板反馈列表：筛选后的条目 + 待处理/已处理总数。 */
+export interface ReportFeedbackAdminListOut {
+  items?: ReportFeedbackAdminItemOut[];
+  openTotal?: number;
+  handledTotal?: number;
+}
+
+/** 标记/撤销点踩反馈的处理状态（可带处理备注）。 */
+export interface ReportFeedbackHandleIn {
+  handled?: boolean;
+  /** 处理备注（选填，最多 500 字） */
+  note?: string;
+}
+
+/** 对拆解报告整体结果反馈：点赞或点踩（互斥二选一）；点踩可写评价（选填，最多 1000 字）。 */
 export interface ReportFeedbackIn {
-  /** 评价文字（选填，最多 1000 字） */
+  /** like=点赞，dislike=点踩 */
+  kind?: string;
+  /** 评价文字（选填，最多 1000 字；仅点踩可填） */
   comment?: string;
 }
 
-/** 一份拆解报告的反馈汇总：全部点踩评价（按时间倒序）与点踩总数。 */
+/** 一份拆解报告的反馈汇总：全部反馈（按时间倒序）、点踩总数与点赞总数。 */
 export interface ReportFeedbackListOut {
   items?: ReportFeedbackOut[];
   total?: number;
+  likeTotal?: number;
 }
 
-/** 一份拆解报告上的一条点踩反馈（含评价文字与评价人显示名）。 */
+/** 一份拆解报告上的一条反馈（点赞或点踩，含评价文字与评价人显示名）。 */
 export interface ReportFeedbackOut {
   id: string;
   reportId: string;
   itemId?: string;
   userId: string;
   userName?: string;
+  kind?: string;
   comment?: string;
+  handled?: boolean;
+  handledNote?: string;
+  handledBy?: string;
+  handledAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -5110,6 +5150,10 @@ export interface EndpointData {
   "GET /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
   /** 设置有米云采集状态 */
   "PUT /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
+  /** 运维：拆解结果反馈队列（点踩，按处理状态筛选） */
+  "GET /api/v1/teardown/feedback": ReportFeedbackAdminListOut;
+  /** 运维：标记/撤销点踩反馈的处理状态（可带处理备注） */
+  "PUT /api/v1/teardown/feedback/{feedback_id}/handle": ReportFeedbackAdminItemOut;
   /** AI 洞察统计与已缓存结论 */
   "GET /api/v1/teardown/insights": TeardownInsightOverviewOut;
   /** 生成 AI 洞察归纳（按筛选范围与数据指纹缓存） */
@@ -5148,7 +5192,7 @@ export interface EndpointData {
   "GET /api/v1/teardown/reports/{report_id}": ReportOut;
   /** 取消本人对这份拆解结果的点踩与评价 */
   "DELETE /api/v1/teardown/reports/{report_id}/feedback": ReportFeedbackListOut;
-  /** 拆解报告反馈：点踩与评价列表（所有可查看结果的用户可见） */
+  /** 拆解报告反馈：点赞/点踩与评价列表 */
   "GET /api/v1/teardown/reports/{report_id}/feedback": ReportFeedbackListOut;
   /** 点踩这份拆解结果并写评价（选填，可修改） */
   "PUT /api/v1/teardown/reports/{report_id}/feedback": ReportFeedbackListOut;

@@ -29,6 +29,8 @@ import {
   listCreativeItems,
   listProducts,
   listRemakeItems,
+  handleReportFeedback,
+  listFeedbackForOps,
   listReportFeedback,
   listReports,
   listTagGroups,
@@ -88,6 +90,8 @@ const REPORT_RE = /^\/teardown\/reports\/([^/]+)$/;
 const REPORT_RESUME_RE = /^\/teardown\/reports\/([^/]+)\/resume$/;
 const REPORT_TAGS_RE = /^\/teardown\/reports\/([^/]+)\/tags$/;
 const REPORT_FEEDBACK_RE = /^\/teardown\/reports\/([^/]+)\/feedback$/;
+const FEEDBACK_OPS_RE = /^\/teardown\/feedback$/;
+const FEEDBACK_HANDLE_RE = /^\/teardown\/feedback\/([^/]+)\/handle$/;
 const REPORT_SCRIPTS_RE = /^\/teardown\/reports\/([^/]+)\/scripts$/;
 const SCRIPT_RE = /^\/teardown\/scripts\/([^/]+)$/;
 const COMPARE_RE = /^\/teardown\/compare\/([^/]+)$/;
@@ -262,7 +266,33 @@ export const routes: MockRoute[] = [
     method: 'PUT',
     pattern: REPORT_FEEDBACK_RE,
     handler: (ctx) =>
-      guard(() => setReportFeedback(idFrom(ctx.path, REPORT_FEEDBACK_RE), str(ctx.body.comment))),
+      guard(() =>
+        setReportFeedback(
+          idFrom(ctx.path, REPORT_FEEDBACK_RE),
+          (str(ctx.body.kind) || 'dislike') as 'like' | 'dislike',
+          str(ctx.body.comment),
+        ),
+      ),
+  },
+  {
+    method: 'GET',
+    pattern: FEEDBACK_OPS_RE,
+    handler: (ctx) =>
+      guard(() =>
+        listFeedbackForOps((str(ctx.params.status) || 'open') as 'open' | 'handled' | 'all'),
+      ),
+  },
+  {
+    method: 'PUT',
+    pattern: FEEDBACK_HANDLE_RE,
+    handler: (ctx) =>
+      guard(() =>
+        handleReportFeedback(
+          idFrom(ctx.path, FEEDBACK_HANDLE_RE),
+          ctx.body.handled === true,
+          str(ctx.body.note),
+        ),
+      ),
   },
   {
     method: 'DELETE',
