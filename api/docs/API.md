@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **306** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **309** 个接口 / **14** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -346,7 +346,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 55 | 见下方 `4.8` |
+| 创意拆解 | 58 | 见下方 `4.8` |
 | 导出 | 6 | 见下方 `4.9` |
 | 资产库 | 49 | 见下方 `4.10` |
 | LLM 配置 | 7 | 见下方 `4.11` |
@@ -3464,7 +3464,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（55 个）
+### 4.8 创意拆解（58 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3506,6 +3506,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `DELETE` | `/api/v1/teardown/remake-items/{creative_item_id}` | 移出翻拍片单 | 🔒 |
 | `POST` | `/api/v1/teardown/reports/batch` | 批量开始拆解（跳过不可用视频） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}` | 拆解报告状态与结果 | 🔒 |
+| `GET` | `/api/v1/teardown/reports/{report_id}/feedback` | 拆解报告反馈：点踩与评价列表（所有可查看结果的用户可见） | 🔒 |
+| `PUT` | `/api/v1/teardown/reports/{report_id}/feedback` | 点踩这份拆解结果并写评价（选填，可修改） | 🔒 |
+| `DELETE` | `/api/v1/teardown/reports/{report_id}/feedback` | 取消本人对这份拆解结果的点踩与评价 | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/resume` | 继续拆解（复用已完成阶段与镜头，仅失败报告可用） | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/revision` | 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}/scripts` | 该报告的脚本草稿列表（最新在前） | 🔒 |
@@ -4459,6 +4462,57 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `shotsTotal` | `number` | 否 |  |
 | `result` | `ReportResultOut \| null` | 否 |  |
 | `warnings` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/reports/{report_id}/feedback`
+
+**拆解报告反馈：点踩与评价列表（所有可查看结果的用户可见）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<ReportFeedbackListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ReportFeedbackOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+
+#### `PUT /api/v1/teardown/reports/{report_id}/feedback`
+
+**点踩这份拆解结果并写评价（选填，可修改）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**请求体** `ReportFeedbackIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `comment` | `string` | 否 | 评价文字（选填，最多 1000 字） |
+
+**响应** `ApiResponse<ReportFeedbackListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ReportFeedbackOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+
+#### `DELETE /api/v1/teardown/reports/{report_id}/feedback`
+
+**取消本人对这份拆解结果的点踩与评价**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<ReportFeedbackListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ReportFeedbackOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
 
 #### `POST /api/v1/teardown/reports/{report_id}/resume`
 
@@ -10803,6 +10857,38 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `name` | `string` | 是 |  |
+
+### `ReportFeedbackIn`
+
+对拆解报告整体结果点踩并写评价（评价选填，最多 1000 字）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `comment` | `string` | 否 | 评价文字（选填，最多 1000 字） |
+
+### `ReportFeedbackListOut`
+
+一份拆解报告的反馈汇总：全部点踩评价（按时间倒序）与点踩总数。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ReportFeedbackOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+
+### `ReportFeedbackOut`
+
+一份拆解报告上的一条点踩反馈（含评价文字与评价人显示名）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `reportId` | `string` | 是 |  |
+| `itemId` | `string` | 否 |  |
+| `userId` | `string` | 是 |  |
+| `userName` | `string` | 否 |  |
+| `comment` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
 
 ### `ReportOut`
 

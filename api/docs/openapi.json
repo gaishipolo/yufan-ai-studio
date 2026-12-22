@@ -4399,6 +4399,153 @@
         }
       }
     },
+    "/api/v1/teardown/reports/{report_id}/feedback": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "拆解报告反馈：点踩与评价列表（所有可查看结果的用户可见）",
+        "operationId": "get_report_feedback_api_v1_teardown_reports__report_id__feedback_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReportFeedbackListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "点踩这份拆解结果并写评价（选填，可修改）",
+        "operationId": "set_report_feedback_api_v1_teardown_reports__report_id__feedback_put",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportFeedbackIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReportFeedbackListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "取消本人对这份拆解结果的点踩与评价",
+        "operationId": "clear_report_feedback_api_v1_teardown_reports__report_id__feedback_delete",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReportFeedbackListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/reports/{report_id}/tags": {
       "put": {
         "tags": [
@@ -18691,6 +18838,33 @@
         "type": "object",
         "title": "ApiResponse[RefreshOut]"
       },
+      "ApiResponse_ReportFeedbackListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportFeedbackListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ReportFeedbackListOut]"
+      },
       "ApiResponse_ReportOut_": {
         "properties": {
           "code": {
@@ -31088,6 +31262,90 @@
           "name"
         ],
         "title": "RenameProviderIn"
+      },
+      "ReportFeedbackIn": {
+        "properties": {
+          "comment": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Comment",
+            "description": "评价文字（选填，最多 1000 字）",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ReportFeedbackIn",
+        "description": "对拆解报告整体结果点踩并写评价（评价选填，最多 1000 字）。"
+      },
+      "ReportFeedbackListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReportFeedbackOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ReportFeedbackListOut",
+        "description": "一份拆解报告的反馈汇总：全部点踩评价（按时间倒序）与点踩总数。"
+      },
+      "ReportFeedbackOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "itemId": {
+            "type": "string",
+            "title": "Itemid",
+            "default": ""
+          },
+          "userId": {
+            "type": "string",
+            "title": "Userid"
+          },
+          "userName": {
+            "type": "string",
+            "title": "Username",
+            "default": ""
+          },
+          "comment": {
+            "type": "string",
+            "title": "Comment",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "reportId",
+          "userId",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "ReportFeedbackOut",
+        "description": "一份拆解报告上的一条点踩反馈（含评价文字与评价人显示名）。"
       },
       "ReportOut": {
         "properties": {

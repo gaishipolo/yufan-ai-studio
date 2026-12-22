@@ -47,6 +47,7 @@ export const teardownPaths = {
     resume: (id: string) => P + '/reports/' + enc(id) + '/resume',
     tags: (id: string) => P + '/reports/' + enc(id) + '/tags',
     revise: (id: string) => P + '/reports/' + enc(id) + '/revision',
+    feedback: (id: string) => P + '/reports/' + enc(id) + '/feedback',
     scripts: (reportId: string) => P + '/reports/' + enc(reportId) + '/scripts',
   },
   compare: {

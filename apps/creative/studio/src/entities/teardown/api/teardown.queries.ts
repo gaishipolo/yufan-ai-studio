@@ -29,6 +29,7 @@ export const teardownKeys = {
   templates: ['teardown', 'templates'] as const,
   reports: (itemId: string) => ['teardown', 'reports', itemId] as const,
   report: (id: string) => ['teardown', 'report', id] as const,
+  reportFeedback: (id: string) => ['teardown', 'report-feedback', id] as const,
   compare: (id: string) => ['teardown', 'compare', id] as const,
   compareHistoryRoot: ['teardown', 'compare-history'] as const,
   compareHistory: ['teardown', 'compare-history'] as const,
@@ -380,6 +381,35 @@ export function useUpdateReportTags() {
       void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.insightRoot });
+    },
+  });
+}
+
+export function useReportFeedback(reportId: string | undefined) {
+  return useQuery({
+    queryKey: teardownKeys.reportFeedback(reportId ?? ''),
+    queryFn: () => teardownApi.reports.feedback(reportId as string),
+    enabled: Boolean(reportId),
+  });
+}
+
+export function useSetReportFeedback() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { reportId: string; comment: string }) =>
+      teardownApi.reports.setFeedback(vars.reportId, vars.comment),
+    onSuccess: (data, vars) => {
+      qc.setQueryData(teardownKeys.reportFeedback(vars.reportId), data);
+    },
+  });
+}
+
+export function useClearReportFeedback() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (reportId: string) => teardownApi.reports.clearFeedback(reportId),
+    onSuccess: (data, reportId) => {
+      qc.setQueryData(teardownKeys.reportFeedback(reportId), data);
     },
   });
 }

@@ -20,6 +20,8 @@ from modules.teardown.schema import (
     CreateReportIn,
     CreativeItemOut,
     OkOut,
+    ReportFeedbackIn,
+    ReportFeedbackListOut,
     ReportOut,
     ReportTagUpdateIn,
     ScriptBriefIn,
@@ -242,6 +244,38 @@ async def get_report(
     actor: TeardownReadDep,
 ) -> ApiResponse[ReportOut]:
     return ApiResponse.ok(await service.get_report(report_id))
+
+
+@router.get("/reports/{report_id}/feedback", summary="拆解报告反馈：点踩与评价列表")
+async def get_report_feedback(
+    report_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+) -> ApiResponse[ReportFeedbackListOut]:
+    return ApiResponse.ok(await service.list_report_feedback(report_id))
+
+
+@router.put(
+    "/reports/{report_id}/feedback",
+    summary="点踩这份拆解结果并写评价（选填，可修改）",
+    dependencies=[Depends(rate_limit("teardown.feedback", limit=30))],
+)
+async def set_report_feedback(
+    report_id: str,
+    payload: ReportFeedbackIn,
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+) -> ApiResponse[ReportFeedbackListOut]:
+    return ApiResponse.ok(await service.set_report_feedback(report_id, payload, actor))
+
+
+@router.delete("/reports/{report_id}/feedback", summary="取消本人对这份拆解结果的点踩与评价")
+async def clear_report_feedback(
+    report_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+) -> ApiResponse[ReportFeedbackListOut]:
+    return ApiResponse.ok(await service.clear_report_feedback(report_id, actor))
 
 
 @router.put(

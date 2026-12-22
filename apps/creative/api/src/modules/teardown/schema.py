@@ -169,6 +169,32 @@ class ReportOut(CamelModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class ReportFeedbackOut(CamelModel):
+    """一份拆解报告上的一条点踩反馈（含评价文字与评价人显示名）。"""
+
+    id: str
+    report_id: str
+    item_id: str = ""
+    user_id: str
+    user_name: str = ""
+    comment: str = ""
+    created_at: UtcDateTime
+    updated_at: UtcDateTime
+
+
+class ReportFeedbackIn(CamelModel):
+    """对拆解报告整体结果点踩并写评价（评价选填，最多 1000 字）。"""
+
+    comment: str = Field(default="", max_length=1000, description="评价文字（选填，最多 1000 字）")
+
+
+class ReportFeedbackListOut(CamelModel):
+    """一份拆解报告的反馈汇总：全部点踩评价（按时间倒序）与点踩总数。"""
+
+    items: list[ReportFeedbackOut] = Field(default_factory=list)
+    total: int = 0
+
+
 class CreativeTagSummaryOut(CamelModel):
     form: list[str] = Field(default_factory=list)
     technique: list[str] = Field(default_factory=list)

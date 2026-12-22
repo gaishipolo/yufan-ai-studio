@@ -13,6 +13,8 @@ import type {
   OwnershipKind,
   Product,
   RemakeItemView,
+  ReportFeedbackItem,
+  ReportFeedbackList,
   ReportResult,
   ReportShot,
   ReportStage,
@@ -128,6 +130,7 @@ interface StoreState {
   remake: { creativeItemId: string; addedAtMs: number }[];
   scripts: ScriptDraft[];
   comparisons: ComparisonRecord[];
+  feedbacks: ReportFeedbackItem[];
   youmiStatus: YoumiStatus;
   seq: number;
 }
@@ -561,6 +564,7 @@ function seedState(): StoreState {
     ],
     scripts: [],
     comparisons: [],
+    feedbacks: [],
     youmiStatus: 'connected',
     seq: 100,
   };
@@ -1675,6 +1679,59 @@ export function updateScript(id: string, script: ScriptBody): ScriptDraft {
   rec.script = JSON.parse(JSON.stringify(script)) as ScriptBody;
   rec.updatedAt = new Date().toISOString();
   return rec;
+}
+
+/* ---------------- 报告反馈（点踩 + 评价） ---------------- */
+
+const MOCK_FEEDBACK_USER = { id: 'u-demo', name: '演示管理员' };
+
+export function listReportFeedback(reportId: string): ReportFeedbackList {
+  advanceState();
+  const s = getState();
+  if (!s.reports.some((r) => r.id === reportId)) throw new StoreError('拆解报告不存在', 404);
+  const items = s.feedbacks
+    .filter((f) => f.reportId === reportId)
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  return { items, total: items.length };
+}
+
+export function setReportFeedback(reportId: string, comment: string): ReportFeedbackList {
+  advanceState();
+  const s = getState();
+  const report = s.reports.find((r) => r.id === reportId);
+  if (!report) throw new StoreError('拆解报告不存在', 404);
+  const text = comment.trim();
+  if (text.length > 1000) throw new StoreError('评价最多 1000 字', 400);
+  const now = new Date().toISOString();
+  const existing = s.feedbacks.find(
+    (f) => f.reportId === reportId && f.userId === MOCK_FEEDBACK_USER.id,
+  );
+  if (existing) {
+    existing.comment = text;
+    existing.updatedAt = now;
+  } else {
+    s.feedbacks.push({
+      id: nextId('fb'),
+      reportId,
+      itemId: report.itemId,
+      userId: MOCK_FEEDBACK_USER.id,
+      userName: MOCK_FEEDBACK_USER.name,
+      comment: text,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+  return listReportFeedback(reportId);
+}
+
+export function clearReportFeedback(reportId: string): ReportFeedbackList {
+  advanceState();
+  const s = getState();
+  if (!s.reports.some((r) => r.id === reportId)) throw new StoreError('拆解报告不存在', 404);
+  s.feedbacks = s.feedbacks.filter(
+    (f) => !(f.reportId === reportId && f.userId === MOCK_FEEDBACK_USER.id),
+  );
+  return listReportFeedback(reportId);
 }
 
 export function getLanAddress(path: string): LanAddress {

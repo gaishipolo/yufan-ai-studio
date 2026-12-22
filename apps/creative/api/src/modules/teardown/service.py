@@ -45,6 +45,7 @@ from modules.teardown.models import (
     TeardownProduct,
     TeardownRemakeItem,
     TeardownReport,
+    TeardownReportFeedback,
     TeardownScript,
     TeardownTag,
     TeardownTagGroup,
@@ -63,6 +64,9 @@ from modules.teardown.schema import (
     ComparisonConclusionOut,
     CreativeItemOut,
     CreativeTagSummaryOut,
+    ReportFeedbackIn,
+    ReportFeedbackListOut,
+    ReportFeedbackOut,
     ReportOut,
     ReportResultOut,
     ReportTagUpdateIn,
@@ -598,6 +602,9 @@ class TeardownService:
                 )
             )
             await delete_report_checkpoints(self.session, report_ids)
+        await self.session.execute(
+            delete(TeardownReportFeedback).where(TeardownReportFeedback.item_id == item_id)
+        )
         await self.session.execute(delete(TeardownReport).where(TeardownReport.item_id == item_id))
         await self.session.execute(
             delete(TeardownRemakeItem).where(TeardownRemakeItem.creative_item_id == item_id)
@@ -1845,6 +1852,82 @@ class TeardownService:
         if row is None:
             raise NotFound("拆解报告不存在")
         return await _report_out(row)
+
+    async def _report_row(self, report_id: str) -> TeardownReport:
+        row = await self.session.get(TeardownReport, report_id)
+        if row is None:
+            raise NotFound("拆解报告不存在")
+        return row
+
+    async def list_report_feedback(self, report_id: str) -> ReportFeedbackListOut:
+        """某份拆解报告的全部点踩与评价（所有能看结果的用户可见）。"""
+        await self._report_row(report_id)
+        rows = list(
+            await self.session.scalars(
+                select(TeardownReportFeedback)
+                .where(TeardownReportFeedback.report_id == report_id)
+                .order_by(
+                    TeardownReportFeedback.created_at.desc(),
+                    TeardownReportFeedback.id.desc(),
+                )
+            )
+        )
+        names = await user_names(self.session, [row.user_id for row in rows])
+        items = [
+            ReportFeedbackOut(
+                id=row.id,
+                report_id=row.report_id,
+                item_id=row.item_id,
+                user_id=row.user_id,
+                user_name=names.get(row.user_id, "") or "未知用户",
+                comment=row.comment,
+                created_at=row.created_at,
+                updated_at=row.updated_at,
+            )
+            for row in rows
+        ]
+        return ReportFeedbackListOut(items=items, total=len(items))
+
+    async def set_report_feedback(
+        self, report_id: str, payload: ReportFeedbackIn, actor: CurrentUser
+    ) -> ReportFeedbackListOut:
+        """点踩这份拆解报告的整体结果并写评价（评价选填）；已点踩过则修改评价。"""
+        report = await self._report_row(report_id)
+        comment = (payload.comment or "").strip()
+        row = await self.session.scalar(
+            select(TeardownReportFeedback).where(
+                TeardownReportFeedback.report_id == report_id,
+                TeardownReportFeedback.user_id == actor.id,
+            )
+        )
+        if row is None:
+            self.session.add(
+                TeardownReportFeedback(
+                    report_id=report_id,
+                    item_id=report.item_id,
+                    user_id=actor.id,
+                    comment=comment,
+                )
+            )
+        else:
+            row.comment = comment
+            row.item_id = report.item_id
+        await self.session.commit()
+        return await self.list_report_feedback(report_id)
+
+    async def clear_report_feedback(
+        self, report_id: str, actor: CurrentUser
+    ) -> ReportFeedbackListOut:
+        """取消本人的点踩与评价（幂等：本来没点踩也返回成功）。"""
+        await self._report_row(report_id)
+        await self.session.execute(
+            delete(TeardownReportFeedback).where(
+                TeardownReportFeedback.report_id == report_id,
+                TeardownReportFeedback.user_id == actor.id,
+            )
+        )
+        await self.session.commit()
+        return await self.list_report_feedback(report_id)
 
     async def update_report_tags(self, report_id: str, payload: ReportTagUpdateIn) -> ReportOut:
         # 锁报告行再读改写整份 result：并发改标签/修订不再因「后写覆盖先写」丢修改。

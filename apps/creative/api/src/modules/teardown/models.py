@@ -14,7 +14,17 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, Index, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from db.base import Base, TimestampMixin, UUIDMixin
@@ -183,3 +193,27 @@ class TeardownReport(Base, UUIDMixin, TimestampMixin):
     warnings: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TeardownReportFeedback(Base, UUIDMixin, TimestampMixin):
+    """一份拆解报告整体结果的反馈（点踩 + 评价）。
+
+    存在即表示该用户对这份报告点了踩；每个用户对每份报告最多一条
+    （再次提交是修改评价，取消点踩则删除）。
+    """
+
+    __tablename__ = "teardown_report_feedback"
+    __table_args__ = (
+        UniqueConstraint(
+            "report_id", "user_id", name="uq_teardown_report_feedback_report_user"
+        ),
+        Index("ix_teardown_report_feedback_report", "report_id"),
+        Index("ix_teardown_report_feedback_item", "item_id"),
+        Index("ix_teardown_report_feedback_user", "user_id"),
+    )
+
+    report_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    item_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    user_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 评价文字（选填，空串 = 只点踩没写评价）
+    comment: Mapped[str] = mapped_column(Text, default="", nullable=False)

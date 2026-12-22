@@ -122,6 +122,93 @@ def _cleanup(item_id: str, report_id: str) -> None:
     asyncio.run(run())
 
 
+def test_report_feedback_upsert_edit_cancel_and_visibility(
+    client: TestClient, api: str
+) -> None:
+    """报告反馈：点踩 + 选填评价，可修改/取消；所有能看结果的用户可见。"""
+    from library_support import make_user
+
+    from modules.teardown.models import TeardownReportFeedback
+
+    item_id = "tdtestitem00000000000000000072"
+    report_id = "tdtestreport000000000000000072"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+
+    async def cleanup() -> None:
+        async with get_session_factory()() as session:
+            await session.execute(
+                delete(TeardownReportFeedback).where(TeardownReportFeedback.item_id == item_id)
+            )
+            await session.execute(delete(TeardownReport).where(TeardownReport.id == report_id))
+            await session.execute(delete(TeardownItem).where(TeardownItem.id == item_id))
+            await session.commit()
+
+    url = api + f"/teardown/reports/{report_id}/feedback"
+    try:
+        empty = client.get(url)
+        assert empty.status_code == 200, empty.text
+        assert empty.json()["data"] == {"items": [], "total": 0}
+
+        # 点踩 + 评价
+        created = client.put(url, json={"comment": "镜头分错了"})
+        assert created.status_code == 200, created.text
+        data = created.json()["data"]
+        assert data["total"] == 1
+        assert data["items"][0]["comment"] == "镜头分错了"
+        assert data["items"][0]["userId"]
+        assert data["items"][0]["userName"]
+
+        # 再次提交是修改评价，不新增第二条
+        edited = client.put(url, json={"comment": "结构不对"})
+        data = edited.json()["data"]
+        assert data["total"] == 1
+        assert data["items"][0]["comment"] == "结构不对"
+
+        # 另一个用户只点踩不写评价：两条，各自只能改自己的
+        login = client.post(
+            f"{api}/identity/login",
+            json={"username": "admin", "password": "admin@12345"},
+        )
+        assert login.status_code == 200, login.text
+        admin_headers = {
+            "Authorization": "Bearer " + login.json()["data"]["accessToken"]
+        }
+        other, other_headers = make_user(client, admin_headers, ["teardown:read"])
+        added = client.put(url, json={"comment": ""}, headers=other_headers)
+        assert added.status_code == 200, added.text
+        data = added.json()["data"]
+        assert data["total"] == 2
+        assert any(
+            item["userId"] == other["id"] and item["comment"] == ""
+            for item in data["items"]
+        )
+        # 只读用户也能看到全部评价
+        listed = client.get(url, headers=other_headers)
+        assert listed.json()["data"]["total"] == 2
+        # 自己那条仍是自己的评价，没被别人覆盖
+        assert any(item["comment"] == "结构不对" for item in data["items"])
+
+        # 取消自己的点踩：只删自己那条
+        cleared = client.delete(url, headers=other_headers)
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["data"]["total"] == 1
+        # 幂等：再取消一次仍成功
+        again = client.delete(url, headers=other_headers)
+        assert again.status_code == 200
+        assert again.json()["data"]["total"] == 1
+
+        # 评价超过 1000 字被拒绝
+        too_long = client.put(url, json={"comment": "字" * 1001})
+        assert too_long.status_code == 422
+
+        # 不存在的报告 404
+        missing = client.get(api + "/teardown/reports/not-found/feedback")
+        assert missing.status_code == 404
+    finally:
+        asyncio.run(cleanup())
+
+
 def test_builtin_taxonomy_and_template_registered(client: TestClient, api: str) -> None:
     groups = client.get(api + "/teardown/tag-groups")
     assert groups.status_code == 200

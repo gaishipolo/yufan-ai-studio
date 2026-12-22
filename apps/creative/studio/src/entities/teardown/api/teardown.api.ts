@@ -14,6 +14,7 @@ import type {
   OwnershipKind,
   Product,
   RemakeItemView,
+  ReportFeedbackList,
   ReportRevisionInput,
   ReportTagUpdateInput,
   ScriptBody,
@@ -133,6 +134,10 @@ export const teardownApi = {
       api.post<TeardownReportView>(p.reports.create(itemId), body),
     updateTags: (id: string, body: ReportTagUpdateInput) => api.put<TeardownReportView>(p.reports.tags(id), body),
     revise: (id: string, body: ReportRevisionInput) => api.put<TeardownReportView>(p.reports.revise(id), body),
+    /* 报告整体结果的反馈：点踩 + 评价（选填）；提交即点踩，再次提交是修改评价，取消点踩删自己的那条 */
+    feedback: (id: string) => api.get<ReportFeedbackList>(p.reports.feedback(id)),
+    setFeedback: (id: string, comment: string) => api.put<ReportFeedbackList>(p.reports.feedback(id), { comment }),
+    clearFeedback: (id: string) => api.delete<ReportFeedbackList>(p.reports.feedback(id)),
     createBatch: (body: { itemIds: string[]; templateId: string }) =>
       api.post<BatchReportResult>(p.reports.batch, body),
   },

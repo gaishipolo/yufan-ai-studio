@@ -265,6 +265,24 @@ export interface CreativeItemView {
   structureFormula: string;
 }
 
+export interface ReportFeedbackItem {
+  id: string;
+  reportId: string;
+  itemId: string;
+  userId: string;
+  userName: string;
+  /** 评价文字（选填；空串 = 只点踩没写评价） */
+  comment: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReportFeedbackList {
+  items: ReportFeedbackItem[];
+  /** 点踩总数（每人一条） */
+  total: number;
+}
+
 export interface ComparisonStageDiff {
   stage: 'opening' | 'middle' | 'ending' | 'unmarked';
   stageLabel: string;

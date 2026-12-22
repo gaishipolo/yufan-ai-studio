@@ -2538,6 +2538,30 @@ export interface RenameProviderIn {
   name: string;
 }
 
+/** 对拆解报告整体结果点踩并写评价（评价选填，最多 1000 字）。 */
+export interface ReportFeedbackIn {
+  /** 评价文字（选填，最多 1000 字） */
+  comment?: string;
+}
+
+/** 一份拆解报告的反馈汇总：全部点踩评价（按时间倒序）与点踩总数。 */
+export interface ReportFeedbackListOut {
+  items?: ReportFeedbackOut[];
+  total?: number;
+}
+
+/** 一份拆解报告上的一条点踩反馈（含评价文字与评价人显示名）。 */
+export interface ReportFeedbackOut {
+  id: string;
+  reportId: string;
+  itemId?: string;
+  userId: string;
+  userName?: string;
+  comment?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 /** ReportOut */
 export interface ReportOut {
   id: string;
@@ -5122,6 +5146,12 @@ export interface EndpointData {
   "POST /api/v1/teardown/reports/batch": TeardownBatchReportOut;
   /** 拆解报告状态与结果 */
   "GET /api/v1/teardown/reports/{report_id}": ReportOut;
+  /** 取消本人对这份拆解结果的点踩与评价 */
+  "DELETE /api/v1/teardown/reports/{report_id}/feedback": ReportFeedbackListOut;
+  /** 拆解报告反馈：点踩与评价列表（所有可查看结果的用户可见） */
+  "GET /api/v1/teardown/reports/{report_id}/feedback": ReportFeedbackListOut;
+  /** 点踩这份拆解结果并写评价（选填，可修改） */
+  "PUT /api/v1/teardown/reports/{report_id}/feedback": ReportFeedbackListOut;
   /** 继续拆解（复用已完成阶段与镜头，仅失败报告可用） */
   "POST /api/v1/teardown/reports/{report_id}/resume": ReportOut;
   /** 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） */

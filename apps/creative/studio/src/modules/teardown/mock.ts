@@ -11,6 +11,7 @@ import {
   createReport,
   createScript,
   createTemplate,
+  clearReportFeedback,
   deleteCreativeItem,
   deleteProduct,
   deleteTag,
@@ -28,6 +29,7 @@ import {
   listCreativeItems,
   listProducts,
   listRemakeItems,
+  listReportFeedback,
   listReports,
   listTagGroups,
   listTemplates,
@@ -36,6 +38,7 @@ import {
   resumeReport,
   retryYoumiImport,
   searchYoumi,
+  setReportFeedback,
   setYoumiStatus,
   toggleCompetitorArchive,
   updateClassification,
@@ -84,6 +87,7 @@ const ITEM_REPORTS_RE = /^\/teardown\/items\/([^/]+)\/reports$/;
 const REPORT_RE = /^\/teardown\/reports\/([^/]+)$/;
 const REPORT_RESUME_RE = /^\/teardown\/reports\/([^/]+)\/resume$/;
 const REPORT_TAGS_RE = /^\/teardown\/reports\/([^/]+)\/tags$/;
+const REPORT_FEEDBACK_RE = /^\/teardown\/reports\/([^/]+)\/feedback$/;
 const REPORT_SCRIPTS_RE = /^\/teardown\/reports\/([^/]+)\/scripts$/;
 const SCRIPT_RE = /^\/teardown\/scripts\/([^/]+)$/;
 const COMPARE_RE = /^\/teardown\/compare\/([^/]+)$/;
@@ -248,6 +252,22 @@ export const routes: MockRoute[] = [
     method: 'PUT',
     pattern: REPORT_TAGS_RE,
     handler: (ctx) => guard(() => updateReportTags(idFrom(ctx.path, REPORT_TAGS_RE), ctx.body as unknown as ReportTagUpdateInput)),
+  },
+  {
+    method: 'GET',
+    pattern: REPORT_FEEDBACK_RE,
+    handler: (ctx) => guard(() => listReportFeedback(idFrom(ctx.path, REPORT_FEEDBACK_RE))),
+  },
+  {
+    method: 'PUT',
+    pattern: REPORT_FEEDBACK_RE,
+    handler: (ctx) =>
+      guard(() => setReportFeedback(idFrom(ctx.path, REPORT_FEEDBACK_RE), str(ctx.body.comment))),
+  },
+  {
+    method: 'DELETE',
+    pattern: REPORT_FEEDBACK_RE,
+    handler: (ctx) => guard(() => clearReportFeedback(idFrom(ctx.path, REPORT_FEEDBACK_RE))),
   },
   {
     method: 'POST',
