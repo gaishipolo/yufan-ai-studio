@@ -13,7 +13,7 @@ import time
 
 from core.config import settings
 
-__all__ = ["issue_static_token", "verify_static_token"]
+__all__ = ["issue_static_token", "issue_static_token_until", "verify_static_token"]
 
 _CONTEXT = "storage-static:"
 
@@ -26,6 +26,15 @@ def _sign(key: str, expires: int) -> str:
 def issue_static_token(key: str, expires_in: int) -> str:
     expires = int(time.time()) + max(1, expires_in)
     return f"{expires}.{_sign(key, expires)}"
+
+
+def issue_static_token_until(key: str, expires: int) -> str:
+    """按绝对过期时间签发：同一个 key + 同一个 expires 得到完全相同的 token。
+
+    调用方（同源媒体代理）把 expires 对齐到时间桶后，重复取列表时地址保持稳定，
+    浏览器才能命中缓存，不会每次轮询都把所有封面重下一遍。
+    """
+    return f"{int(expires)}.{_sign(key, int(expires))}"
 
 
 def verify_static_token(key: str, token: str) -> bool:

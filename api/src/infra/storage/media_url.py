@@ -10,13 +10,23 @@
 
 from __future__ import annotations
 
+import time
 from urllib.parse import quote
 
 from core.config import settings
 from infra.storage.base import ObjectStorage
-from infra.storage.static_token import issue_static_token
+from infra.storage.static_token import issue_static_token_until
 
 __all__ = ["browser_media_url"]
+
+#: 签名过期时间对齐的时间桶（秒）。同一桶内同一个 key 签出的地址完全一致，
+#: 前端轮询列表（如拆解库 3 秒一轮）时 <img> 的 src 不变，不会重复下载封面。
+_TOKEN_BUCKET_SEC = 1800
+
+
+def _stable_expiry(now: int, expires_in: int) -> int:
+    """返回不早于 now + expires_in 的桶边界时间戳（同一 30 分钟桶内结果恒定）。"""
+    return ((now + max(1, expires_in)) // _TOKEN_BUCKET_SEC + 1) * _TOKEN_BUCKET_SEC
 
 
 async def browser_media_url(
@@ -30,7 +40,8 @@ async def browser_media_url(
     if not normalized:
         return ""
     if settings.storage_media_proxy:
-        token = issue_static_token(normalized, expires_in)
+        expires = _stable_expiry(int(time.time()), expires_in)
+        token = issue_static_token_until(normalized, expires)
         return f"{settings.api_prefix}/media/{quote(normalized, safe='/')}?token={token}"
     if storage is None:
         from infra import get_storage

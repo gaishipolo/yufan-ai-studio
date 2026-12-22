@@ -122,3 +122,25 @@ def test_browser_media_url_switches_with_flag(
 def test_browser_media_url_empty_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "storage_media_proxy", True)
     assert asyncio.run(browser_media_url("")) == ""
+
+
+def test_browser_media_url_is_stable_within_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
+    """同一个 30 分钟桶内反复取地址必须完全相同（前端轮询不能把封面重下一遍）。"""
+    from infra.storage import media_url
+
+    monkeypatch.setattr(settings, "storage_media_proxy", True)
+    clock = [1_790_000_000]
+    monkeypatch.setattr(media_url.time, "time", lambda: clock[0])
+    first = asyncio.run(browser_media_url(KEY, expires_in=60))
+    clock[0] += 3
+    second = asyncio.run(browser_media_url(KEY, expires_in=60))
+    assert first == second
+
+    # 跨过 30 分钟桶边界才换新地址，且新 token 仍然有效
+    clock[0] += 1800
+    third = asyncio.run(browser_media_url(KEY, expires_in=60))
+    assert third != first
+    from infra.storage.static_token import verify_static_token
+
+    token = third.split("token=")[1]
+    assert verify_static_token(KEY, token)
