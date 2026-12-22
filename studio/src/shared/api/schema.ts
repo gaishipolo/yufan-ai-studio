@@ -123,6 +123,20 @@ export const UsageScope_VALUES = ["mine", "all"] as const;
 
 /* ------------------------------ 模型 ------------------------------ */
 
+/** AccountOut */
+export interface AccountOut {
+  id: string;
+  name: string;
+}
+
+/** AccountsOut */
+export interface AccountsOut {
+  items?: AccountOut[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+}
+
 /** 改名 / 换标签。**不含可见性**：共享必须走申请单，否则审批就没有意义了。 */
 export interface AssetPatchIn {
   name?: string | null;
@@ -847,6 +861,30 @@ export interface ImageRetryOut {
 export interface IngestOut {
   assetId: string;
   created: boolean;
+}
+
+/** InvestmentMetricOut */
+export interface InvestmentMetricOut {
+  key: string;
+  label: string;
+  unit: string;
+  now?: number | null;
+  lastWeek?: number | null;
+  rate?: number | null;
+}
+
+/** InvestmentOverviewOut */
+export interface InvestmentOverviewOut {
+  platform: string;
+  platformLabel: string;
+  advertiserId?: string | null;
+  advertiserName?: string | null;
+  startDate: string;
+  endDate: string;
+  metrics?: InvestmentMetricOut[];
+  trend?: TrendPointOut[];
+  latestTime?: string | null;
+  hasData?: boolean;
 }
 
 /** LibTvAccountOut */
@@ -2436,6 +2474,15 @@ export interface PermissionsIn {
   permissions?: string[];
 }
 
+/** PlatformOut */
+export interface PlatformOut {
+  id: string;
+  label: string;
+  accountCount?: number;
+  reportSupported?: boolean;
+  ok?: boolean;
+}
+
 /** `PATCH /identity/me` 的自助可写字段。
 
 刻意**不含** `is_active`：停用是管理动作，用户误点一下就把自己锁在门外，
@@ -3305,6 +3352,19 @@ export interface TaskListOut {
   canReadAll?: boolean;
 }
 
+/** TaskReportOut */
+export interface TaskReportOut {
+  reqType: number;
+  type: number;
+  dateType: number;
+  startDate: string;
+  endDate: string;
+  totals?: TaskTotalsOut;
+  rows?: TaskRowOut[];
+  trend?: TaskTrendPointOut[];
+  hasData?: boolean;
+}
+
 /** 重试的结果：只描述「这一次动作」。
 
 刻意**不**返回整份 `TaskOut`（R6-05）：`task:retry:any` 与 `task:read:all`
@@ -3318,6 +3378,31 @@ export interface TaskRetryOut {
   status: TaskStatus;
   /** 状态变更时间（UTC），即重新排队的时间 */
   updatedAt: string;
+}
+
+/** TaskRowOut */
+export interface TaskRowOut {
+  id: string;
+  name: string;
+  taskNum?: number;
+  orderNum?: number;
+  outNum?: number;
+  pendingNum?: number;
+  finishNum?: number;
+}
+
+/** TaskStateOut */
+export interface TaskStateOut {
+  stateTitle: string;
+  videoNum?: number;
+  percentage?: number | null;
+  backgroundColor?: string | null;
+  fontColor?: string | null;
+}
+
+/** TaskStatesOut */
+export interface TaskStatesOut {
+  items?: TaskStateOut[];
 }
 
 /** 各状态任务数：不受状态筛选影响，但受搜索/范围影响；传标签时只统计匹配任务。 */
@@ -3355,6 +3440,26 @@ export interface TaskTagOptionsOut {
 export interface TaskTagValueOut {
   id: string;
   name: string;
+}
+
+/** TaskTotalsOut */
+export interface TaskTotalsOut {
+  taskNum?: number;
+  orderNum?: number;
+  outNum?: number;
+  pendingNum?: number;
+  finishNum?: number;
+  dimensionCount?: number;
+}
+
+/** TaskTrendPointOut */
+export interface TaskTrendPointOut {
+  date: string;
+  taskNum?: number;
+  orderNum?: number;
+  outNum?: number;
+  pendingNum?: number;
+  finishNum?: number;
 }
 
 /** 一条派生任务（目前只有「去字幕版」）。 */
@@ -4158,6 +4263,15 @@ export interface TranscriptSegmentOut {
   endSec: number;
   original?: string;
   zh?: string;
+}
+
+/** TrendPointOut */
+export interface TrendPointOut {
+  date: string;
+  statCost?: number;
+  payOrderAmount?: number;
+  payOrderCount?: number;
+  roi?: number | null;
 }
 
 /** 局部更新（目前只开放展示属性，生成参数不可改，需重试）。 */
@@ -5316,4 +5430,14 @@ export interface EndpointData {
   "GET /api/v1/usage/overview": UsageOverviewOut;
   /** 用量明细 */
   "GET /api/v1/usage/records": Page<UsageRecordOut>;
+  /** 平台下已授权账户（支持关键词搜索） */
+  "GET /api/v1/yyt/accounts": AccountsOut;
+  /** 当前账号可用的平台与授权账户数 */
+  "GET /api/v1/yyt/platforms": PlatformOut[];
+  /** 投放报表大盘与分日趋势（巨量千川） */
+  "GET /api/v1/yyt/reports/investment": InvestmentOverviewOut;
+  /** 任务报表汇总与分日趋势 */
+  "GET /api/v1/yyt/tasks/report": TaskReportOut;
+  /** 指定维度的任务视频审核状态分布 */
+  "GET /api/v1/yyt/tasks/states": TaskStatesOut;
 }

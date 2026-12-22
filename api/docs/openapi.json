@@ -6605,6 +6605,455 @@
         ]
       }
     },
+    "/api/v1/yyt/platforms": {
+      "get": {
+        "tags": [
+          "柚柚兔数据"
+        ],
+        "summary": "当前账号可用的平台与授权账户数",
+        "operationId": "list_platforms_api_v1_yyt_platforms_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_PlatformOut__"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/yyt/accounts": {
+      "get": {
+        "tags": [
+          "柚柚兔数据"
+        ],
+        "summary": "平台下已授权账户（支持关键词搜索）",
+        "operationId": "list_accounts_api_v1_yyt_accounts_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "platform",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "平台标识：qianchuan/kuaishou/taobao/tiktok/adq",
+              "title": "Platform"
+            },
+            "description": "平台标识：qianchuan/kuaishou/taobao/tiktok/adq"
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "账户名称或 ID 关键词",
+              "default": "",
+              "title": "Keyword"
+            },
+            "description": "账户名称或 ID 关键词"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "页码，从 1 开始",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "页码，从 1 开始"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "每页数量",
+              "default": 20,
+              "title": "Pagesize"
+            },
+            "description": "每页数量"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AccountsOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/yyt/reports/investment": {
+      "get": {
+        "tags": [
+          "柚柚兔数据"
+        ],
+        "summary": "投放报表大盘与分日趋势（巨量千川）",
+        "operationId": "investment_overview_api_v1_yyt_reports_investment_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计开始日期 YYYY-MM-DD",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计结束日期 YYYY-MM-DD",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD"
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "平台标识，目前仅支持 qianchuan",
+              "default": "qianchuan",
+              "title": "Platform"
+            },
+            "description": "平台标识，目前仅支持 qianchuan"
+          },
+          {
+            "name": "advertiserId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "千川广告账户 ID，可选",
+              "title": "Advertiserid"
+            },
+            "description": "千川广告账户 ID，可选"
+          },
+          {
+            "name": "advertiserName",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "广告账户名称，仅用于展示回显",
+              "title": "Advertisername"
+            },
+            "description": "广告账户名称，仅用于展示回显"
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "忽略缓存重新查询",
+              "default": false,
+              "title": "Refresh"
+            },
+            "description": "忽略缓存重新查询"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_InvestmentOverviewOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/yyt/tasks/report": {
+      "get": {
+        "tags": [
+          "柚柚兔数据"
+        ],
+        "summary": "任务报表汇总与分日趋势",
+        "operationId": "task_report_api_v1_yyt_tasks_report_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计开始日期 YYYY-MM-DD",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计结束日期 YYYY-MM-DD",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD"
+          },
+          {
+            "name": "reqType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2,
+              "minimum": 1,
+              "description": "1 发布的任务，2 被指派的任务",
+              "default": 1,
+              "title": "Reqtype"
+            },
+            "description": "1 发布的任务，2 被指派的任务"
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 3,
+              "minimum": 1,
+              "description": "1 团队，2 小组，3 个人",
+              "default": 1,
+              "title": "Type"
+            },
+            "description": "1 团队，2 小组，3 个人"
+          },
+          {
+            "name": "dateType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2,
+              "minimum": 1,
+              "description": "1 下单日期，2 出片日期",
+              "default": 1,
+              "title": "Datetype"
+            },
+            "description": "1 下单日期，2 出片日期"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TaskReportOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/yyt/tasks/states": {
+      "get": {
+        "tags": [
+          "柚柚兔数据"
+        ],
+        "summary": "指定维度的任务视频审核状态分布",
+        "operationId": "task_states_api_v1_yyt_tasks_states_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计开始日期 YYYY-MM-DD",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计结束日期 YYYY-MM-DD",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD"
+          },
+          {
+            "name": "dimensionId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "团队/小组/个人 ID",
+              "title": "Dimensionid"
+            },
+            "description": "团队/小组/个人 ID"
+          },
+          {
+            "name": "reqType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2,
+              "minimum": 1,
+              "description": "1 发布的任务，2 被指派的任务",
+              "default": 1,
+              "title": "Reqtype"
+            },
+            "description": "1 发布的任务，2 被指派的任务"
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 3,
+              "minimum": 1,
+              "description": "1 团队，2 小组，3 个人",
+              "default": 1,
+              "title": "Type"
+            },
+            "description": "1 团队，2 小组，3 个人"
+          },
+          {
+            "name": "dateType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2,
+              "minimum": 1,
+              "description": "1 下单日期，2 出片日期",
+              "default": 1,
+              "title": "Datetype"
+            },
+            "description": "1 下单日期，2 出片日期"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TaskStatesOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/models": {
       "get": {
         "tags": [
@@ -16748,6 +17197,79 @@
   },
   "components": {
     "schemas": {
+      "AccountOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AccountOut"
+      },
+      "AccountsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AccountOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 20
+          }
+        },
+        "type": "object",
+        "title": "AccountsOut"
+      },
+      "ApiResponse_AccountsOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[AccountsOut]"
+      },
       "ApiResponse_BulkOut_": {
         "properties": {
           "code": {
@@ -17233,6 +17755,33 @@
         },
         "type": "object",
         "title": "ApiResponse[IngestOut]"
+      },
+      "ApiResponse_InvestmentOverviewOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvestmentOverviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[InvestmentOverviewOut]"
       },
       "ApiResponse_LibTvAccountOut_": {
         "properties": {
@@ -19442,6 +19991,33 @@
         "type": "object",
         "title": "ApiResponse[TaskListOut]"
       },
+      "ApiResponse_TaskReportOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TaskReportOut]"
+      },
       "ApiResponse_TaskRetryOut_": {
         "properties": {
           "code": {
@@ -19468,6 +20044,33 @@
         },
         "type": "object",
         "title": "ApiResponse[TaskRetryOut]"
+      },
+      "ApiResponse_TaskStatesOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskStatesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TaskStatesOut]"
       },
       "ApiResponse_TaskStats_": {
         "properties": {
@@ -20851,6 +21454,37 @@
         },
         "type": "object",
         "title": "ApiResponse[list[PackSummaryOut]]"
+      },
+      "ApiResponse_list_PlatformOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PlatformOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[PlatformOut]]"
       },
       "ApiResponse_list_ReportOut__": {
         "properties": {
@@ -24298,6 +24932,142 @@
         ],
         "title": "IngestOut",
         "description": "生成入库结果。`created=False` = 命中幂等（sourceKey 重复或内容相同）。\n\n不返回整条资产：调用方（生成侧）需要的是「拿到 id 去关联任务」，\n而它可能并不持有 `library:read` 之外的权限去读详情。"
+      },
+      "InvestmentMetricOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Now"
+          },
+          "lastWeek": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastweek"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "unit"
+        ],
+        "title": "InvestmentMetricOut"
+      },
+      "InvestmentOverviewOut": {
+        "properties": {
+          "platform": {
+            "type": "string",
+            "title": "Platform"
+          },
+          "platformLabel": {
+            "type": "string",
+            "title": "Platformlabel"
+          },
+          "advertiserId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advertiserid"
+          },
+          "advertiserName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advertisername"
+          },
+          "startDate": {
+            "type": "string",
+            "title": "Startdate"
+          },
+          "endDate": {
+            "type": "string",
+            "title": "Enddate"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/InvestmentMetricOut"
+            },
+            "type": "array",
+            "title": "Metrics"
+          },
+          "trend": {
+            "items": {
+              "$ref": "#/components/schemas/TrendPointOut"
+            },
+            "type": "array",
+            "title": "Trend"
+          },
+          "latestTime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latesttime"
+          },
+          "hasData": {
+            "type": "boolean",
+            "title": "Hasdata",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "platform",
+          "platformLabel",
+          "startDate",
+          "endDate"
+        ],
+        "title": "InvestmentOverviewOut"
       },
       "LibTvAccountOut": {
         "properties": {
@@ -31052,6 +31822,39 @@
         "title": "PermissionsIn",
         "description": "团队 / 小组 / 个人三层共用的「整组替换」入参。\n\n三层共用一份形状不是偷懒：写接口的守卫、权限码合法性校验、以及前端的\n权限勾选组件对三层完全一样，分成三个类只会让「改了一处忘两处」变大概率事件。"
       },
+      "PlatformOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "accountCount": {
+            "type": "integer",
+            "title": "Accountcount",
+            "default": 0
+          },
+          "reportSupported": {
+            "type": "boolean",
+            "title": "Reportsupported",
+            "default": false
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "PlatformOut"
+      },
       "ProfileUpdateIn": {
         "properties": {
           "displayName": {
@@ -34518,6 +35321,61 @@
         "type": "object",
         "title": "TaskListOut"
       },
+      "TaskReportOut": {
+        "properties": {
+          "reqType": {
+            "type": "integer",
+            "title": "Reqtype"
+          },
+          "type": {
+            "type": "integer",
+            "title": "Type"
+          },
+          "dateType": {
+            "type": "integer",
+            "title": "Datetype"
+          },
+          "startDate": {
+            "type": "string",
+            "title": "Startdate"
+          },
+          "endDate": {
+            "type": "string",
+            "title": "Enddate"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/TaskTotalsOut"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/TaskRowOut"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "trend": {
+            "items": {
+              "$ref": "#/components/schemas/TaskTrendPointOut"
+            },
+            "type": "array",
+            "title": "Trend"
+          },
+          "hasData": {
+            "type": "boolean",
+            "title": "Hasdata",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "reqType",
+          "type",
+          "dateType",
+          "startDate",
+          "endDate"
+        ],
+        "title": "TaskReportOut"
+      },
       "TaskRetryOut": {
         "properties": {
           "id": {
@@ -34545,6 +35403,49 @@
         "title": "TaskRetryOut",
         "description": "重试的结果：只描述「这一次动作」。\n\n刻意**不**返回整份 `TaskOut`（R6-05）：`task:retry:any` 与 `task:read:all`\n是两个独立开关，客服只需要「帮别人重跑一次」，不该顺带获得\n「按 id 读任意失败任务的 prompt 与作者」这条读通道。\n重试是一个动作，不是一次查询——前端拿到结果后刷新列表即可。"
       },
+      "TaskRowOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "taskNum": {
+            "type": "integer",
+            "title": "Tasknum",
+            "default": 0
+          },
+          "orderNum": {
+            "type": "integer",
+            "title": "Ordernum",
+            "default": 0
+          },
+          "outNum": {
+            "type": "integer",
+            "title": "Outnum",
+            "default": 0
+          },
+          "pendingNum": {
+            "type": "integer",
+            "title": "Pendingnum",
+            "default": 0
+          },
+          "finishNum": {
+            "type": "integer",
+            "title": "Finishnum",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TaskRowOut"
+      },
       "TaskScope": {
         "type": "string",
         "enum": [
@@ -34562,6 +35463,70 @@
           "title_asc"
         ],
         "title": "TaskSort"
+      },
+      "TaskStateOut": {
+        "properties": {
+          "stateTitle": {
+            "type": "string",
+            "title": "Statetitle"
+          },
+          "videoNum": {
+            "type": "integer",
+            "title": "Videonum",
+            "default": 0
+          },
+          "percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentage"
+          },
+          "backgroundColor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backgroundcolor"
+          },
+          "fontColor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fontcolor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stateTitle"
+        ],
+        "title": "TaskStateOut"
+      },
+      "TaskStatesOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TaskStateOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "title": "TaskStatesOut"
       },
       "TaskStats": {
         "properties": {
@@ -34688,6 +35653,80 @@
         ],
         "title": "TaskTagValueOut",
         "description": "标签筛选的一个可取值（二级取值，或孤立的一级叶子）。"
+      },
+      "TaskTotalsOut": {
+        "properties": {
+          "taskNum": {
+            "type": "integer",
+            "title": "Tasknum",
+            "default": 0
+          },
+          "orderNum": {
+            "type": "integer",
+            "title": "Ordernum",
+            "default": 0
+          },
+          "outNum": {
+            "type": "integer",
+            "title": "Outnum",
+            "default": 0
+          },
+          "pendingNum": {
+            "type": "integer",
+            "title": "Pendingnum",
+            "default": 0
+          },
+          "finishNum": {
+            "type": "integer",
+            "title": "Finishnum",
+            "default": 0
+          },
+          "dimensionCount": {
+            "type": "integer",
+            "title": "Dimensioncount",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TaskTotalsOut"
+      },
+      "TaskTrendPointOut": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "taskNum": {
+            "type": "integer",
+            "title": "Tasknum",
+            "default": 0
+          },
+          "orderNum": {
+            "type": "integer",
+            "title": "Ordernum",
+            "default": 0
+          },
+          "outNum": {
+            "type": "integer",
+            "title": "Outnum",
+            "default": 0
+          },
+          "pendingNum": {
+            "type": "integer",
+            "title": "Pendingnum",
+            "default": 0
+          },
+          "finishNum": {
+            "type": "integer",
+            "title": "Finishnum",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "date"
+        ],
+        "title": "TaskTrendPointOut"
       },
       "TaskVariantOut": {
         "properties": {
@@ -38035,6 +39074,45 @@
           "endSec"
         ],
         "title": "TranscriptSegmentOut"
+      },
+      "TrendPointOut": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "title": "Date"
+          },
+          "statCost": {
+            "type": "number",
+            "title": "Statcost",
+            "default": 0.0
+          },
+          "payOrderAmount": {
+            "type": "number",
+            "title": "Payorderamount",
+            "default": 0.0
+          },
+          "payOrderCount": {
+            "type": "number",
+            "title": "Payordercount",
+            "default": 0.0
+          },
+          "roi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roi"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date"
+        ],
+        "title": "TrendPointOut"
       },
       "UpdateTaskIn": {
         "properties": {

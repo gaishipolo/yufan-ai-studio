@@ -6,6 +6,7 @@ import opsModule from '@/modules/ops/module';
 import llmModule from '@app/modules/llm/module';
 import mixcutModule from '@app/modules/mixcut/module';
 import teardownModule from '@app/modules/teardown/module';
+import yytModule from '@app/modules/yyt/module';
 
 /* ------------------------------------------------------------------
  * 混剪 + 创意拆解产品装配：公共登录/运维/LLM 配置模块 + 本应用的两个模块。
@@ -21,9 +22,16 @@ export const CREATIVE_PRODUCTS: readonly ProductDef[] = [
     order: 3,
     title: '创意拆解工作台',
   },
+  {
+    id: 'yyt',
+    label: '柚柚兔数据',
+    home: '/yyt/reports',
+    order: 4,
+    title: '柚柚兔数据',
+  },
 ];
 
 export const appRegistry = createRegistry(
-  [authModule, opsModule, llmModule, mixcutModule as AppModule, teardownModule as AppModule],
+  [authModule, opsModule, llmModule, mixcutModule as AppModule, teardownModule as AppModule, yytModule as AppModule],
   CREATIVE_PRODUCTS,
 );

@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **311** 个接口 / **14** 个模块
+> 版本 `0.2.0`｜共 **316** 个接口 / **15** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -122,6 +122,12 @@ Authorization: Bearer <accessToken>
 | `usage:read` | 查看用量看板 | 查看自己在指定区间内的生成用量（次数 / 时长 / 张数） |
 | `usage:read:all` | 查看全部用量 | 用量看板的数据范围可以切到「全部成员」，并按使用人查看构成 |
 
+**柚柚兔数据**
+
+| 权限码 | 名称 | 说明 |
+|---|---|---|
+| `yyt:read` | 查看柚柚兔投放报表与任务进度 |  |
+
 **混剪**
 
 | 权限码 | 名称 | 说明 |
@@ -222,6 +228,8 @@ Authorization: Bearer <accessToken>
 | `page:templates` | 模板库 | 关联接口：template_pack:read |
 | `page:usage` | 用量看板 | 按区间查看生成次数、已产出时长 / 张数、趋势与构成 |
 | `page:user-access` | 用户与权限 | 关联接口：identity:create, identity:delete, identity:group:create, identity:group:delete, identity:group:member:manage, identity:group:permission:manage, identity:group:read, identity:group:update, identity:read, identity:role:manage, identity:team:manage, identity:update, identity:user:permission:manage |
+| `page:yyt-reports` | 投放报表 | 柚柚兔投放报表只读视图（平台/账户筛选 + 大盘与趋势） |
+| `page:yyt-tasks` | 任务与审核 | 柚柚兔任务与审核进度只读视图 |
 
 > 判定规则：`*` 恒真；`task:*` 这类通配可覆盖 `task:read`；否则按字符串精确匹配。
 
@@ -330,8 +338,12 @@ Authorization: Bearer <accessToken>
 | `42900` | 429 | 框架 | `RateLimited` | 请求过于频繁，请稍后再试 |
 | `50100` | 501 | 框架 | `NotImplementedFeature` | 该功能尚未实现 |
 | `50200` | 502 | 框架 | `UpstreamError` | 上游服务异常 |
+| `50271` | 502 | yyt | `YytQueryFailed` | 柚柚兔查询失败 |
 | `50293` | 502 | mixcut | `MixcutIngestFailed` | 成片入库失败，请稍后重试 |
 | `50300` | 503 | 框架 | `Unavailable` | 服务暂不可用，请稍后再试 |
+| `50371` | 503 | yyt | `YytCliUnavailable` | 未找到 yyt-cli，或本机尚未完成柚柚兔授权 |
+| `50372` | 503 | yyt | `YytAuthExpired` | 柚柚兔授权已失效，请在运行工作台的电脑上重新执行 yyt-cli login |
+| `50471` | 504 | yyt | `YytQueryTimeout` | 柚柚兔查询超时，请稍后重试 |
 
 ---
 
@@ -347,12 +359,13 @@ Authorization: Bearer <accessToken>
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
 | 创意拆解 | 60 | 见下方 `4.8` |
-| 导出 | 6 | 见下方 `4.9` |
-| 资产库 | 49 | 见下方 `4.10` |
-| LLM 配置 | 7 | 见下方 `4.11` |
-| 模型驱动 | 14 | 见下方 `4.12` |
-| 模板封装 | 40 | 见下方 `4.13` |
-| 用量看板 | 3 | 见下方 `4.14` |
+| 柚柚兔数据 | 5 | 见下方 `4.9` |
+| 导出 | 6 | 见下方 `4.10` |
+| 资产库 | 49 | 见下方 `4.11` |
+| LLM 配置 | 7 | 见下方 `4.12` |
+| 模型驱动 | 14 | 见下方 `4.13` |
+| 模板封装 | 40 | 见下方 `4.14` |
+| 用量看板 | 3 | 见下方 `4.15` |
 
 ### 4.1 身份（42 个）
 
@@ -4987,7 +5000,124 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `builtIn` | `boolean` | 否 |  |
 | `revision` | `number` | 否 |  |
 
-### 4.9 导出（6 个）
+### 4.9 柚柚兔数据（5 个）
+
+| 方法 | 路径 | 说明 | 鉴权 |
+|---|---|---|---|
+| `GET` | `/api/v1/yyt/accounts` | 平台下已授权账户（支持关键词搜索） | 🔒 |
+| `GET` | `/api/v1/yyt/platforms` | 当前账号可用的平台与授权账户数 | 🔒 |
+| `GET` | `/api/v1/yyt/reports/investment` | 投放报表大盘与分日趋势（巨量千川） | 🔒 |
+| `GET` | `/api/v1/yyt/tasks/report` | 任务报表汇总与分日趋势 | 🔒 |
+| `GET` | `/api/v1/yyt/tasks/states` | 指定维度的任务视频审核状态分布 | 🔒 |
+
+#### `GET /api/v1/yyt/accounts`
+
+**平台下已授权账户（支持关键词搜索）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `platform` | query | `string` | 是 | 平台标识：qianchuan/kuaishou/taobao/tiktok/adq |
+| `keyword` | query | `string` | 否 | 账户名称或 ID 关键词 |
+| `page` | query | `number` | 否 | 页码，从 1 开始 |
+| `pageSize` | query | `number` | 否 | 每页数量 |
+
+**响应** `ApiResponse<AccountsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `AccountOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+
+#### `GET /api/v1/yyt/platforms`
+
+**当前账号可用的平台与授权账户数**
+
+**响应** `ApiResponse<PlatformOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].label` | `string` | 是 |  |
+| `[].accountCount` | `number` | 否 |  |
+| `[].reportSupported` | `boolean` | 否 |  |
+| `[].ok` | `boolean` | 否 |  |
+
+#### `GET /api/v1/yyt/reports/investment`
+
+**投放报表大盘与分日趋势（巨量千川）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `startDate` | query | `string` | 是 | 统计开始日期 YYYY-MM-DD |
+| `endDate` | query | `string` | 是 | 统计结束日期 YYYY-MM-DD |
+| `platform` | query | `string` | 否 | 平台标识，目前仅支持 qianchuan |
+| `advertiserId` | query | `string | null` | 否 | 千川广告账户 ID，可选 |
+| `advertiserName` | query | `string | null` | 否 | 广告账户名称，仅用于展示回显 |
+| `refresh` | query | `boolean` | 否 | 忽略缓存重新查询 |
+
+**响应** `ApiResponse<InvestmentOverviewOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `platform` | `string` | 是 |  |
+| `platformLabel` | `string` | 是 |  |
+| `advertiserId` | `string \| null` | 否 |  |
+| `advertiserName` | `string \| null` | 否 |  |
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `metrics` | `InvestmentMetricOut[]` | 否 |  |
+| `trend` | `TrendPointOut[]` | 否 |  |
+| `latestTime` | `string \| null` | 否 |  |
+| `hasData` | `boolean` | 否 |  |
+
+#### `GET /api/v1/yyt/tasks/report`
+
+**任务报表汇总与分日趋势**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `startDate` | query | `string` | 是 | 统计开始日期 YYYY-MM-DD |
+| `endDate` | query | `string` | 是 | 统计结束日期 YYYY-MM-DD |
+| `reqType` | query | `number` | 否 | 1 发布的任务，2 被指派的任务 |
+| `type` | query | `number` | 否 | 1 团队，2 小组，3 个人 |
+| `dateType` | query | `number` | 否 | 1 下单日期，2 出片日期 |
+
+**响应** `ApiResponse<TaskReportOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reqType` | `number` | 是 |  |
+| `type` | `number` | 是 |  |
+| `dateType` | `number` | 是 |  |
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `totals` | `TaskTotalsOut` | 否 |  |
+| `rows` | `TaskRowOut[]` | 否 |  |
+| `trend` | `TaskTrendPointOut[]` | 否 |  |
+| `hasData` | `boolean` | 否 |  |
+
+#### `GET /api/v1/yyt/tasks/states`
+
+**指定维度的任务视频审核状态分布**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `startDate` | query | `string` | 是 | 统计开始日期 YYYY-MM-DD |
+| `endDate` | query | `string` | 是 | 统计结束日期 YYYY-MM-DD |
+| `dimensionId` | query | `string` | 是 | 团队/小组/个人 ID |
+| `reqType` | query | `number` | 否 | 1 发布的任务，2 被指派的任务 |
+| `type` | query | `number` | 否 | 1 团队，2 小组，3 个人 |
+| `dateType` | query | `number` | 否 | 1 下单日期，2 出片日期 |
+
+**响应** `ApiResponse<TaskStatesOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `TaskStateOut[]` | 否 |  |
+
+### 4.10 导出（6 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -5107,7 +5237,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 **响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
-### 4.10 资产库（49 个）
+### 4.11 资产库（49 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -6609,7 +6739,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `rejectReason` | `string \| null` | 否 |  |
 | `trashedFromState` | `string \| null` | 否 |  |
 
-### 4.11 LLM 配置（7 个）
+### 4.12 LLM 配置（7 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -6767,7 +6897,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `promptTokens` | `number` | 否 |  |
 | `completionTokens` | `number` | 否 |  |
 
-### 4.12 模型驱动（14 个）
+### 4.13 模型驱动（14 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -7053,7 +7183,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `message` | `string` | 否 |  |
 | `data` | `modules__model_driver__schema__TaskOut \| null` | 否 |  |
 
-### 4.13 模板封装（40 个）
+### 4.14 模板封装（40 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -8236,7 +8366,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `frameImageModel` | `string` | 否 |  |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
-### 4.14 用量看板（3 个）
+### 4.15 用量看板（3 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -8309,6 +8439,22 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 ---
 
 ## 5. 数据模型
+
+### `AccountOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+
+### `AccountsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `AccountOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
 
 ### `AspectRatio`（枚举）
 
@@ -9050,6 +9196,32 @@ select 项的一个互斥选项。
 |---|---|---|---|
 | `assetId` | `string` | 是 |  |
 | `created` | `boolean` | 是 |  |
+
+### `InvestmentMetricOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `label` | `string` | 是 |  |
+| `unit` | `string` | 是 |  |
+| `now` | `number \| null` | 否 |  |
+| `lastWeek` | `number \| null` | 否 |  |
+| `rate` | `number \| null` | 否 |  |
+
+### `InvestmentOverviewOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `platform` | `string` | 是 |  |
+| `platformLabel` | `string` | 是 |  |
+| `advertiserId` | `string \| null` | 否 |  |
+| `advertiserName` | `string \| null` | 否 |  |
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `metrics` | `InvestmentMetricOut[]` | 否 |  |
+| `trend` | `TrendPointOut[]` | 否 |  |
+| `latestTime` | `string \| null` | 否 |  |
+| `hasData` | `boolean` | 否 |  |
 
 ### `LibTvAccountOut`
 
@@ -10806,6 +10978,16 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `permissions` | `string[]` | 否 | 整组替换；传空数组即清空。出现未登记的权限码会被拒绝 |
 
+### `PlatformOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `label` | `string` | 是 |  |
+| `accountCount` | `number` | 否 |  |
+| `reportSupported` | `boolean` | 否 |  |
+| `ok` | `boolean` | 否 |  |
+
 ### `ProfileUpdateIn`
 
 `PATCH /identity/me` 的自助可写字段。
@@ -11742,6 +11924,20 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `stats` | `TaskStats` | 否 | 侧边栏角标用的分组计数 |
 | `canReadAll` | `boolean` | 否 | 当前账号能否查看他人任务；false 时前端应收起「全部」选项 |
 
+### `TaskReportOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reqType` | `number` | 是 |  |
+| `type` | `number` | 是 |  |
+| `dateType` | `number` | 是 |  |
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `totals` | `TaskTotalsOut` | 否 |  |
+| `rows` | `TaskRowOut[]` | 否 |  |
+| `trend` | `TaskTrendPointOut[]` | 否 |  |
+| `hasData` | `boolean` | 否 |  |
+
 ### `TaskRetryOut`
 
 重试的结果：只描述「这一次动作」。
@@ -11757,6 +11953,18 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `status` | `TaskStatus` | 是 | 重试后的状态，正常为 queued |
 | `updatedAt` | `string` | 是 | 状态变更时间（UTC），即重新排队的时间 |
 
+### `TaskRowOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `taskNum` | `number` | 否 |  |
+| `orderNum` | `number` | 否 |  |
+| `outNum` | `number` | 否 |  |
+| `pendingNum` | `number` | 否 |  |
+| `finishNum` | `number` | 否 |  |
+
 ### `TaskScope`（枚举）
 
 取值：`mine`、`team`、`all`
@@ -11764,6 +11972,22 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 ### `TaskSort`（枚举）
 
 取值：`createdAt_desc`、`createdAt_asc`、`title_asc`
+
+### `TaskStateOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `stateTitle` | `string` | 是 |  |
+| `videoNum` | `number` | 否 |  |
+| `percentage` | `number \| null` | 否 |  |
+| `backgroundColor` | `string \| null` | 否 |  |
+| `fontColor` | `string \| null` | 否 |  |
+
+### `TaskStatesOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `TaskStateOut[]` | 否 |  |
 
 ### `TaskStats`
 
@@ -11815,6 +12039,28 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `id` | `string` | 是 |  |
 | `name` | `string` | 是 |  |
+
+### `TaskTotalsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `taskNum` | `number` | 否 |  |
+| `orderNum` | `number` | 否 |  |
+| `outNum` | `number` | 否 |  |
+| `pendingNum` | `number` | 否 |  |
+| `finishNum` | `number` | 否 |  |
+| `dimensionCount` | `number` | 否 |  |
+
+### `TaskTrendPointOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `date` | `string` | 是 |  |
+| `taskNum` | `number` | 否 |  |
+| `orderNum` | `number` | 否 |  |
+| `outNum` | `number` | 否 |  |
+| `pendingNum` | `number` | 否 |  |
+| `finishNum` | `number` | 否 |  |
 
 ### `TaskVariantOut`
 
@@ -12700,6 +12946,16 @@ null 不是 0。
 | `endSec` | `number` | 是 |  |
 | `original` | `string` | 否 |  |
 | `zh` | `string` | 否 |  |
+
+### `TrendPointOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `date` | `string` | 是 |  |
+| `statCost` | `number` | 否 |  |
+| `payOrderAmount` | `number` | 否 |  |
+| `payOrderCount` | `number` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
 
 ### `UpdateTaskIn`
 

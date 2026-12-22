@@ -71,6 +71,12 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     ],
   },
   {
+    group: '柚柚兔数据',
+    items: [
+      { code: 'yyt:read', name: '查看柚柚兔投放报表与任务进度', description: '' },
+    ],
+  },
+  {
     group: '混剪',
     items: [
       { code: 'mixcut:asset:classify', name: '发起、取消 AI 分类任务并应用分类建议', description: 'AI 分类会逐条调用付费视频模型（单次最多 50 条，后台每批 10 条自动分批），因此与「管理镜头」分开：能改素材标签不等于能花钱调用模型。' },
@@ -169,6 +175,8 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { code: 'page:templates', name: '模板库', description: '关联接口：template_pack:read', requires: ['template_pack:read'], route: '/templates/library' },
       { code: 'page:usage', name: '用量看板', description: '按区间查看生成次数、已产出时长 / 张数、趋势与构成', requires: ['usage:read', 'usage:read:all'], route: '/usage' },
       { code: 'page:user-access', name: '用户与权限', description: '关联接口：identity:create, identity:delete, identity:group:create, identity:group:delete, identity:group:member:manage, identity:group:permission:manage, identity:group:read, identity:group:update, identity:read, identity:role:manage, identity:team:manage, identity:update, identity:user:permission:manage', requires: ['identity:create', 'identity:delete', 'identity:group:create', 'identity:group:delete', 'identity:group:member:manage', 'identity:group:permission:manage', 'identity:group:read', 'identity:group:update', 'identity:read', 'identity:role:manage', 'identity:team:manage', 'identity:update', 'identity:user:permission:manage'], route: '/system/user-access' },
+      { code: 'page:yyt-reports', name: '投放报表', description: '柚柚兔投放报表只读视图（平台/账户筛选 + 大盘与趋势）', requires: ['yyt:read'], route: '/yyt/reports' },
+      { code: 'page:yyt-tasks', name: '任务与审核', description: '柚柚兔任务与审核进度只读视图', requires: ['yyt:read'], route: '/yyt/tasks' },
     ],
   },
 ];
@@ -260,6 +268,8 @@ export const PERMISSION_CODES = [
   'page:templates',
   'page:usage',
   'page:user-access',
+  'page:yyt-reports',
+  'page:yyt-tasks',
   'storyboard:read',
   'task:cancel',
   'task:cancel:any',
@@ -279,6 +289,7 @@ export const PERMISSION_CODES = [
   'template_pack:read',
   'usage:read',
   'usage:read:all',
+  'yyt:read',
 ] as const;
 
 export type PermissionCode = (typeof PERMISSION_CODES)[number];
