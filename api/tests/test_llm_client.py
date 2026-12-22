@@ -1419,3 +1419,51 @@ def test_decoded_response_drops_transport_headers() -> None:
     assert rebuilt.headers.get("transfer-encoding") is None
     assert rebuilt.headers.get("content-type", "").startswith("application/json")
     assert rebuilt.json() == {"ok": True}
+
+
+@pytest.mark.asyncio
+async def test_显式模型可按候选链降级(llm_runtime, monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_provider(
+        monkeypatch,
+        "minimax",
+        "https://minimax.example/v1",
+        '[{"id":"minimax/a","upstream":"A"}]',
+    )
+    _set_provider(
+        monkeypatch,
+        "qwen",
+        "https://qwen.example/v1",
+        '[{"id":"qwen/b","upstream":"B"}]',
+    )
+    bottleneck = UpstreamError("LLM minimax 上游异常（HTTP 529）")
+    bottleneck.upstream_status = 529
+    _FakeClient.behavior = {"https://minimax.example/v1": bottleneck}
+    response = await complete_via_chain(
+        LlmRequest(model="minimax/a", messages=(LlmMessage("user", "hi"),)),
+        fallback_models=("qwen/b",),
+    )
+    assert response.text == "ok"
+    assert _FakeClient.calls == ["minimax/a", "qwen/b"]
+
+
+@pytest.mark.asyncio
+async def test_显式模型不降级通用400错误(llm_runtime, monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_provider(
+        monkeypatch,
+        "minimax",
+        "https://minimax.example/v1",
+        '[{"id":"minimax/a","upstream":"A"}]',
+    )
+    _set_provider(
+        monkeypatch,
+        "qwen",
+        "https://qwen.example/v1",
+        '[{"id":"qwen/b","upstream":"B"}]',
+    )
+    _FakeClient.behavior = {"https://minimax.example/v1": BadRequest("参数不合法")}
+    with pytest.raises(BadRequest):
+        await complete_via_chain(
+            LlmRequest(model="minimax/a", messages=(LlmMessage("user", "hi"),)),
+            fallback_models=("qwen/b",),
+        )
+    assert _FakeClient.calls == ["minimax/a"]

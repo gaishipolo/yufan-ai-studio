@@ -314,19 +314,23 @@ async def _call_json(
     max_tokens: int,
     deadline: float,
     temperature: float = 0.2,
+    fallback_models: Sequence[str] = (),
 ) -> tuple[dict[str, Any], int]:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise PipelineError("拆解超过总时长预算")
-    response = await llm_complete(
-        LlmRequest(
-            model=model,
-            messages=tuple(messages),
-            params={"temperature": temperature, "max_tokens": max_tokens},
-        ),
-        timeout_sec=min(120.0, remaining),
-        deadline=deadline,
+    request = LlmRequest(
+        model=model,
+        messages=tuple(messages),
+        params={"temperature": temperature, "max_tokens": max_tokens},
     )
+    complete_kwargs: dict[str, Any] = {
+        "timeout_sec": min(120.0, remaining),
+        "deadline": deadline,
+    }
+    if fallback_models:
+        complete_kwargs["fallback_models"] = fallback_models
+    response = await llm_complete(request, **complete_kwargs)
     tokens = int(getattr(response.usage, "total_tokens", 0) or 0)
     raw = (response.text or "").strip()
     if response.finish_reason == "length":
@@ -359,6 +363,7 @@ async def _call_json_retry(
     deadline: float,
     retry_hint: str | None = None,
     temperature: float = 0.2,
+    fallback_models: Sequence[str] = (),
 ) -> tuple[dict[str, Any], int]:
     """返回不是合法 JSON 或输出超出 max_tokens 被截断时自动重试。
 
@@ -388,7 +393,12 @@ async def _call_json_retry(
             )
         try:
             parsed, used = await _call_json(
-                model, current, max_tokens=max_tokens, deadline=deadline, temperature=temperature
+                model,
+                current,
+                max_tokens=max_tokens,
+                deadline=deadline,
+                temperature=temperature,
+                fallback_models=fallback_models,
             )
             return parsed, tokens + used
         except ValueError as exc:
@@ -898,6 +908,7 @@ async def run_pipeline(
                     max_tokens=translate_cfg.max_tokens,
                     deadline=deadline,
                     temperature=translate_cfg.temperature,
+                    fallback_models=translate_cfg.fallbacks,
                 )
                 usage += tokens
                 values = parsed.get("translations")
@@ -977,6 +988,7 @@ async def run_pipeline(
                         deadline=deadline,
                         temperature=visual_cfg.temperature,
                         retry_hint="请精简各字段文字，只输出一个 JSON 对象并确保完整闭合。",
+                        fallback_models=visual_cfg.fallbacks,
                     )
                 except PipelineError:
                     raise
@@ -1103,6 +1115,7 @@ async def run_pipeline(
                 "请精简整条字段与段落描述的文字，只输出一个 JSON 对象并确保完整闭合"
                 "（上次因输出过长被截断）。"
             ),
+            fallback_models=macro_cfg.fallbacks,
         )
     except ValueError as exc:
         raise PipelineError(f"整条综合失败：{exc}") from exc

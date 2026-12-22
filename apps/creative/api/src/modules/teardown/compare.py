@@ -211,5 +211,6 @@ async def generate_conclusion(
         max_tokens=cfg.max_tokens,
         deadline=time.monotonic() + 600,
         temperature=cfg.temperature,
+        fallback_models=cfg.fallbacks,
     )
     return normalize_conclusion(parsed, stage_summaries), cfg.model

@@ -34,6 +34,9 @@ from db.app_meta import AppMeta, read_entry, set_json
 from infra.llm.providers.source import (
     CAPABILITY_IMAGE,
     CAPABILITY_TEXT,
+    MODEL_CHAIN_KEY,
+    effective,
+    parse_model_chain,
     resolve_model_profile,
 )
 from infra.runtime_settings.resolve import get_resolver
@@ -542,6 +545,9 @@ class FeatureRuntime:
     temperature: float
     max_tokens: int
     concurrency: int = 1
+    #: 自动选模型时，全局链里后续具备所需能力的模型（失败时按顺序降级）。
+    #: 功能里手动固定了模型时为空的，保持「精确调用不静默换模型」。
+    fallbacks: tuple[str, ...] = ()
 
 
 def defaults_for(key: str) -> FeatureSettings:
@@ -765,6 +771,32 @@ def saved_model(states: Mapping[str, FeatureState] | None, key: str) -> str:
     return state.settings.model if state is not None else ""
 
 
+def _auto_fallback_models(
+    current: str, *, requires_image: bool, values: Mapping[str, str]
+) -> tuple[str, ...]:
+    """全局链里排在当前模型之后、具备相同能力要求的候选（自动模式降级用）。"""
+    try:
+        chain_raw, _ = effective(MODEL_CHAIN_KEY, values)
+        chain = parse_model_chain(chain_raw)
+    except ValueError:
+        return ()
+    fallbacks: list[str] = []
+    for model_id in chain:
+        if model_id == current or model_id in fallbacks:
+            continue
+        try:
+            profile = resolve_model_profile(model_id, values)
+        except ValueError:
+            continue
+        caps = profile.spec.capabilities
+        if CAPABILITY_TEXT not in caps:
+            continue
+        if requires_image and CAPABILITY_IMAGE not in caps:
+            continue
+        fallbacks.append(model_id)
+    return tuple(fallbacks)
+
+
 def runtime_config(
     key: str,
     states: Mapping[str, FeatureState] | None,
@@ -778,6 +810,13 @@ def runtime_config(
     model = validate_model_for_feature(key, settings.model) if settings.model else auto_model
     if not model:
         raise ValueError(f"没有可用于「{spec.label}」的模型，请先在 LLM 配置中选择模型")
+    fallbacks: tuple[str, ...] = ()
+    if not settings.model:
+        fallbacks = _auto_fallback_models(
+            model,
+            requires_image=spec.requires_image,
+            values=get_resolver().values(),
+        )
     template = settings.user_prompt_template or spec.default_user_prompt_template
     try:
         validate_user_prompt_template(key, template)
@@ -791,6 +830,7 @@ def runtime_config(
         temperature=settings.temperature,
         max_tokens=settings.max_tokens or spec.default_max_tokens,
         concurrency=_concurrency(settings.concurrency, spec.default_concurrency),
+        fallbacks=fallbacks,
     )
 
 

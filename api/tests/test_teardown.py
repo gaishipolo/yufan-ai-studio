@@ -1979,6 +1979,7 @@ def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch)
         deadline: float,
         retry_hint: Any = None,
         temperature: float = 0.2,
+        fallback_models: Any = None,
     ):
         calls.append(max_tokens)
         return (script_payload if len(calls) % 2 == 1 else prompt_payload), 10
@@ -2007,6 +2008,7 @@ def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch)
         deadline: float,
         retry_hint: Any = None,
         temperature: float = 0.2,
+        fallback_models: Any = None,
     ):
         calls.append(max_tokens)
         if len(calls) % 2 == 1:
@@ -2678,6 +2680,7 @@ def test_generate_script_uses_feature_settings(monkeypatch: pytest.MonkeyPatch) 
         deadline: float,
         retry_hint: Any = None,
         temperature: float = 0.2,
+        fallback_models: Any = None,
     ) -> tuple[dict[str, Any], int]:
         calls.append((model, messages, max_tokens, temperature))
         return (script_payload if len(calls) == 1 else prompt_payload), 10
@@ -2910,6 +2913,7 @@ def test_run_pipeline_parallel_and_resume_with_checkpoint(
         deadline: float,
         retry_hint: Any = None,
         temperature: float = 0.2,
+        fallback_models: Any = None,
     ) -> tuple[dict[str, Any], int]:
         state["inflight"] += 1
         state["max"] = max(state["max"], state["inflight"])

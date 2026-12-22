@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -585,12 +585,15 @@ async def complete(
     *,
     timeout_sec: float | None = None,
     deadline: float | None = None,
+    fallback_models: Sequence[str] = (),
 ) -> LlmResponse:
     """默认入口：用运维页配置的 OpenAI 兼容端点发一次调用。
 
     只有 ``llm/default`` 会走 ``LLM_MODEL_CHAIN``（第一项为默认模型）并按
-    失败类型降级；显式模型 id 精确调用，不静默换模型。链为空直接 400，
-    不再回落到某个名叫 default 的供应商。
+    失败类型降级；显式模型 id 默认精确调用，不静默换模型。业务方（如拆解的
+    自动选模型）需要沿链降级时，可显式传 ``fallback_models``：先打
+    ``request.model``，失败且属于 ``_should_fallback`` 允许的类型时，按顺序
+    尝试候选。链为空直接 400，不再回落到某个名叫 default 的供应商。
 
     `timeout_sec` / `deadline` 是给「一次业务操作只能等 N 秒」的调用方用的：
     - `timeout_sec` 覆盖该次请求的客户端默认超时；
@@ -600,24 +603,27 @@ async def complete(
     if timeout_sec is not None and timeout_sec <= 0:
         raise BadRequest("LLM 单次超时必须大于 0 秒")
 
-    if request.model != DEFAULT_MODEL:
-        attempt_timeout = _timeout_for(timeout_sec, deadline)
-        if attempt_timeout is not None and attempt_timeout <= 0:
-            raise UpstreamError("LLM 调用超过总预算：未发出请求")
-        return await _complete_one(request, request.model, timeout_sec=attempt_timeout)
-
-    # 链与配置页同源：都读 resolver 的运行时快照（env > 数据库 > 默认）。
-    # 以前读 `get_llm_settings().model_chain_ids()`，那是 pydantic 的 `.env`
-    # 字段——页面写进库的链要等重启、且两处解析迟早漂移。
-    try:
-        raw, _ = effective(MODEL_CHAIN_KEY, get_resolver().values())
-        chain = parse_model_chain(raw)
-    except ValueError as exc:
-        raise BadRequest(f"LLM 模型优先链配置有误：{exc}") from exc
-    if not chain:
-        raise BadRequest(
-            "LLM 没有可用模型：请先在 LLM 配置页设置默认模型与降级链"
-        )
+    is_default_chain = request.model == DEFAULT_MODEL
+    if is_default_chain:
+        # 链与配置页同源：都读 resolver 的运行时快照（env > 数据库 > 默认）。
+        # 以前读 `get_llm_settings().model_chain_ids()`，那是 pydantic 的 `.env`
+        # 字段——页面写进库的链要等重启、且两处解析迟早漂移。
+        try:
+            raw, _ = effective(MODEL_CHAIN_KEY, get_resolver().values())
+            candidates: tuple[str, ...] = parse_model_chain(raw)
+        except ValueError as exc:
+            raise BadRequest(f"LLM 模型优先链配置有误：{exc}") from exc
+        if not candidates:
+            raise BadRequest(
+                "LLM 没有可用模型：请先在 LLM 配置页设置默认模型与降级链"
+            )
+    else:
+        ordered: list[str] = [request.model]
+        for model_id in fallback_models:
+            if model_id and model_id != request.model and model_id not in ordered:
+                ordered.append(model_id)
+        candidates = tuple(ordered)
+    chain = candidates
 
     last_exc: BaseException | None = None
     for index, platform_id in enumerate(chain):
@@ -639,7 +645,8 @@ async def complete(
                 raise
             status = getattr(exc, "upstream_status", None)
             logger.warning(
-                "LLM 默认模型 %s 调用失败（%s%s）：%s，降级到下一个模型",
+                "LLM %s %s 调用失败（%s%s）：%s，降级到下一个模型",
+                "默认模型" if is_default_chain else "模型",
                 platform_id,
                 type(exc).__name__,
                 f" HTTP {status}" if status else "",
