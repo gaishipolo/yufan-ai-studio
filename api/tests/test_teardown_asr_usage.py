@@ -8,6 +8,19 @@ from modules.teardown import pipeline
 from modules.teardown.schema import ReportResultOut
 
 
+def test_ASR未返回语种时按文本兜底判断() -> None:
+    assert (
+        pipeline._guess_transcript_language(
+            "都几千块了？我在淘宝买的时候还更便宜，我倒要问问你呢。"
+        )
+        == "zh"
+    )
+    assert pipeline._guess_transcript_language("Hello everyone, buy it now") == "en"
+    assert pipeline._guess_transcript_language("这件内衣是 A 罩杯还是 B 罩杯") == "zh"
+    assert pipeline._guess_transcript_language("こんにちは、これはテストです") == "ja"
+    assert pipeline._guess_transcript_language("123456") == ""
+
+
 def test_整理实际ASR信息() -> None:
     transcript = SimpleNamespace(
         provider="minimax",

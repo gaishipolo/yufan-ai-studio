@@ -682,8 +682,14 @@ export default function ItemDetailPage() {
                         )}
                       >
                         <span className="block font-mono text-meta tabular-nums text-ink-mute">{formatClock(seg.startSec)}</span>
-                        {both && <span className="mt-0.5 block text-meta leading-relaxed text-ink-mute">{seg.original}</span>}
+                        {both && (
+                          <span className="mt-0.5 block text-meta leading-relaxed text-ink-mute">
+                            <span className="mr-1 font-mono text-micro">原文</span>
+                            {seg.original}
+                          </span>
+                        )}
                         <span className={cn('mt-0.5 block leading-relaxed', both ? 'text-meta text-ink' : 'text-xs text-ink-soft')}>
+                          {both && <span className="mr-1 font-mono text-micro text-ink-mute">译文</span>}
                           {seg.zh || seg.original}
                         </span>
                       </button>

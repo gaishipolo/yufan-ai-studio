@@ -309,6 +309,23 @@ def parse_json_object(text: str) -> dict[str, Any]:
     return parsed
 
 
+_KANA_RE = re.compile(r"[\u3040-\u30ff]")
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def _guess_transcript_language(text: str) -> str:
+    """ASR 不返回语种时按文本兜底判断，避免中文口播被当成外文送去翻译。"""
+    if _KANA_RE.search(text):
+        return "ja"
+    cjk = len(_CJK_RE.findall(text))
+    latin = len(re.findall(r"[A-Za-z]", text))
+    if cjk >= 2 and cjk >= latin:
+        return "zh"
+    if latin >= 2 and cjk == 0:
+        return "en"
+    return ""
+
+
 def _asr_info(
     transcript: Any = None, *, status: str, error: str = ""
 ) -> dict[str, Any]:
@@ -928,6 +945,10 @@ async def run_pipeline(
                     for s in getattr(transcript, "segments", ())
                     if str(s.text).strip() and not _is_non_speech(str(s.text))
                 ]
+                if not detected and raw_segments:
+                    detected = _guess_transcript_language(
+                        " ".join(str(seg.get("original") or "") for seg in raw_segments)
+                    )
                 if detected.startswith("zh") and raw_segments:
                     for seg in raw_segments:
                         seg["original"] = _to_simplified(seg["original"])
