@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -26,6 +27,8 @@ import {
   Select,
   Skeleton,
 } from '@/shared/ui';
+import { HoverPreview } from '@/shared/ui/HoverPreview';
+import { useHoverPreviewArmed } from '@/shared/ui/useHoverPreview';
 import { useCan } from '@/shared/access';
 import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
@@ -207,6 +210,13 @@ export default function ItemDetailPage() {
   /* 弹窗状态 */
   const [analyzeOpen, setAnalyzeOpen] = useState(false);
   const [templateId, setTemplateId] = useState('builtin');
+  const [shotPreview, setShotPreview] = useState<{
+    shot: ReportShot;
+    pointer: { x: number; y: number };
+    width: number | null;
+    height: number | null;
+  } | null>(null);
+  const shotPreviewArmed = useHoverPreviewArmed(shotPreview ? String(shotPreview.shot.index) : null);
   const [analyzeError, setAnalyzeError] = useState('');
   const [classifyOpen, setClassifyOpen] = useState(false);
   const [cProductId, setCProductId] = useState('');
@@ -261,6 +271,28 @@ export default function ItemDetailPage() {
       </TeardownShell>
     );
   }
+
+  const startShotPreview =
+    (shot: ReportShot) => (e: ReactMouseEvent<HTMLImageElement>) => {
+      if (!shot.keyframeUrl) return;
+      setShotPreview({
+        shot,
+        pointer: { x: e.clientX, y: e.clientY },
+        width: e.currentTarget.naturalWidth || null,
+        height: e.currentTarget.naturalHeight || null,
+      });
+    };
+  const moveShotPreview =
+    (shot: ReportShot) => (e: ReactMouseEvent<HTMLImageElement>) => {
+      setShotPreview((prev) =>
+        prev && prev.shot.index === shot.index
+          ? { ...prev, pointer: { x: e.clientX, y: e.clientY } }
+          : prev,
+      );
+    };
+  const endShotPreview = (shot: ReportShot) => () => {
+    setShotPreview((prev) => (prev?.shot.index === shot.index ? null : prev));
+  };
 
   const openAnalyze = () => {
     setTemplateId(activeReport?.templateId ?? 'builtin');
@@ -956,7 +988,10 @@ export default function ItemDetailPage() {
                                   <img
                                     src={shot.keyframeUrl}
                                     alt={'镜头 ' + shot.index + ' 关键帧'}
-                                    className="h-20 w-14 rounded-md border border-line-soft object-cover"
+                                    className="h-20 w-14 cursor-zoom-in rounded-md border border-line-soft object-cover"
+                                    onMouseEnter={startShotPreview(shot)}
+                                    onMouseMove={moveShotPreview(shot)}
+                                    onMouseLeave={endShotPreview(shot)}
                                   />
                                 ) : (
                                   <CoverImage seed={shot.keyframeSeed} className="h-20 w-14 rounded-md" />
@@ -1062,7 +1097,10 @@ export default function ItemDetailPage() {
                               <img
                                 src={shot.keyframeUrl}
                                 alt={'镜头 ' + shot.index + ' 关键帧'}
-                                className="h-20 w-14 shrink-0 rounded-md border border-line-soft object-cover"
+                                className="h-20 w-14 shrink-0 cursor-zoom-in rounded-md border border-line-soft object-cover"
+                                onMouseEnter={startShotPreview(shot)}
+                                onMouseMove={moveShotPreview(shot)}
+                                onMouseLeave={endShotPreview(shot)}
                               />
                             ) : (
                               <CoverImage seed={shot.keyframeSeed} className="h-20 w-14 shrink-0 rounded-md" />
@@ -1122,6 +1160,17 @@ export default function ItemDetailPage() {
           )}
         </div>
       </div>
+
+      {shotPreviewArmed && shotPreview?.shot.keyframeUrl && (
+        <HoverPreview
+          src={shotPreview.shot.keyframeUrl}
+          name={`镜头 ${shotPreview.shot.index} · ${formatRange(shotPreview.shot.startSec, shotPreview.shot.endSec)}`}
+          width={shotPreview.width}
+          height={shotPreview.height}
+          pointer={shotPreview.pointer}
+          boxWidth={360}
+        />
+      )}
 
       {/* 选择模板 / 开始拆解 */}
       <Modal open={analyzeOpen} onClose={() => setAnalyzeOpen(false)} title="选择拆解模板" width={460}>
