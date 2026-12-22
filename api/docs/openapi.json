@@ -21823,6 +21823,16 @@
             "format": "date-time",
             "title": "Createdat"
           },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid",
+            "default": ""
+          },
+          "ownerName": {
+            "type": "string",
+            "title": "Ownername",
+            "default": ""
+          },
           "videoUrl": {
             "type": "string",
             "title": "Videourl",

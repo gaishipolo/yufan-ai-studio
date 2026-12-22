@@ -160,6 +160,60 @@ def test_upload_rejects_empty_and_invalid_video(client: TestClient, api: str) ->
     assert "AppData" not in message and "upload.bin" not in message
 
 
+def test_creative_item_exposes_owner_name(client: TestClient, api: str) -> None:
+    """创意库列表与详情返回归属用户（display_name，空则退回用户名）。"""
+    from modules.identity.models import User
+
+    item_id = "tdtestitem00000000000000000099"
+    user_id = "tdtestowner000000000000000099"
+
+    async def seed() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                User(
+                    id=user_id,
+                    username="owner_demo",
+                    display_name="归属测试员",
+                    password_hash="scrypt$1024$8$1$00$00",
+                )
+            )
+            session.add(
+                TeardownItem(
+                    id=item_id,
+                    owner_id=user_id,
+                    title="归属测试视频",
+                    duration_sec=10.0,
+                    storage_key=f"teardown/uploads/{item_id}.mp4",
+                    cover_seed=f"up-{item_id[:8]}",
+                    import_status="ready",
+                )
+            )
+            await session.commit()
+
+    async def cleanup() -> None:
+        async with get_session_factory()() as session:
+            await session.execute(delete(TeardownItem).where(TeardownItem.id == item_id))
+            await session.execute(delete(User).where(User.id == user_id))
+            await session.commit()
+
+    asyncio.run(seed())
+    try:
+        listed = client.get(api + "/teardown/creative/items")
+        assert listed.status_code == 200, listed.text
+        rows = listed.json()["data"]
+        row = next(item for item in rows if item["id"] == item_id)
+        assert row["ownerId"] == user_id
+        assert row["ownerName"] == "归属测试员"
+
+        detail = client.get(api + f"/teardown/creative/items/{item_id}")
+        assert detail.status_code == 200, detail.text
+        item = detail.json()["data"]
+        assert item["ownerId"] == user_id
+        assert item["ownerName"] == "归属测试员"
+    finally:
+        asyncio.run(cleanup())
+
+
 def test_report_lifecycle_and_tag_update(client: TestClient, api: str) -> None:
     item_id = "tdtestitem00000000000000000001"
     report_id = "tdtestreport000000000000000001"

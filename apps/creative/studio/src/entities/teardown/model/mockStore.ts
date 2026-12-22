@@ -790,6 +790,8 @@ function serializeItem(item: ItemRecord): CreativeItemView {
     status,
     importError: item.importError,
     createdAt: new Date(item.createdAtMs).toISOString(),
+    ownerId: 'u-demo',
+    ownerName: '演示管理员',
     language: item.language,
     translated: item.translated,
     latestReportId: latest?.id ?? null,

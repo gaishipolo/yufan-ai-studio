@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.context import CurrentUser
 from core.exceptions import BadRequest, Conflict, NotFound, UpstreamError
 from core.logging import get_logger
+from core.ports.org_directory import user_names
 from db.app_meta import get_json, set_json
 from db.base import utcnow
 from infra import get_queue, get_storage
@@ -207,6 +208,7 @@ def _serialize_item(
     video_url: str = "",
     cover_url: str = "",
     competitor_name: str = "",
+    owner_name: str = "",
 ) -> CreativeItemOut:
     latest = reports[0] if reports else None
     import_status = row.import_status
@@ -290,6 +292,8 @@ def _serialize_item(
         status=status,
         import_error=row.import_error,
         created_at=row.created_at,
+        owner_id=row.owner_id,
+        owner_name=owner_name,
         video_url=video_url,
         cover_url=cover_url,
         language=language,
@@ -441,6 +445,7 @@ class TeardownService:
         )
         reports = await self._reports_by_item([i.id for i in items])
         comp_names = await self._competitor_names([i.competitor_id or "" for i in items])
+        owner_names = await user_names(self.session, [i.owner_id for i in items])
         serialized: list[CreativeItemOut] = []
         for item in items:
             serialized.append(
@@ -450,6 +455,7 @@ class TeardownService:
                     await _presigned(item.storage_key),
                     await _cover_url(item.id, item.storage_key),
                     comp_names.get(item.competitor_id or "", ""),
+                    owner_names.get(item.owner_id, ""),
                 )
             )
         return serialized
@@ -473,12 +479,14 @@ class TeardownService:
         row = await self._get_item_row(item_id)
         reports = (await self._reports_by_item([row.id])).get(row.id, [])
         names = await self._competitor_names([row.competitor_id or ""])
+        owners = await user_names(self.session, [row.owner_id])
         return _serialize_item(
             row,
             reports,
             await _presigned(row.storage_key),
             await _cover_url(row.id, row.storage_key),
             names.get(row.competitor_id or "", ""),
+            owners.get(row.owner_id, ""),
         )
 
     async def register_upload(
@@ -542,7 +550,11 @@ class TeardownService:
         await self.session.commit()
         await self.session.refresh(row)
         return _serialize_item(
-            row, [], await _presigned(row.storage_key), await _cover_url(row.id, row.storage_key)
+            row,
+            [],
+            await _presigned(row.storage_key),
+            await _cover_url(row.id, row.storage_key),
+            owner_name=actor.name or "",
         )
 
     async def delete_item(self, item_id: str) -> None:
@@ -625,12 +637,14 @@ class TeardownService:
         await self.session.refresh(row)
         reports = (await self._reports_by_item([row.id])).get(row.id, [])
         names = await self._competitor_names([row.competitor_id or ""])
+        owners = await user_names(self.session, [row.owner_id])
         return _serialize_item(
             row,
             reports,
             await _presigned(row.storage_key),
             await _cover_url(row.id, row.storage_key),
             names.get(row.competitor_id or "", ""),
+            owners.get(row.owner_id, ""),
         )
 
     # ---------------- 产品 / 竞品 ----------------

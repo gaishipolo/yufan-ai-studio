@@ -3775,6 +3775,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].status` | `string` | 否 |  |
 | `[].importError` | `string` | 否 |  |
 | `[].createdAt` | `string` | 是 |  |
+| `[].ownerId` | `string` | 否 |  |
+| `[].ownerName` | `string` | 否 |  |
 | `[].videoUrl` | `string` | 否 |  |
 | `[].coverUrl` | `string` | 否 |  |
 | `[].language` | `string` | 否 |  |
@@ -3819,6 +3821,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `status` | `string` | 否 |  |
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
 | `videoUrl` | `string` | 否 |  |
 | `coverUrl` | `string` | 否 |  |
 | `language` | `string` | 否 |  |
@@ -3885,6 +3889,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `status` | `string` | 否 |  |
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
 | `videoUrl` | `string` | 否 |  |
 | `coverUrl` | `string` | 否 |  |
 | `language` | `string` | 否 |  |
@@ -3930,6 +3936,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `status` | `string` | 否 |  |
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
 | `videoUrl` | `string` | 否 |  |
 | `coverUrl` | `string` | 否 |  |
 | `language` | `string` | 否 |  |
@@ -8404,6 +8412,8 @@ select 项的一个互斥选项。
 | `status` | `string` | 否 |  |
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
 | `videoUrl` | `string` | 否 |  |
 | `coverUrl` | `string` | 否 |  |
 | `language` | `string` | 否 |  |

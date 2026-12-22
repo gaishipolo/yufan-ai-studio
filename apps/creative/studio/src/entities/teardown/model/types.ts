@@ -250,6 +250,9 @@ export interface CreativeItemView {
   ownershipKind: OwnershipKind;
   competitorId: string | null;
   competitorName: string;
+  /** 归属用户：创建（导入/上传/采集）这条创意条目的账号；历史空值前端显示未知用户。 */
+  ownerId?: string;
+  ownerName?: string;
   status: DisplayStatus;
   importError: string;
   createdAt: string;

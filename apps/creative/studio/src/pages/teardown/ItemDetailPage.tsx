@@ -501,6 +501,9 @@ export default function ItemDetailPage() {
           <span>
             归属 <span className="font-medium text-ink">{item.competitorName}</span>
           </span>
+          <span>
+            归属用户 <span className="font-medium text-ink">{item.ownerName || '未知用户'}</span>
+          </span>
           <span className="font-mono tabular-nums">时长 {formatClock(item.durationSec)}</span>
           <span>
             镜头 <span className="font-mono tabular-nums">{activeReport?.result?.shots.length ?? item.shotCount}</span>

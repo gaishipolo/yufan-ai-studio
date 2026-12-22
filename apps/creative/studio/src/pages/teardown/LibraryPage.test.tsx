@@ -67,6 +67,7 @@ describe('创意库页面（mock）', () => {
     expect(screen.getByRole('heading', { name: '创意库' })).toBeInTheDocument();
     expect(screen.getByText('夜钓头灯实测：三档亮度对比，一开就亮')).toBeInTheDocument();
     expect(screen.getByText('露营氛围灯开箱：一挂就出片')).toBeInTheDocument();
+    expect(screen.getAllByText(/归属用户 演示管理员/).length).toBeGreaterThan(0);
     expectCountMeta();
 
     // 按产品筛选：露营氛围灯·萤火 下不应再有「主播口播」

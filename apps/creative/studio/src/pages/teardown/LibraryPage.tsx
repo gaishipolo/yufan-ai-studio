@@ -460,7 +460,10 @@ export default function LibraryPage() {
                                 <div className="mt-1 flex flex-wrap items-center gap-1">
                                   <Chip>{product?.name ?? '未标产品'}</Chip>
                                 </div>
-                                <p className="mt-1 font-mono text-meta tabular-nums text-ink-mute">导入 {formatDate(item.createdAt)}</p>
+                                <p className="mt-1 text-meta text-ink-mute">
+                                  <span className="font-mono tabular-nums">导入 {formatDate(item.createdAt)}</span>
+                                  <span> · 归属用户 {item.ownerName || '未知用户'}</span>
+                                </p>
                               </div>
                             </div>
                           </td>

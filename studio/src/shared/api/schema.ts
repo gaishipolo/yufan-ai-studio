@@ -309,6 +309,8 @@ export interface CreativeItemOut {
   status?: string;
   importError?: string;
   createdAt: string;
+  ownerId?: string;
+  ownerName?: string;
   videoUrl?: string;
   coverUrl?: string;
   language?: string;

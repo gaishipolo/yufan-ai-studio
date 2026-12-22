@@ -198,6 +198,9 @@ class CreativeItemOut(CamelModel):
     status: str = "pending"
     import_error: str = ""
     created_at: UtcDateTime
+    #: 归属用户：创建（导入/上传/采集）这条创意条目的账号；历史空值前端显示未知用户
+    owner_id: str = ""
+    owner_name: str = ""
     video_url: str = ""
     cover_url: str = ""
     language: str = ""
