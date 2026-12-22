@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Plus, Trash2, Zap, ChevronUp, ChevronDown, Star } from 'lucide-react';
 import { llmConfigApi, type LlmModelOut, type LlmProviderOut } from '@/entities/llm/api/llm-config.api';
@@ -574,18 +574,29 @@ function ProviderCard({
   );
 }
 
-type LlmTab = 'chain' | 'providers' | 'debug';
+/** 产品自定义调试页签：由产品页面注入（如混剪的素材分类测试、创意拆解调试），只在有写权限时出现。 */
+export interface LlmDebugTab {
+  value: string;
+  label: string;
+  render: (ctx: { providers: LlmProviderOut[]; canWrite: boolean }) => ReactNode;
+}
 
-export default function LlmConfigPage() {
+interface LlmConfigPageProps {
+  debugTabs?: LlmDebugTab[];
+}
+
+export default function LlmConfigPage({ debugTabs = [] }: LlmConfigPageProps = {}) {
   const queryClient = useQueryClient();
   const registry = useOptionalRegistry();
   const canWrite = useCan('llm_config:write');
   /** 「随机改写调试」调用的是模板模块的调试接口，只有注册了 templates 模块的产品才有。 */
   const canDebugRewrite =
     canWrite && (registry === null || registry.modules.some((m) => m.id === 'templates'));
-  const [tab, setTab] = useState<LlmTab>(() => {
+  const visibleDebugTabs = canWrite ? debugTabs : [];
+  const [tab, setTab] = useState<string>(() => {
     const initial = new URLSearchParams(window.location.search).get('tab');
     if (initial === 'debug' && canDebugRewrite) return 'debug';
+    if (initial && visibleDebugTabs.some((item) => item.value === initial)) return initial;
     return 'providers';
   });
   /** 只有这两个页签吃页头的通用提示；调试页各自显示自己的结果。 */
@@ -774,6 +785,7 @@ export default function LlmConfigPage() {
                 {value: 'debug' as const, label: '随机改写调试'},
               ]
             : []),
+          ...visibleDebugTabs.map(item => ({ value: item.value, label: item.label })),
         ]}
         value={tab}
         onChange={setTab}
@@ -835,6 +847,11 @@ export default function LlmConfigPage() {
             }))}
           />
         )}
+        {visibleDebugTabs
+          .filter(item => item.value === tab)
+          .map(item => (
+            <Fragment key={item.value}>{item.render({ providers, canWrite })}</Fragment>
+          ))}
       </div>
 
       {editor && (

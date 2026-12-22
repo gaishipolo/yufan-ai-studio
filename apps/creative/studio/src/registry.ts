@@ -3,7 +3,7 @@ import type { AppModule } from '@/shared/registry';
 import type { ProductDef } from '@/shared/config/products';
 import authModule from '@/modules/auth/module';
 import opsModule from '@/modules/ops/module';
-import llmModule from '@/modules/llm/module';
+import llmModule from '@app/modules/llm/module';
 import mixcutModule from '@app/modules/mixcut/module';
 import teardownModule from '@app/modules/teardown/module';
 

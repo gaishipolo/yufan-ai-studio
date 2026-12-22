@@ -581,6 +581,28 @@ describe('LLM 配置页', () => {
     window.history.replaceState({}, '', '/');
   });
 
+  it('产品注入的调试页签可按 ?tab= 直达', async () => {
+    window.history.replaceState({}, '', '/llm?tab=classify');
+    const client = createTestQueryClient();
+    const debugTabs = [
+      {
+        value: 'classify',
+        label: '素材分类测试',
+        render: ({ providers }: { providers: unknown[] }) => (
+          <div data-testid="classify-panel">models={providers.length}</div>
+        ),
+      },
+    ];
+    render(
+      <QueryClientProvider client={client}>
+        <LlmConfigPage debugTabs={debugTabs} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTestId('classify-panel')).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: '素材分类测试'})).toBeInTheDocument();
+    window.history.replaceState({}, '', '/');
+  });
+
   it('模型可设为默认，并在当前默认模型上显示徽标', async () => {
     const user = userEvent.setup();
     listMock.mockResolvedValue({
