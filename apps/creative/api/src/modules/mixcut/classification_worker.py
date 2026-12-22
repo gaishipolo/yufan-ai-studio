@@ -82,10 +82,12 @@ from modules.mixcut.classification import (
 from modules.mixcut.classification_config import (
     CLASSIFY_BATCH_SIZE,
     DEFAULT_BUDGET_SEC,
+    DEFAULT_USER_PROMPT_TEMPLATE,
     check_extra_params,
     classify_job_timeout_sec,
     classify_task_timeout_sec,
     require_video_model,
+    validate_user_prompt_template,
 )
 from modules.mixcut.classification_tasks import (
     audit_suggestion_finish,
@@ -148,6 +150,7 @@ class _Snapshot:
 
     model: str
     system_prompt: str
+    user_prompt_template: str
     temperature: float
     max_tokens: int
     timeout_sec: float
@@ -232,9 +235,20 @@ def _read_snapshot(task: MixcutClassificationTask) -> _Snapshot:
         check_extra_params(extra_params)
     except ValueError as exc:
         raise _TaskAborted(str(exc)) from exc
+    raw_template = raw.get("user_prompt_template")
+    template = (
+        raw_template
+        if isinstance(raw_template, str) and raw_template.strip()
+        else DEFAULT_USER_PROMPT_TEMPLATE
+    )
+    try:
+        validate_user_prompt_template(template)
+    except ValueError as exc:
+        raise _TaskAborted(str(exc)) from exc
     return _Snapshot(
         model=model,
         system_prompt=str(raw.get("system_prompt") or ""),
+        user_prompt_template=template,
         temperature=_number(raw.get("temperature"), 0.2, allow_zero=True),
         max_tokens=int(_number(raw.get("max_tokens"), 1024)),
         timeout_sec=_number(raw.get("timeout_sec"), 120.0),
@@ -543,6 +557,7 @@ async def _process_one(
     messages = build_classification_messages(
         taxonomy=taxonomy,
         system_prompt=snapshot.system_prompt,
+        user_prompt_template=snapshot.user_prompt_template,
         asset_name=prepared.ref.name or suggestion.library_asset_id,
         duration_sec=prepared.duration_sec,
         video=prepared.video,

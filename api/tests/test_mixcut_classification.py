@@ -995,6 +995,72 @@ def test_user_prompt_forces_non_empty_category_and_category_semantics() -> None:
     assert "tagId=tag_vo" in prompt
 
 
+def test_user_prompt_template_is_rendered_with_placeholders() -> None:
+    prompt = classification._user_prompt(
+        _parser_taxonomy(),
+        asset_name="E2E-AI-5s.mp4",
+        duration_sec=5.0,
+        template="类别：{{ taxonomy }}\n文件={{asset_name}}；时长={{duration_sec}}秒",
+    )
+    assert prompt.startswith("类别：")
+    assert "categoryId=cat_front" in prompt
+    assert "文件=E2E-AI-5s.mp4；时长=5.0秒" in prompt
+
+
+def test_blank_user_prompt_template_falls_back_to_default() -> None:
+    taxonomy = _parser_taxonomy()
+    default_prompt = classification._user_prompt(
+        taxonomy, asset_name="a.mp4", duration_sec=5.0
+    )
+    blank_prompt = classification._user_prompt(
+        taxonomy, asset_name="a.mp4", duration_sec=5.0, template="   "
+    )
+    assert blank_prompt == default_prompt
+    assert "categoryId 必须" in default_prompt
+
+
+def test_classification_test_sends_custom_user_prompt_template(
+    client: TestClient, monkeypatch
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    seen = _install_completion(monkeypatch, text=_answer("cat_front", []))
+    reference_id, _ = _video_reference(client, headers, owner_id, duration=12.0)
+
+    response = client.post(
+        f"{API}/mixcut/classification/test",
+        json=_payload(
+            reference_id,
+            userPromptTemplate="自定义用户指令 {{asset_name}} / {{duration_sec}}",
+        ),
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["ok"] is True
+    _, user = seen[0].request.messages
+    text_part = user.content[0]
+    assert text_part.text.startswith("自定义用户指令 分类素材-")
+    assert text_part.text.endswith("/ 12.0")
+
+
+def test_unknown_user_prompt_placeholder_is_rejected_before_model_call(
+    client: TestClient, monkeypatch
+) -> None:
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    seen = _install_completion(monkeypatch, text=_answer("cat_front", []))
+    reference_id, _ = _video_reference(client, headers, owner_id)
+
+    response = client.post(
+        f"{API}/mixcut/classification/test",
+        json=_payload(reference_id, userPromptTemplate="坏占位符 {{nope}}"),
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    assert "未知占位符" in response.json()["message"]
+    assert seen == []
+
+
 def test_classification_test_parses_m3_reasoning_raw_via_api(
     client: TestClient, monkeypatch
 ) -> None:

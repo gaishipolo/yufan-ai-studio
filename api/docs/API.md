@@ -2087,6 +2087,7 @@ LLM 配置页「素材分类测试」读取生产配置。
 |---|---|---|---|
 | `model` | `string` | 否 | 平台模型 id；空串表示还没保存 |
 | `systemPrompt` | `string` | 是 | 生产分类的 system prompt |
+| `userPromptTemplate` | `string` | 是 | 生产分类的用户指令模板 |
 | `temperature` | `number` | 是 | 采样温度 0–2 |
 | `maxTokens` | `number` | 是 | 最大输出 token |
 | `timeoutSec` | `number` | 是 | 单次请求超时（秒） |
@@ -2112,6 +2113,7 @@ LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token
 |---|---|---|---|
 | `model` | `string` | 是 | 平台模型 id；必须已在 LLM 配置里标记 video 能力 |
 | `systemPrompt` | `string` | 是 | 生产分类的 system prompt；不能为空或只有空白 |
+| `userPromptTemplate` | `string` | 否 | 生产分类的用户指令模板；留空用内置默认；可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}} |
 | `temperature` | `number` | 否 | 采样温度 0–2 |
 | `maxTokens` | `number` | 否 | 最大输出 token |
 | `timeoutSec` | `number` | 否 | 单次请求超时（秒） |
@@ -2124,6 +2126,7 @@ LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token
 |---|---|---|---|
 | `model` | `string` | 否 | 平台模型 id；空串表示还没保存 |
 | `systemPrompt` | `string` | 是 | 生产分类的 system prompt |
+| `userPromptTemplate` | `string` | 是 | 生产分类的用户指令模板 |
 | `temperature` | `number` | 是 | 采样温度 0–2 |
 | `maxTokens` | `number` | 是 | 最大输出 token |
 | `timeoutSec` | `number` | 是 | 单次请求超时（秒） |
@@ -2362,6 +2365,7 @@ LLM 配置页的「素材分类测试」。
 | `assetId` | `string` | 是 | 剪辑素材引用 id（不是素材库原片 id） |
 | `modelId` | `string` | 是 | 平台模型 id；必须已在 LLM 配置里标记 video 能力 |
 | `systemPrompt` | `string` | 否 | 临时 system prompt；留空用内置默认（任务说明与 JSON schema 始终内置） |
+| `userPromptTemplate` | `string` | 否 | 临时用户指令模板；留空用内置默认（可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}}） |
 | `temperature` | `number` | 否 | 采样温度 0–2 |
 | `maxTokens` | `number` | 否 | 最大输出 token |
 | `timeoutSec` | `number` | 否 | 单次请求超时（秒），上限 600 |
@@ -9494,6 +9498,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 |---|---|---|---|
 | `model` | `string` | 是 | 平台模型 id；必须已在 LLM 配置里标记 video 能力 |
 | `systemPrompt` | `string` | 是 | 生产分类的 system prompt；不能为空或只有空白 |
+| `userPromptTemplate` | `string` | 否 | 生产分类的用户指令模板；留空用内置默认；可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}} |
 | `temperature` | `number` | 否 | 采样温度 0–2 |
 | `maxTokens` | `number` | 否 | 最大输出 token |
 | `timeoutSec` | `number` | 否 | 单次请求超时（秒） |
@@ -9511,6 +9516,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 |---|---|---|---|
 | `model` | `string` | 否 | 平台模型 id；空串表示还没保存 |
 | `systemPrompt` | `string` | 是 | 生产分类的 system prompt |
+| `userPromptTemplate` | `string` | 是 | 生产分类的用户指令模板 |
 | `temperature` | `number` | 是 | 采样温度 0–2 |
 | `maxTokens` | `number` | 是 | 最大输出 token |
 | `timeoutSec` | `number` | 是 | 单次请求超时（秒） |
@@ -9716,6 +9722,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `assetId` | `string` | 是 | 剪辑素材引用 id（不是素材库原片 id） |
 | `modelId` | `string` | 是 | 平台模型 id；必须已在 LLM 配置里标记 video 能力 |
 | `systemPrompt` | `string` | 否 | 临时 system prompt；留空用内置默认（任务说明与 JSON schema 始终内置） |
+| `userPromptTemplate` | `string` | 否 | 临时用户指令模板；留空用内置默认（可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}}） |
 | `temperature` | `number` | 否 | 采样温度 0–2 |
 | `maxTokens` | `number` | 否 | 最大输出 token |
 | `timeoutSec` | `number` | 否 | 单次请求超时（秒），上限 600 |

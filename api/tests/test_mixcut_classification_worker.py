@@ -1380,6 +1380,27 @@ def test_zero_temperature_snapshot_is_sent_verbatim(
     assert model.calls[0].request.params["temperature"] != 0.2
 
 
+def test_user_prompt_template_snapshot_is_rendered_in_worker(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """生产任务按发起时冻结的用户指令模板渲染占位符。"""
+    headers, owner_id = _admin(client)
+    _install_provider(monkeypatch)
+    template = "自定义模板：{{asset_name}} / {{duration_sec}} 秒"
+    _save_settings(client, headers, userPromptTemplate=template)
+    reference_id = _video_reference(client, headers, owner_id)
+    created = _create(client, headers, [reference_id])
+    model = _install_model(monkeypatch, FakeModel([_answer("", [])]))
+
+    _run_task(created["id"])
+
+    _, user = model.calls[0].request.messages
+    text_part = user.content[0]
+    assert text_part.text.startswith("自定义模板：")
+    assert "待分类-" in text_part.text
+    assert text_part.text.endswith("/ 12.0 秒")
+
+
 def test_a_fresh_running_item_from_another_executor_is_left_alone(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

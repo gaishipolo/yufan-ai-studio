@@ -26150,6 +26150,13 @@
             "title": "Systemprompt",
             "description": "生产分类的 system prompt；不能为空或只有空白"
           },
+          "userPromptTemplate": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Userprompttemplate",
+            "description": "生产分类的用户指令模板；留空用内置默认；可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}}",
+            "default": ""
+          },
           "temperature": {
             "type": "number",
             "maximum": 2.0,
@@ -26210,6 +26217,11 @@
             "title": "Systemprompt",
             "description": "生产分类的 system prompt"
           },
+          "userPromptTemplate": {
+            "type": "string",
+            "title": "Userprompttemplate",
+            "description": "生产分类的用户指令模板"
+          },
           "temperature": {
             "type": "number",
             "title": "Temperature",
@@ -26246,6 +26258,7 @@
         "type": "object",
         "required": [
           "systemPrompt",
+          "userPromptTemplate",
           "temperature",
           "maxTokens",
           "timeoutSec",
@@ -26869,6 +26882,12 @@
             "type": "string",
             "title": "Systemprompt",
             "description": "临时 system prompt；留空用内置默认（任务说明与 JSON schema 始终内置）",
+            "default": ""
+          },
+          "userPromptTemplate": {
+            "type": "string",
+            "title": "Userprompttemplate",
+            "description": "临时用户指令模板；留空用内置默认（可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}}）",
             "default": ""
           },
           "temperature": {

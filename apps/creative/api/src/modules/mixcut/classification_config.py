@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -20,6 +21,35 @@ DEFAULT_SYSTEM_PROMPT = (
     "你是混剪素材分类助手。只根据视频画面与内容做判断，"
     "只从给定的现有类别和标签里选择，不发明新词；只输出 JSON。"
 )
+
+#: 页面留空「用户指令模板」时的默认模板；占位符由服务端在每次调用前注入。
+DEFAULT_USER_PROMPT_TEMPLATE = (
+    "任务：判断这条短视频最适合的混剪素材类别，并从该类别下的现有标签中挑选。\n"
+    "规则：\n"
+    "1. 只能从下面列出的现有类别和标签中选择，不能发明新类别或新标签；\n"
+    "2. tagIds 里的每个标签都必须属于所选 categoryId；不确定标签时可以是空数组；\n"
+    "3. categoryId 必须从上面列出的现有类别中选择一个非空 id；只有类别列表为空时才允许空。\n"
+    "   即使画面是测试条、纯色、空镜、转场或信息不足，也必须选一个最接近的类别，\n"
+    "   并把 confidence 设为 ≤0.3；不得用空 categoryId 逃避选择。\n"
+    "4. tagIds 只能从所选 categoryId 下的标签里选；不确定时为空；不得跨类别。\n"
+    "5. 类别名称表示素材在成片中的时间段：前段用于开场/引入/转场，中段用于主体内容，\n"
+    "   后段用于收尾/结尾；名称不能直接表达时，按列表顺序选择最靠前的合理类别。\n"
+    "6. 不要输出 思考/推理过程、Markdown 代码块或额外解释；只输出一个 JSON 对象。\n"
+    '输出 JSON 结构：{"categoryId": "...", "tagIds": ["..."], '
+    '"confidence": 0.0, "reason": "..."}\n'
+    "confidence 是 0 到 1 的小数；reason 用一句简短中文说明判断依据。\n\n"
+    "现有类别与标签：\n{{taxonomy}}\n\n"
+    "素材文件名：{{asset_name}}\n"
+    "素材时长：{{duration_sec}} 秒"
+)
+
+#: 用户指令模板可用的数据占位符（校验与页面说明共用一份）。
+USER_PROMPT_PLACEHOLDERS: tuple[tuple[str, str], ...] = (
+    ("taxonomy", "现有类别与标签列表"),
+    ("asset_name", "素材文件名"),
+    ("duration_sec", "素材时长（秒，保留 1 位小数）"),
+)
+_PLACEHOLDER_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}")
 
 #: 生产分类的代码默认值：没有保存过配置时按这一份展示与运行。
 DEFAULT_TEMPERATURE = 0.2
@@ -89,6 +119,7 @@ class ClassificationSettings:
     #: 空串 = 还没有保存过视频模型；生产任务在发起前必须另有校验。
     model: str = ""
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
+    user_prompt_template: str = DEFAULT_USER_PROMPT_TEMPLATE
     temperature: float = DEFAULT_TEMPERATURE
     max_tokens: int = DEFAULT_MAX_TOKENS
     #: 单次请求超时 / 整次总预算（秒）。生产配置保证总预算不小于单次超时。
@@ -127,12 +158,41 @@ def settings_payload(settings: ClassificationSettings) -> dict[str, Any]:
     return {
         "model": current.model,
         "system_prompt": current.system_prompt,
+        "user_prompt_template": current.user_prompt_template,
         "temperature": current.temperature,
         "max_tokens": current.max_tokens,
         "timeout_sec": current.timeout_sec,
         "budget_sec": current.budget_sec,
         "extra_params": dict(current.extra_params),
     }
+
+
+def validate_user_prompt_template(template: str) -> None:
+    """校验用户指令模板非空、长度合规，且占位符都是受支持的。"""
+    if not template.strip():
+        raise ValueError("用户指令模板不能为空或只有空白")
+    if len(template) > MAX_SYSTEM_PROMPT:
+        raise ValueError(f"用户指令模板不能超过 {MAX_SYSTEM_PROMPT} 字")
+    allowed = {name for name, _desc in USER_PROMPT_PLACEHOLDERS}
+    unknown = sorted(
+        {m.group(1) for m in _PLACEHOLDER_RE.finditer(template) if m.group(1) not in allowed}
+    )
+    if unknown:
+        listed = "、".join("{{" + name + "}}" for name in unknown)
+        usable = "、".join("{{" + name + "}}" for name, _desc in USER_PROMPT_PLACEHOLDERS)
+        raise ValueError(f"用户指令模板包含未知占位符：{listed}；可用占位符：{usable}")
+
+
+def render_user_prompt_template(template: str, values: Mapping[str, str]) -> str:
+    """把 {{占位符}} 替换成注入值；缺少注入值说明调用方与模板定义不一致，直接报错。"""
+
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name not in values:
+            raise ValueError(f"用户指令模板占位符缺少注入值：{name}")
+        return str(values[name])
+
+    return _PLACEHOLDER_RE.sub(replace, template)
 
 
 def require_video_model(model_id: str, *, purpose: str = "素材分类") -> str:
@@ -177,6 +237,7 @@ __all__ = [
     "DEFAULT_SYSTEM_PROMPT",
     "DEFAULT_TEMPERATURE",
     "DEFAULT_TIMEOUT_SEC",
+    "DEFAULT_USER_PROMPT_TEMPLATE",
     "MAX_CLASSIFY_SELECTION_SIZE",
     "MAX_MODEL_ID_LENGTH",
     "MAX_SYSTEM_PROMPT",
@@ -188,6 +249,9 @@ __all__ = [
     "classify_task_timeout_sec",
     "defaults",
     "normalize_settings",
+    "USER_PROMPT_PLACEHOLDERS",
+    "render_user_prompt_template",
     "require_video_model",
     "settings_payload",
+    "validate_user_prompt_template",
 ]

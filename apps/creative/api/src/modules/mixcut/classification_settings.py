@@ -27,6 +27,7 @@ from modules.mixcut.classification_config import (
     DEFAULT_SYSTEM_PROMPT,
     DEFAULT_TEMPERATURE,
     DEFAULT_TIMEOUT_SEC,
+    DEFAULT_USER_PROMPT_TEMPLATE,
     MAX_SYSTEM_PROMPT,
     MAX_TOKENS_LIMIT,
     TIMEOUT_LIMIT_SEC,
@@ -35,6 +36,7 @@ from modules.mixcut.classification_config import (
     defaults,
     normalize_settings,
     require_video_model,
+    validate_user_prompt_template,
 )
 
 #: 键与字段名归 core 管：`llm_config` 的改名/迁移要改这里的模型 id，而业务模块之间
@@ -81,6 +83,7 @@ def _parse(raw: Any) -> ClassificationSettingsState:
         return ClassificationSettingsState(defaults(), customized=False)
     model = raw.get("model")
     prompt = raw.get("system_prompt")
+    template = raw.get("user_prompt_template")
     extra = raw.get("extra_params")
     settings = normalize_settings(
         ClassificationSettings(
@@ -89,6 +92,11 @@ def _parse(raw: Any) -> ClassificationSettingsState:
                 prompt
                 if isinstance(prompt, str) and prompt.strip()
                 else DEFAULT_SYSTEM_PROMPT
+            ),
+            user_prompt_template=(
+                template
+                if isinstance(template, str) and template.strip()
+                else DEFAULT_USER_PROMPT_TEMPLATE
             ),
             temperature=_temperature(raw.get("temperature", DEFAULT_TEMPERATURE)),
             max_tokens=_max_tokens(raw.get("max_tokens", DEFAULT_MAX_TOKENS)),
@@ -114,6 +122,7 @@ async def save_classification_settings(
     *,
     model: str,
     system_prompt: str,
+    user_prompt_template: str,
     temperature: float,
     max_tokens: int,
     timeout_sec: float,
@@ -126,6 +135,15 @@ async def save_classification_settings(
         raise BadRequest("system prompt 不能为空或只有空白")
     if len(system_prompt) > MAX_SYSTEM_PROMPT:
         raise BadRequest(f"system prompt 不能超过 {MAX_SYSTEM_PROMPT} 字")
+    template = (
+        user_prompt_template
+        if user_prompt_template.strip()
+        else DEFAULT_USER_PROMPT_TEMPLATE
+    )
+    try:
+        validate_user_prompt_template(template)
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
     if not 0 <= temperature <= 2:
         raise BadRequest("temperature 必须在 0 到 2 之间")
     if not 1 <= max_tokens <= MAX_TOKENS_LIMIT:
@@ -150,6 +168,7 @@ async def save_classification_settings(
         ClassificationSettings(
             model=canonical_model,
             system_prompt=system_prompt,
+            user_prompt_template=template,
             temperature=temperature,
             max_tokens=max_tokens,
             timeout_sec=timeout_sec,
@@ -164,6 +183,7 @@ async def save_classification_settings(
         {
             "model": settings.model,
             "system_prompt": settings.system_prompt,
+            "user_prompt_template": settings.user_prompt_template,
             "temperature": settings.temperature,
             "max_tokens": settings.max_tokens,
             "timeout_sec": settings.timeout_sec,

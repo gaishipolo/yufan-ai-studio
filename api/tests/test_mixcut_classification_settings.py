@@ -107,6 +107,62 @@ def test_read_returns_code_defaults_before_any_save(client: TestClient) -> None:
     assert data["timeoutSec"] == classification_config.DEFAULT_TIMEOUT_SEC
     assert data["budgetSec"] == classification_config.DEFAULT_BUDGET_SEC
     assert data["extraParams"] == {}
+    assert (
+        data["userPromptTemplate"]
+        == classification_config.DEFAULT_USER_PROMPT_TEMPLATE
+    )
+
+
+def test_save_persists_custom_user_prompt_template(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = _admin(client)
+    _install_provider(monkeypatch)
+    template = "自定义用户指令：{{taxonomy}} / {{asset_name}} / {{duration_sec}}"
+
+    response = client.put(
+        f"{API}/mixcut/classification/settings",
+        json=_payload(userPromptTemplate=template),
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    saved = response.json()["data"]
+    assert saved["userPromptTemplate"] == template
+    assert _get_settings(client, headers)["userPromptTemplate"] == template
+
+
+def test_blank_user_prompt_template_falls_back_to_default(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = _admin(client)
+    _install_provider(monkeypatch)
+
+    response = client.put(
+        f"{API}/mixcut/classification/settings",
+        json=_payload(userPromptTemplate="   "),
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert (
+        response.json()["data"]["userPromptTemplate"]
+        == classification_config.DEFAULT_USER_PROMPT_TEMPLATE
+    )
+
+
+def test_unknown_user_prompt_placeholder_is_rejected(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = _admin(client)
+    _install_provider(monkeypatch)
+
+    response = client.put(
+        f"{API}/mixcut/classification/settings",
+        json=_payload(userPromptTemplate="坏占位符 {{nope}}"),
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    assert "未知占位符" in response.json()["message"]
+    assert _get_settings(client, headers)["customized"] is False
 
 
 def test_save_persists_production_settings_and_marks_customized(

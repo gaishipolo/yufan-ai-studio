@@ -326,6 +326,7 @@ def _snapshot(state: ClassificationSettingsState) -> tuple[str, dict[str, Any]]:
     return model, {
         "model": model,
         "system_prompt": settings.system_prompt,
+        "user_prompt_template": settings.user_prompt_template,
         "temperature": settings.temperature,
         "max_tokens": settings.max_tokens,
         "timeout_sec": settings.timeout_sec,

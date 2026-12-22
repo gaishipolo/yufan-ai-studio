@@ -187,6 +187,14 @@ class MixcutClassifyTestIn(CamelModel):
         default="",
         description="临时 system prompt；留空用内置默认（任务说明与 JSON schema 始终内置）",
     )
+    #: 临时用户指令模板；留空用内置默认模板。可用占位符见 description
+    user_prompt_template: str = Field(
+        default="",
+        description=(
+            "临时用户指令模板；留空用内置默认"
+            "（可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}}）"
+        ),
+    )
     temperature: float = Field(
         default=DEFAULT_TEMPERATURE, ge=0, le=2, description="采样温度 0–2"
     )
@@ -475,6 +483,7 @@ class MixcutClassificationSettingsOut(CamelModel):
     #: 平台模型 id；空串 = 还没保存过视频模型
     model: str = Field(default="", description="平台模型 id；空串表示还没保存")
     system_prompt: str = Field(description="生产分类的 system prompt")
+    user_prompt_template: str = Field(description="生产分类的用户指令模板")
     temperature: float = Field(description="采样温度 0–2")
     max_tokens: int = Field(description="最大输出 token")
     #: 单次请求超时（秒）
@@ -515,6 +524,14 @@ class MixcutClassificationSettingsIn(CamelModel):
     system_prompt: str = Field(
         max_length=MAX_SYSTEM_PROMPT,
         description="生产分类的 system prompt；不能为空或只有空白",
+    )
+    user_prompt_template: str = Field(
+        default="",
+        max_length=MAX_SYSTEM_PROMPT,
+        description=(
+            "生产分类的用户指令模板；留空用内置默认；"
+            "可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}}"
+        ),
     )
     temperature: float = Field(
         default=DEFAULT_TEMPERATURE, ge=0, le=2, description="采样温度 0–2"

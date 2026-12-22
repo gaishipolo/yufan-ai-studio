@@ -39,6 +39,9 @@ import { DebugPanelShell } from '@/features/debug-panel/DebugPanelShell';
  * 只约束**保存生产配置**：`MixcutClassifyTestIn.system_prompt` 没有 max_length。
  */
 const MAX_SYSTEM_PROMPT = 20_000;
+/** 用户指令模板可用占位符（与后端 `USER_PROMPT_PLACEHOLDERS` 一致）。 */
+const USER_PROMPT_PLACEHOLDERS = ['taxonomy', 'asset_name', 'duration_sec'] as const;
+const USER_PROMPT_PLACEHOLDER_RE = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
 const MAX_TOKENS_LIMIT = 128_000;
 const TIMEOUT_LIMIT_SEC = 600;
 /** 样本素材一次列多少条：只为挑一条，不做素材浏览器。 */
@@ -52,6 +55,7 @@ interface ModelOption {
 interface FormState {
   model: string;
   systemPrompt: string;
+  userPromptTemplate: string;
   temperature: string;
   maxTokens: string;
   timeoutSec: string;
@@ -62,6 +66,7 @@ interface FormState {
 function formOf(settings: MixcutClassificationSettingsOut): Partial<FormState> {
   return {
     systemPrompt: settings.systemPrompt,
+    userPromptTemplate: settings.userPromptTemplate ?? '',
     temperature: String(settings.temperature),
     maxTokens: String(settings.maxTokens ?? 1024),
     timeoutSec: String(settings.timeoutSec ?? 120),
@@ -150,6 +155,16 @@ function ClassifyResult({ result }: { result: MixcutClassifyTestOut }) {
   );
 }
 
+function unknownUserPromptPlaceholders(template: string): string[] {
+  const allowed = new Set<string>(USER_PROMPT_PLACEHOLDERS);
+  const unknown = new Set<string>();
+  for (const match of template.matchAll(USER_PROMPT_PLACEHOLDER_RE)) {
+    const name = match[1] ?? '';
+    if (!allowed.has(name)) unknown.add(name);
+  }
+  return [...unknown];
+}
+
 export function ClassificationTestPanel({
   videoModels,
   allModelIds,
@@ -162,6 +177,7 @@ export function ClassificationTestPanel({
   const [form, setForm] = useState<FormState>({
     model: '',
     systemPrompt: '',
+    userPromptTemplate: '',
     temperature: '0.2',
     maxTokens: '1024',
     timeoutSec: '120',
@@ -242,6 +258,25 @@ export function ClassificationTestPanel({
         );
         return null;
       }
+      if (!form.userPromptTemplate.trim()) {
+        setLocalError('用户指令模板不能为空（生产分类必须有用户指令）');
+        return null;
+      }
+      if (form.userPromptTemplate.length > MAX_SYSTEM_PROMPT) {
+        setLocalError(
+          `用户指令模板最多 ${MAX_SYSTEM_PROMPT} 字才能存为生产配置，当前 ${form.userPromptTemplate.length} 字；运行测试不受这条限制`,
+        );
+        return null;
+      }
+    }
+    if (form.userPromptTemplate.trim()) {
+      const unknown = unknownUserPromptPlaceholders(form.userPromptTemplate);
+      if (unknown.length) {
+        setLocalError(
+          `用户指令模板包含未知占位符：${unknown.map((name) => `{{${name}}}`).join('、')}；可用占位符：${USER_PROMPT_PLACEHOLDERS.map((name) => `{{${name}}}`).join('、')}`,
+        );
+        return null;
+      }
     }
     const temperature = Number(form.temperature);
     if (!Number.isFinite(temperature) || temperature < 0 || temperature > 2) {
@@ -316,6 +351,7 @@ export function ClassificationTestPanel({
       modelId: form.model,
       // 留空 = 后端用内置默认提示词；任务说明与 JSON schema 始终内置。
       systemPrompt: form.systemPrompt,
+      userPromptTemplate: form.userPromptTemplate,
       temperature: values.temperature,
       maxTokens: values.maxTokens,
       timeoutSec: values.timeoutSec,
@@ -336,6 +372,7 @@ export function ClassificationTestPanel({
       {
         model: form.model,
         systemPrompt: form.systemPrompt.trim(),
+        userPromptTemplate: form.userPromptTemplate.trim(),
         temperature: values.temperature,
         maxTokens: values.maxTokens,
         timeoutSec: values.timeoutSec,
@@ -547,6 +584,23 @@ export function ClassificationTestPanel({
           placeholder="留空 = 用内置默认提示词（任务说明与 JSON schema 始终内置）"
           value={form.systemPrompt}
           onChange={(event) => patch({ systemPrompt: event.target.value })}
+        />
+      </FormField>
+
+      <FormField
+        label="用户指令模板"
+        htmlFor="classify-user-prompt"
+        hint="可用占位符：{{taxonomy}} 现有类别与标签、{{asset_name}} 素材文件名、{{duration_sec}} 素材时长（秒）；运行测试不限长度，存为生产配置最多 20000 字"
+      >
+        <textarea
+          id="classify-user-prompt"
+          className={cn(
+            'min-h-[180px] w-full rounded-lg border border-line bg-panel p-3 font-mono text-micro leading-relaxed text-ink',
+            'outline-none focus:border-primary-line focus:ring-2 focus:ring-primary/70',
+          )}
+          placeholder="留空 = 用内置默认用户指令模板"
+          value={form.userPromptTemplate}
+          onChange={(event) => patch({ userPromptTemplate: event.target.value })}
         />
       </FormField>
 

@@ -64,6 +64,7 @@ const ASSETS = [
 const SETTINGS = {
   model: 'primary/qwen-vl',
   systemPrompt: '你是分类助手。',
+  userPromptTemplate: '用户指令模板：{{asset_name}} / {{duration_sec}}',
   temperature: 0.2,
   maxTokens: 1024,
   timeoutSec: 120,
@@ -135,6 +136,9 @@ describe('素材分类测试面板', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('System prompt')).toHaveValue('你是分类助手。'),
     );
+    expect(screen.getByLabelText('用户指令模板')).toHaveValue(
+      '用户指令模板：{{asset_name}} / {{duration_sec}}',
+    );
     expect(screen.getByLabelText('模型')).toHaveValue('primary/qwen-vl');
     expect(screen.getByLabelText('temperature')).toHaveValue(0.2);
     expect(screen.getByLabelText('max tokens')).toHaveValue(1024);
@@ -188,6 +192,7 @@ describe('素材分类测试面板', () => {
         assetId: 'ref-rain',
         modelId: 'primary/qwen-vl',
         systemPrompt: '你是分类助手。',
+        userPromptTemplate: '用户指令模板：{{asset_name}} / {{duration_sec}}',
         temperature: 0.2,
         maxTokens: 1024,
         timeoutSec: 120,
@@ -321,6 +326,7 @@ describe('素材分类测试面板', () => {
       expect(saveMock).toHaveBeenCalledWith({
         model: 'primary/qwen-vl',
         systemPrompt: '你是分类助手。',
+        userPromptTemplate: '用户指令模板：{{asset_name}} / {{duration_sec}}',
         temperature: 0.2,
         maxTokens: 1024,
         timeoutSec: 120,
@@ -364,6 +370,70 @@ describe('素材分类测试面板', () => {
     await user.click(screen.getByRole('button', { name: '覆盖生产配置' }));
 
     expect(await screen.findByText(/System prompt 最多 20000 字/)).toBeInTheDocument();
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it('修改用户指令模板后运行测试与保存都会带上新模板', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await waitFor(() =>
+      expect(screen.getByLabelText('用户指令模板')).toHaveValue(
+        '用户指令模板：{{asset_name}} / {{duration_sec}}',
+      ),
+    );
+    const box = screen.getByLabelText('用户指令模板');
+    await user.clear(box);
+    await user.click(box);
+    await user.paste('只看前 3 秒：{{asset_name}}');
+
+    await pickAsset(user, /雨天街道/);
+    await user.click(screen.getByRole('button', { name: '运行测试' }));
+    await waitFor(() =>
+      expect(testMock).toHaveBeenCalledWith(
+        expect.objectContaining({ userPromptTemplate: '只看前 3 秒：{{asset_name}}' }),
+      ),
+    );
+
+    await user.click(screen.getByRole('button', { name: '覆盖生产配置' }));
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        expect.objectContaining({ userPromptTemplate: '只看前 3 秒：{{asset_name}}' }),
+      ),
+    );
+  });
+
+  it('用户指令模板包含未知占位符时本地拦截，不发请求', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await waitFor(() =>
+      expect(screen.getByLabelText('用户指令模板')).toHaveValue(
+        '用户指令模板：{{asset_name}} / {{duration_sec}}',
+      ),
+    );
+    const box = screen.getByLabelText('用户指令模板');
+    await user.clear(box);
+    await user.click(box);
+    await user.paste('坏占位符 {{nope}}');
+    await pickAsset(user, /雨天街道/);
+    await user.click(screen.getByRole('button', { name: '运行测试' }));
+    expect(await screen.findByText(/未知占位符/)).toBeInTheDocument();
+    expect(testMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: '覆盖生产配置' }));
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it('用户指令模板为空时拒绝保存生产配置', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await waitFor(() =>
+      expect(screen.getByLabelText('用户指令模板')).toHaveValue(
+        '用户指令模板：{{asset_name}} / {{duration_sec}}',
+      ),
+    );
+    await user.clear(screen.getByLabelText('用户指令模板'));
+    await user.click(screen.getByRole('button', { name: '覆盖生产配置' }));
+    expect(await screen.findByText(/用户指令模板不能为空/)).toBeInTheDocument();
     expect(saveMock).not.toHaveBeenCalled();
   });
 

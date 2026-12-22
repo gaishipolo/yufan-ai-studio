@@ -1362,6 +1362,8 @@ export interface MixcutClassificationSettingsIn {
   model: string;
   /** 生产分类的 system prompt；不能为空或只有空白 */
   systemPrompt: string;
+  /** 生产分类的用户指令模板；留空用内置默认；可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}} */
+  userPromptTemplate?: string;
   /** 采样温度 0–2 */
   temperature?: number;
   /** 最大输出 token */
@@ -1383,6 +1385,8 @@ export interface MixcutClassificationSettingsOut {
   model?: string;
   /** 生产分类的 system prompt */
   systemPrompt: string;
+  /** 生产分类的用户指令模板 */
+  userPromptTemplate: string;
   /** 采样温度 0–2 */
   temperature: number;
   /** 最大输出 token */
@@ -1579,6 +1583,8 @@ export interface MixcutClassifyTestIn {
   modelId: string;
   /** 临时 system prompt；留空用内置默认（任务说明与 JSON schema 始终内置） */
   systemPrompt?: string;
+  /** 临时用户指令模板；留空用内置默认（可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}}） */
+  userPromptTemplate?: string;
   /** 采样温度 0–2 */
   temperature?: number;
   /** 最大输出 token */

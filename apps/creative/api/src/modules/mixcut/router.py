@@ -836,6 +836,7 @@ async def put_classification_settings(
         session,
         model=payload.model,
         system_prompt=payload.system_prompt,
+        user_prompt_template=payload.user_prompt_template,
         temperature=payload.temperature,
         max_tokens=payload.max_tokens,
         timeout_sec=payload.timeout_sec,

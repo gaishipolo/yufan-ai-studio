@@ -58,8 +58,11 @@ from infra.llm import complete as llm_complete
 from infra.llm.json_fence import strip_json_fence
 from modules.mixcut.classification_config import (
     DEFAULT_SYSTEM_PROMPT,
+    DEFAULT_USER_PROMPT_TEMPLATE,
     check_extra_params,
+    render_user_prompt_template,
     require_video_model,
+    validate_user_prompt_template,
 )
 from modules.mixcut.errors import (
     MixcutAssetNotFound,
@@ -139,6 +142,16 @@ def _require_video_model(model_id: str) -> str:
 def _check_extra_params(extra_params: dict[str, Any]) -> None:
     try:
         check_extra_params(extra_params)
+    except ValueError as exc:
+        raise _reject(str(exc)) from exc
+
+
+def _check_user_prompt_template(template: str) -> None:
+    """测试页临时模板：留空用内置默认，非空时校验长度与占位符。"""
+    if not template.strip():
+        return
+    try:
+        validate_user_prompt_template(template)
     except ValueError as exc:
         raise _reject(str(exc)) from exc
 
@@ -239,26 +252,21 @@ def _taxonomy_prompt(taxonomy: ClassificationTaxonomy) -> str:
 
 
 def _user_prompt(
-    taxonomy: ClassificationTaxonomy, *, asset_name: str, duration_sec: float
+    taxonomy: ClassificationTaxonomy,
+    *,
+    asset_name: str,
+    duration_sec: float,
+    template: str = DEFAULT_USER_PROMPT_TEMPLATE,
 ) -> str:
-    return (
-        "任务：判断这条短视频最适合的混剪素材类别，并从该类别下的现有标签中挑选。\n"
-        "规则：\n"
-        "1. 只能从下面列出的现有类别和标签中选择，不能发明新类别或新标签；\n"
-        "2. tagIds 里的每个标签都必须属于所选 categoryId；不确定标签时可以是空数组；\n"
-        "3. categoryId 必须从上面列出的现有类别中选择一个非空 id；只有类别列表为空时才允许空。\n"
-        "   即使画面是测试条、纯色、空镜、转场或信息不足，也必须选一个最接近的类别，\n"
-        "   并把 confidence 设为 ≤0.3；不得用空 categoryId 逃避选择。\n"
-        "4. tagIds 只能从所选 categoryId 下的标签里选；不确定时为空；不得跨类别。\n"
-        "5. 类别名称表示素材在成片中的时间段：前段用于开场/引入/转场，中段用于主体内容，\n"
-        "   后段用于收尾/结尾；名称不能直接表达时，按列表顺序选择最靠前的合理类别。\n"
-        "6. 不要输出 思考/推理过程、Markdown 代码块或额外解释；只输出一个 JSON 对象。\n"
-        '输出 JSON 结构：{"categoryId": "...", "tagIds": ["..."], '
-        '"confidence": 0.0, "reason": "..."}\n'
-        "confidence 是 0 到 1 的小数；reason 用一句简短中文说明判断依据。\n\n"
-        f"现有类别与标签：\n{_taxonomy_prompt(taxonomy)}\n\n"
-        f"素材文件名：{asset_name}\n"
-        f"素材时长：{duration_sec:.1f} 秒"
+    """按用户指令模板拼用户消息：模板留空用内置默认，占位符由这里注入。"""
+    used = template if template.strip() else DEFAULT_USER_PROMPT_TEMPLATE
+    return render_user_prompt_template(
+        used,
+        {
+            "taxonomy": _taxonomy_prompt(taxonomy),
+            "asset_name": asset_name,
+            "duration_sec": f"{duration_sec:.1f}",
+        },
     )
 
 
@@ -270,6 +278,7 @@ def build_classification_messages(
     duration_sec: float,
     video: bytes,
     media_type: str,
+    user_prompt_template: str = "",
 ) -> tuple[LlmMessage, ...]:
     """system 角色说明 + 用户消息（文本说明 + 原始视频字节）。
 
@@ -286,6 +295,7 @@ def build_classification_messages(
                         taxonomy,
                         asset_name=asset_name,
                         duration_sec=duration_sec,
+                        template=user_prompt_template,
                     )
                 ),
                 LlmVideoPart(video, media_type),
@@ -514,6 +524,7 @@ async def run_classification_test(
     # 模型能力在读取 50MB 原片之前校验：能力不对时连字节都不读。
     model_id = _require_video_model(payload.model_id)
     _check_extra_params(payload.extra_params)
+    _check_user_prompt_template(payload.user_prompt_template)
     require_video_asset(ref)
 
     projection = await session.get(MixcutAssetProjection, row.library_asset_id)
@@ -542,6 +553,7 @@ async def run_classification_test(
         duration_sec=duration_sec,
         video=video,
         media_type=video_media_type(ref),
+        user_prompt_template=payload.user_prompt_template,
     )
     params: dict[str, Any] = {
         "temperature": payload.temperature,
