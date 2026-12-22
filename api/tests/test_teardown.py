@@ -2497,6 +2497,85 @@ def _pipeline_test_spec() -> dict[str, Any]:
     }
 
 
+def _json_retry_stub(monkeypatch: Any, responses: list[tuple[str, str]]) -> list[Any]:
+    """按顺序返回 (text, finish_reason) 的 llm_complete 桩；记录每次请求。"""
+    from infra.llm import LlmResponse, LlmUsage
+
+    calls: list[Any] = []
+
+    async def fake_complete(
+        request: Any, *, timeout_sec: float = 0.0, deadline: Any = None
+    ) -> LlmResponse:
+        calls.append(request)
+        index = min(len(calls) - 1, len(responses) - 1)
+        text, finish = responses[index]
+        return LlmResponse(
+            text=text,
+            model="upstream-t",
+            finish_reason=finish,
+            usage=LlmUsage(prompt_tokens=5, completion_tokens=3, total_tokens=8),
+            platform_model=request.model,
+        )
+
+    monkeypatch.setattr(pipeline, "llm_complete", fake_complete)
+    return calls
+
+
+def test_call_json_retry_retries_invalid_json_then_succeeds(monkeypatch: Any) -> None:
+    import time
+
+    calls = _json_retry_stub(
+        monkeypatch,
+        [("not json", "stop"), ('{"ok": true}', "stop")],
+    )
+    parsed, tokens = asyncio.run(
+        pipeline._call_json_retry("p/m", [], max_tokens=100, deadline=time.monotonic() + 30)
+    )
+    assert parsed == {"ok": True}
+    assert tokens == 8
+    assert len(calls) == 2
+    hint = calls[1].messages[-1]
+    assert hint.role == "user"
+    assert "不是合法 JSON" in str(hint.content)
+
+
+def test_call_json_retry_treats_finish_reason_length_as_truncated(monkeypatch: Any) -> None:
+    """finish_reason=length 即使 JSON 碰巧能解析，也按截断重试。"""
+    import time
+
+    calls = _json_retry_stub(
+        monkeypatch,
+        [('{"ok": true}', "length"), ('{"ok": true}', "stop")],
+    )
+    parsed, tokens = asyncio.run(
+        pipeline._call_json_retry(
+            "p/m",
+            [],
+            max_tokens=100,
+            deadline=time.monotonic() + 30,
+            retry_hint="请精简各字段文字。",
+        )
+    )
+    assert parsed == {"ok": True}
+    assert tokens == 8
+    assert len(calls) == 2
+    hint = str(calls[1].messages[-1].content)
+    assert "截断" in hint and "请精简各字段文字。" in hint
+
+
+def test_call_json_retry_caps_at_three_retries(monkeypatch: Any) -> None:
+    """一直非法/截断时：首次 + 3 次重试 = 4 次调用后报错。"""
+    import time
+
+    assert pipeline.MAX_JSON_RETRIES == 3
+    calls = _json_retry_stub(monkeypatch, [("bad json", "length")])
+    with pytest.raises(ValueError, match="截断"):
+        asyncio.run(
+            pipeline._call_json_retry("p/m", [], max_tokens=100, deadline=time.monotonic() + 30)
+        )
+    assert len(calls) == 4
+
+
 def test_run_pipeline_parallel_and_resume_with_checkpoint(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:

@@ -60,6 +60,8 @@ SPLIT_LONG_SHOT_SEC = 5.0
 #: LLM 阶段的墙钟预算（秒）。job 超时 1800s，ASR 最坏 120s 抽音频 + 600s 转写，
 #: 这里收在 17 分钟，保证「ASR + LLM」最坏 1740s 仍落在 job 超时内。
 LLM_BUDGET_SEC = 17 * 60
+#: 模型返回不是合法 JSON 或输出超出 max_tokens 被截断时的最大重试次数（首次调用之外）。
+MAX_JSON_RETRIES = 3
 
 _SCD_TIME = re.compile(r"lavfi\.scd\.time=([0-9]+(?:\.[0-9]+)?)")
 
@@ -326,10 +328,19 @@ async def _call_json(
         deadline=deadline,
     )
     tokens = int(getattr(response.usage, "total_tokens", 0) or 0)
+    raw = (response.text or "").strip()
+    if response.finish_reason == "length":
+        # 超出 max_tokens 被截断：即使碰巧还能解析也不可用（内容不完整），交给重试。
+        logger.warning(
+            "拆解 LLM 输出被截断 model=%s finish=%s len=%s",
+            response.platform_model or model,
+            response.finish_reason,
+            len(raw),
+        )
+        raise ValueError("模型输出超出最大 token 被截断（finish_reason=length）")
     try:
         return parse_json_object(response.text), tokens
     except ValueError as exc:
-        raw = (response.text or "").strip()
         logger.warning(
             "拆解 LLM 返回无法解析 model=%s finish=%s len=%s head=%r",
             response.platform_model or model,
@@ -337,10 +348,7 @@ async def _call_json(
             len(raw),
             raw[:120],
         )
-        suffix = ""
-        if response.finish_reason == "length":
-            suffix = "（输出被截断，finish_reason=length）"
-        raise ValueError(f"{exc}{suffix}") from exc
+        raise ValueError(str(exc)) from exc
 
 
 async def _call_json_retry(
@@ -352,27 +360,41 @@ async def _call_json_retry(
     retry_hint: str | None = None,
     temperature: float = 0.2,
 ) -> tuple[dict[str, Any], int]:
-    """解析失败时重试一次（附加提醒）；网络/上游错误不重试。"""
+    """返回不是合法 JSON 或输出超出 max_tokens 被截断时自动重试。
+
+    首次调用 + 最多 ``MAX_JSON_RETRIES`` 次重试（每次重试附一条提醒，提高模型改正的概率）；
+    网络/上游错误（非 ValueError）不重试，交给调用方按原口径处理。
+    """
     tokens = 0
-    try:
-        parsed, tokens = await _call_json(
-            model, messages, max_tokens=max_tokens, deadline=deadline, temperature=temperature
-        )
-        return parsed, tokens
-    except ValueError:
-        hint = (
-            "上次返回不是合法 JSON 或输出被截断。" + retry_hint
-            if retry_hint
-            else "上次返回不是合法 JSON。请只输出一个 JSON 对象，不要代码围栏或解释。"
-        )
-        reminder = [
-            *messages,
-            LlmMessage(role="user", content=hint),
-        ]
-        parsed, tokens2 = await _call_json(
-            model, reminder, max_tokens=max_tokens, deadline=deadline, temperature=temperature
-        )
-        return parsed, tokens + tokens2
+    last_error: ValueError | None = None
+    for attempt in range(1, MAX_JSON_RETRIES + 2):
+        current = list(messages)
+        if last_error is not None:
+            truncated = "finish_reason=length" in str(last_error)
+            if truncated:
+                hint = "上次输出超出最大 token 被截断。" + (
+                    retry_hint or "请精简各字段文字，只输出一个完整闭合的 JSON 对象。"
+                )
+            else:
+                hint = "上次返回不是合法 JSON。" + (
+                    retry_hint or "请只输出一个 JSON 对象，不要代码围栏或解释。"
+                )
+            current = [*current, LlmMessage(role="user", content=hint)]
+            logger.info(
+                "拆解 LLM JSON 调用失败（第 %d 次失败，共 %d 次机会），重试：%s",
+                attempt - 1,
+                MAX_JSON_RETRIES + 1,
+                last_error,
+            )
+        try:
+            parsed, used = await _call_json(
+                model, current, max_tokens=max_tokens, deadline=deadline, temperature=temperature
+            )
+            return parsed, tokens + used
+        except ValueError as exc:
+            last_error = exc
+    assert last_error is not None
+    raise last_error
 
 
 # --------------------------------------------------------------------------- #
