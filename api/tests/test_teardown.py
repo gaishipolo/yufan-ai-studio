@@ -3107,6 +3107,100 @@ def test_run_pipeline_parallel_and_resume_with_checkpoint(
     assert len(checkpoints[-1]["shots"]) == 6
 
 
+def test_中文口播ASR未返回语种时不调用LLM翻译(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    from modules.teardown import llm_settings
+    from modules.teardown.llm_settings import FeatureSettings, FeatureState
+
+    monkeypatch.setattr(
+        llm_settings, "get_resolver", lambda: SimpleNamespace(values=lambda: _llm_test_values())
+    )
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"fake-video")
+    calls: list[str] = []
+    spoken = "都几千块了？我在淘宝买的时候还更便宜。"
+
+    def fake_probe(path: Any) -> Any:
+        return pipeline.VideoMeta(10.0, 1080, 1920, 30.0, True)
+
+    def fake_transcribe(path: Any, lang: str) -> Any:
+        return SimpleNamespace(
+            language="",
+            provider="minimax",
+            upstream_model="asr-1.0",
+            model_version="http-test",
+            degraded=False,
+            segments=[SimpleNamespace(start=0.0, end=5.0, text=spoken)],
+        )
+
+    monkeypatch.setattr(pipeline, "probe_video", fake_probe)
+    monkeypatch.setattr(pipeline, "detect_boundaries", lambda path, dur: [5.0])
+    monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
+    monkeypatch.setattr(pipeline, "extract_audio", lambda v, a, timeout=0.0: None)
+    monkeypatch.setattr(
+        pipeline, "get_transcriber", lambda: SimpleNamespace(transcribe=fake_transcribe)
+    )
+
+    async def fake_call(
+        model: str,
+        messages: Any,
+        *,
+        max_tokens: int,
+        deadline: float,
+        retry_hint: Any = None,
+        temperature: float = 0.2,
+        fallback_models: Any = None,
+    ) -> tuple[dict[str, Any], int]:
+        system = str(messages[0].content)
+        if system == "TR":
+            calls.append("translate")
+            raise AssertionError("中文口播不应该调用翻译")
+        if system == "MA":
+            calls.append("macro")
+            return {
+                "structureSegments": [{"startSec": 0, "endSec": 10, "tagId": "t-01"}],
+                "videoFields": {"hook_5s": "钩子"},
+                "videoTags": {"g-form": ["t-14"]},
+            }, 7
+        calls.append("visual")
+        return {
+            "fields": {"visual": "画面"},
+            "provenSellingPoints": "",
+            "onScreenText": [],
+            "functionTags": [],
+        }, 5
+
+    monkeypatch.setattr(pipeline, "_call_json_retry", fake_call)
+    states = {
+        "visual": FeatureState(
+            FeatureSettings(model="tdtest/vision", system_prompt="S", max_tokens=100), True
+        ),
+        "translate": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="TR", max_tokens=100), True
+        ),
+        "macro": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="MA", max_tokens=100), True
+        ),
+    }
+    outcome = asyncio.run(
+        pipeline.run_pipeline(
+            video,
+            template_spec=_pipeline_test_spec(),
+            tag_groups=_pipeline_test_tag_groups(),
+            llm_settings=states,
+        )
+    )
+    assert "translate" not in calls
+    assert calls == ["visual", "visual", "macro"]
+    assert outcome.result["transcript_language"] == "zh"
+    assert outcome.result["translated"] is True
+    seg = outcome.result["transcript_segments"][0]
+    assert seg["original"] == spoken
+    assert seg["zh"] == spoken
+    assert outcome.result["asr"]["provider"] == "minimax"
+
+
 def test_report_resume_api_and_worker_checkpoint(
     client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
