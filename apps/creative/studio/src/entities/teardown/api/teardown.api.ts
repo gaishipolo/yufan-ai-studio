@@ -9,6 +9,7 @@ import type {
   BatchReportResult,
   Competitor,
   CreativeLinksResult,
+  MixcutDraft,
   ComparisonHistoryItem,
   ComparisonView,
   CreativeItemView,
@@ -167,6 +168,8 @@ export const teardownApi = {
     clearFeedback: (id: string) => api.delete<ReportFeedbackList>(p.reports.feedback(id)),
     createBatch: (body: { itemIds: string[]; templateId: string }) =>
       api.post<BatchReportResult>(p.reports.batch, body),
+    mixcutDraft: (reportId: string) =>
+      api.get<MixcutDraft>(p.reports.mixcutDraft(reportId)),
   },
   compare: {
     list: (params?: { leftReportId?: string; rightReportId?: string }) => {

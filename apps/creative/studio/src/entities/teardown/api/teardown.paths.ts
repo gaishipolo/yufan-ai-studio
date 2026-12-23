@@ -52,6 +52,7 @@ export const teardownPaths = {
     originals: (id: string) => P + '/reports/' + enc(id) + '/originals',
     restore: (id: string) => P + '/reports/' + enc(id) + '/restore',
     feedback: (id: string) => P + '/reports/' + enc(id) + '/feedback',
+    mixcutDraft: (id: string) => P + '/reports/' + enc(id) + '/mixcut-draft',
     scripts: (reportId: string) => P + '/reports/' + enc(reportId) + '/scripts',
   },
   feedback: {

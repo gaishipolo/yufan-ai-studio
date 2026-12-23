@@ -241,6 +241,36 @@ export interface ReportRestoreInput {
   segments?: number[];
 }
 
+export interface MixcutDraftSegment {
+  key: string;
+  categoryId: string;
+  tagIds: string[];
+  clipDurationSec: number | null;
+  visualRequirement: string;
+  sourceLabel: string;
+  sourceStage: 'opening' | 'middle' | 'ending' | 'unmarked';
+  sourceFunctionTags: string[];
+  startSec: number;
+  endSec: number;
+  shotFrom: number | null;
+  shotTo: number | null;
+}
+
+export interface MixcutDraftLimits {
+  assetMaxUsesPerOrder: number;
+  cutMaxDurationSec: number | null;
+}
+
+export interface MixcutDraft {
+  name: string;
+  sourceReportId: string;
+  sourceItemId: string;
+  sourceTitle: string;
+  sourceDurationSec: number;
+  segments: MixcutDraftSegment[];
+  limits: MixcutDraftLimits;
+}
+
 export interface CreativeLinkItem {
   itemId: string;
   title: string;

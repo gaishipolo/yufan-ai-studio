@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   GitCompareArrows,
+  Layers,
   ListPlus,
   Pause,
   Pencil,
@@ -77,6 +78,7 @@ import type {
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
 import { TagEditModal } from '@app/features/teardown/ui/TagEditModal';
 import { ReportReviseModal } from '@app/features/teardown/ui/ReportReviseModal';
+import { MixcutDraftModal } from '@app/features/teardown/ui/MixcutDraftModal';
 import { ScriptModal } from '@app/features/teardown/ui/ScriptModal';
 import { QrAddressModal } from '@app/features/teardown/ui/QrAddressModal';
 import { ReportFeedbackPanel } from '@app/features/teardown/ui/ReportFeedbackPanel';
@@ -179,6 +181,7 @@ export default function ItemDetailPage() {
   const remakeQ = useRemakeItems();
   const canManage = useCan('teardown:manage');
   const canAnalyze = useCan('teardown:analyze');
+  const canWriteFramework = useCan('mixcut:framework:write');
   const createReport = useCreateReport();
   const resumeReport = useResumeReport();
   const classify = useClassifyCreative();
@@ -302,6 +305,7 @@ export default function ItemDetailPage() {
   const [tagOpen, setTagOpen] = useState(false);
   const [reviseOpen, setReviseOpen] = useState(false);
   const [scriptOpen, setScriptOpen] = useState(false);
+  const [mixcutOpen, setMixcutOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [editingShotTags, setEditingShotTags] = useState<number | null>(null);
@@ -554,6 +558,16 @@ export default function ItemDetailPage() {
                   onClick={() => setScriptOpen(true)}
                 >
                   生成同款脚本
+                </Button>
+              )}
+              {completed && activeReport && (
+                <Button
+                  size="sm"
+                  icon={<Layers size={13} />}
+                  onClick={() => setMixcutOpen(true)}
+                  title={!canWriteFramework ? '需要混剪框架写权限' : undefined}
+                >
+                  生成混剪框架
                 </Button>
               )}
               {canManage && (
@@ -1576,6 +1590,13 @@ export default function ItemDetailPage() {
             reportId={activeReport.id}
             defaultDurationSec={item.durationSec}
           />
+          {mixcutOpen && (
+            <MixcutDraftModal
+              open={mixcutOpen}
+              onClose={() => setMixcutOpen(false)}
+              reportId={activeReport.id}
+            />
+          )}
         </>
       )}
 

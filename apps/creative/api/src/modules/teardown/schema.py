@@ -855,6 +855,38 @@ class TeardownAgentInsightOut(CamelModel):
     created_at: UtcDateTime
 
 
+# ---------------- 拆解报告 → 混剪框架草稿 ----------------
+
+class MixcutDraftLimitsOut(CamelModel):
+    asset_max_uses_per_order: int = 0
+    cut_max_duration_sec: float | None = None
+
+
+class TeardownMixcutDraftSegmentOut(CamelModel):
+    key: str
+    category_id: str = ""
+    tag_ids: list[str] = Field(default_factory=list)
+    clip_duration_sec: float | None = None
+    visual_requirement: str = ""
+    source_label: str = ""
+    source_stage: Literal["opening", "middle", "ending", "unmarked"] = "unmarked"
+    source_function_tags: list[str] = Field(default_factory=list)
+    start_sec: float = 0.0
+    end_sec: float = 0.0
+    shot_from: int | None = None
+    shot_to: int | None = None
+
+
+class TeardownMixcutDraftOut(CamelModel):
+    name: str
+    source_report_id: str
+    source_item_id: str = ""
+    source_title: str = ""
+    source_duration_sec: float = 0.0
+    segments: list[TeardownMixcutDraftSegmentOut] = Field(default_factory=list)
+    limits: MixcutDraftLimitsOut = Field(default_factory=MixcutDraftLimitsOut)
+
+
 # ---------------- 报告人工修订 ----------------
 
 

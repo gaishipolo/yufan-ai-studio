@@ -209,15 +209,27 @@ export function FrameworkDrawer({
             onChange={(rows: SegmentRangeRow[]) =>
               setConfig({
                 ...config,
-                segments: rows.map(({ key, categoryId, tagIds, clipDurationSec, speed, volume, transition }) => ({
-                  key,
-                  categoryId,
-                  tagIds,
-                  ...(clipDurationSec == null ? {} : { clipDurationSec }),
-                  ...(speed == null || speed === 1 ? {} : { speed }),
-                  ...(volume == null || volume === 1 ? {} : { volume }),
-                  ...(transition && transition !== 'none' ? { transition } : {}),
-                })),
+                segments: rows.map(
+                  ({
+                    key,
+                    categoryId,
+                    tagIds,
+                    clipDurationSec,
+                    speed,
+                    volume,
+                    transition,
+                    visualRequirement,
+                  }) => ({
+                    key,
+                    categoryId,
+                    tagIds,
+                    ...(clipDurationSec == null ? {} : { clipDurationSec }),
+                    ...(speed == null || speed === 1 ? {} : { speed }),
+                    ...(volume == null || volume === 1 ? {} : { volume }),
+                    ...(transition && transition !== 'none' ? { transition } : {}),
+                    ...(visualRequirement ? { visualRequirement } : {}),
+                  }),
+                ),
               })
             }
           />

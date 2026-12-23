@@ -8,6 +8,11 @@ import * as store from '@app/entities/teardown/model/mockStore';
 import { formatClock } from '@app/entities/teardown/model/format';
 import ItemDetailPage from './ItemDetailPage';
 
+vi.mock('@app/entities/mixcut/api/mixcut.queries', () => ({
+  useMixcutTaxonomy: () => ({ data: { categories: [], tags: [], unclassified: 0 } }),
+  useSaveMixcutFramework: () => ({ create: { mutate: vi.fn(), isPending: false } }),
+}));
+
 vi.mock('@/entities/model/api/model.queries', () => ({
   useModels: () => [
     {
@@ -97,6 +102,21 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
     useReviseReport: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useRestoreReport: () => ({ mutateAsync: spies.restoreReportMutateAsync, isPending: false }),
     useReportOriginals: () => ({ data: spies.originalsState.value }),
+    useMixcutDraft: () => ({
+      data: {
+        name: '草稿',
+        sourceReportId: 'r-it-01-1',
+        sourceItemId: 'it-01',
+        sourceTitle: '视频',
+        sourceDurationSec: 10,
+        limits: { assetMaxUsesPerOrder: 0, cutMaxDurationSec: null },
+        segments: [],
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    }),
     useAddTag: () => ({ mutateAsync: spies.addTagMutateAsync, isPending: false }),
     useUpdateTag: () => ({ mutateAsync: spies.updateTagMutateAsync, isPending: false }),
     useDeleteTag: () => ({ mutateAsync: spies.deleteTagMutateAsync, isPending: false }),
@@ -210,6 +230,7 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(screen.queryByRole('button', { name: '改标签' })).toBeNull();
     expect(screen.queryAllByRole('button', { name: '重新拆解' })).toHaveLength(0);
     expect(screen.queryByRole('button', { name: '生成同款脚本' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '生成混剪框架' })).toBeNull();
     expect(screen.queryByRole('button', { name: '加入翻拍片单' })).toBeNull();
     expect(screen.queryByRole('button', { name: '修订报告' })).toBeNull();
   });
@@ -357,5 +378,10 @@ describe('视频详情与拆解报告（mock）', () => {
     const call = spies.backfillMutate.mock.calls[0][0] as { itemId: string; file: File };
     expect(call.itemId).toBe('it-06');
     expect(call.file.name).toBe('补片.mp4');
+  });
+  it('已完成报告可打开混剪框架草稿弹窗', () => {
+    renderDetail('it-01');
+    fireEvent.click(screen.getByRole('button', { name: '生成混剪框架' }));
+    expect(screen.getByRole('dialog', { name: '生成混剪框架草稿' })).toBeInTheDocument();
   });
 });

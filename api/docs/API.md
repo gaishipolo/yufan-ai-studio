@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **334** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **335** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -361,7 +361,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 69 | 见下方 `4.8` |
+| 创意拆解 | 70 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3481,7 +3481,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（69 个）
+### 4.8 创意拆解（70 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3535,6 +3535,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/reports/{report_id}/feedback` | 拆解报告反馈：点赞/点踩与评价列表 | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/feedback` | 点踩这份拆解结果并写评价（选填，可修改） | 🔒 |
 | `DELETE` | `/api/v1/teardown/reports/{report_id}/feedback` | 取消本人对这份拆解结果的点踩与评价 | 🔒 |
+| `GET` | `/api/v1/teardown/reports/{report_id}/mixcut-draft` | 从拆解报告生成混剪框架草稿（只读，不落库） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}/originals` | 报告的 AI 原值（人工修订前） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/restore` | 恢复 AI 原值（字段 / 镜头 / 标签 / 段落） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/resume` | 继续拆解（复用已完成阶段与镜头，仅失败报告可用） | 🔒 |
@@ -4805,6 +4806,26 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `items` | `ReportFeedbackOut[]` | 否 |  |
 | `total` | `number` | 否 |  |
 | `likeTotal` | `number` | 否 |  |
+
+#### `GET /api/v1/teardown/reports/{report_id}/mixcut-draft`
+
+**从拆解报告生成混剪框架草稿（只读，不落库）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownMixcutDraftOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `sourceReportId` | `string` | 是 |  |
+| `sourceItemId` | `string` | 否 |  |
+| `sourceTitle` | `string` | 否 |  |
+| `sourceDurationSec` | `number` | 否 |  |
+| `segments` | `TeardownMixcutDraftSegmentOut[]` | 否 |  |
+| `limits` | `MixcutDraftLimitsOut` | 否 |  |
 
 #### `GET /api/v1/teardown/reports/{report_id}/originals`
 
@@ -10786,6 +10807,13 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `visual` | `boolean` | 否 | 已废弃：旧画面扰动开关，仅保留解析兼容；visual=true 且未显式给 visualLevel 时归一为 strongest。 |
 | `voiceover` | `"off" \| "standard" \| "strict"` | 否 |  |
 
+### `MixcutDraftLimitsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `assetMaxUsesPerOrder` | `number` | 否 |  |
+| `cutMaxDurationSec` | `number \| null` | 否 |  |
+
 ### `MixcutEstimateIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -10866,6 +10894,8 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `limits` | `MixcutFrameworkLimits` | 否 |  |
 | `settings` | `Record<string, unknown>` | 否 |  |
 | `dedupe` | `MixcutDedupe` | 否 |  |
+| `sourceReportId` | `string` | 否 |  |
+| `sourceTitle` | `string` | 否 |  |
 
 ### `MixcutFrameworkIn`
 
@@ -11052,6 +11082,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `speed` | `number` | 否 |  |
 | `volume` | `number` | 否 |  |
 | `transition` | `"none" \| "dissolve" \| "flash"` | 否 |  |
+| `visualRequirement` | `string` | 否 |  |
 | `folderIds` | `string[]` | 否 |  |
 | `includeAssetIds` | `string[]` | 否 |  |
 | `excludeAssetIds` | `string[]` | 否 |  |
@@ -11304,6 +11335,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 | `speed` | `number` | 否 |  |
 | `volume` | `number` | 否 |  |
 | `transition` | `"none" \| "dissolve" \| "flash"` | 否 |  |
+| `visualRequirement` | `string` | 否 |  |
 
 ### `MixcutSegmentCountOut`
 
@@ -13293,6 +13325,35 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `by` | `string` | 否 |  |
 | `videoFields` | `string[]` | 否 |  |
 | `shots` | `TeardownManualEditShotOut[]` | 否 |  |
+
+### `TeardownMixcutDraftOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `sourceReportId` | `string` | 是 |  |
+| `sourceItemId` | `string` | 否 |  |
+| `sourceTitle` | `string` | 否 |  |
+| `sourceDurationSec` | `number` | 否 |  |
+| `segments` | `TeardownMixcutDraftSegmentOut[]` | 否 |  |
+| `limits` | `MixcutDraftLimitsOut` | 否 |  |
+
+### `TeardownMixcutDraftSegmentOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `categoryId` | `string` | 否 |  |
+| `tagIds` | `string[]` | 否 |  |
+| `clipDurationSec` | `number \| null` | 否 |  |
+| `visualRequirement` | `string` | 否 |  |
+| `sourceLabel` | `string` | 否 |  |
+| `sourceStage` | `"opening" \| "middle" \| "ending" \| "unmarked"` | 否 |  |
+| `sourceFunctionTags` | `string[]` | 否 |  |
+| `startSec` | `number` | 否 |  |
+| `endSec` | `number` | 否 |  |
+| `shotFrom` | `number \| null` | 否 |  |
+| `shotTo` | `number \| null` | 否 |  |
 
 ### `TeardownOriginalSegmentOut`
 

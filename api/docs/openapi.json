@@ -4420,6 +4420,53 @@
         }
       }
     },
+    "/api/v1/teardown/reports/{report_id}/mixcut-draft": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "从拆解报告生成混剪框架草稿（只读，不落库）",
+        "operationId": "get_mixcut_draft_api_v1_teardown_reports__report_id__mixcut_draft_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownMixcutDraftOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/reports/{report_id}/resume": {
       "post": {
         "tags": [
@@ -21502,6 +21549,33 @@
         "type": "object",
         "title": "ApiResponse[TeardownLlmFeatureOut]"
       },
+      "ApiResponse_TeardownMixcutDraftOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownMixcutDraftOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownMixcutDraftOut]"
+      },
       "ApiResponse_TeardownProductOut_": {
         "properties": {
           "code": {
@@ -30559,6 +30633,28 @@
         "title": "MixcutDedupe",
         "description": "素材去重：视觉扰动强度六档（主）+ 口播去重（C）。\n\n旧字段 `overlap`（源区间重合率闸门）与 `visual`（画面扰动开关）**已废弃**：\n仅用于解析旧配置，不再参与选材/UI。旧配置里 `visual=true` 且未显式给\n`visualLevel` 时归一为 `strongest`（保留旧全强度扰动）；显式 `visualLevel`\n（包括 `none`）优先，不被旧字段覆盖。"
       },
+      "MixcutDraftLimitsOut": {
+        "properties": {
+          "assetMaxUsesPerOrder": {
+            "type": "integer",
+            "title": "Assetmaxusesperorder",
+            "default": 0
+          },
+          "cutMaxDurationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cutmaxdurationsec"
+          }
+        },
+        "type": "object",
+        "title": "MixcutDraftLimitsOut"
+      },
       "MixcutEstimateIn": {
         "properties": {
           "productId": {
@@ -30895,6 +30991,18 @@
           },
           "dedupe": {
             "$ref": "#/components/schemas/MixcutDedupe"
+          },
+          "sourceReportId": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Sourcereportid",
+            "default": ""
+          },
+          "sourceTitle": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Sourcetitle",
+            "default": ""
           }
         },
         "type": "object",
@@ -31643,6 +31751,12 @@
             ],
             "title": "Transition",
             "default": "none"
+          },
+          "visualRequirement": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Visualrequirement",
+            "default": ""
           },
           "folderIds": {
             "items": {
@@ -32705,6 +32819,12 @@
             ],
             "title": "Transition",
             "default": "none"
+          },
+          "visualRequirement": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Visualrequirement",
+            "default": ""
           }
         },
         "type": "object",
@@ -39993,6 +40113,145 @@
         },
         "type": "object",
         "title": "TeardownManualEditsOut"
+      },
+      "TeardownMixcutDraftOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "sourceReportId": {
+            "type": "string",
+            "title": "Sourcereportid"
+          },
+          "sourceItemId": {
+            "type": "string",
+            "title": "Sourceitemid",
+            "default": ""
+          },
+          "sourceTitle": {
+            "type": "string",
+            "title": "Sourcetitle",
+            "default": ""
+          },
+          "sourceDurationSec": {
+            "type": "number",
+            "title": "Sourcedurationsec",
+            "default": 0.0
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownMixcutDraftSegmentOut"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/MixcutDraftLimitsOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "sourceReportId"
+        ],
+        "title": "TeardownMixcutDraftOut"
+      },
+      "TeardownMixcutDraftSegmentOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "categoryId": {
+            "type": "string",
+            "title": "Categoryid",
+            "default": ""
+          },
+          "tagIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tagids"
+          },
+          "clipDurationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clipdurationsec"
+          },
+          "visualRequirement": {
+            "type": "string",
+            "title": "Visualrequirement",
+            "default": ""
+          },
+          "sourceLabel": {
+            "type": "string",
+            "title": "Sourcelabel",
+            "default": ""
+          },
+          "sourceStage": {
+            "type": "string",
+            "enum": [
+              "opening",
+              "middle",
+              "ending",
+              "unmarked"
+            ],
+            "title": "Sourcestage",
+            "default": "unmarked"
+          },
+          "sourceFunctionTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sourcefunctiontags"
+          },
+          "startSec": {
+            "type": "number",
+            "title": "Startsec",
+            "default": 0.0
+          },
+          "endSec": {
+            "type": "number",
+            "title": "Endsec",
+            "default": 0.0
+          },
+          "shotFrom": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shotfrom"
+          },
+          "shotTo": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shotto"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "title": "TeardownMixcutDraftSegmentOut"
       },
       "TeardownOriginalSegmentOut": {
         "properties": {

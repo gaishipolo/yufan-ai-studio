@@ -188,6 +188,7 @@ export function EditDraftModal({
         ...(row.transition && row.transition !== 'none'
           ? { transition: row.transition }
           : {}),
+        ...(row.visualRequirement ? { visualRequirement: row.visualRequirement } : {}),
         folderIds: row.folderIds ?? [],
         includeAssetIds: row.includeAssetIds ?? [],
         excludeAssetIds: row.excludeAssetIds ?? [],

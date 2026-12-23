@@ -33,6 +33,8 @@ export interface SegmentRangeRow {
   volume?: number;
   /** 进入本段的转场：none/dissolve/flash（默认 none；首段忽略） */
   transition?: 'none' | 'dissolve' | 'flash';
+  /** 画面要求：只作文本说明，不做自动语义核验 */
+  visualRequirement?: string;
 }
 
 interface SegmentEditorProps {
@@ -189,14 +191,9 @@ export function SegmentEditor({
             const bounds = poolDurations?.[segment.key];
             const durationText = formatDurationRange(bounds?.min, bounds?.max);
             return (
-              <div
-                key={segment.key}
-                className={cn(
-                  'grid items-start gap-2 border-b border-line-soft px-2 py-2 text-xs last:border-b-0',
-                  gridClass,
-                )}
-              >
-                <span className="pt-1 font-mono text-meta text-ink-mute">{index + 1}</span>
+              <div key={segment.key} className="border-b border-line-soft last:border-b-0">
+                <div className={cn('grid items-start gap-2 px-2 py-2 text-xs', gridClass)}>
+                  <span className="pt-1 font-mono text-meta text-ink-mute">{index + 1}</span>
 
                 <Select
                   block
@@ -466,6 +463,20 @@ export function SegmentEditor({
                     <Trash2 size={13} />
                   </Button>
                 </div>
+                </div>
+                <label className="flex items-center gap-2 px-2 pb-2 text-meta text-ink-soft">
+                  <span className="shrink-0 text-ink-mute">画面要求</span>
+                  <input
+                    type="text"
+                    maxLength={500}
+                    aria-label={`第 ${index + 1} 段画面要求`}
+                    value={segment.visualRequirement ?? ''}
+                    placeholder="选填：景别、运镜、动作、道具等画面说明（不自动核验）"
+                    disabled={disabled}
+                    onChange={(event) => update(index, { visualRequirement: event.target.value })}
+                    className="min-w-0 flex-1 rounded-md border border-line bg-panel px-2 py-1 text-meta text-ink outline-none placeholder:text-ink-mute focus-ring disabled:opacity-60"
+                  />
+                </label>
               </div>
             );
           })}

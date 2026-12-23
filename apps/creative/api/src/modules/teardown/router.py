@@ -55,6 +55,7 @@ from modules.teardown.schema import (
     TeardownLlmDebugOut,
     TeardownLlmFeatureOut,
     TeardownLlmSettingsIn,
+    TeardownMixcutDraftOut,
     TeardownProductIn,
     TeardownProductOut,
     TeardownProductUpdateIn,
@@ -278,6 +279,18 @@ async def create_report(
     actor: TeardownAnalyzeDep,
 ) -> ApiResponse[ReportOut]:
     return ApiResponse.ok(await service.create_report(item_id, payload.template_id))
+
+
+@router.get(
+    "/reports/{report_id}/mixcut-draft",
+    summary="从拆解报告生成混剪框架草稿（只读，不落库）",
+)
+async def get_mixcut_draft(
+    report_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+) -> ApiResponse[TeardownMixcutDraftOut]:
+    return ApiResponse.ok(await service.mixcut_draft_for_report(report_id))
 
 
 @router.get("/items/{item_id}/reports", summary="某条创意视频的报告列表")

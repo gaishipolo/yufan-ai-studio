@@ -34,6 +34,7 @@ export const teardownKeys = {
   reports: (itemId: string) => ['teardown', 'reports', itemId] as const,
   report: (id: string) => ['teardown', 'report', id] as const,
   reportOriginals: (id: string) => ['teardown', 'report-originals', id] as const,
+  mixcutDraft: (id: string) => ['teardown', 'mixcut-draft', id] as const,
   reportFeedback: (id: string) => ['teardown', 'report-feedback', id] as const,
   feedbackAdminRoot: ['teardown', 'feedback-admin'] as const,
   feedbackAdmin: (status: string) => ['teardown', 'feedback-admin', status] as const,
@@ -517,6 +518,14 @@ export function useReviseReport() {
 }
 
 /** 被人工修订过的条目对应的 AI 原值；仅打开编辑面板/可管理时拉取。 */
+export function useMixcutDraft(reportId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: teardownKeys.mixcutDraft(reportId ?? ''),
+    queryFn: () => teardownApi.reports.mixcutDraft(reportId as string),
+    enabled: Boolean(reportId) && enabled,
+  });
+}
+
 export function useReportOriginals(reportId: string | undefined, enabled = true) {
   return useQuery({
     queryKey: teardownKeys.reportOriginals(reportId ?? ''),

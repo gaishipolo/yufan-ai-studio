@@ -1924,6 +1924,12 @@ export interface MixcutDedupe {
   voiceover?: "off" | "standard" | "strict";
 }
 
+/** MixcutDraftLimitsOut */
+export interface MixcutDraftLimitsOut {
+  assetMaxUsesPerOrder?: number;
+  cutMaxDurationSec?: number | null;
+}
+
 /** MixcutEstimateIn */
 export interface MixcutEstimateIn {
   productId: string;
@@ -1993,6 +1999,8 @@ export interface MixcutFrameworkConfig {
   limits?: MixcutFrameworkLimits;
   settings?: Record<string, unknown>;
   dedupe?: MixcutDedupe;
+  sourceReportId?: string;
+  sourceTitle?: string;
 }
 
 /** MixcutFrameworkIn */
@@ -2151,6 +2159,7 @@ export interface MixcutOrderSegment {
   speed?: number;
   volume?: number;
   transition?: "none" | "dissolve" | "flash";
+  visualRequirement?: string;
   folderIds?: string[];
   includeAssetIds?: string[];
   excludeAssetIds?: string[];
@@ -2368,6 +2377,7 @@ export interface MixcutSegment {
   speed?: number;
   volume?: number;
   transition?: "none" | "dissolve" | "flash";
+  visualRequirement?: string;
 }
 
 /** 工单详情里的段池规模：只给数量，不回传大池。 */
@@ -4168,6 +4178,33 @@ export interface TeardownManualEditsOut {
   shots?: TeardownManualEditShotOut[];
 }
 
+/** TeardownMixcutDraftOut */
+export interface TeardownMixcutDraftOut {
+  name: string;
+  sourceReportId: string;
+  sourceItemId?: string;
+  sourceTitle?: string;
+  sourceDurationSec?: number;
+  segments?: TeardownMixcutDraftSegmentOut[];
+  limits?: MixcutDraftLimitsOut;
+}
+
+/** TeardownMixcutDraftSegmentOut */
+export interface TeardownMixcutDraftSegmentOut {
+  key: string;
+  categoryId?: string;
+  tagIds?: string[];
+  clipDurationSec?: number | null;
+  visualRequirement?: string;
+  sourceLabel?: string;
+  sourceStage?: "opening" | "middle" | "ending" | "unmarked";
+  sourceFunctionTags?: string[];
+  startSec?: number;
+  endSec?: number;
+  shotFrom?: number | null;
+  shotTo?: number | null;
+}
+
 /** TeardownOriginalSegmentOut */
 export interface TeardownOriginalSegmentOut {
   tagId?: string | null;
@@ -5749,6 +5786,8 @@ export interface EndpointData {
   "GET /api/v1/teardown/reports/{report_id}/feedback": ReportFeedbackListOut;
   /** 点踩这份拆解结果并写评价（选填，可修改） */
   "PUT /api/v1/teardown/reports/{report_id}/feedback": ReportFeedbackListOut;
+  /** 从拆解报告生成混剪框架草稿（只读，不落库） */
+  "GET /api/v1/teardown/reports/{report_id}/mixcut-draft": TeardownMixcutDraftOut;
   /** 报告的 AI 原值（人工修订前） */
   "GET /api/v1/teardown/reports/{report_id}/originals": TeardownReportOriginalsOut;
   /** 恢复 AI 原值（字段 / 镜头 / 标签 / 段落） */

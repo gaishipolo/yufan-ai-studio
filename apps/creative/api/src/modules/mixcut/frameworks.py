@@ -42,6 +42,8 @@ class MixcutSegment(CamelModel):
     #: 进入本段的转场：none / dissolve（黑场）/ flash（白场）；首段忽略。
     #: 用段内 fade 实现，不重叠、总时长不变。
     transition: Literal["none", "dissolve", "flash"] = "none"
+    #: 画面要求（来自拆解报告或人工补充）：只作文本说明，不做自动语义核验。
+    visual_requirement: str = Field(default="", max_length=500)
 
 
 class MixcutOrderSegment(MixcutSegment):
@@ -150,6 +152,9 @@ class MixcutFrameworkConfig(CamelModel):
     limits: MixcutFrameworkLimits = Field(default_factory=MixcutFrameworkLimits)
     settings: dict[str, object] = Field(default_factory=dict)
     dedupe: MixcutDedupe = Field(default_factory=MixcutDedupe)
+    #: 来源（可选）：从拆解报告生成草稿时写入，旧框架缺省为空。
+    source_report_id: str = Field(default="", max_length=32)
+    source_title: str = Field(default="", max_length=120)
 
 
 #: 字幕来源模式（ADR-0016）：manual=旧工单的人工字幕；auto=素材语音自动字幕。
@@ -277,6 +282,7 @@ def as_order_config(config: MixcutFrameworkConfig) -> MixcutOrderConfig:
                 speed=segment.speed,
                 volume=segment.volume,
                 transition=segment.transition,
+                visual_requirement=segment.visual_requirement,
             )
             for segment in config.segments
         ],
@@ -298,6 +304,7 @@ def as_framework_config(config: MixcutOrderConfig) -> MixcutFrameworkConfig:
                 speed=segment.speed,
                 volume=segment.volume,
                 transition=segment.transition,
+                visual_requirement=segment.visual_requirement,
             )
             for segment in config.segments
         ],

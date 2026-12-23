@@ -45,6 +45,7 @@ from modules.teardown.maintenance import (
     delete_report_checkpoints,
     remember_orphan_objects,
 )
+from modules.teardown.mixcut_draft import build_mixcut_draft
 from modules.teardown.models import (
     TeardownAgentInsight,
     TeardownAgentMessage,
@@ -119,6 +120,7 @@ from modules.teardown.schema import (
     TeardownInsightStatsOut,
     TeardownInsightSummaryOut,
     TeardownLanAddressOut,
+    TeardownMixcutDraftOut,
     TeardownOriginalSegmentOut,
     TeardownOriginalShotOut,
     TeardownOriginalVideoFieldOut,
@@ -3352,3 +3354,23 @@ class TeardownService:
             )
             for row in rows
         ]
+    async def mixcut_draft_for_report(self, report_id: str) -> TeardownMixcutDraftOut:
+        """从已完成拆解报告生成混剪框架草稿（只读，不落库、不改报告）。"""
+        row = await self.session.get(TeardownReport, report_id)
+        if row is None:
+            raise NotFound("拆解报告不存在")
+        if row.status != "succeeded" or not isinstance(row.result, dict):
+            raise BadRequest("只有已完成的拆解报告可以生成混剪框架草稿")
+        item = await self.session.get(TeardownItem, row.item_id)
+        title = (
+            item.title
+            if item is not None and item.title
+            else (row.template_name or "未命名视频")
+        )
+        try:
+            data = build_mixcut_draft(
+                row.result, report_id=row.id, item_id=row.item_id, title=title
+            )
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
+        return TeardownMixcutDraftOut.model_validate(data)

@@ -99,6 +99,7 @@ export function asOrderConfig(config: MixcutFrameworkConfig): MixcutOrderConfig 
       ...(segment.transition && segment.transition !== 'none'
         ? { transition: segment.transition }
         : {}),
+      ...(segment.visualRequirement ? { visualRequirement: segment.visualRequirement } : {}),
       folderIds: [],
     })),
     limits: config.limits,
@@ -113,7 +114,16 @@ export function asFrameworkConfig(config: MixcutOrderConfig): MixcutFrameworkCon
   return {
     schemaVersion: 2,
     segments: config.segments.map(
-      ({ key, categoryId, tagIds, clipDurationSec, speed, volume, transition }) => ({
+      ({
+        key,
+        categoryId,
+        tagIds,
+        clipDurationSec,
+        speed,
+        volume,
+        transition,
+        visualRequirement,
+      }) => ({
         key,
         categoryId,
         tagIds: [...(tagIds ?? [])],
@@ -121,6 +131,7 @@ export function asFrameworkConfig(config: MixcutOrderConfig): MixcutFrameworkCon
         ...(speed == null || speed === 1 ? {} : { speed }),
         ...(volume == null || volume === 1 ? {} : { volume }),
         ...(transition && transition !== 'none' ? { transition } : {}),
+        ...(visualRequirement ? { visualRequirement } : {}),
       }),
     ),
     limits: config.limits,
