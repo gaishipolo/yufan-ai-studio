@@ -3,6 +3,7 @@
 - 日期：2026-12-23
 - 依据：`docs/TEARDOWN_SOURCE_BORROW_ASSESSMENT_2026-12-23.md`（不搬 / 可搬 / 必搬的判定与证据）
 - 目标仓库：当前仓库（`apps/creative` 的 teardown 模块为主）
+- 当前状态：**Phase 0–4 已全部落地，C4 按用户追加实施；已部署到局域网创意服务与公网 HTTPS 入口（见「执行结果总览」与第九节）**
 
 ## 一、目标与范围
 
@@ -18,7 +19,7 @@
 | Phase 3 | C1、C3 | 对比按段落块对齐 + 洞察可追问 Agent |
 | Phase 4 | C2（最小版）、C5、/studio 修复 | 采集入口与拆解到混剪的衔接 |
 
-**不在本计划（另立项或按需再做）**：C4 插件式采集、C6 投放批次口径、C7 上传直传 OSS、C8 分阶段成本/失败镜头备用模型；以及全部“不搬”项（N1–N10）。
+**不在本计划（另立项或按需再做）**：C6 投放批次口径、C7 上传直传 OSS、C8 分阶段成本/失败镜头备用模型；以及全部“不搬”项（N1–N10）。原列在此处的 C4 插件式采集已按 2026-12-23 用户追加决策实施，见「Phase 4 追加：C4」。
 
 ## 二、执行约束
 
@@ -40,6 +41,23 @@
 | Phase 4 | 采集与衔接 | T4.1–T4.3 | `/studio` 断点有结论/已修；粘贴分享文本可登记；拆解可生成混剪框架草稿（需映射决策） | S+M+M |
 
 规模口径：S ≈ 1 人日内，M ≈ 1–3 人日，L ≈ 3 人日以上（粗估，仅供排期参考）。
+
+---
+
+## 执行结果总览（2026-12-23）
+
+**结论**：Phase 0–4 共 14 个任务全部落地到本地 `main`，C4 按用户追加决策实施；迁移到 `e6f1a9c3d7b2 (head)`，已部署到局域网创意服务与公网 HTTPS 入口（见第九节）。
+
+| 阶段 | 状态 | 提交 / 迁移 | 实际结果与偏差 |
+| --- | --- | --- | --- |
+| Phase 0 | 已完成 | `3a36b121` | T0.1 结论记录在评估文档（创意应用无 `/studio`）；T0.2 定稿三帧参数与模板外事实说明 |
+| Phase 1 | 已完成 | `498de581`、`0fb5c06f`、`0a121496`、`8971f04d` | B1/B4/B5 全部完成；B2 只做占位+warning+阈值+续跑重跑失败镜头，补跑入口与综合重算后置为 `TD-B2` |
+| Phase 2 | 已完成 | `a3f0fecd`、`8855b811`、`1dc94b11`；迁移 `c7d2e9f4a1b3`、`e1b9c4d7a2f5` | B3 独立原值表+恢复接口/前端；B6 可播放副本+转码任务+详情页轮询 |
+| Phase 3 | 已完成 | `a12938b2`、`62343493`、`67d2e367`；迁移 `f4c2a8e6d1b9`、`d8a6f1c3e5b2` | C1 块对齐/程序统计/快照提示/回看；C3 先补 infra/llm 工具回路，Agent 6 只读+1 写工具、引用校验、会话界面 |
+| Phase 4 | 已完成 | `697a1cf7`、`ed8f7fe8` | T4.1 按用户选 C 改为「复制提示词」并登记 `TD-B3`；T4.2 链接解析登记+补片上传；T4.3 草稿+有限扩展（JSON 列，无需迁移） |
+| C4 追加 | 代码/接口/测试/部署已完成；部分真实页待联调 | `8ba35aa6`、`c959af6a`、`7751ca06`、`98f75cd1`、`c17962fb`；迁移 `e6f1a9c3d7b2` | 四平台浏览器扩展 + 设备配对；罗盘详情页已真实页面实测，抖音/千川/巨量创意仍需真实登录页联调 |
+
+**验证记录**：C4 初次落地后后端全量 `4204 passed, 19 skipped`；罗盘详情页修复后后端采集定向测试 3 passed、扩展解析单测 5 passed；前端拆解+混剪 72 个文件 702 passed、`npm run typecheck` 通过；ruff、公共后端 mypy（283 文件）+ creative mypy（62 文件）、OpenAPI `--check` 通过。
 
 ---
 
@@ -205,6 +223,7 @@
   - 若部署层已把 `/studio` 指向 workbench：在创意应用内把该按钮做成跨应用跳转（如绝对地址/新窗口），或明确提示停留入口；
   - 若未映射：在创意应用 `registry.ts` 注册 workbench studio 模块的复用方式，或把按钮改为“生成同款脚本（不跳转）”，或由网关补齐路由；
 - **验收**：点击「发送到剪辑工作台」后能到达可用的生成工作台并带入 `teardownPrefill`；相关前端测试更新（现有 `ItemDetailPage.test.tsx` 中关于该按钮的断言同步）；不改既有 `/studio` 的权限与预填字段行为。
+- **实际落地（用户选 C）**：不跳转、暂不修跨应用路由；`ScriptModal` 主按钮改为「复制提示词」（保存草稿并复制提示词、提供只读提示词框），入口按钮改名「生成同款脚本」，问题登记为 `TD-B3`（提交 `697a1cf7`）。
 
 ### T4.2 抖音分享文本/链接解析与登记（C2 最小版，S–M）
 
@@ -227,12 +246,32 @@
   - 若需要扩展 mixcut 框架 schema：`mixcut/frameworks.py` + 迁移 + head 断言 + 契约四件套 + 前端类型；验证旧工单/旧框架兼容。
 - **验收**：从一条已完成报告可生成并保存框架草稿；工单创建后读取该框架快照，不反向修改报告；不覆盖其他工单；测试通过。
 - **风险**：映射决策不明确时不要启动，避免做出来不能用。
+- **实际落地**：草稿接口 `GET /teardown/reports/{report_id}/mixcut-draft`；保存前人工必选每段混剪类别（标签/时长/画面要求可选）；有限扩展 `MixcutSegment.visualRequirement`、`sourceReportId/sourceTitle`（JSON 列，无需迁移），复用上限沿用框架级 `assetMaxUsesPerOrder`（提交 `ed8f7fe8`）。
 
 ### Phase 4 交付目标 / DoD
 
 - `/studio` 断点有结论或修复；
 - C2 最小版（链接解析登记）上线到本地 main；
 - C5 在前置决策通过后完成草稿生成；迁移（如有）跑 full 级测试。
+
+### Phase 4 追加：C4 浏览器采集插件（2026-12-23 用户追加）
+
+> 原评估列为可搬、计划曾放入「后续立项」；用户确认后与 Phase 4 一并实施。总览见评估文档 C4 与 `apps/creative/capture-extension/README.md`。
+
+- **目标平台**：抖音网页版、罗盘榜单、巨量千川、巨量创意。
+- **扩展** `apps/creative/capture-extension/`（Chrome/Edge MV3）：
+  - 页面世界 `hook.js` 旁路监听 fetch/XHR 的 JSON（限 2MB），`core.js` 按平台/域名/编号/字段白名单解析；隔离世界 `content.js` 桥接候选、挂来源页悬浮按钮、提供播放器 DOM 兜底；`capture.html/js` 设备配对、候选选择、指标核对与浏览器侧下载上传；`background.js` 打开采集页。
+  - 不申请 `cookies`/`debugger`/`webRequest`，不读取或转发 Cookie、请求头与原始响应；服务端不请求插件给的任意 URL；不自动翻页/点开候选。
+  - 设备密钥本地生成（64 位十六进制），申请只交 SHA-256 指纹；批准后每次请求以 `Authorization: Bearer <设备密钥>` 走 HTTPS，服务端只存 SHA-256，审批弹窗在创意库「采集设备」（`?captureRequest=` 自动打开，权限 `teardown:manage`），支持拒绝/撤销，撤销立即失效。
+- **后端**：
+  - `teardown/capture.py`（纯校验/归一化/指标摘要）、`capture_router.py`、`uploads.py`；模型 `TeardownCaptureDevice`（表 `teardown_capture_devices`，迁移 `e6f1a9c3d7b2`）。
+  - 接口：`POST /teardown/capture/devices/requests`、`GET /teardown/capture/devices/requests/{id}`、`POST .../approve`、`POST .../reject`、`GET /teardown/capture/devices`、`DELETE /teardown/capture/devices/{id}`、`GET /teardown/capture/me`、`GET /teardown/capture/options`、`POST /teardown/capture/items`、`POST /teardown/capture/items/{id}/source`。
+  - 匿名配对申请按 IP 限流，设备接口按设备指纹限流；限流辅助提升到 `api/src/api/deps.py`（`rate_limit_by_ip` / `rate_limit_by_subject`）。
+  - 采集条目 `origin=extension`、`source_label=浏览器采集`，`source_meta` 存来源/指标/设备快照；按账号+平台+视频编号去重刷新快照；初始 `pending`，`source` 上传复用现有探测/封面/转码链路，单条 200MB、1–180 秒；取不到媒体转「待补片」，与链接补片共用逻辑；只入库不自动拆解。
+  - 页面参数白名单同步保留罗盘详情 `video_ref`/`video_shop_id`，便于「查看采集来源」回到同一条视频。
+- **前端**：创意库新增「采集设备」弹窗、来源筛选「浏览器采集」；列表/详情把链接与采集未补片条目统一显示「待补片」并支持上传补片。
+- **真实页面联调状态**：罗盘短视频详情页已实测（视频编号、标题、作者、观看/点赞/评论/转发/支付金额/商品点击率、播放器地址）；**抖音、千川、巨量创意尚未完成真实登录页面核对**，首次使用需按扩展 README 的清单逐平台核对候选字段、指标与媒体可下载性；`blob:`、需 Referer、非白名单 CDN 或超限时落待补片。
+- **构建分发**：`node build.mjs --api-origin https://8.148.228.101 --web-origin https://8.148.228.101` 生成 `dist/capture-extension/` 与 `dist/capture-extension.zip`（`dist` 已忽略提交）。
 
 ---
 
@@ -262,11 +301,12 @@
 - **Phase 1**：`pipeline.py`、`llm_settings.py`、`builtin.py` 改动 + 测试更新；变更说明（默认字段、警告文本、兼容口径）。
 - **Phase 2**：`service.py`、`schema.py`、`models.py`、迁移文件、`worker.py`、前端 `ReportReviseModal.tsx`/`ItemDetailPage.tsx` + 测试；迁移 head 断言更新。
 - **Phase 3**：`compare.py`、`insights.py`（或新 agent 模块）、`api/src/infra/llm` 改动、新表迁移、契约四件套、前端 `ComparePage.tsx`/`InsightPage.tsx` + 测试。
-- **Phase 4**：`/studio` 修复、链接解析接口与前端入口、框架草稿接口与入口（如启动）+ 测试。
+- **Phase 4**：`/studio` 处置（复制提示词）、链接解析接口与前端入口、框架草稿接口与入口 + 测试。
+- **C4 追加**：`apps/creative/capture-extension/`、`teardown/capture*.py`/`uploads.py`、迁移 `e6f1a9c3d7b2`、`CaptureDevicesModal.tsx`、契约与测试、扩展 README。
 
 ## 七、后续立项（不在本计划）
 
-- C4 插件式采集 + 设备配对（接卖家后台时再做）
+- C4 插件式采集 + 设备配对：**已按用户追加决策实施**（见 Phase 4 追加与第九节部署记录）
 - C6 投放批次口径（按消耗/曝光分析拆解时再做）
 - C7 上传直传 OSS 分片/断点（大文件成为瓶颈时再做）
 - C8 分阶段 token/USD 成本 + 失败镜头备用模型补跑（用量核算需要时再做）
@@ -274,3 +314,13 @@
 ## 八、后续待办登记（2026-12-23 用户确认后置，勿遗）
 
 - **TD-B2 · 失败镜头补跑（B2 后续）**：已确认第一阶段只做“失败镜头占位 + warning + 阈值判失败”，不新增补跑入口；后续需要补“对已完成报告只重跑 `vision_failed` 镜头（重跑这些镜头的视觉分析）并重算整条综合（宏观结构/字段/标签）”，保留其余已完成镜头结果，不重复收费已有镜头。落点：`apps/creative/api/src/modules/teardown/pipeline.py`（失败占位已标记 `vision_failed`，续跑时 `saved_shots` 会跳过并重跑）、`worker.py`、API/前端入口待定；对应 `docs/TODO.md` 的 TD-B2 行。
+- **TD-B3 · `/studio` 跨应用跳转（T4.1 后续）**：当前主按钮为「复制提示词」不跳转；待确认工作台访问地址/网关映射后，改跨应用或同源跳转并携带 `teardownPrefill`；落点 `ScriptModal.tsx`、`apps/workbench/studio/src/pages/studio/StudioPage.tsx`、部署网关；对应 `docs/TODO.md` 的 TD-B3 行。
+- **C4 真实页面联调（非阻塞）**：罗盘短视频详情页已实测通过；抖音视频页、千川、巨量创意尚未在真实登录页核对，需按 `apps/creative/capture-extension/README.md` 的清单确认候选编号/指标/媒体下载，必要时更新 `core.js` 的字段别名与媒体域名白名单。
+
+---
+
+## 九、部署记录（2026-12-23）
+
+- **创意服务（局域网 `192.168.77.47:8080`，`/home/yufan_studio/yufan/app`）**：已更新 main 代码与 `apps/creative/studio/dist`，执行 `alembic upgrade head` 到 `e6f1a9c3d7b2`，重启 `yufan-creative.service` 并确认 `/api/v1/health` 200、`/api/v1/teardown/capture/me` 返回 401（接口存在）。部署前备份：`/home/yufan_studio/yufan/backups/pre-c4-20261223-101052.tar.gz`、`pre-c4-db-20261223-101052.dump`。
+- **公网入口**：`https://8.148.228.101`（ECS 443 nginx；同时 HTTP 80 也可用）。ECS 443 原整站转发给唐老师拆片工作台（`127.0.0.1:18397`），已在 nginx 443 站点为创意路径（`/teardown`、`/mixcut`、`/yyt`、`/ops`、`/llm`、`/asr`、`/login`、`/api/v1/`、`/assets/`、`/fonts/`、`/favicon.svg`、`/login-silk.jpg`）增加转发到 frps 创意入口 `127.0.0.1:6080`，其余路径保持原样；`nginx -t` 通过并 reload，备份 `/root/tang-studio.conf.bak-20261223-185116`。
+- **扩展**：当前分发包已按 `https://8.148.228.101` 构建；旧版本（指向 `http://192.168.77.47:8080` 或旧 HTTP 公网地址）需重新加载最新 `dist/capture-extension`。HTTPS 与 HTTP 为不同站点来源，首次在 HTTPS 入口需重新登录创意库。
