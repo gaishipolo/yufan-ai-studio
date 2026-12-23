@@ -4246,3 +4246,167 @@ def test_report_originals_and_restore_flow(client: TestClient, api: str) -> None
         assert client.get(api + "/teardown/reports/missing/originals").status_code == 404
     finally:
         _cleanup(item_id, report_id)
+
+
+def test_playback_detection_and_real_transcode(tmp_path: Any) -> None:
+    """浏览器友好判定 + 真实 ffmpeg 转码（yuv444p → yuv420p，宽 ≤720）。"""
+    import subprocess
+
+    import imageio_ffmpeg
+
+    from modules.teardown.playback import is_browser_playable, transcode_for_browser
+
+    assert is_browser_playable(
+        pipeline.VideoMeta(10.0, 1080, 1920, 30.0, False, "h264", "", "yuv420p")
+    )
+    assert is_browser_playable(
+        pipeline.VideoMeta(10.0, 1920, 1080, 30.0, True, "h264", "aac", "yuv420p")
+    )
+    assert not is_browser_playable(
+        pipeline.VideoMeta(10.0, 1080, 1920, 30.0, False, "hevc", "", "yuv420p")
+    )
+    assert not is_browser_playable(
+        pipeline.VideoMeta(10.0, 1080, 1920, 30.0, False, "h264", "", "yuv420p10le")
+    )
+    assert not is_browser_playable(
+        pipeline.VideoMeta(10.0, 3840, 2160, 30.0, False, "h264", "", "yuv420p")
+    )
+    assert not is_browser_playable(
+        pipeline.VideoMeta(10.0, 1080, 1920, 30.0, True, "h264", "mp3", "yuv420p")
+    )
+
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    source = tmp_path / "src-444.mp4"
+    generated = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=360x640:rate=10",
+            "-t",
+            "2",
+            "-pix_fmt",
+            "yuv444p",
+            "-c:v",
+            "libx264",
+            str(source),
+        ],
+        capture_output=True,
+        timeout=120,
+    )
+    assert generated.returncode == 0 and source.is_file(), generated.stderr
+    meta = pipeline.probe_video(source)
+    assert meta.vcodec == "h264" and meta.pix_fmt == "yuv444p"
+    assert not is_browser_playable(meta)
+
+    target = tmp_path / "out.mp4"
+    assert transcode_for_browser(source, target, meta, nvenc_first=False) is True
+    assert target.is_file() and target.stat().st_size > 0
+    out_meta = pipeline.probe_video(target)
+    assert out_meta.vcodec == "h264" and out_meta.pix_fmt == "yuv420p"
+    assert out_meta.width <= 720 and out_meta.height <= 720
+    assert is_browser_playable(out_meta)
+
+
+def test_upload_playback_copy_and_transcode_job(
+    client: TestClient, api: str, tmp_path: Any
+) -> None:
+    """H.264 8-bit 直接复用原片；非友好源入队并由 transcode job 生成可播放副本。"""
+    import contextlib
+    import subprocess
+
+    import imageio_ffmpeg
+
+    from infra import get_storage
+    from infra.queue.base import Job
+    from modules.teardown.models import TeardownItem
+
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+
+    def make_video(name: str, pix_fmt: str) -> bytes:
+        path = tmp_path / name
+        result = subprocess.run(
+            [
+                ffmpeg,
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=360x640:rate=10",
+                "-t",
+                "2",
+                "-pix_fmt",
+                pix_fmt,
+                "-c:v",
+                "libx264",
+                str(path),
+            ],
+            capture_output=True,
+            timeout=120,
+        )
+        assert result.returncode == 0 and path.is_file(), result.stderr
+        return path.read_bytes()
+
+    created_ids: list[str] = []
+    try:
+        friendly = client.post(
+            api + "/teardown/creative/upload",
+            content=make_video("friendly.mp4", "yuv420p"),
+            headers={"X-File-Name": "friendly.mp4", "Content-Type": "video/mp4"},
+        )
+        assert friendly.status_code == 201, friendly.text
+        friendly_item = friendly.json()["data"]
+        created_ids.append(friendly_item["id"])
+        assert friendly_item["playbackStatus"] == "ready"
+        assert friendly_item["videoUrl"]
+
+        odd = client.post(
+            api + "/teardown/creative/upload",
+            content=make_video("odd.mp4", "yuv444p"),
+            headers={"X-File-Name": "odd.mp4", "Content-Type": "video/mp4"},
+        )
+        assert odd.status_code == 201, odd.text
+        odd_item = odd.json()["data"]
+        odd_id = odd_item["id"]
+        created_ids.append(odd_id)
+        assert odd_item["playbackStatus"] == "pending"
+
+        asyncio.run(
+            worker.transcode_item(Job(name="teardown.transcode", payload={"itemId": odd_id}))
+        )
+        detail = client.get(api + f"/teardown/creative/items/{odd_id}")
+        assert detail.status_code == 200, detail.text
+        done_item = detail.json()["data"]
+        assert done_item["playbackStatus"] == "ready"
+
+        async def read_item() -> Any:
+            async with get_session_factory()() as session:
+                return await session.get(TeardownItem, odd_id)
+
+        row = asyncio.run(read_item())
+        assert row is not None
+        expected_key = f"teardown/playback/{odd_id}.mp4"
+        assert row.playback_key == expected_key
+        assert row.playback_status == "ready"
+        assert await_async(get_storage().exists(expected_key)) is True
+
+        # 删除条目时原片与可播放副本一起清理
+        deleted = client.delete(api + f"/teardown/creative/items/{odd_id}")
+        assert deleted.status_code == 200, deleted.text
+        created_ids.remove(odd_id)
+        assert await_async(get_storage().exists(expected_key)) is False
+        assert await_async(get_storage().exists(row.storage_key)) is False
+    finally:
+        for item_id in created_ids:
+            with contextlib.suppress(Exception):
+                client.delete(api + f"/teardown/creative/items/{item_id}")
+
+
+def await_async(coro: Any) -> Any:
+    return asyncio.run(coro)

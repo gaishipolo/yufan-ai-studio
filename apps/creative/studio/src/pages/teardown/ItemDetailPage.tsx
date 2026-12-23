@@ -639,6 +639,16 @@ export default function ItemDetailPage() {
         {/* 左栏：播放器 + 口播对照 */}
         <div className="flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-4 lg:w-[300px]">
           <Panel className="p-3">
+            {(item.playbackStatus === 'pending' || item.playbackStatus === 'processing') && (
+              <p className="mb-2 text-meta leading-relaxed text-ink-mute">
+                视频转码中，完成后可在线播放；不影响拆解。
+              </p>
+            )}
+            {item.playbackStatus === 'failed' && (
+              <p className="mb-2 text-meta leading-relaxed text-warn-deep">
+                视频转码失败，暂无法在线预览；不影响拆解。
+              </p>
+            )}
             <div className={cn(
               'relative aspect-[9/16] max-h-[430px] w-full overflow-hidden rounded-xl border border-line',
               hasVideo ? 'bg-black' : 'bg-panel-soft',

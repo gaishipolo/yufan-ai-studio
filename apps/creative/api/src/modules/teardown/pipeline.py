@@ -92,6 +92,10 @@ class VideoMeta:
     height: int
     fps: float
     has_audio: bool
+    #: 编码信息（判断浏览器能否直接播放；默认空串兼容旧构造）
+    vcodec: str = ""
+    acodec: str = ""
+    pix_fmt: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,6 +190,10 @@ def probe_video(path: Path) -> VideoMeta:
             if duration <= 0 and stream.duration and stream.time_base:
                 duration = float(stream.duration * stream.time_base)
             has_audio = any(s.type == "audio" for s in container.streams)
+            audio_stream = next((s for s in container.streams if s.type == "audio"), None)
+            audio_codec_context = (
+                cast(Any, audio_stream.codec_context) if audio_stream is not None else None
+            )
             fps = float(stream.average_rate) if stream.average_rate else 0.0
             codec_context = cast(Any, stream.codec_context)
             return VideoMeta(
@@ -194,6 +202,13 @@ def probe_video(path: Path) -> VideoMeta:
                 height=int(codec_context.height or 0),
                 fps=round(fps, 2),
                 has_audio=has_audio,
+                vcodec=str(getattr(codec_context, "name", "") or ""),
+                acodec=(
+                    str(getattr(audio_codec_context, "name", "") or "")
+                    if audio_codec_context is not None
+                    else ""
+                ),
+                pix_fmt=str(getattr(codec_context, "pix_fmt", "") or ""),
             )
     except PipelineError:
         raise

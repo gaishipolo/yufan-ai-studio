@@ -428,6 +428,7 @@ export interface CreativeItemOut {
   ownerId?: string;
   ownerName?: string;
   videoUrl?: string;
+  playbackStatus?: string;
   coverUrl?: string;
   language?: string;
   translated?: boolean;

@@ -60,7 +60,13 @@ export function useCreativeItems() {
     queryKey: teardownKeys.items,
     queryFn: teardownApi.creative.list,
     refetchInterval: (query) =>
-      (query.state.data ?? []).some((i) => i.status === 'analyzing' || i.status === 'importing')
+      (query.state.data ?? []).some(
+        (i) =>
+          i.status === 'analyzing' ||
+          i.status === 'importing' ||
+          i.playbackStatus === 'pending' ||
+          i.playbackStatus === 'processing',
+      )
         ? 3000
         : false,
   });
@@ -71,6 +77,10 @@ export function useCreativeItem(id: string | undefined) {
     queryKey: teardownKeys.item(id ?? ''),
     queryFn: () => teardownApi.creative.get(id as string),
     enabled: Boolean(id),
+    refetchInterval: (query) => {
+      const status = query.state.data?.playbackStatus;
+      return status === 'pending' || status === 'processing' ? 3000 : false;
+    },
   });
 }
 

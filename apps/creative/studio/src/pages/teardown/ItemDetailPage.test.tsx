@@ -35,6 +35,7 @@ const spies = vi.hoisted(() => ({
   deleteTagMutateAsync: vi.fn(),
   restoreReportMutateAsync: vi.fn(),
   originalsState: { value: null as unknown },
+  playbackStatusState: { value: undefined as unknown },
 }));
 
 vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
@@ -52,6 +53,12 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
         data = id ? m.getCreativeItem(id) : undefined;
       } catch {
         data = undefined;
+      }
+      if (data && typeof data === 'object' && spies.playbackStatusState.value !== undefined) {
+        data = {
+          ...(data as Record<string, unknown>),
+          playbackStatus: spies.playbackStatusState.value,
+        };
       }
       return { data, isLoading: false, isError: false, refetch: vi.fn() };
     },
@@ -123,6 +130,7 @@ describe('视频详情与拆解报告（mock）', () => {
     spies.addRemakeMutate.mockReset();
     spies.restoreReportMutateAsync.mockReset();
     spies.originalsState.value = null;
+    spies.playbackStatusState.value = undefined;
     spies.updateReportTagsMutate.mockImplementation((vars: { reportId: string; update: Parameters<typeof store.updateReportTags>[1] }, opts?: { onSuccess?: (v: unknown) => void; onError?: (e: unknown) => void }) => {
       try {
         opts?.onSuccess?.(store.updateReportTags(vars.reportId, vars.update));
@@ -228,6 +236,18 @@ describe('视频详情与拆解报告（mock）', () => {
         restore: { videoFields: [field.key] },
       }),
     );
+  });
+
+  it('视频转码中时在播放器上方显示提示', () => {
+    spies.playbackStatusState.value = 'pending';
+    renderDetail('it-01', ['*']);
+    expect(screen.getByText('视频转码中，完成后可在线播放；不影响拆解。')).toBeInTheDocument();
+  });
+
+  it('视频转码失败时提示无法在线预览', () => {
+    spies.playbackStatusState.value = 'failed';
+    renderDetail('it-01', ['*']);
+    expect(screen.getByText('视频转码失败，暂无法在线预览；不影响拆解。')).toBeInTheDocument();
   });
 
   it('改标签弹窗：新增标签输入框连续输入不丢焦点', async () => {

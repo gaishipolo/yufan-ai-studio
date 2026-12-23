@@ -61,6 +61,7 @@ from modules.teardown.pipeline import (
     probe_video,
     sync_warnings,
 )
+from modules.teardown.playback import TRANSCODE_JOB_NAME, is_browser_playable
 from modules.teardown.schema import (
     ClassificationIn,
     ComparisonConclusionOut,
@@ -312,6 +313,7 @@ def _serialize_item(
         owner_id=row.owner_id,
         owner_name=owner_name,
         video_url=video_url,
+        playback_status=row.playback_status or "",
         cover_url=cover_url,
         language=language,
         translated=translated,
@@ -469,7 +471,7 @@ class TeardownService:
                 _serialize_item(
                     item,
                     reports.get(item.id, []),
-                    await _presigned(item.storage_key),
+                    await _presigned(item.playback_key or item.storage_key),
                     await _cover_url(item.id, item.storage_key),
                     comp_names.get(item.competitor_id or "", ""),
                     owner_names.get(item.owner_id, ""),
@@ -500,7 +502,7 @@ class TeardownService:
         return _serialize_item(
             row,
             reports,
-            await _presigned(row.storage_key),
+            await _presigned(row.playback_key or row.storage_key),
             await _cover_url(row.id, row.storage_key),
             names.get(row.competitor_id or "", ""),
             owners.get(row.owner_id, ""),
@@ -549,6 +551,7 @@ class TeardownService:
         except Exception as exc:  # noqa: BLE001
             logger.warning("生成视频封面失败 item=%s: %s", item_id, exc)
 
+        browser_playable = is_browser_playable(meta)
         row = TeardownItem(
             id=item_id,
             owner_id=actor.id,
@@ -558,6 +561,8 @@ class TeardownService:
             file_name=file_name[:255],
             content_type=mime,
             storage_key=key,
+            playback_key=key if browser_playable else "",
+            playback_status="ready" if browser_playable else "pending",
             duration_sec=round(meta.duration_sec, 2),
             cover_seed=f"up-{item_id[:8]}",
             author_name=actor.name or "我方账号",
@@ -566,10 +571,26 @@ class TeardownService:
         self.session.add(row)
         await self.session.commit()
         await self.session.refresh(row)
+        if not browser_playable:
+            try:
+                await get_queue().enqueue(
+                    Job(
+                        name=TRANSCODE_JOB_NAME,
+                        payload={"itemId": row.id},
+                        idempotency_key=f"teardown.transcode:{row.id}",
+                        max_attempts=1,
+                        timeout_sec=900,
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 - 入队失败只影响在线预览，不阻断登记/拆解
+                logger.warning("拆解视频转码入队失败 item=%s: %s", row.id, exc)
+                row.playback_status = "failed"
+                await self.session.commit()
+                await self.session.refresh(row)
         return _serialize_item(
             row,
             [],
-            await _presigned(row.storage_key),
+            await _presigned(row.playback_key or row.storage_key),
             await _cover_url(row.id, row.storage_key),
             owner_name=actor.name or "",
         )
@@ -589,6 +610,8 @@ class TeardownService:
         if row.storage_key:
             keys_to_delete.append(row.storage_key)
             keys_to_delete.append(_cover_key(item_id))
+        if row.playback_key and row.playback_key != row.storage_key:
+            keys_to_delete.append(row.playback_key)
         reports = list(
             await self.session.scalars(
                 select(TeardownReport).where(TeardownReport.item_id == item_id)
@@ -666,7 +689,7 @@ class TeardownService:
         return _serialize_item(
             row,
             reports,
-            await _presigned(row.storage_key),
+            await _presigned(row.playback_key or row.storage_key),
             await _cover_url(row.id, row.storage_key),
             names.get(row.competitor_id or "", ""),
             owners.get(row.owner_id, ""),

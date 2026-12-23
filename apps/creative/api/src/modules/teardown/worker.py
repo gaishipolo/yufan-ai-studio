@@ -35,6 +35,7 @@ from modules.teardown.models import (
     TeardownTagGroup,
 )
 from modules.teardown.pipeline import run_pipeline
+from modules.teardown.playback import transcode_for_browser
 from modules.teardown.script_gen import generate_script, split_points
 from workers import register_handler
 
@@ -331,6 +332,51 @@ async def analyze_report(job: Job) -> None:
         await _fail(report_id, str(exc) or "拆解失败")
 
 
+@register_handler("teardown.transcode")
+async def transcode_item(job: Job) -> None:
+    """为上传的非浏览器友好视频生成可播放副本（H.264 8-bit / AAC / faststart）。"""
+    item_id = str(job.payload.get("itemId") or "").strip()
+    if not item_id:
+        return
+    async with get_session_factory()() as session:
+        item = await session.get(TeardownItem, item_id)
+        if item is None or not item.storage_key:
+            return
+        if item.playback_key and item.playback_status == "ready":
+            return
+        source_key = item.storage_key
+        item.playback_status = "processing"
+        item.updated_at = utcnow()
+        await session.commit()
+    storage = get_storage()
+    playback_key = f"teardown/playback/{item_id}.mp4"
+    ok = False
+    try:
+        async with _materialize(storage, source_key) as source_path:
+            with tempfile.TemporaryDirectory(prefix="teardown-transcode-") as folder:
+                target = Path(folder) / "playback.mp4"
+                ok = await asyncio.to_thread(transcode_for_browser, source_path, target)
+                if ok:
+                    await storage.put_file(playback_key, target, content_type="video/mp4")
+    except Exception as exc:  # noqa: BLE001 - 转码失败回退原片，不影响拆解
+        logger.warning("拆解视频转码失败 item=%s: %s", item_id, exc)
+        ok = False
+    async with get_session_factory()() as session:
+        row = await session.get(TeardownItem, item_id)
+        if row is None:
+            if ok:
+                with contextlib.suppress(Exception):
+                    await storage.delete(playback_key)
+            return
+        if ok:
+            row.playback_key = playback_key
+            row.playback_status = "ready"
+        else:
+            row.playback_status = "failed"
+        row.updated_at = utcnow()
+        await session.commit()
+
+
 @register_handler("teardown.compare")
 async def compare_reports(job: Job) -> None:
     """执行一条拆片对比：读取两份报告 → 文本模型生成差异 → 回写结论。"""
@@ -525,6 +571,17 @@ async def recover_interrupted() -> None:
                 finished_at=utcnow(),
                 updated_at=utcnow(),
             )
+            .execution_options(synchronize_session=False)
+        )
+        stuck_playback = (
+            ("pending", "processing")
+            if get_settings().queue_driver == "memory"
+            else ("processing",)
+        )
+        await session.execute(
+            update(TeardownItem)
+            .where(TeardownItem.playback_status.in_(stuck_playback))
+            .values(playback_status="failed", updated_at=utcnow())
             .execution_options(synchronize_session=False)
         )
         await session.commit()

@@ -297,6 +297,8 @@ export interface CreativeItemView {
   coverSeed: string;
   coverUrl?: string;
   videoUrl?: string;
+  /** 浏览器可播放副本状态：pending / processing / ready / failed（空/缺省=历史数据或无需转码） */
+  playbackStatus?: string;
   productId: string | null;
   ownershipKind: OwnershipKind;
   competitorId: string | null;

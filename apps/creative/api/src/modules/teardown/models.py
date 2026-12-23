@@ -101,6 +101,14 @@ class TeardownItem(Base, UUIDMixin, TimestampMixin):
     source_meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     duration_sec: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     storage_key: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    #: 浏览器可直接播放的副本 key（H.264 8-bit/AAC）；空 = 回退原片地址
+    playback_key: Mapped[str] = mapped_column(
+        String(512), default="", server_default="", nullable=False
+    )
+    #: 转码状态：""（历史/不适用）/ pending / processing / ready / failed
+    playback_status: Mapped[str] = mapped_column(
+        String(16), default="", server_default="", nullable=False
+    )
     file_name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     content_type: Mapped[str] = mapped_column(String(80), default="video/mp4", nullable=False)
     cover_seed: Mapped[str] = mapped_column(String(64), default="", nullable=False)

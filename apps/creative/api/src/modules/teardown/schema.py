@@ -289,6 +289,8 @@ class CreativeItemOut(CamelModel):
     owner_id: str = ""
     owner_name: str = ""
     video_url: str = ""
+    #: 浏览器可播放副本状态：""（历史/不适用）/ pending / processing / ready / failed
+    playback_status: str = ""
     cover_url: str = ""
     language: str = ""
     translated: bool = False
