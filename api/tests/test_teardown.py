@@ -3837,3 +3837,105 @@ def test_run_pipeline_vision_failure_isolation_and_resume(
     state["calls"].clear()
     with pytest.raises(pipeline.PipelineError, match="逐镜头视觉分析失败过多"):
         asyncio.run(pipeline.run_pipeline(video, **kwargs))
+
+
+def test_run_pipeline_tag_warnings_and_caps(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """词表外标签记 warning；视觉标签 ≤3，整条多选组 ≤3（创意形式 ≤2）。"""
+    from modules.teardown import llm_settings
+    from modules.teardown.llm_settings import FeatureSettings, FeatureState
+
+    monkeypatch.setattr(
+        llm_settings,
+        "get_resolver",
+        lambda: SimpleNamespace(values=lambda: _llm_test_values()),
+    )
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"fake-video")
+    monkeypatch.setattr(
+        pipeline, "probe_video", lambda path: pipeline.VideoMeta(10.0, 1080, 1920, 30.0, False)
+    )
+    monkeypatch.setattr(pipeline, "detect_boundaries", lambda path, dur: [5.0])
+    monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
+    monkeypatch.setattr(
+        pipeline, "extract_shot_strip", lambda path, start, end, target: b"strip"
+    )
+
+    groups = _pipeline_test_tag_groups()
+    for group in groups:
+        if group["id"] == "g-function":
+            group["tags"] = [
+                {"id": f"t-{i}", "name": f"功能{i}", "stage": None, "active": True}
+                for i in range(34, 38)
+            ]
+        if group["id"] == "g-form":
+            group["tags"] = [
+                {"id": "t-14", "name": "口播", "stage": None, "active": True},
+                {"id": "t-15", "name": "剧情", "stage": None, "active": True},
+                {"id": "t-16", "name": "实测对比", "stage": None, "active": True},
+            ]
+
+    async def fake_call(
+        model: str,
+        messages: Any,
+        *,
+        max_tokens: int,
+        deadline: float,
+        retry_hint: Any = None,
+        temperature: float = 0.2,
+        fallback_models: Any = None,
+    ) -> tuple[dict[str, Any], int]:
+        content = messages[1].content
+        if isinstance(content, tuple):
+            return (
+                {
+                    "fields": {"visual": "画面"},
+                    "provenSellingPoints": "",
+                    "onScreenText": [],
+                    "functionTags": ["t-34", "t-35", "t-36", "t-37", "bad-tag"],
+                },
+                5,
+            )
+        return (
+            {
+                "structureSegments": [{"startSec": 0, "endSec": 10, "tagId": "t-01"}],
+                "videoFields": {"hook_5s": "钩子"},
+                "videoTags": {
+                    "g-form": ["t-14", "t-15", "t-16", "bad-form"],
+                    "g-unknown": ["x"],
+                },
+            },
+            3,
+        )
+
+    monkeypatch.setattr(pipeline, "_call_json_retry", fake_call)
+    states = {
+        "visual": FeatureState(
+            FeatureSettings(model="tdtest/vision", system_prompt="S", max_tokens=100), True
+        ),
+        "translate": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="TR", max_tokens=100), True
+        ),
+        "macro": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="MA", max_tokens=100), True
+        ),
+    }
+    outcome = asyncio.run(
+        pipeline.run_pipeline(
+            video,
+            template_spec=_pipeline_test_spec(),
+            tag_groups=groups,
+            llm_settings=states,
+        )
+    )
+    shots = outcome.result["shots"]
+    assert [t["tag_id"] for t in shots[0]["function_tags"]] == ["t-34", "t-35", "t-36"]
+    warnings = outcome.result["warnings"]
+    assert "功能标签「bad-tag」不在词表里，未采用" in warnings
+    assert "功能标签超过 3 个，只保留前 3 个" in warnings
+    assert "整条标签「bad-form」不在组「创意形式」词表里，未采用" in warnings
+    assert "整条标签组「g-unknown」不在模板里，未采用" in warnings
+    assert "组「创意形式」最多选 2 个，只保留前 2 个" in warnings
+    form_group = next(g for g in outcome.result["video_tags"] if g["group_id"] == "g-form")
+    assert [t["tag_id"] for t in form_group["tags"]] == ["t-14", "t-15"]

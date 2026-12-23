@@ -39,6 +39,7 @@ from infra.llm.providers.source import (
 )
 from infra.media_probe import MediaProbeError, extract_frame
 from infra.runtime_settings.resolve import get_resolver
+from modules.teardown.builtin import G_FORM
 from modules.teardown.llm_settings import (
     MACRO_OUTPUT_SHAPE,
     VISUAL_OUTPUT_SHAPE,
@@ -70,6 +71,10 @@ STRIP_FRAME_POSITIONS = (0.15, 0.5, 0.85)
 #: 单个镜头视觉分析失败（重试后仍失败）时，允许降级为占位镜头的最大失败比例；
 #: 全部失败或超过该比例仍判整份报告失败。
 MAX_VISION_FAILURE_RATIO = 0.5
+#: 标签数量上限：视觉每镜头最多 3 个功能标签；整条标签单选组 1 个、多选组 3 个，创意形式 2 个。
+MAX_VISUAL_FUNCTION_TAGS = 3
+MAX_CREATIVE_FORM_TAGS = 2
+MAX_MULTI_VIDEO_TAGS = 3
 
 _SCD_TIME = re.compile(r"lavfi\.scd\.time=([0-9]+(?:\.[0-9]+)?)")
 
@@ -1082,6 +1087,7 @@ async def run_pipeline(
     span_pct = 45
     keyframes: dict[int, bytes] = {}
     failed_visual: list[int] = []
+    tag_problems: list[str] = []
 
     def visual_pct(done_count: int) -> int:
         if total <= 0:
@@ -1140,11 +1146,20 @@ async def run_pipeline(
                         fields[str(field.get("key"))] = _as_text(
                             fields_raw.get(field.get("key"))
                         )
-                    picked_ids = _as_list(parsed.get("functionTags"))
+                    picked_ids = list(dict.fromkeys(_as_list(parsed.get("functionTags"))))
+                    for tid in picked_ids:
+                        if tid not in allowed_tags:
+                            tag_problems.append(f"功能标签「{tid}」不在词表里，未采用")
+                    valid_ids = [tid for tid in picked_ids if tid in allowed_tags]
+                    if len(valid_ids) > MAX_VISUAL_FUNCTION_TAGS:
+                        tag_problems.append(
+                            f"功能标签超过 {MAX_VISUAL_FUNCTION_TAGS} 个，"
+                            f"只保留前 {MAX_VISUAL_FUNCTION_TAGS} 个"
+                        )
+                        valid_ids = valid_ids[:MAX_VISUAL_FUNCTION_TAGS]
                     picked = [
                         {"tag_id": tid, "name": allowed_tags[tid]["name"]}
-                        for tid in dict.fromkeys(picked_ids)
-                        if tid in allowed_tags
+                        for tid in valid_ids
                     ]
                     shot = {
                         "index": span.index,
@@ -1315,6 +1330,9 @@ async def run_pipeline(
 
     raw_video_tags_value = parsed.get("videoTags")
     raw_video_tags = raw_video_tags_value if isinstance(raw_video_tags_value, dict) else {}
+    for raw_gid in raw_video_tags:
+        if raw_gid not in video_group_ids:
+            tag_problems.append(f"整条标签组「{raw_gid}」不在模板里，未采用")
     video_tags: list[dict[str, Any]] = []
     for gid in video_group_ids:
         group = groups_by_id.get(gid)
@@ -1323,13 +1341,27 @@ async def run_pipeline(
         allowed = {t["id"]: t for t in group.get("tags", []) if t.get("active", True)}
         picked_video_tags: list[dict[str, str]] = []
         if group.get("ai_selectable", True):
-            ids = _as_list(raw_video_tags.get(gid))
+            unique_ids = list(dict.fromkeys(_as_list(raw_video_tags.get(gid))))
+            for tid in unique_ids:
+                if tid not in allowed:
+                    tag_problems.append(
+                        f"整条标签「{tid}」不在组「{group['name']}」词表里，未采用"
+                    )
+            valid_ids = [tid for tid in unique_ids if tid in allowed]
             if group.get("selection_mode") == "single":
-                ids = ids[:1]
-            for tid in dict.fromkeys(ids):
-                tag = allowed.get(tid)
-                if tag:
-                    picked_video_tags.append({"tag_id": tag["id"], "name": tag["name"]})
+                cap = 1
+            elif gid == G_FORM:
+                cap = MAX_CREATIVE_FORM_TAGS
+            else:
+                cap = MAX_MULTI_VIDEO_TAGS
+            if len(valid_ids) > cap:
+                tag_problems.append(
+                    f"组「{group['name']}」最多选 {cap} 个，只保留前 {cap} 个"
+                )
+                valid_ids = valid_ids[:cap]
+            picked_video_tags = [
+                {"tag_id": tid, "name": allowed[tid]["name"]} for tid in valid_ids
+            ]
         video_tags.append(
             {
                 "group_id": group["id"],
@@ -1354,6 +1386,8 @@ async def run_pipeline(
             warnings.append(
                 f"第 {int(shot.get('index') or 0)} 个镜头视觉分析失败，字段为空"
             )
+    for problem in dict.fromkeys(tag_problems):
+        warnings.append(problem)
 
     if not asr_info.get("status"):
         asr_info["status"] = (
