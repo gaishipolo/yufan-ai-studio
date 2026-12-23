@@ -78,3 +78,20 @@ Thumbs.db
 docs/USER_MANUAL.md
 docs/USER_MANUAL.docx
 docs/assets/
+
+# ===== 本地排查 / 部署临时产物 =====
+# 覆盖率输出
+.coverage
+# 一次性远程部署脚本与凭据文件（不得入库）
+/api/scripts/_remote_*.py
+/api/scripts/_remote_pass.txt
+# 本轮部署到局域网/公网时的临时脚本、配置片段、压缩包与清单
+/c4_*.sh
+/c4_*.tar.gz
+/apply_nginx.py
+/nginx_creative.conf
+/remote_files.txt
+# 本地日报与解压后的源码参考包，不属于工程源码
+/daily-work-report.md
+/unzipped/
+
