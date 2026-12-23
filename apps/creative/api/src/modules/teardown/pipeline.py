@@ -918,6 +918,9 @@ async def run_pipeline(
                 idx = int(raw_index)
             except (TypeError, ValueError):
                 continue
+            if item.get("vision_failed"):
+                # 失败占位不算已完成：续跑时重跑该镜头的视觉分析。
+                continue
             out[idx] = dict(item)
         return out
 
@@ -1078,6 +1081,7 @@ async def run_pipeline(
     base_pct = 35
     span_pct = 45
     keyframes: dict[int, bytes] = {}
+    failed_visual: list[int] = []
 
     def visual_pct(done_count: int) -> int:
         if total <= 0:
@@ -1118,6 +1122,7 @@ async def run_pipeline(
                     user_prompt_template=visual_cfg.user_prompt_template,
                     frame_mode="strip" if strip else "single",
                 )
+                tokens = 0
                 try:
                     parsed, tokens = await _call_json_retry(
                         visual_cfg.model,
@@ -1128,38 +1133,54 @@ async def run_pipeline(
                         retry_hint="请精简各字段文字，只输出一个 JSON 对象并确保完整闭合。",
                         fallback_models=visual_cfg.fallbacks,
                     )
-                except PipelineError:
-                    raise
-                except ValueError as exc:
-                    raise PipelineError(
-                        f"第 {span.index} 个镜头视觉分析失败：{exc}"
-                    ) from exc
-                fields_value = parsed.get("fields")
-                fields_raw = fields_value if isinstance(fields_value, dict) else {}
-                fields = {}
-                for field in template_spec.get("shot_fields") or []:
-                    fields[str(field.get("key"))] = _as_text(
-                        fields_raw.get(field.get("key"))
+                    fields_value = parsed.get("fields")
+                    fields_raw = fields_value if isinstance(fields_value, dict) else {}
+                    fields = {}
+                    for field in template_spec.get("shot_fields") or []:
+                        fields[str(field.get("key"))] = _as_text(
+                            fields_raw.get(field.get("key"))
+                        )
+                    picked_ids = _as_list(parsed.get("functionTags"))
+                    picked = [
+                        {"tag_id": tid, "name": allowed_tags[tid]["name"]}
+                        for tid in dict.fromkeys(picked_ids)
+                        if tid in allowed_tags
+                    ]
+                    shot = {
+                        "index": span.index,
+                        "start_sec": span.start_sec,
+                        "end_sec": span.end_sec,
+                        "segment_index": 0,
+                        "transcript_original": "",
+                        "transcript_zh": "",
+                        "on_screen_text": _as_list(parsed.get("onScreenText"))[:12],
+                        "proven_selling_points": _as_text(parsed.get("provenSellingPoints")),
+                        "function_tags": picked,
+                        "fields": fields,
+                        "keyframe_seed": f"{coverage_id}-s{span.index}",
+                    }
+                except Exception as exc:  # noqa: BLE001 - 单镜头失败降级占位，稍后按阈值判定
+                    logger.warning(
+                        "第 %s 个镜头视觉分析失败，写占位继续: %s", span.index, exc
                     )
-                picked_ids = _as_list(parsed.get("functionTags"))
-                picked = [
-                    {"tag_id": tid, "name": allowed_tags[tid]["name"]}
-                    for tid in dict.fromkeys(picked_ids)
-                    if tid in allowed_tags
-                ]
-                shot = {
-                    "index": span.index,
-                    "start_sec": span.start_sec,
-                    "end_sec": span.end_sec,
-                    "segment_index": 0,
-                    "transcript_original": "",
-                    "transcript_zh": "",
-                    "on_screen_text": _as_list(parsed.get("onScreenText"))[:12],
-                    "proven_selling_points": _as_text(parsed.get("provenSellingPoints")),
-                    "function_tags": picked,
-                    "fields": fields,
-                    "keyframe_seed": f"{coverage_id}-s{span.index}",
-                }
+                    failed_visual.append(span.index)
+                    shot = {
+                        "index": span.index,
+                        "start_sec": span.start_sec,
+                        "end_sec": span.end_sec,
+                        "segment_index": 0,
+                        "transcript_original": "",
+                        "transcript_zh": "",
+                        "on_screen_text": [],
+                        "proven_selling_points": "",
+                        "function_tags": [],
+                        "fields": {
+                            str(field.get("key")): ""
+                            for field in template_spec.get("shot_fields") or []
+                        },
+                        "keyframe_seed": f"{coverage_id}-s{span.index}",
+                        "vision_failed": True,
+                    }
                 if store_keyframe is not None:
                     key = await store_keyframe(span.index, frame_image)
                     if key:
@@ -1187,6 +1208,12 @@ async def run_pipeline(
                 await asyncio.gather(*tasks, return_exceptions=True)
                 raise
 
+    if failed_visual:
+        failed_count = len(set(failed_visual))
+        if failed_count == total or failed_count / max(1, total) > MAX_VISION_FAILURE_RATIO:
+            raise PipelineError(
+                f"逐镜头视觉分析失败过多（{failed_count}/{total} 个镜头），请稍后重试"
+            )
     if len(shots_by_index) != total:
         raise PipelineError("逐镜头分析结果不完整，请重试或继续拆解")
     shots = [shots_by_index[i] for i in sorted(shots_by_index)]
@@ -1322,6 +1349,11 @@ async def run_pipeline(
         warnings.append("未识别到口播内容")
     if language and not language.startswith("zh") and not translated:
         warnings.append("外文台词尚未翻译")
+    for shot in shots:
+        if shot.get("vision_failed"):
+            warnings.append(
+                f"第 {int(shot.get('index') or 0)} 个镜头视觉分析失败，字段为空"
+            )
 
     if not asr_info.get("status"):
         asr_info["status"] = (

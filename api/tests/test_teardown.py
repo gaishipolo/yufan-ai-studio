@@ -3713,3 +3713,127 @@ def test_run_pipeline_uses_real_strip_and_strip_fields(
     assert shots[0]["fields"]["shot_size"] == "中景"
     assert shots[0]["fields"]["camera_move"] == "推"
     assert shots[0]["fields"]["action"] == "展示"
+
+
+def test_run_pipeline_vision_failure_isolation_and_resume(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """单镜头失败降级占位 + warning；全失败判失败；续跑只重跑 vision_failed 镜头。"""
+    import re
+
+    from modules.teardown import llm_settings
+    from modules.teardown.llm_settings import FeatureSettings, FeatureState
+
+    monkeypatch.setattr(
+        llm_settings,
+        "get_resolver",
+        lambda: SimpleNamespace(values=lambda: _llm_test_values()),
+    )
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"fake-video")
+    state: dict[str, Any] = {"fail": {2}, "calls": []}
+
+    monkeypatch.setattr(
+        pipeline, "probe_video", lambda path: pipeline.VideoMeta(15.0, 1080, 1920, 30.0, True)
+    )
+    monkeypatch.setattr(pipeline, "detect_boundaries", lambda path, dur: [5.0, 10.0])
+    monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
+    monkeypatch.setattr(
+        pipeline, "extract_shot_strip", lambda path, start, end, target: b"strip"
+    )
+    monkeypatch.setattr(pipeline, "extract_audio", lambda v, a, timeout=0.0: None)
+    monkeypatch.setattr(
+        pipeline,
+        "get_transcriber",
+        lambda: SimpleNamespace(
+            transcribe=lambda path, lang: SimpleNamespace(language="zh", segments=[])
+        ),
+    )
+
+    async def fake_call(
+        model: str,
+        messages: Any,
+        *,
+        max_tokens: int,
+        deadline: float,
+        retry_hint: Any = None,
+        temperature: float = 0.2,
+        fallback_models: Any = None,
+    ) -> tuple[dict[str, Any], int]:
+        content = messages[1].content
+        if isinstance(content, tuple):
+            text = content[0].text
+            match = re.search(r"第 (\d+) 个镜头", text)
+            index = int(match.group(1)) if match else 0
+            state["calls"].append(("visual", index))
+            if index in state["fail"]:
+                raise ValueError("视觉模型不可用")
+            return (
+                {
+                    "fields": {"visual": f"画面{index}"},
+                    "provenSellingPoints": "",
+                    "onScreenText": [],
+                    "functionTags": ["t-34"],
+                },
+                5,
+            )
+        return (
+            {
+                "structureSegments": [{"startSec": 0, "endSec": 15, "tagId": "t-01"}],
+                "videoFields": {"hook_5s": "钩子"},
+                "videoTags": {"g-form": ["t-14"]},
+            },
+            3,
+        )
+
+    monkeypatch.setattr(pipeline, "_call_json_retry", fake_call)
+    states = {
+        "visual": FeatureState(
+            FeatureSettings(model="tdtest/vision", system_prompt="S", max_tokens=100), True
+        ),
+        "translate": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="TR", max_tokens=100), True
+        ),
+        "macro": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="MA", max_tokens=100), True
+        ),
+    }
+    checkpoints: list[dict[str, Any]] = []
+
+    async def save_checkpoint(data: dict[str, Any]) -> None:
+        checkpoints.append(data)
+
+    kwargs: dict[str, Any] = {
+        "template_spec": _pipeline_test_spec(),
+        "tag_groups": _pipeline_test_tag_groups(),
+        "llm_settings": states,
+    }
+    outcome = asyncio.run(
+        pipeline.run_pipeline(video, checkpoint=save_checkpoint, **kwargs)
+    )
+    shots = outcome.result["shots"]
+    assert [s["index"] for s in shots] == [1, 2, 3]
+    assert shots[1].get("vision_failed") is True
+    assert shots[1]["fields"] == {"visual": ""}
+    assert shots[1]["function_tags"] == []
+    assert shots[0]["fields"]["visual"] == "画面1"
+    assert shots[2]["fields"]["visual"] == "画面3"
+    assert any("第 2 个镜头视觉分析失败，字段为空" in w for w in outcome.result["warnings"])
+
+    # 续跑：检查点里的 vision_failed 占位不算已完成，只重跑第 2 个镜头
+    state["fail"] = set()
+    state["calls"].clear()
+    outcome2 = asyncio.run(
+        pipeline.run_pipeline(video, resume=dict(checkpoints[-1]), **kwargs)
+    )
+    visual_calls = sorted(i for kind, i in state["calls"] if kind == "visual")
+    assert visual_calls == [2]
+    assert all(not s.get("vision_failed") for s in outcome2.result["shots"])
+    assert outcome2.result["shots"][1]["fields"]["visual"] == "画面2"
+    assert not any("视觉分析失败，字段为空" in w for w in outcome2.result["warnings"])
+
+    # 全部失败：整份报告仍判失败
+    state["fail"] = {1, 2, 3}
+    state["calls"].clear()
+    with pytest.raises(pipeline.PipelineError, match="逐镜头视觉分析失败过多"):
+        asyncio.run(pipeline.run_pipeline(video, **kwargs))
