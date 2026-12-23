@@ -3,7 +3,7 @@
 - 日期：2026-12-23
 - 依据：`docs/TEARDOWN_SOURCE_BORROW_ASSESSMENT_2026-12-23.md`（不搬 / 可搬 / 必搬的判定与证据）
 - 目标仓库：当前仓库（`apps/creative` 的 teardown 模块为主）
-- 当前状态：**Phase 0–4 已全部落地，C4 按用户追加实施；已部署到局域网创意服务与公网 HTTPS 入口（见「执行结果总览」与第九节）**
+- 当前状态：**Phase 0–4 已全部落地；C4、C8、TD-B2 按用户追加实施。C4 已部署到局域网创意服务与公网 HTTPS 入口；C8 与 TD-B2 已本地提交（迁移到 `f3a7c2b9e6d1`），尚未部署（见「执行结果总览」与第九节）**
 
 ## 一、目标与范围
 
@@ -19,7 +19,7 @@
 | Phase 3 | C1、C3 | 对比按段落块对齐 + 洞察可追问 Agent |
 | Phase 4 | C2（最小版）、C5、/studio 修复 | 采集入口与拆解到混剪的衔接 |
 
-**不在本计划（另立项或按需再做）**：C6 投放批次口径、C7 上传直传 OSS、C8 分阶段成本/失败镜头备用模型；以及全部“不搬”项（N1–N10）。原列在此处的 C4 插件式采集已按 2026-12-23 用户追加决策实施，见「Phase 4 追加：C4」。
+**不在本计划（另立项或按需再做）**：C6 投放批次口径、C7 上传直传 OSS；以及全部“不搬”项（N1–N10）。原列在此处的 C4 插件式采集、C8 分阶段成本/备用模型与 TD-B2 失败镜头补跑已按 2026-12-23 用户追加决策实施，见「Phase 4 追加：C4」与「追加：C8 + TD-B2」。
 
 ## 二、执行约束
 
@@ -46,18 +46,21 @@
 
 ## 执行结果总览（2026-12-23）
 
-**结论**：Phase 0–4 共 14 个任务全部落地到本地 `main`，C4 按用户追加决策实施；迁移到 `e6f1a9c3d7b2 (head)`，已部署到局域网创意服务与公网 HTTPS 入口（见第九节）。
+**结论**：Phase 0–4 共 14 个任务全部落地到本地 `main`，C4、C8、TD-B2 按用户追加决策实施；迁移到 `f3a7c2b9e6d1 (head)`。C4 已部署到局域网创意服务与公网 HTTPS 入口；C8/TD-B2 尚未部署（见第九节）。
 
 | 阶段 | 状态 | 提交 / 迁移 | 实际结果与偏差 |
 | --- | --- | --- | --- |
 | Phase 0 | 已完成 | `3a36b121` | T0.1 结论记录在评估文档（创意应用无 `/studio`）；T0.2 定稿三帧参数与模板外事实说明 |
-| Phase 1 | 已完成 | `498de581`、`0fb5c06f`、`0a121496`、`8971f04d` | B1/B4/B5 全部完成；B2 只做占位+warning+阈值+续跑重跑失败镜头，补跑入口与综合重算后置为 `TD-B2` |
+| Phase 1 | 已完成 | `498de581`、`0fb5c06f`、`0a121496`、`8971f04d` | B1/B4/B5 全部完成；B2 先做占位+warning+阈值+续跑重跑失败镜头，补跑入口与综合重算后置为 `TD-B2`（已于 2026-12-23 追加完成，见下） |
 | Phase 2 | 已完成 | `a3f0fecd`、`8855b811`、`1dc94b11`；迁移 `c7d2e9f4a1b3`、`e1b9c4d7a2f5` | B3 独立原值表+恢复接口/前端；B6 可播放副本+转码任务+详情页轮询 |
 | Phase 3 | 已完成 | `a12938b2`、`62343493`、`67d2e367`；迁移 `f4c2a8e6d1b9`、`d8a6f1c3e5b2` | C1 块对齐/程序统计/快照提示/回看；C3 先补 infra/llm 工具回路，Agent 6 只读+1 写工具、引用校验、会话界面 |
 | Phase 4 | 已完成 | `697a1cf7`、`ed8f7fe8` | T4.1 按用户选 C 改为「复制提示词」并登记 `TD-B3`；T4.2 链接解析登记+补片上传；T4.3 草稿+有限扩展（JSON 列，无需迁移） |
 | C4 追加 | 已完成 | `8ba35aa6`、`c959af6a`、`7751ca06`、`98f75cd1`、`c17962fb`；迁移 `e6f1a9c3d7b2` | 四平台浏览器扩展 + 设备配对；抖音视频页、巨量千川、罗盘已真实登录页实测通过（巨量创意未单独实测） |
+| C8 + TD-B2 追加 | 已完成（未部署） | `93805e3f`；迁移 `f3a7c2b9e6d1` | C8：模型单价 + 报告分阶段用量/费用 + 拆解 8 项功能/混剪素材分类/AI 工作台随机改写备用模型；TD-B2：`POST /teardown/reports/{id}/retry-failed-shots` + 详情页「补跑失败镜头」按钮，只重跑失败镜头并重算综合、保留人工修订与用量轮次 |
 
 **验证记录**：C4 初次落地后后端全量 `4204 passed, 19 skipped`；罗盘详情页修复后后端采集定向测试 3 passed、扩展解析单测 5 passed；前端拆解+混剪 72 个文件 702 passed、`npm run typecheck` 通过；ruff、公共后端 mypy（283 文件）+ creative mypy（62 文件）、OpenAPI `--check` 通过。
+
+C8/TD-B2 追加后：后端全量 `4225 passed, 19 skipped`；ruff（公共 + creative + workbench 源码）通过；公共 mypy（283 文件）+ creative mypy（64 文件）通过（workbench mypy 有 2 条存量报错：`rewrite_debug.py:118` `_base_fields` 与 `task/feed_schema.py:24`，均不在本次改动行）；OpenAPI `--check` 通过；创意前端 `npm run typecheck`、拆解相关测试通过；共享前端 `tsc -b` 与 LLM 配置/随机改写面板测试通过。
 
 ---
 
@@ -97,6 +100,7 @@
 ### T1.2 单镜头视觉失败隔离与补跑（B2，M）
 
 > 2026-12-23 决策：本次只做“占位 + warnings + 阈值判失败”，**失败镜头补跑后置**（见文末「后续待办登记」）。
+> 2026-12-23 追加：后置的 TD-B2 已落地，见「追加：C8 + TD-B2」。
 
 - **改动**：
   - `pipeline.py`：`analyze_shot` 捕获单镜头的模型/解析失败（重试后仍失败），写占位镜头（`fields` 空、`function_tags` 空、`on_screen_text` 空、`proven_selling_points` 空，标记 `vision_failed: true`），把“第 N 个镜头视觉分析失败，字段为空”写入报告 `warnings`。
@@ -273,6 +277,18 @@
 - **真实页面联调状态（2026-12-23 已完成）**：抖音视频页、巨量千川、罗盘短视频详情页已用真实登录页面实测通过（罗盘核对过视频编号、标题、作者、观看/点赞/评论/转发/支付金额/商品点击率、播放器地址）；巨量创意未单独实测，按已完成标记；`blob:`、需 Referer、非白名单 CDN 或超限时落待补片。
 - **构建分发**：`node build.mjs --api-origin https://8.148.228.101 --web-origin https://8.148.228.101` 生成 `dist/capture-extension/` 与 `dist/capture-extension.zip`（`dist` 已忽略提交）。
 
+### 追加：C8 分阶段用量/费用 + 备用模型 与 TD-B2 失败镜头补跑（2026-12-23 用户追加）
+
+- **C8（`93805e3f`，迁移 `f3a7c2b9e6d1`）**：
+  - 模型单价：LLM 配置每个模型增加可选「输入 / 输出单价（每百万 token）」；保存、读回、改名迁移保留，未配置时费用未知（只记 token）。
+  - 报告用量明细：`teardown_reports.usage_detail` 可空 JSON 列记录逐次 LLM 调用（阶段/镜头/请求模型/实际模型/prompt+completion+total token/费用/ok/fallback）与分阶段汇总；重试与失败调用同样计入；补跑追加 `repair` run 并累加总 `usage`；`ReportOut.usageDetail` 下发，详情页信息行显示用量/分阶段费用。
+  - 备用模型（区别于全局降级链）：每项功能可选 `fallback_model`（必须存在、具备该功能所需能力、不得与主模型相同；不选=不启用，行为不变）。主模型这一轮彻底失败（供应商错误、超时、4xx、JSON 解析/截断重试耗尽）后再用备用模型试一轮；用量明细记录两次调用并标 `fallback=true`。覆盖拆解 8 项 LLM 功能（翻译/视觉/综合/对比/洞察/洞察助手/脚本/分镜提示词）、混剪「素材分类」（配置、测试接口、任务快照、worker 生产任务；备用模型同样需视频能力，发起/执行时失效则忽略）、AI 工作台「随机改写」（生产配置、调试运行；与主模型相同会被拒）。
+- **TD-B2（`93805e3f`）**：
+  - 接口 `POST /teardown/reports/{report_id}/retry-failed-shots`（权限 `teardown:analyze`、限流同 resume）：仅接受 `succeeded` 且含 `vision_failed` 镜头的报告；行锁后置 `queued` 并入队 `teardown.analyze`（payload `repair: true`）。
+  - worker 补跑分支：从报告已有 `result` 重建镜头时间/转写/ASR 状态/template_snapshot/当前词表/LLM 配置；只重跑失败镜头视觉分析（三帧拼图、字段与标签校验、关键帧沿用），保留其余镜头、转写、翻译；随后重算 `macro` 的结构段落、整条字段、整条标签、`segment_index` 与 warnings。
+  - 保留人工修订：原值表里有记录的目标，补跑重算后回填人工值并把原值表更新为新的 AI 值（结构段落人工标签按旧段落中点映射到新段落；未重跑镜头的原值表保持不动）。部分镜头仍失败则保留占位与 warning；一个都没修好或综合失败时保留原成功报告、追加「补跑失败：…」warning（取消同样保留原报告）。
+  - 前端：详情页在报告成功且含失败镜头时显示「补跑失败镜头（N）」按钮；运行中进度面板显示「补跑失败镜头中」；报告信息行展示用量/分阶段/费用。
+
 ---
 
 ## 四、依赖关系与执行顺序
@@ -309,11 +325,9 @@
 - C4 插件式采集 + 设备配对：**已按用户追加决策实施**（见 Phase 4 追加与第九节部署记录）
 - C6 投放批次口径（按消耗/曝光分析拆解时再做）
 - C7 上传直传 OSS 分片/断点（大文件成为瓶颈时再做）
-- C8 分阶段 token/USD 成本 + 失败镜头备用模型补跑（用量核算需要时再做）
 
 ## 八、后续待办登记（2026-12-23 用户确认后置，勿遗）
 
-- **TD-B2 · 失败镜头补跑（B2 后续）**：已确认第一阶段只做“失败镜头占位 + warning + 阈值判失败”，不新增补跑入口；后续需要补“对已完成报告只重跑 `vision_failed` 镜头（重跑这些镜头的视觉分析）并重算整条综合（宏观结构/字段/标签）”，保留其余已完成镜头结果，不重复收费已有镜头。落点：`apps/creative/api/src/modules/teardown/pipeline.py`（失败占位已标记 `vision_failed`，续跑时 `saved_shots` 会跳过并重跑）、`worker.py`、API/前端入口待定；对应 `docs/TODO.md` 的 TD-B2 行。
 - **TD-B3 · `/studio` 跨应用跳转（T4.1 后续）**：当前主按钮为「复制提示词」不跳转；待确认工作台访问地址/网关映射后，改跨应用或同源跳转并携带 `teardownPrefill`；落点 `ScriptModal.tsx`、`apps/workbench/studio/src/pages/studio/StudioPage.tsx`、部署网关；对应 `docs/TODO.md` 的 TD-B3 行。
 
 ---
@@ -323,3 +337,4 @@
 - **创意服务（局域网 `192.168.77.47:8080`，`/home/yufan_studio/yufan/app`）**：已更新 main 代码与 `apps/creative/studio/dist`，执行 `alembic upgrade head` 到 `e6f1a9c3d7b2`，重启 `yufan-creative.service` 并确认 `/api/v1/health` 200、`/api/v1/teardown/capture/me` 返回 401（接口存在）。部署前备份：`/home/yufan_studio/yufan/backups/pre-c4-20261223-101052.tar.gz`、`pre-c4-db-20261223-101052.dump`。
 - **公网入口**：`https://8.148.228.101`（ECS 443 nginx；同时 HTTP 80 也可用）。ECS 443 原整站转发给唐老师拆片工作台（`127.0.0.1:18397`），已在 nginx 443 站点为创意路径（`/teardown`、`/mixcut`、`/yyt`、`/ops`、`/llm`、`/asr`、`/login`、`/api/v1/`、`/assets/`、`/fonts/`、`/favicon.svg`、`/login-silk.jpg`）增加转发到 frps 创意入口 `127.0.0.1:6080`，其余路径保持原样；`nginx -t` 通过并 reload，备份 `/root/tang-studio.conf.bak-20261223-185116`。
 - **扩展**：当前分发包已按 `https://8.148.228.101` 构建；旧版本（指向 `http://192.168.77.47:8080` 或旧 HTTP 公网地址）需重新加载最新 `dist/capture-extension`。HTTPS 与 HTTP 为不同站点来源，首次在 HTTPS 入口需重新登录创意库。
+- **C8 / TD-B2（2026-12-23）**：仅本地提交 `93805e3f`（迁移 `f3a7c2b9e6d1`），**尚未部署**到局域网创意服务；部署时需同步执行 `alembic upgrade head`、更新前端 `apps/creative/studio/dist`（及共享前端）并重启服务。
