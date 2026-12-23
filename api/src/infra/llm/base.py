@@ -4,9 +4,9 @@
 - `infra/ai` 是 submit/poll/cancel 的**生成范式**（产物是文件/URL）；
 - 这里是单次同步调用（产物是文本）。
 
-协议从第一天就用**消息数组**：将来 agent 每轮往数组尾部追加即可，
-不必改客户端。V1 不实现 agent，但预留的字段都得现在定好，
-否则 agent 一来就要改 L1 —— 那是「现在省事、以后推倒重来」的地方。
+协议从第一天就用**消息数组**：agent 每轮往数组尾部追加即可，
+不必改客户端。assistant 的 tool_calls 与 tool 结果消息都走同一套 LlmMessage，
+请求拼装与多轮循环分别见 providers/openai_compatible.py 与 tool_loop.py。
 """
 
 from __future__ import annotations
@@ -69,8 +69,10 @@ class LlmMessage:
     content: str | Sequence[LlmContentPart]
     name: str = ""  # 作者名（tool 角色时是工具名）
     # role=tool 时必填：agent 把工具结果喂回去，上游靠它和 assistant 的
-    # tool_calls[].id 配对。V1 不拼 tool 消息，但字段必须现在就有。
+    # tool_calls[].id 配对。
     tool_call_id: str = ""
+    # 仅 role=assistant 使用：模型本轮发起的工具调用，喂回历史时原样带回上游。
+    tool_calls: tuple[LlmToolCall, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,7 +102,7 @@ class LlmUsage:
 
 @dataclass(frozen=True, slots=True)
 class LlmToolCall:
-    """一次工具调用。V1 解析但**不执行**。"""
+    """一次工具调用：响应里解析出来，或用 assistant 消息原样回传给上游。"""
 
     id: str
     name: str

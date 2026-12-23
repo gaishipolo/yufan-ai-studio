@@ -25,6 +25,7 @@ from infra.llm.base import (
     LlmImagePart,
     LlmMessage,
     LlmTextPart,
+    LlmToolCall,
     LlmVideoPart,
 )
 from infra.llm.providers.source import (
@@ -159,12 +160,33 @@ def resolve_model(
 
 
 def wire_message(message: LlmMessage) -> dict[str, Any]:
-    """LlmMessage → OpenAI message。有值才发，不塞空串给上游。"""
+    """LlmMessage → OpenAI message。有值才发，不塞空串给上游。
+
+    - 普通消息与无工具调用时输出与旧版完全一致；
+    - role=assistant 且带 tool_calls 时按 OpenAI 兼容格式输出
+      `tool_calls: [{id, type: "function", function: {name, arguments}}]`；
+    - role=tool 时原样带 tool_call_id（与 assistant tool_calls[].id 配对）。
+    """
     wire: dict[str, Any] = {"role": message.role, "content": wire_content(message.content)}
     if message.name:
         wire["name"] = message.name
     if message.tool_call_id:
         wire["tool_call_id"] = message.tool_call_id
+    if message.tool_calls:
+        if message.role != "assistant":
+            raise BadRequest("只有 assistant 消息可以携带 tool_calls")
+        calls: list[dict[str, Any]] = []
+        for call in message.tool_calls:
+            if not isinstance(call, LlmToolCall):
+                raise BadRequest("assistant 消息的 tool_calls 必须都是 LlmToolCall")
+            calls.append(
+                {
+                    "id": call.id,
+                    "type": "function",
+                    "function": {"name": call.name, "arguments": call.arguments},
+                }
+            )
+        wire["tool_calls"] = calls
     return wire
 
 

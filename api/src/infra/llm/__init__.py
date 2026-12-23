@@ -20,8 +20,16 @@ from infra.llm.base import (
     LlmVideoPart,
 )
 from infra.llm.client import OpenAICompatibleClient, complete
+from infra.llm.tool_loop import (
+    CompleteFn,
+    ToolHandler,
+    ToolLoopLimitError,
+    ToolLoopResult,
+    run_tool_loop,
+)
 
 __all__ = [
+    "CompleteFn",
     "LlmImagePart",
     "LlmMessage",
     "LlmRequest",
@@ -31,5 +39,9 @@ __all__ = [
     "LlmUsage",
     "LlmVideoPart",
     "OpenAICompatibleClient",
+    "ToolHandler",
+    "ToolLoopLimitError",
+    "ToolLoopResult",
     "complete",
+    "run_tool_loop",
 ]
