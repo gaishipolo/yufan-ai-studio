@@ -15,6 +15,14 @@ export const teardownPaths = {
     links: P + '/creative/links',
     source: (id: string) => P + '/creative/items/' + enc(id) + '/source',
   },
+  capture: {
+    requests: P + '/capture/devices/requests',
+    request: (id: string) => P + '/capture/devices/requests/' + enc(id),
+    approve: (id: string) => P + '/capture/devices/requests/' + enc(id) + '/approve',
+    reject: (id: string) => P + '/capture/devices/requests/' + enc(id) + '/reject',
+    devices: P + '/capture/devices',
+    device: (id: string) => P + '/capture/devices/' + enc(id),
+  },
   youmi: {
     status: P + '/creative/youmi/status',
     search: P + '/creative/youmi/search',

@@ -67,6 +67,7 @@ import {
   mergeAdjacentSegments,
   stageBlockClass,
 } from '@app/entities/teardown/model/format';
+import { awaitsCreativeSource } from '@app/entities/teardown/model/selectors';
 import type {
   OwnershipKind,
   ReportRestoreInput,
@@ -192,7 +193,7 @@ export default function ItemDetailPage() {
   const restoreReport = useRestoreReport();
 
   const item = itemQ.data;
-  const awaitsSource = Boolean(item && item.origin === 'link' && item.importStatus === 'pending');
+  const awaitsSource = Boolean(item && awaitsCreativeSource(item));
   const reports = reportsQ.data ?? [];
   const [selectedReportId, setSelectedReportId] = useState<string | null>(() => searchParams.get('report'));
   const activeReportId = selectedReportId && reports.some((r) => r.id === selectedReportId)
@@ -726,7 +727,9 @@ export default function ItemDetailPage() {
           <Panel className="p-3">
             {awaitsSource && (
               <p className="mb-2 text-meta leading-relaxed text-ink-mute">
-                链接条目还没有视频，上传视频补片后即可预览和拆解。
+                {item.origin === 'link'
+                  ? '链接条目还没有视频，上传视频补片后即可预览和拆解。'
+                  : '采集条目还没有视频，上传视频补片后即可预览和拆解。'}
               </p>
             )}
             {(item.playbackStatus === 'pending' || item.playbackStatus === 'processing') && (
@@ -920,7 +923,9 @@ export default function ItemDetailPage() {
                 {awaitsSource ? (
                   <>
                     <p className="mt-1.5 text-meta text-ink-mute">
-                      链接条目需先上传视频补片，再开始拆解
+                      {item.origin === 'link'
+                        ? '链接条目需先上传视频补片，再开始拆解'
+                        : '采集条目需先上传视频补片，再开始拆解'}
                     </p>
                     {!isDesktop && canManage && (
                       <Button

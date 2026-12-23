@@ -10,6 +10,7 @@ import copy
 import tempfile
 import uuid
 from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,11 @@ from infra.queue.base import Job
 from infra.storage.media_url import browser_media_url
 from modules.teardown import youmi
 from modules.teardown.builtin import G_CUSTOM, G_FORM, G_TECH_END, G_TECH_MID, G_TECH_OPEN
+from modules.teardown.capture import (
+    build_capture_meta,
+    is_valid_fingerprint,
+    normalize_capture_payload,
+)
 from modules.teardown.compare import result_fingerprint
 from modules.teardown.insights import (
     aggregate_insights,
@@ -50,6 +56,7 @@ from modules.teardown.models import (
     TeardownAgentInsight,
     TeardownAgentMessage,
     TeardownAgentThread,
+    TeardownCaptureDevice,
     TeardownComparison,
     TeardownCompetitor,
     TeardownInsight,
@@ -103,6 +110,13 @@ from modules.teardown.schema import (
     TeardownBatchReportIn,
     TeardownBatchReportOut,
     TeardownBatchSkippedOut,
+    TeardownCaptureDeviceOut,
+    TeardownCaptureItemIn,
+    TeardownCaptureMeOut,
+    TeardownCaptureOptionOut,
+    TeardownCaptureOptionsOut,
+    TeardownCaptureRequestCreatedOut,
+    TeardownCaptureRequestOut,
     TeardownCollectIn,
     TeardownCompareCreateIn,
     TeardownComparisonHistoryOut,
@@ -166,6 +180,8 @@ _YOUMI_STATUS_KEY = "teardown.youmi.status"
 _YOUMI_OVERRIDES = ("auto", "disabled", "expired")
 MAX_TITLE_LEN = 120
 MAX_BATCH_REPORTS = 20
+#: 采集设备配对请求有效期（秒）：过期后需在扩展里重新发起，或由原 pending 行刷新。
+CAPTURE_REQUEST_TTL_SEC = 600
 
 
 #: 视频/关键帧签名地址有效期（秒）：够一次页面浏览与拖进度条，过期刷新页面即可重签
@@ -243,6 +259,21 @@ def _structure_formula(result: dict[str, Any]) -> str:
             f"{label}({float(seg.get('start_sec', 0)):.1f}-{float(seg.get('end_sec', 0)):.1f}s)"
         )
     return " → ".join(parts)
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+
+
+def _awaits_source(row: TeardownItem) -> bool:
+    """条目是否还在等待视频补片（链接登记 / 浏览器采集未取到媒体）。"""
+    return (
+        row.origin in ("link", "extension")
+        and not row.storage_key
+        and row.import_status == "pending"
+    )
 
 
 def _serialize_item(
@@ -714,8 +745,8 @@ class TeardownService:
     ) -> CreativeItemOut:
         """给待补片的链接条目上传视频：补齐媒体并转为 ready，可继续拆解。"""
         row = await self._get_item_row(item_id)
-        if row.origin != "link" or row.storage_key or row.import_status != "pending":
-            raise BadRequest("只有待补片的链接条目可以补片")
+        if not _awaits_source(row):
+            raise BadRequest("只有待补片的链接条目或采集条目可以补片")
         duration, key, mime, browser_playable = await self._store_uploaded_video(
             item_id=item_id, local_path=local_path, file_name=file_name, content_type=content_type
         )
@@ -733,7 +764,8 @@ class TeardownService:
         row.duration_sec = duration
         row.import_status = "ready"
         row.import_error = ""
-        row.author_name = actor.name or "我方账号"
+        if not row.author_name:
+            row.author_name = actor.name or "我方账号"
         await self.session.commit()
         await self.session.refresh(row)
         if not browser_playable:
@@ -749,6 +781,264 @@ class TeardownService:
             names.get(row.competitor_id or "", ""),
             owners.get(row.owner_id, ""),
         )
+
+    # ---------------- 浏览器采集设备与采集条目 ----------------
+    def _capture_device_out(self, row: TeardownCaptureDevice) -> TeardownCaptureDeviceOut:
+        return TeardownCaptureDeviceOut(
+            id=row.id,
+            name=row.name,
+            browser=row.browser,
+            fingerprint=row.fingerprint,
+            status=row.status,
+            approved_at=_as_utc(row.approved_at),
+            last_used_at=_as_utc(row.last_used_at),
+            created_at=row.created_at,
+        )
+
+    def _capture_effective_status(self, row: TeardownCaptureDevice) -> str:
+        if row.status == "pending":
+            expires = _as_utc(row.expires_at)
+            if expires is not None and expires <= utcnow():
+                return "expired"
+        return row.status
+
+    async def create_capture_request(
+        self, *, fingerprint: str, name: str, browser: str
+    ) -> TeardownCaptureRequestCreatedOut:
+        """扩展发起配对申请：只登记指纹与设备名，等待登录用户在创意库批准。"""
+        fp = fingerprint.strip().lower()
+        if not is_valid_fingerprint(fp):
+            raise BadRequest("设备指纹格式不正确")
+        clean_name = (name or "").strip()[:64] or "未命名设备"
+        clean_browser = (browser or "").strip()[:120]
+        row = await self.session.scalar(
+            select(TeardownCaptureDevice).where(TeardownCaptureDevice.fingerprint == fp)
+        )
+        now = utcnow()
+        expires = now + timedelta(seconds=CAPTURE_REQUEST_TTL_SEC)
+        if row is not None:
+            if row.status == "approved":
+                raise Conflict("设备已配对，无需重复申请")
+            if row.status == "revoked":
+                raise Conflict("设备已被撤销，请在扩展里重置设备后重新配对")
+            row.name = clean_name
+            row.browser = clean_browser
+            row.expires_at = expires
+        else:
+            row = TeardownCaptureDevice(
+                id=uuid.uuid4().hex,
+                fingerprint=fp,
+                name=clean_name,
+                browser=clean_browser,
+                status="pending",
+                owner_id="",
+                expires_at=expires,
+            )
+            self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        return TeardownCaptureRequestCreatedOut(
+            request_id=row.id,
+            status="pending",
+            expires_at=_as_utc(row.expires_at) or expires,
+        )
+
+    async def get_capture_request(self, request_id: str) -> TeardownCaptureRequestOut:
+        row = await self.session.get(TeardownCaptureDevice, request_id)
+        if row is None:
+            raise NotFound("配对请求不存在")
+        return TeardownCaptureRequestOut(
+            request_id=row.id,
+            name=row.name,
+            browser=row.browser,
+            fingerprint=row.fingerprint,
+            status=self._capture_effective_status(row),
+            expires_at=_as_utc(row.expires_at),
+            created_at=row.created_at,
+        )
+
+    async def approve_capture_request(
+        self, actor: CurrentUser, request_id: str
+    ) -> TeardownCaptureDeviceOut:
+        row = await self.session.get(TeardownCaptureDevice, request_id)
+        if row is None:
+            raise NotFound("配对请求不存在")
+        if row.status == "revoked":
+            raise BadRequest("配对请求已失效")
+        if row.status == "approved":
+            if row.owner_id != actor.id:
+                raise Conflict("该配对请求已被其他账号处理")
+            return self._capture_device_out(row)
+        if self._capture_effective_status(row) == "expired":
+            raise BadRequest("配对请求已过期，请在扩展里重新发起")
+        row.status = "approved"
+        row.owner_id = actor.id
+        row.approved_at = utcnow()
+        row.expires_at = None
+        row.revoked_at = None
+        await self.session.commit()
+        await self.session.refresh(row)
+        return self._capture_device_out(row)
+
+    async def reject_capture_request(self, request_id: str) -> None:
+        row = await self.session.get(TeardownCaptureDevice, request_id)
+        if row is None:
+            raise NotFound("配对请求不存在")
+        if row.status == "approved":
+            raise BadRequest("设备已授权，请改用撤销设备")
+        if row.status == "pending":
+            row.status = "revoked"
+            row.revoked_at = utcnow()
+            row.expires_at = None
+            await self.session.commit()
+
+    async def list_capture_devices(self, actor: CurrentUser) -> list[TeardownCaptureDeviceOut]:
+        rows = list(
+            await self.session.scalars(
+                select(TeardownCaptureDevice)
+                .where(
+                    TeardownCaptureDevice.owner_id == actor.id,
+                    TeardownCaptureDevice.status.in_(("approved", "revoked")),
+                )
+                .order_by(
+                    TeardownCaptureDevice.created_at.desc(), TeardownCaptureDevice.id.desc()
+                )
+            )
+        )
+        return [self._capture_device_out(row) for row in rows]
+
+    async def revoke_capture_device(
+        self, actor: CurrentUser, device_id: str
+    ) -> TeardownCaptureDeviceOut:
+        row = await self.session.get(TeardownCaptureDevice, device_id)
+        if row is None or row.owner_id != actor.id:
+            raise NotFound("采集设备不存在")
+        if row.status != "revoked":
+            row.status = "revoked"
+            row.revoked_at = utcnow()
+            await self.session.commit()
+            await self.session.refresh(row)
+        return self._capture_device_out(row)
+
+    def capture_me(
+        self, device: TeardownCaptureDevice, *, owner_name: str = ""
+    ) -> TeardownCaptureMeOut:
+        return TeardownCaptureMeOut(
+            status=self._capture_effective_status(device),
+            device_id=device.id,
+            name=device.name,
+            browser=device.browser,
+            fingerprint=device.fingerprint,
+            owner_name=owner_name,
+        )
+
+    async def get_capture_options(self) -> TeardownCaptureOptionsOut:
+        products = list(
+            await self.session.scalars(
+                select(TeardownProduct).order_by(TeardownProduct.created_at, TeardownProduct.id)
+            )
+        )
+        competitors = list(
+            await self.session.scalars(
+                select(TeardownCompetitor)
+                .where(TeardownCompetitor.status == "active")
+                .order_by(TeardownCompetitor.name, TeardownCompetitor.id)
+            )
+        )
+        return TeardownCaptureOptionsOut(
+            products=[TeardownCaptureOptionOut(id=p.id, name=p.name) for p in products],
+            competitors=[TeardownCaptureOptionOut(id=c.id, name=c.name) for c in competitors],
+        )
+
+    async def create_capture_item(
+        self,
+        actor: CurrentUser,
+        device: TeardownCaptureDevice,
+        payload: TeardownCaptureItemIn,
+    ) -> CreativeItemOut:
+        """登记一条浏览器采集的视频元数据；同一账号同平台同视频编号去重并刷新快照。"""
+        capture = normalize_capture_payload(payload.model_dump())
+        kind = (payload.ownership_kind or "").strip()
+        if kind not in ("", "self", "competitor"):
+            raise BadRequest("归属类型不合法")
+        product_id = (payload.product_id or "").strip() or None
+        if product_id and await self.session.get(TeardownProduct, product_id) is None:
+            raise BadRequest("产品不存在")
+        competitor_id = (payload.competitor_id or "").strip() or None
+        if kind == "competitor":
+            comp = await self.session.get(TeardownCompetitor, competitor_id or "")
+            if comp is None:
+                raise BadRequest("请选择归属竞品")
+            if comp.status == "archived":
+                raise BadRequest("已归档竞品不可选择")
+        meta = build_capture_meta(
+            capture,
+            device_id=device.id,
+            device_name=device.name,
+            browser=device.browser,
+        )
+        title = (capture.title or f"{capture.platform_label}视频 {capture.video_id}")[
+            :MAX_TITLE_LEN
+        ]
+        existing_rows = await self.session.scalars(
+            select(TeardownItem)
+            .where(
+                TeardownItem.owner_id == actor.id,
+                TeardownItem.origin == "extension",
+                TeardownItem.platform == capture.platform,
+            )
+            .order_by(TeardownItem.created_at.desc(), TeardownItem.id.desc())
+        )
+        existing = next(
+            (
+                row
+                for row in existing_rows
+                if isinstance(row.source_meta, dict)
+                and row.source_meta.get("videoId") == capture.video_id
+            ),
+            None,
+        )
+        if existing is not None:
+            merged = dict(existing.source_meta or {})
+            merged.update(meta)
+            existing.source_meta = merged
+            existing.source_url = capture.page_url
+            if capture.author and not existing.author_name:
+                existing.author_name = capture.author
+            if not existing.title:
+                existing.title = title
+            await self.session.commit()
+            await self.session.refresh(existing)
+            return await self.get_item(existing.id)
+        item_id = uuid.uuid4().hex
+        row = TeardownItem(
+            id=item_id,
+            owner_id=actor.id,
+            title=title,
+            origin="extension",
+            source_label="浏览器采集",
+            source_url=capture.page_url,
+            platform=capture.platform,
+            author_name=capture.author,
+            source_meta=meta,
+            product_id=product_id,
+            ownership_kind=kind,
+            competitor_id=competitor_id if kind == "competitor" else None,
+            cover_seed=f"cap-{item_id[:8]}",
+            import_status="pending",
+            duration_sec=0.0,
+            storage_key="",
+            playback_key="",
+            playback_status="",
+            file_name="",
+            content_type="",
+            language="",
+            translated=False,
+        )
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        return await self.get_item(row.id)
 
     async def delete_item(self, item_id: str) -> None:
         row = await self._get_item_row(item_id)
@@ -1859,7 +2149,9 @@ class TeardownService:
         if item is None:
             raise NotFound("创意视频不存在")
         if item.import_status != "ready":
-            if item.origin == "link" and not item.storage_key:
+            if _awaits_source(item):
+                if item.origin == "extension":
+                    raise BadRequest("采集条目还没有视频，请先上传视频补片")
                 raise BadRequest("链接条目还没有视频，请先上传视频补片")
             raise BadRequest("视频尚未导入完成，暂不能拆解")
         active = await self.session.scalar(
@@ -1993,8 +2285,12 @@ class TeardownService:
             if item.import_status != "ready":
                 if item.import_status == "failed":
                     reason = "视频导入失败"
-                elif item.origin == "link" and not item.storage_key:
-                    reason = "链接条目需先上传视频补片"
+                elif _awaits_source(item):
+                    reason = (
+                        "采集条目需先上传视频补片"
+                        if item.origin == "extension"
+                        else "链接条目需先上传视频补片"
+                    )
                 else:
                     reason = "视频尚未导入完成"
                 skipped.append(

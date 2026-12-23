@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Film, Layers, ListPlus, Trash2, Upload } from 'lucide-react';
+import { Film, Layers, ListPlus, Plug, Trash2, Upload } from 'lucide-react';
 import {
   Button,
   Chip,
@@ -31,6 +31,7 @@ import {
   DEFAULT_LIBRARY_FILTER,
   ORIGIN_OPTIONS,
   OWNERSHIP_OPTIONS,
+  awaitsCreativeSource,
   computeFacets,
   filterCreativeItems,
   matchesOwner,
@@ -41,6 +42,7 @@ import { STATUS_META, formatClock, formatDate } from '@app/entities/teardown/mod
 import type { CreativeItemView } from '@app/entities/teardown/model/types';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
 import { BatchAnalyzeModal } from '@app/features/teardown/ui/BatchAnalyzeModal';
+import { CaptureDevicesModal } from '@app/features/teardown/ui/CaptureDevicesModal';
 
 function toggleIn(list: string[], value: string): string[] {
   return list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
@@ -73,7 +75,7 @@ export default function LibraryPage() {
   const canAnalyze = useCan('teardown:analyze');
   const canManage = useCan('teardown:manage');
   const subject = useSubject();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const itemsQ = useCreativeItems();
   const productsQ = useProducts();
   const competitorsQ = useCompetitors();
@@ -93,6 +95,24 @@ export default function LibraryPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pendingDelete, setPendingDelete] = useState<CreativeItemView | null>(null);
   const [batchOpen, setBatchOpen] = useState(false);
+  const captureRequestParam = params.get('captureRequest');
+  const [captureOpen, setCaptureOpen] = useState(Boolean(captureRequestParam));
+  const [captureRequestId, setCaptureRequestId] = useState<string | null>(captureRequestParam);
+
+  const closeCaptureModal = () => {
+    setCaptureOpen(false);
+    setCaptureRequestId(null);
+    if (captureRequestParam) {
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('captureRequest');
+          return next;
+        },
+        { replace: true },
+      );
+    }
+  };
 
   const items = useMemo(() => itemsQ.data ?? [], [itemsQ.data]);
   /** 归属用户范围（其余筛选的分母 / 左侧「全部创意」计数） */
@@ -204,11 +224,26 @@ export default function LibraryPage() {
           </span>
         }
         actions={
-          activeFilterCount > 0 ? (
-            <Button size="sm" variant="ghost" onClick={() => { setFilter({ ...DEFAULT_LIBRARY_FILTER }); setSelected(new Set()); }}>
-              清空筛选（{activeFilterCount}）
-            </Button>
-          ) : undefined
+          <div className="flex items-center gap-2">
+            {canManage && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Plug size={13} />}
+                onClick={() => {
+                  setCaptureRequestId(null);
+                  setCaptureOpen(true);
+                }}
+              >
+                采集设备
+              </Button>
+            )}
+            {activeFilterCount > 0 && (
+              <Button size="sm" variant="ghost" onClick={() => { setFilter({ ...DEFAULT_LIBRARY_FILTER }); setSelected(new Set()); }}>
+                清空筛选（{activeFilterCount}）
+              </Button>
+            )}
+          </div>
         }
       />
 
@@ -460,7 +495,7 @@ export default function LibraryPage() {
                       const checked = selected.has(item.id);
                       const product = products.find((p) => p.id === item.productId);
                       const busy = item.status === 'analyzing' || item.status === 'importing';
-                      const awaitsSource = item.origin === 'link' && item.importStatus === 'pending';
+                      const awaitsSource = awaitsCreativeSource(item);
                       return (
                         <tr
                           key={item.id}
@@ -630,6 +665,12 @@ export default function LibraryPage() {
             },
           );
         }}
+      />
+
+      <CaptureDevicesModal
+        open={captureOpen}
+        onClose={closeCaptureModal}
+        requestId={captureRequestId}
       />
 
       <ConfirmDialog

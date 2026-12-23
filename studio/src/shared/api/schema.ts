@@ -3849,6 +3849,79 @@ export interface TeardownBatchSkippedOut {
   reason?: string;
 }
 
+/** TeardownCaptureDeviceOut */
+export interface TeardownCaptureDeviceOut {
+  id: string;
+  name?: string;
+  browser?: string;
+  fingerprint?: string;
+  status?: string;
+  approvedAt?: string | null;
+  lastUsedAt?: string | null;
+  createdAt?: string | null;
+}
+
+/** 扩展提交的单条采集视频元数据（不含媒体地址与任何登录态）。 */
+export interface TeardownCaptureItemIn {
+  platform: string;
+  videoId: string;
+  awemeId?: string | null;
+  pageUrl: string;
+  title?: string;
+  author?: string;
+  metrics?: Record<string, string>;
+  productId?: string | null;
+  ownershipKind?: string;
+  competitorId?: string | null;
+}
+
+/** 设备自检：扩展用它轮询配对状态/确认当前授权。 */
+export interface TeardownCaptureMeOut {
+  status: string;
+  deviceId?: string;
+  name?: string;
+  browser?: string;
+  fingerprint?: string;
+  ownerName?: string;
+}
+
+/** TeardownCaptureOptionOut */
+export interface TeardownCaptureOptionOut {
+  id: string;
+  name: string;
+}
+
+/** TeardownCaptureOptionsOut */
+export interface TeardownCaptureOptionsOut {
+  products?: TeardownCaptureOptionOut[];
+  competitors?: TeardownCaptureOptionOut[];
+}
+
+/** TeardownCaptureRequestCreatedOut */
+export interface TeardownCaptureRequestCreatedOut {
+  requestId: string;
+  status: string;
+  expiresAt: string;
+}
+
+/** 扩展发起设备配对申请（未登录可调）：只提交密钥指纹，不提交密钥明文。 */
+export interface TeardownCaptureRequestIn {
+  fingerprint: string;
+  name?: string;
+  browser?: string;
+}
+
+/** TeardownCaptureRequestOut */
+export interface TeardownCaptureRequestOut {
+  requestId: string;
+  name?: string;
+  browser?: string;
+  fingerprint?: string;
+  status?: string;
+  expiresAt?: string | null;
+  createdAt?: string | null;
+}
+
 /** TeardownCollectIn */
 export interface TeardownCollectIn {
   creativeIds?: string[];
@@ -5686,6 +5759,26 @@ export interface EndpointData {
   "POST /api/v1/tasks/{task_id}/favorite": core__response__ApiResponse_TaskOut___2;
   /** 重试任务 */
   "POST /api/v1/tasks/{task_id}/retry": TaskRetryOut;
+  /** 已配对的采集设备列表 */
+  "GET /api/v1/teardown/capture/devices": TeardownCaptureDeviceOut[];
+  /** 发起采集设备配对申请（扩展未登录可调） */
+  "POST /api/v1/teardown/capture/devices/requests": TeardownCaptureRequestCreatedOut;
+  /** 查看采集设备配对申请 */
+  "GET /api/v1/teardown/capture/devices/requests/{request_id}": TeardownCaptureRequestOut;
+  /** 批准采集设备配对申请 */
+  "POST /api/v1/teardown/capture/devices/requests/{request_id}/approve": TeardownCaptureDeviceOut;
+  /** 拒绝采集设备配对申请 */
+  "POST /api/v1/teardown/capture/devices/requests/{request_id}/reject": OkOut;
+  /** 撤销采集设备（立即失效） */
+  "DELETE /api/v1/teardown/capture/devices/{device_id}": TeardownCaptureDeviceOut;
+  /** 登记一条浏览器采集的视频元数据（已授权设备） */
+  "POST /api/v1/teardown/capture/items": CreativeItemOut;
+  /** 上传浏览器采集到的视频文件（已授权设备） */
+  "POST /api/v1/teardown/capture/items/{item_id}/source": CreativeItemOut;
+  /** 采集设备自检/配对状态轮询 */
+  "GET /api/v1/teardown/capture/me": TeardownCaptureMeOut;
+  /** 采集时可选的归一化产品与竞品 */
+  "GET /api/v1/teardown/capture/options": TeardownCaptureOptionsOut;
   /** 拆片对比历史（可按报告对筛选） */
   "GET /api/v1/teardown/compare": TeardownComparisonHistoryOut[];
   /** 创建拆片对比（异步生成结论） */

@@ -3,6 +3,7 @@ import { teardownApi } from './teardown.api';
 import type {
   AgentMessage,
   AgentThread,
+  CaptureDeviceView,
   ComparisonView,
   CreativeLinksResult,
   CreativeItemView,
@@ -25,6 +26,8 @@ import type {
 
 export const teardownKeys = {
   items: ['teardown', 'items'] as const,
+  captureRequest: (id: string) => ['teardown', 'capture-request', id] as const,
+  captureDevices: ['teardown', 'capture-devices'] as const,
   item: (id: string) => ['teardown', 'item', id] as const,
   youmiStatus: ['teardown', 'youmi-status'] as const,
   products: ['teardown', 'products'] as const,
@@ -103,6 +106,55 @@ export function useBackfillCreative() {
   });
 }
 
+
+export function useCaptureRequest(requestId: string | null) {
+  return useQuery({
+    queryKey: teardownKeys.captureRequest(requestId ?? ''),
+    queryFn: () => teardownApi.capture.getRequest(requestId as string),
+    enabled: Boolean(requestId),
+    retry: false,
+  });
+}
+
+export function useApproveCaptureRequest() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (requestId: string) => teardownApi.capture.approveRequest(requestId),
+    onSuccess: (_data: CaptureDeviceView, requestId: string) => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.captureRequest(requestId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.captureDevices });
+    },
+  });
+}
+
+export function useRejectCaptureRequest() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (requestId: string) => teardownApi.capture.rejectRequest(requestId),
+    onSuccess: (_data: { ok: boolean }, requestId: string) => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.captureRequest(requestId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.captureDevices });
+    },
+  });
+}
+
+export function useCaptureDevices(enabled = true) {
+  return useQuery({
+    queryKey: teardownKeys.captureDevices,
+    queryFn: teardownApi.capture.listDevices,
+    enabled,
+  });
+}
+
+export function useRevokeCaptureDevice() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (deviceId: string) => teardownApi.capture.revokeDevice(deviceId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.captureDevices });
+    },
+  });
+}
 
 export function useCreativeItem(id: string | undefined) {
   return useQuery({

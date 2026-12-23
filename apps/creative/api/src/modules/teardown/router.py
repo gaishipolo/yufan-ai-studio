@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-import asyncio
 import tempfile
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 
 from api.deps import SessionDep, rate_limit, require
 from core.context import CurrentUser
-from core.exceptions import BadRequest
 from core.response import ApiResponse
 from modules.teardown import llm_debug
+from modules.teardown.capture_router import router as capture_router
 from modules.teardown.schema import (
     ClassificationIn,
     CreateReportIn,
@@ -85,33 +83,10 @@ from modules.teardown.schema import (
     TemplateOut,
 )
 from modules.teardown.service import TeardownService
+from modules.teardown.uploads import save_upload_stream, upload_meta
 
 router = APIRouter(prefix="/teardown", tags=["创意拆解"])
-
-MAX_UPLOAD_BYTES = 200 * 1024 * 1024
-
-
-def _upload_meta(request: Request, x_file_name: str) -> tuple[str, str]:
-    file_name = unquote(x_file_name).strip() or "upload.mp4"
-    content_type = (
-        (request.headers.get("content-type") or "video/mp4").split(";")[0].strip()
-        or "video/mp4"
-    )
-    return file_name, content_type
-
-
-async def _save_upload_stream(request: Request, path: Path) -> None:
-    total = 0
-    with path.open("wb") as handle:
-        async for chunk in request.stream():
-            if not chunk:
-                continue
-            total += len(chunk)
-            if total > MAX_UPLOAD_BYTES:
-                raise BadRequest(f"视频文件超过 {MAX_UPLOAD_BYTES // (1024 * 1024)}MB 上限")
-            await asyncio.to_thread(handle.write, chunk)
-    if total == 0:
-        raise BadRequest("上传内容为空，请选择视频文件")
+router.include_router(capture_router)
 
 
 def get_teardown_service(session: SessionDep) -> TeardownService:
@@ -150,10 +125,10 @@ async def upload_creative(
     title: Annotated[str, Query(max_length=120)] = "",
     x_file_name: Annotated[str, Header(alias="X-File-Name", max_length=512)] = "",
 ) -> ApiResponse[CreativeItemOut]:
-    file_name, content_type = _upload_meta(request, x_file_name)
+    file_name, content_type = upload_meta(request, x_file_name)
     with tempfile.TemporaryDirectory(prefix="teardown-upload-") as folder:
         path = Path(folder) / "upload.bin"
-        await _save_upload_stream(request, path)
+        await save_upload_stream(request, path)
         data = await service.register_upload(
             actor, local_path=path, file_name=file_name, title=title, content_type=content_type
         )
@@ -187,10 +162,10 @@ async def backfill_creative_source(
     title: Annotated[str, Query(max_length=120)] = "",
     x_file_name: Annotated[str, Header(alias="X-File-Name", max_length=512)] = "",
 ) -> ApiResponse[CreativeItemOut]:
-    file_name, content_type = _upload_meta(request, x_file_name)
+    file_name, content_type = upload_meta(request, x_file_name)
     with tempfile.TemporaryDirectory(prefix="teardown-backfill-") as folder:
         path = Path(folder) / "upload.bin"
-        await _save_upload_stream(request, path)
+        await save_upload_stream(request, path)
         data = await service.backfill_item_source(
             actor,
             item_id,

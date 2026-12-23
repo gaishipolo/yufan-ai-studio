@@ -7,6 +7,8 @@ import type {
   AgentThread,
   AgentThreadSummary,
   BatchReportResult,
+  CaptureDeviceView,
+  CaptureRequestView,
   Competitor,
   CreativeLinksResult,
   MixcutDraft,
@@ -90,6 +92,13 @@ export const teardownApi = {
       }
       return api.post<CreativeItemView>(p.creative.source(id), { title: body.title });
     },
+  },
+  capture: {
+    getRequest: (id: string) => api.get<CaptureRequestView>(p.capture.request(id)),
+    approveRequest: (id: string) => api.post<CaptureDeviceView>(p.capture.approve(id), {}),
+    rejectRequest: (id: string) => api.post<{ ok: boolean }>(p.capture.reject(id), {}),
+    listDevices: () => api.get<CaptureDeviceView[]>(p.capture.devices),
+    revokeDevice: (id: string) => api.delete<CaptureDeviceView>(p.capture.device(id)),
   },
   youmi: {
     // 状态检测可能触发自动拉起 Chrome 与自动登录，耗时会超过默认 20s

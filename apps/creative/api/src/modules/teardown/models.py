@@ -341,3 +341,32 @@ class TeardownReportFeedback(Base, UUIDMixin, TimestampMixin):
         String(32), default="", server_default="", nullable=False
     )
     handled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TeardownCaptureDevice(Base, UUIDMixin, TimestampMixin):
+    """浏览器采集插件设备。
+
+    扩展本地生成随机设备密钥，库内只保存密钥的 SHA-256 指纹（不存明文密钥）；
+    配对时管理员/编辑在创意库批准后绑定账号，撤销后立即失效。
+    """
+
+    __tablename__ = "teardown_capture_devices"
+    __table_args__ = (
+        UniqueConstraint("fingerprint", name="uq_teardown_capture_devices_fingerprint"),
+        Index("ix_teardown_capture_devices_owner", "owner_id"),
+    )
+
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    browser: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    #: pending（待授权）/ approved（已授权）/ revoked（已撤销/已拒绝）
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending", server_default="pending", nullable=False
+    )
+    owner_id: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

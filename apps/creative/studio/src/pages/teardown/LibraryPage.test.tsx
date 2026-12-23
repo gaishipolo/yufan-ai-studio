@@ -12,6 +12,34 @@ const spies = vi.hoisted(() => ({
   batchMutateAsync: vi.fn(),
   backfillMutate: vi.fn(),
   itemsOverride: { value: null as CreativeItemView[] | null },
+  approveCaptureMutate: vi.fn(),
+  rejectCaptureMutate: vi.fn(),
+  revokeCaptureMutate: vi.fn(),
+  captureRequest: {
+    value: {
+      requestId: 'req-1',
+      name: '测试编辑器',
+      browser: 'Edge 130',
+      fingerprint: 'a'.repeat(64),
+      status: 'pending',
+      expiresAt: '2026-12-23T10:00:00Z',
+      createdAt: '2026-12-23T09:50:00Z',
+    },
+  },
+  captureDevices: {
+    value: [
+      {
+        id: 'dev-1',
+        name: '我的 Chrome',
+        browser: 'Chrome 130',
+        fingerprint: 'b'.repeat(64),
+        status: 'approved',
+        approvedAt: '2026-12-23T08:00:00Z',
+        lastUsedAt: '2026-12-23T09:00:00Z',
+        createdAt: '2026-12-23T08:00:00Z',
+      },
+    ],
+  },
 }));
 
 vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
@@ -43,15 +71,24 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
     useUploadCreative: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useImportLinks: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useLanAddress: (path: string) => ({ data: { url: 'http://localhost:5173' + path, candidates: [] } }),
+    useCaptureRequest: () => ({ data: spies.captureRequest.value, isLoading: false, isError: false }),
+    useCaptureDevices: () => ({ data: spies.captureDevices.value, isLoading: false, isError: false }),
+    useApproveCaptureRequest: () => ({ mutate: spies.approveCaptureMutate, isPending: false }),
+    useRejectCaptureRequest: () => ({ mutate: spies.rejectCaptureMutate, isPending: false }),
+    useRevokeCaptureDevice: () => ({ mutate: spies.revokeCaptureMutate, isPending: false }),
   };
 });
 
-function renderPage(permissions: string[] = ['*'], subjectOverrides: Partial<typeof GUEST_SUBJECT> = {}) {
+function renderPage(
+  permissions: string[] = ['*'],
+  subjectOverrides: Partial<typeof GUEST_SUBJECT> = {},
+  initialEntries?: string[],
+) {
   return render(
     <AccessProvider
       subject={{ ...GUEST_SUBJECT, id: 'u-demo', name: '演示管理员', permissions, ...subjectOverrides }}
     >
-      <MemoryRouter>
+      <MemoryRouter initialEntries={initialEntries}>
         <LibraryPage />
       </MemoryRouter>
     </AccessProvider>,
@@ -73,6 +110,9 @@ describe('创意库页面（mock）', () => {
     spies.deleteMutate.mockReset();
     spies.batchMutateAsync.mockReset();
     spies.backfillMutate.mockReset();
+    spies.approveCaptureMutate.mockReset();
+    spies.rejectCaptureMutate.mockReset();
+    spies.revokeCaptureMutate.mockReset();
     spies.itemsOverride.value = null;
   });
 
@@ -217,6 +257,29 @@ describe('创意库页面（mock）', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '完成' }));
     expect(screen.queryByRole('dialog', { name: '批量开始拆解' })).toBeNull();
   });
+  it('采集设备：打开弹窗并撤销已配对设备', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: '采集设备' }));
+    const dialog = screen.getByRole('dialog', { name: '采集设备' });
+    expect(within(dialog).getByText('我的 Chrome')).toBeInTheDocument();
+    expect(within(dialog).getByText('已授权')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: '撤销' }));
+    const confirm = screen.getByRole('dialog', { name: '撤销这台采集设备？' });
+    fireEvent.click(within(confirm).getByRole('button', { name: '撤销' }));
+    expect(spies.revokeCaptureMutate).toHaveBeenCalledTimes(1);
+    expect(spies.revokeCaptureMutate.mock.calls[0][0]).toBe('dev-1');
+  });
+
+  it('带 captureRequest 参数打开创意库：自动弹出配对申请并可允许', () => {
+    renderPage(['*'], {}, ['/teardown/library?captureRequest=req-1']);
+    const dialog = screen.getByRole('dialog', { name: '采集设备' });
+    expect(within(dialog).getByText('测试编辑器')).toBeInTheDocument();
+    expect(within(dialog).getByText('等待允许')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: '允许这台设备' }));
+    expect(spies.approveCaptureMutate).toHaveBeenCalledTimes(1);
+    expect(spies.approveCaptureMutate.mock.calls[0][0]).toBe('req-1');
+  });
+
   it('链接待补片条目显示“待补片”并可上传补片', async () => {
     const store = await import('@app/entities/teardown/model/mockStore');
     const existing = store.listCreativeItems()[0];

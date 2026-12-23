@@ -379,6 +379,22 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(call.itemId).toBe('it-06');
     expect(call.file.name).toBe('补片.mp4');
   });
+  it('浏览器采集待补片条目：提示先补片并隐藏一键拆解', () => {
+    spies.itemOverrideState.value = {
+      title: '采集待补片视频',
+      origin: 'extension',
+      sourceLabel: '浏览器采集',
+      sourceUrl: 'https://www.douyin.com/video/7412345678901234567',
+      importStatus: 'pending',
+      status: 'pending',
+      videoUrl: '',
+    };
+    renderDetail('it-06');
+    expect(
+      screen.getByText('采集条目还没有视频，上传视频补片后即可预览和拆解。'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '一键拆解' })).toBeNull();
+  });
   it('已完成报告可打开混剪框架草稿弹窗', () => {
     renderDetail('it-01');
     fireEvent.click(screen.getByRole('button', { name: '生成混剪框架' }));

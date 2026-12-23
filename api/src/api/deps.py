@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Literal
 
@@ -218,6 +219,91 @@ def rate_limit(
     dependency.__name__ = f"rate_limit_{scope.replace(':', '_').replace('.', '_')}"
     # 标记给 `api/ratelimit_policy.py` 的守卫读：写路由要么挂了这个依赖，
     # 要么在豁免表里写理由，两者都没有就是漏挂。
+    return mark_rate_limited(dependency, scope)
+
+
+def _rate_limited(scope: str, decision: object) -> RateLimited:
+    wait = retry_after_seconds(decision)  # type: ignore[arg-type]
+    return RateLimited(
+        f"操作过于频繁，请 {wait} 秒后再试",
+        details={
+            "scope": scope,
+            "limit": getattr(decision, "limit", 0),
+            "retryAfter": wait,
+        },
+    )
+
+
+def rate_limit_by_ip(
+    scope: str, *, limit: int, window: float = 60.0, cost: int = 1
+) -> Callable[..., Awaitable[None]]:
+    """按客户端 IP 限流的匿名接口版本（登录态接口继续用 rate_limit）。"""
+    if not scope or ":" in scope:
+        raise ValueError(f"限流 scope 不合法：{scope!r}")
+    register_scope(scope)
+
+    async def dependency(request: Request) -> None:
+        if not settings.rate_limit_enabled:
+            return
+        budget = resolve_budget(scope, limit=limit, window=window, cost=cost)
+        if budget.disabled:
+            return
+        decision = await get_rate_limiter().hit(
+            client_ip(request) or "unknown",
+            scope=scope,
+            limit=budget.limit,
+            window=budget.window,
+            cost=budget.cost,
+        )
+        if not decision.allowed:
+            raise _rate_limited(scope, decision)
+
+    dependency.__name__ = f"rate_limit_ip_{scope.replace('.', '_')}"
+    return mark_rate_limited(dependency, scope)
+
+
+def rate_limit_by_subject(
+    scope: str,
+    subject: Callable[[HTTPAuthorizationCredentials | None], Awaitable[str] | str],
+    *,
+    limit: int,
+    window: float = 60.0,
+    cost: int = 1,
+) -> Callable[..., Awaitable[None]]:
+    """按自定义主体（如设备凭证指纹）限流；无法取得主体时回落到客户端 IP。
+
+    供不依赖用户 JWT 的接口使用（例如浏览器扩展的设备凭证）；同样带限流标记，
+    会被写路由策略守卫识别为「已声明限流」。
+    """
+    if not scope or ":" in scope:
+        raise ValueError(f"限流 scope 不合法：{scope!r}")
+    register_scope(scope)
+
+    async def dependency(
+        request: Request,
+        credentials: Annotated[
+            HTTPAuthorizationCredentials | None, Depends(BEARER_SCHEME)
+        ] = None,
+    ) -> None:
+        if not settings.rate_limit_enabled:
+            return
+        budget = resolve_budget(scope, limit=limit, window=window, cost=cost)
+        if budget.disabled:
+            return
+        key = subject(credentials)
+        if inspect.isawaitable(key):
+            key = await key
+        decision = await get_rate_limiter().hit(
+            str(key or client_ip(request) or "unknown"),
+            scope=scope,
+            limit=budget.limit,
+            window=budget.window,
+            cost=budget.cost,
+        )
+        if not decision.allowed:
+            raise _rate_limited(scope, decision)
+
+    dependency.__name__ = f"rate_limit_subject_{scope.replace('.', '_')}"
     return mark_rate_limited(dependency, scope)
 
 

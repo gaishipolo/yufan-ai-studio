@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>创意采集助手</title>
+    <link rel="stylesheet" href="capture.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div>
+          <h1>创意采集助手</h1>
+          <p id="connection" class="status">正在检查设备连接…</p>
+        </div>
+        <div class="top-actions">
+          <button id="connect-btn" class="btn primary" type="button" hidden>连接设备</button>
+          <button id="reset-btn" class="btn ghost" type="button" hidden>重置设备</button>
+          <a id="open-library" class="btn ghost" target="_blank" rel="noreferrer">打开创意库</a>
+        </div>
+      </header>
+
+      <main>
+        <section class="card">
+          <div class="section-head">
+            <h2>1. 当前页面候选</h2>
+            <button id="refresh-btn" class="btn ghost small" type="button">重新读取</button>
+          </div>
+          <p id="source-info" class="hint"></p>
+          <div id="candidates" class="candidates"></div>
+        </section>
+
+        <section class="card" id="form-card">
+          <h2>2. 采集信息</h2>
+          <label class="field">
+            <span>标题</span>
+            <input id="title-input" maxlength="120" placeholder="选择候选后可修改标题" />
+          </label>
+          <div class="row">
+            <label class="field">
+              <span>产品（可选）</span>
+              <select id="product-select">
+                <option value="">未标产品</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>归属（可选）</span>
+              <select id="owner-select">
+                <option value="">未归类</option>
+                <option value="self">我方</option>
+              </select>
+            </label>
+          </div>
+          <div class="metrics-wrap">
+            <h3>页面指标（可修改或留空）</h3>
+            <div id="metrics" class="metrics"></div>
+          </div>
+          <div class="actions">
+            <button id="collect-btn" class="btn primary" type="button" disabled>采集到创意库</button>
+            <span id="progress" class="progress"></span>
+          </div>
+          <div id="result" class="result" hidden></div>
+        </section>
+
+        <section class="card">
+          <h2>使用说明</h2>
+          <ol class="help">
+            <li>在抖音视频页、罗盘榜单、巨量千川或巨量创意详情页照常登录并打开视频。</li>
+            <li>点击页面右下角「采集到创意库」或浏览器工具栏的插件图标，等待候选列表出现（没出现就刷新来源页再点「重新读取」）。</li>
+            <li>首次使用点「连接设备」，在创意库打开的页面里允许这台设备；之后可直接采集。</li>
+            <li>采集只保存选中的视频和页面指标，不读取登录 Cookie，不自动翻页或批量点开。</li>
+            <li>浏览器取不到视频时，条目会先进入创意库「待补片」，可在创意库或详情页手动上传视频。</li>
+          </ol>
+        </section>
+      </main>
+    </div>
+    <script src="config.js"></script>
+    <script src="core.js"></script>
+    <script src="capture.js"></script>
+  </body>
+</html>

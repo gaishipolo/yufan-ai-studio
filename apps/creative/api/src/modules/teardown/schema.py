@@ -325,6 +325,77 @@ class TeardownCreativeLinksOut(CamelModel):
     already: list[TeardownCreativeLinkItemOut] = Field(default_factory=list)
     rejected: list[TeardownCreativeLinkRejectedOut] = Field(default_factory=list)
 
+class TeardownCaptureRequestIn(CamelModel):
+    """扩展发起设备配对申请（未登录可调）：只提交密钥指纹，不提交密钥明文。"""
+
+    fingerprint: str = Field(min_length=64, max_length=64)
+    name: str = Field(default="", max_length=64)
+    browser: str = Field(default="", max_length=120)
+
+
+class TeardownCaptureRequestCreatedOut(CamelModel):
+    request_id: str
+    status: str
+    expires_at: UtcDateTime
+
+
+class TeardownCaptureRequestOut(CamelModel):
+    request_id: str
+    name: str = ""
+    browser: str = ""
+    fingerprint: str = ""
+    status: str = "pending"
+    expires_at: UtcDateTime | None = None
+    created_at: UtcDateTime | None = None
+
+
+class TeardownCaptureDeviceOut(CamelModel):
+    id: str
+    name: str = ""
+    browser: str = ""
+    fingerprint: str = ""
+    status: str = "approved"
+    approved_at: UtcDateTime | None = None
+    last_used_at: UtcDateTime | None = None
+    created_at: UtcDateTime | None = None
+
+
+class TeardownCaptureMeOut(CamelModel):
+    """设备自检：扩展用它轮询配对状态/确认当前授权。"""
+
+    status: str
+    device_id: str = ""
+    name: str = ""
+    browser: str = ""
+    fingerprint: str = ""
+    owner_name: str = ""
+
+
+class TeardownCaptureItemIn(CamelModel):
+    """扩展提交的单条采集视频元数据（不含媒体地址与任何登录态）。"""
+
+    platform: str = Field(max_length=32)
+    video_id: str = Field(max_length=100)
+    aweme_id: str | None = Field(default=None, max_length=30)
+    page_url: str = Field(max_length=2000)
+    title: str = Field(default="", max_length=255)
+    author: str = Field(default="", max_length=80)
+    metrics: dict[str, str] = Field(default_factory=dict)
+    product_id: str | None = Field(default=None, max_length=32)
+    ownership_kind: str = Field(default="", max_length=16)
+    competitor_id: str | None = Field(default=None, max_length=32)
+
+
+class TeardownCaptureOptionOut(CamelModel):
+    id: str
+    name: str
+
+
+class TeardownCaptureOptionsOut(CamelModel):
+    products: list[TeardownCaptureOptionOut] = Field(default_factory=list)
+    competitors: list[TeardownCaptureOptionOut] = Field(default_factory=list)
+
+
 
 class CreateReportIn(CamelModel):
     template_id: str = Field(default="builtin", max_length=32)

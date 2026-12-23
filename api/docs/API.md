@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **335** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **345** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -361,7 +361,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 70 | 见下方 `4.8` |
+| 创意拆解 | 80 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3481,10 +3481,20 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（70 个）
+### 4.8 创意拆解（80 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
+| `GET` | `/api/v1/teardown/capture/devices` | 已配对的采集设备列表 | 🔒 |
+| `POST` | `/api/v1/teardown/capture/devices/requests` | 发起采集设备配对申请（扩展未登录可调） | 公开 |
+| `GET` | `/api/v1/teardown/capture/devices/requests/{request_id}` | 查看采集设备配对申请 | 🔒 |
+| `POST` | `/api/v1/teardown/capture/devices/requests/{request_id}/approve` | 批准采集设备配对申请 | 🔒 |
+| `POST` | `/api/v1/teardown/capture/devices/requests/{request_id}/reject` | 拒绝采集设备配对申请 | 🔒 |
+| `DELETE` | `/api/v1/teardown/capture/devices/{device_id}` | 撤销采集设备（立即失效） | 🔒 |
+| `POST` | `/api/v1/teardown/capture/items` | 登记一条浏览器采集的视频元数据（已授权设备） | 🔒 |
+| `POST` | `/api/v1/teardown/capture/items/{item_id}/source` | 上传浏览器采集到的视频文件（已授权设备） | 🔒 |
+| `GET` | `/api/v1/teardown/capture/me` | 采集设备自检/配对状态轮询 | 🔒 |
+| `GET` | `/api/v1/teardown/capture/options` | 采集时可选的归一化产品与竞品 | 🔒 |
 | `GET` | `/api/v1/teardown/compare` | 拆片对比历史（可按报告对筛选） | 🔒 |
 | `POST` | `/api/v1/teardown/compare` | 创建拆片对比（异步生成结论） | 🔒 |
 | `GET` | `/api/v1/teardown/compare/latest` | 两条报告的最新一次对比 | 🔒 |
@@ -3555,6 +3565,253 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `PUT` | `/api/v1/teardown/templates/{template_id}` | 编辑拆解模板（内置模板只读） | 🔒 |
 | `DELETE` | `/api/v1/teardown/templates/{template_id}` | 删除拆解模板（内置模板不可删） | 🔒 |
 | `POST` | `/api/v1/teardown/templates/{template_id}/duplicate` | 复制拆解模板 | 🔒 |
+
+#### `GET /api/v1/teardown/capture/devices`
+
+**已配对的采集设备列表**
+
+**响应** `ApiResponse<TeardownCaptureDeviceOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].name` | `string` | 否 |  |
+| `[].browser` | `string` | 否 |  |
+| `[].fingerprint` | `string` | 否 |  |
+| `[].status` | `string` | 否 |  |
+| `[].approvedAt` | `string \| null` | 否 |  |
+| `[].lastUsedAt` | `string \| null` | 否 |  |
+| `[].createdAt` | `string \| null` | 否 |  |
+
+#### `POST /api/v1/teardown/capture/devices/requests`
+
+**发起采集设备配对申请（扩展未登录可调）**
+
+**请求体** `TeardownCaptureRequestIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `fingerprint` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `browser` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownCaptureRequestCreatedOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `requestId` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `expiresAt` | `string` | 是 |  |
+
+#### `GET /api/v1/teardown/capture/devices/requests/{request_id}`
+
+**查看采集设备配对申请**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `request_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownCaptureRequestOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `requestId` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `browser` | `string` | 否 |  |
+| `fingerprint` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+| `createdAt` | `string \| null` | 否 |  |
+
+#### `POST /api/v1/teardown/capture/devices/requests/{request_id}/approve`
+
+**批准采集设备配对申请**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `request_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownCaptureDeviceOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `browser` | `string` | 否 |  |
+| `fingerprint` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `approvedAt` | `string \| null` | 否 |  |
+| `lastUsedAt` | `string \| null` | 否 |  |
+| `createdAt` | `string \| null` | 否 |  |
+
+#### `POST /api/v1/teardown/capture/devices/requests/{request_id}/reject`
+
+**拒绝采集设备配对申请**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `request_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<OkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 否 |  |
+
+#### `DELETE /api/v1/teardown/capture/devices/{device_id}`
+
+**撤销采集设备（立即失效）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `device_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownCaptureDeviceOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `browser` | `string` | 否 |  |
+| `fingerprint` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `approvedAt` | `string \| null` | 否 |  |
+| `lastUsedAt` | `string \| null` | 否 |  |
+| `createdAt` | `string \| null` | 否 |  |
+
+#### `POST /api/v1/teardown/capture/items`
+
+**登记一条浏览器采集的视频元数据（已授权设备）**
+
+**请求体** `TeardownCaptureItemIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `platform` | `string` | 是 |  |
+| `videoId` | `string` | 是 |  |
+| `awemeId` | `string \| null` | 否 |  |
+| `pageUrl` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `author` | `string` | 否 |  |
+| `metrics` | `Record<string, string>` | 否 |  |
+| `productId` | `string \| null` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string \| null` | 否 |  |
+
+**响应** `ApiResponse<CreativeItemOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `origin` | `string` | 否 |  |
+| `sourceLabel` | `string` | 否 |  |
+| `sourceUrl` | `string` | 否 |  |
+| `keyword` | `string` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `sourceMeta` | `Record<string, string>` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `shotCount` | `number` | 否 |  |
+| `wordCount` | `number` | 否 |  |
+| `rhythmAvgSec` | `number` | 否 |  |
+| `rhythmLabel` | `string` | 否 |  |
+| `coverSeed` | `string` | 否 |  |
+| `productId` | `string \| null` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string \| null` | 否 |  |
+| `competitorName` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `importStatus` | `string` | 否 |  |
+| `importError` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `videoUrl` | `string` | 否 |  |
+| `playbackStatus` | `string` | 否 |  |
+| `coverUrl` | `string` | 否 |  |
+| `language` | `string` | 否 |  |
+| `translated` | `boolean` | 否 |  |
+| `latestReportId` | `string \| null` | 否 |  |
+| `reportCount` | `number` | 否 |  |
+| `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
+| `tags` | `CreativeTagSummaryOut` | 否 |  |
+| `structureFormula` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/capture/items/{item_id}/source`
+
+**上传浏览器采集到的视频文件（已授权设备）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `item_id` | path | `string` | 是 |  |
+| `X-File-Name` | header | `string` | 否 |  |
+
+**响应** `ApiResponse<CreativeItemOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `origin` | `string` | 否 |  |
+| `sourceLabel` | `string` | 否 |  |
+| `sourceUrl` | `string` | 否 |  |
+| `keyword` | `string` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `sourceMeta` | `Record<string, string>` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `shotCount` | `number` | 否 |  |
+| `wordCount` | `number` | 否 |  |
+| `rhythmAvgSec` | `number` | 否 |  |
+| `rhythmLabel` | `string` | 否 |  |
+| `coverSeed` | `string` | 否 |  |
+| `productId` | `string \| null` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string \| null` | 否 |  |
+| `competitorName` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `importStatus` | `string` | 否 |  |
+| `importError` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `videoUrl` | `string` | 否 |  |
+| `playbackStatus` | `string` | 否 |  |
+| `coverUrl` | `string` | 否 |  |
+| `language` | `string` | 否 |  |
+| `translated` | `boolean` | 否 |  |
+| `latestReportId` | `string \| null` | 否 |  |
+| `reportCount` | `number` | 否 |  |
+| `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
+| `tags` | `CreativeTagSummaryOut` | 否 |  |
+| `structureFormula` | `string` | 否 |  |
+
+#### `GET /api/v1/teardown/capture/me`
+
+**采集设备自检/配对状态轮询**
+
+**响应** `ApiResponse<TeardownCaptureMeOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | `string` | 是 |  |
+| `deviceId` | `string` | 否 |  |
+| `name` | `string` | 否 |  |
+| `browser` | `string` | 否 |  |
+| `fingerprint` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+
+#### `GET /api/v1/teardown/capture/options`
+
+**采集时可选的归一化产品与竞品**
+
+**响应** `ApiResponse<TeardownCaptureOptionsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `products` | `TeardownCaptureOptionOut[]` | 否 |  |
+| `competitors` | `TeardownCaptureOptionOut[]` | 否 |  |
 
 #### `GET /api/v1/teardown/compare`
 
@@ -12961,6 +13218,93 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `itemId` | `string` | 是 |  |
 | `title` | `string` | 否 |  |
 | `reason` | `string` | 否 |  |
+
+### `TeardownCaptureDeviceOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `browser` | `string` | 否 |  |
+| `fingerprint` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `approvedAt` | `string \| null` | 否 |  |
+| `lastUsedAt` | `string \| null` | 否 |  |
+| `createdAt` | `string \| null` | 否 |  |
+
+### `TeardownCaptureItemIn`
+
+扩展提交的单条采集视频元数据（不含媒体地址与任何登录态）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `platform` | `string` | 是 |  |
+| `videoId` | `string` | 是 |  |
+| `awemeId` | `string \| null` | 否 |  |
+| `pageUrl` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `author` | `string` | 否 |  |
+| `metrics` | `Record<string, string>` | 否 |  |
+| `productId` | `string \| null` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string \| null` | 否 |  |
+
+### `TeardownCaptureMeOut`
+
+设备自检：扩展用它轮询配对状态/确认当前授权。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | `string` | 是 |  |
+| `deviceId` | `string` | 否 |  |
+| `name` | `string` | 否 |  |
+| `browser` | `string` | 否 |  |
+| `fingerprint` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+
+### `TeardownCaptureOptionOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+
+### `TeardownCaptureOptionsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `products` | `TeardownCaptureOptionOut[]` | 否 |  |
+| `competitors` | `TeardownCaptureOptionOut[]` | 否 |  |
+
+### `TeardownCaptureRequestCreatedOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `requestId` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `expiresAt` | `string` | 是 |  |
+
+### `TeardownCaptureRequestIn`
+
+扩展发起设备配对申请（未登录可调）：只提交密钥指纹，不提交密钥明文。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `fingerprint` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `browser` | `string` | 否 |  |
+
+### `TeardownCaptureRequestOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `requestId` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `browser` | `string` | 否 |  |
+| `fingerprint` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+| `createdAt` | `string \| null` | 否 |  |
 
 ### `TeardownCollectIn`
 

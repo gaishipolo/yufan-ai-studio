@@ -118,7 +118,15 @@ export const ORIGIN_OPTIONS = [
   { value: '有米云·关键词', label: '有米云·关键词' },
   { value: '上传', label: '上传' },
   { value: '链接', label: '链接' },
+  { value: '浏览器采集', label: '浏览器采集' },
 ];
+
+/** 链接登记 / 浏览器采集还没拿到视频文件的条目：展示为「待补片」，不允许直接拆解。 */
+export function awaitsCreativeSource(
+  item: Pick<CreativeItemView, 'origin' | 'importStatus'>,
+): boolean {
+  return (item.origin === 'link' || item.origin === 'extension') && item.importStatus === 'pending';
+}
 
 export const OWNERSHIP_OPTIONS = [
   { value: 'all', label: '全部归属' },

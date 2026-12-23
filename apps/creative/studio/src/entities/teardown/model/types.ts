@@ -330,13 +330,27 @@ export interface CreativeTagSummary {
 export interface CreativeItemView {
   id: string;
   title: string;
-  origin: 'upload' | 'youmi_web' | 'link';
+  origin: 'upload' | 'youmi_web' | 'link' | 'extension';
   sourceLabel: string;
   sourceUrl: string;
   keyword: string;
   platform: string;
   authorName: string;
-  sourceMeta: { metrics?: string; ranking?: string };
+  sourceMeta: {
+    metrics?: string;
+    ranking?: string;
+    platform?: string;
+    platformLabel?: string;
+    videoId?: string;
+    awemeId?: string;
+    pageUrl?: string;
+    capturedAt?: string;
+    deviceId?: string;
+    deviceName?: string;
+    browser?: string;
+    capture?: string;
+    [key: string]: string | undefined;
+  };
   durationSec: number;
   shotCount: number;
   wordCount: number;
@@ -562,6 +576,33 @@ export interface ScriptDraft {
   errorMessage?: string;
   finishedAt?: string | null;
   updatedAt: string;
+}
+
+export interface CaptureRequestCreated {
+  requestId: string;
+  status: string;
+  expiresAt: string;
+}
+
+export interface CaptureRequestView {
+  requestId: string;
+  name: string;
+  browser: string;
+  fingerprint: string;
+  status: 'pending' | 'approved' | 'revoked' | 'expired' | string;
+  expiresAt: string | null;
+  createdAt?: string | null;
+}
+
+export interface CaptureDeviceView {
+  id: string;
+  name: string;
+  browser: string;
+  fingerprint: string;
+  status: 'approved' | 'revoked' | string;
+  approvedAt: string | null;
+  lastUsedAt: string | null;
+  createdAt?: string | null;
 }
 
 export type YoumiStatus = 'connected' | 'expired' | 'disabled' | 'starting';

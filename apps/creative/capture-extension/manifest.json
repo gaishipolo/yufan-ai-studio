@@ -1,0 +1,73 @@
+{
+  "manifest_version": 3,
+  "name": "创意采集助手",
+  "version": "0.1.0",
+  "minimum_chrome_version": "111",
+  "description": "把抖音、罗盘、千川、巨量创意页面里选中的视频采集进创意拆解库。",
+  "permissions": [
+    "storage",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8080/*",
+    "http://localhost:8080/*",
+    "https://www.douyin.com/*",
+    "https://douyin.com/*",
+    "https://compass.jinritemai.com/*",
+    "https://compass.jinritemai.douyin.com/*",
+    "https://compass.douyin.com/*",
+    "https://qianchuan.jinritemai.com/*",
+    "https://cc.oceanengine.com/*",
+    "https://*.douyinvod.com/*",
+    "https://*.douyin.com/*",
+    "https://*.bytecdn.cn/*",
+    "https://*.byteimg.com/*",
+    "https://*.snssdk.com/*",
+    "https://*.ibytedtos.com/*",
+    "https://*.pstatp.com/*",
+    "https://*.volccdn.com/*",
+    "https://*.bytedance.com/*",
+    "https://*.jinritemai.com/*",
+    "https://*.oceanengine.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "打开创意采集助手"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.douyin.com/*",
+        "https://douyin.com/*",
+        "https://compass.jinritemai.com/*",
+        "https://compass.jinritemai.douyin.com/*",
+        "https://compass.douyin.com/*",
+        "https://qianchuan.jinritemai.com/*",
+        "https://cc.oceanengine.com/*"
+      ],
+      "js": [
+        "core.js",
+        "hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.douyin.com/*",
+        "https://douyin.com/*",
+        "https://compass.jinritemai.com/*",
+        "https://compass.jinritemai.douyin.com/*",
+        "https://compass.douyin.com/*",
+        "https://qianchuan.jinritemai.com/*",
+        "https://cc.oceanengine.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}
