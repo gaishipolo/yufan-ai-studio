@@ -4410,3 +4410,179 @@ def test_upload_playback_copy_and_transcode_job(
 
 def await_async(coro: Any) -> Any:
     return asyncio.run(coro)
+
+
+def _generate_video(tmp_path: Any, name: str, *, pix_fmt: str, encoder: str) -> bytes:
+    import subprocess
+
+    import imageio_ffmpeg
+
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    path = tmp_path / name
+    args = [
+        ffmpeg,
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=size=360x640:rate=10",
+        "-t",
+        "2",
+        "-c:v",
+        encoder,
+        "-pix_fmt",
+        pix_fmt,
+    ]
+    if encoder == "libx265":
+        args.extend(["-x265-params", "log-level=error"])
+    args.append(str(path))
+    result = subprocess.run(args, capture_output=True, timeout=120)
+    assert result.returncode == 0 and path.is_file(), result.stderr
+    return path.read_bytes()
+
+
+def test_upload_hevc_10bit_transcode(client: TestClient, api: str, tmp_path: Any) -> None:
+    """真实 HEVC 10-bit 上传：标记 pending → 转码后 ready，产物为 H.264 yuv420p。"""
+    import contextlib
+
+    from infra import get_storage
+    from infra.queue.base import Job
+    from modules.teardown.models import TeardownItem
+
+    content = _generate_video(tmp_path, "hevc10.mp4", pix_fmt="yuv420p10le", encoder="libx265")
+    item_id = ""
+    try:
+        resp = client.post(
+            api + "/teardown/creative/upload",
+            content=content,
+            headers={"X-File-Name": "hevc10.mp4", "Content-Type": "video/mp4"},
+        )
+        assert resp.status_code == 201, resp.text
+        created = resp.json()["data"]
+        item_id = created["id"]
+        assert created["playbackStatus"] == "pending"
+
+        asyncio.run(
+            worker.transcode_item(Job(name="teardown.transcode", payload={"itemId": item_id}))
+        )
+        detail = client.get(api + f"/teardown/creative/items/{item_id}")
+        assert detail.status_code == 200, detail.text
+        done = detail.json()["data"]
+        assert done["playbackStatus"] == "ready"
+
+        async def read_playback_meta() -> Any:
+            async with get_session_factory()() as session:
+                row = await session.get(TeardownItem, item_id)
+                assert row is not None
+                assert row.playback_status == "ready"
+                assert row.playback_key == f"teardown/playback/{item_id}.mp4"
+                raw = await get_storage().get(row.playback_key)
+            out = tmp_path / "playback.mp4"
+            out.write_bytes(raw)
+            return pipeline.probe_video(out)
+
+        meta = asyncio.run(read_playback_meta())
+        assert meta.vcodec == "h264" and meta.pix_fmt == "yuv420p"
+        assert max(meta.width, meta.height) <= 720
+    finally:
+        if item_id:
+            with contextlib.suppress(Exception):
+                client.delete(api + f"/teardown/creative/items/{item_id}")
+
+
+def test_upload_transcode_failure_falls_back_to_original(
+    client: TestClient, api: str, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """转码失败：状态 failed、playback_key 为空回退原片地址，且不影响登记与发起拆解。"""
+    import contextlib
+
+    from infra.queue.base import Job
+    from modules.teardown.models import TeardownItem
+
+    content = _generate_video(tmp_path, "odd.mp4", pix_fmt="yuv444p", encoder="libx264")
+    item_id = ""
+    report_id = ""
+    try:
+        resp = client.post(
+            api + "/teardown/creative/upload",
+            content=content,
+            headers={"X-File-Name": "odd.mp4", "Content-Type": "video/mp4"},
+        )
+        assert resp.status_code == 201, resp.text
+        created = resp.json()["data"]
+        item_id = created["id"]
+        assert created["playbackStatus"] == "pending"
+
+        monkeypatch.setattr(worker, "transcode_for_browser", lambda *a, **k: False)
+        asyncio.run(
+            worker.transcode_item(Job(name="teardown.transcode", payload={"itemId": item_id}))
+        )
+
+        detail = client.get(api + f"/teardown/creative/items/{item_id}")
+        assert detail.status_code == 200, detail.text
+        data = detail.json()["data"]
+        assert data["playbackStatus"] == "failed"
+        assert data["videoUrl"]
+
+        async def read_row() -> Any:
+            async with get_session_factory()() as session:
+                return await session.get(TeardownItem, item_id)
+
+        row = asyncio.run(read_row())
+        assert row is not None
+        assert row.playback_status == "failed" and row.playback_key == ""
+        assert row.storage_key and row.import_status == "ready"
+
+        # 转码失败不影响对这条视频发起拆解
+        create = client.post(api + f"/teardown/items/{item_id}/reports", json={})
+        assert create.status_code == 201, create.text
+        report_id = create.json()["data"]["id"]
+    finally:
+        if report_id:
+
+            async def drop_report() -> None:
+                async with get_session_factory()() as session:
+                    await session.execute(
+                        delete(TeardownReport).where(TeardownReport.id == report_id)
+                    )
+                    await session.commit()
+
+            asyncio.run(drop_report())
+        if item_id:
+            with contextlib.suppress(Exception):
+                client.delete(api + f"/teardown/creative/items/{item_id}")
+
+
+def test_recover_interrupted_marks_stuck_playback_failed() -> None:
+    """进程重启恢复：卡在 processing 的转码条目置 failed，前端可显示失败提示。"""
+    item_id = "tdtestitem00000000000000000201"
+    _add_item(item_id)
+
+    async def mark_processing() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownItem, item_id)
+            assert row is not None
+            row.playback_status = "processing"
+            await session.commit()
+
+    asyncio.run(mark_processing())
+    asyncio.run(worker.recover_interrupted())
+
+    async def read_status() -> str:
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownItem, item_id)
+            assert row is not None
+            return row.playback_status
+
+    try:
+        assert asyncio.run(read_status()) == "failed"
+    finally:
+
+        async def drop_item() -> None:
+            async with get_session_factory()() as session:
+                await session.execute(delete(TeardownItem).where(TeardownItem.id == item_id))
+                await session.commit()
+
+        asyncio.run(drop_item())
