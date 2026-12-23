@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Save, Wand2 } from 'lucide-react';
+import { AlertTriangle, Copy, Save, Wand2 } from 'lucide-react';
 import { Button, ConfirmDialog, FormField, Modal, Notice, Select, TextInput } from '@/shared/ui';
 import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
@@ -17,7 +16,7 @@ import {
   formatDateTime,
 } from '@app/entities/teardown/model/format';
 import { useModels } from '@/entities/model/api/model.queries';
-import type { ScriptBody, ScriptDraft, ScriptStatus, StudioPrefill } from '@app/entities/teardown/model/types';
+import type { ScriptBody, ScriptDraft, ScriptStatus } from '@app/entities/teardown/model/types';
 
 const inputCls =
   'w-full min-w-0 rounded-lg border border-line bg-panel px-3 py-2 text-body text-ink outline-none transition-colors placeholder:text-ink-mute hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/70';
@@ -43,7 +42,6 @@ export function ScriptModal({
   defaultDurationSec: number;
   insightNotes?: string[];
 }) {
-  const navigate = useNavigate();
   const canAnalyze = useCan('teardown:analyze');
   const canManage = useCan('teardown:manage');
   const create = useCreateScript();
@@ -65,6 +63,8 @@ export function ScriptModal({
   const [saving, setSaving] = useState(false);
   const [activeDraftId, setActiveDraftId] = useState('');
   const [submitted, setSubmitted] = useState<ScriptDraft | null>(null);
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const scriptsQ = useReportScripts(reportId, open);
   const queryDrafts = scriptsQ.data;
   /* POST 刚返回的 queued 草稿先本地兜底展示；列表一旦带回同一行就以列表为准 */
@@ -95,6 +95,8 @@ export function ScriptModal({
       setDuration(String(clamped.value));
       setDurationAdjusted(clamped.adjusted);
       setError('');
+      setCopyOpen(false);
+      setCopied(false);
     },
     [defaultDurationSec, durationField],
   );
@@ -118,6 +120,8 @@ export function ScriptModal({
     loadedRef.current = '';
     prevStatusesRef.current = {};
     setSubmitted(null);
+    setCopyOpen(false);
+    setCopied(false);
   }, [open, reportId, defaultDurationSec, durationField]);
 
   useEffect(() => {
@@ -211,10 +215,12 @@ export function ScriptModal({
 
   const patchScript = (part: Partial<ScriptBody>) => {
     touchedRef.current = true;
+    setCopied(false);
     setDraft((prev) => (prev ? { ...prev, script: { ...prev.script, ...part } } : prev));
   };
   const patchShot = (index: number, part: Partial<ScriptBody['shots'][number]>) => {
     touchedRef.current = true;
+    setCopied(false);
     setDraft((prev) =>
       prev
         ? {
@@ -249,21 +255,28 @@ export function ScriptModal({
     if (res) toast('脚本草稿已保存', 'success');
   };
 
-  const goStudio = async () => {
+  const copyPrompt = async (text: string): Promise<boolean> => {
+    try {
+      if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return false;
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const copyForStudio = async () => {
     if (!draft || tooLong) return;
     const res = await persist();
     if (!res) return;
-    const prefill: StudioPrefill = {
-      prompt: res.script.videoPrompt?.trim() || buildStudioPrompt(res.script, '竖屏 9:16'),
-      title: res.script.title,
-      durationSec: Math.max(1, Math.round(res.script.shots.reduce((n, s) => n + s.durationSec, 0))),
-      aspectRatio: '9:16',
-      sourceReportId: reportId,
-      scriptDraftId: res.id,
-      referenceSlots: res.script.referenceSlots ?? [],
-    };
-    onClose();
-    navigate('/studio', { state: { teardownPrefill: prefill } });
+    const text = res.script.videoPrompt?.trim() || buildStudioPrompt(res.script, '竖屏 9:16');
+    const ok = await copyPrompt(text);
+    setCopyOpen(true);
+    setCopied(ok);
+    toast(
+      ok ? '提示词已复制，可到生成工作台粘贴使用' : '草稿已保存，请手动复制下方提示词到生成工作台',
+      ok ? 'success' : 'info',
+    );
   };
 
   return (
@@ -500,6 +513,24 @@ export function ScriptModal({
             </section>
           )}
 
+          {copyOpen && draft && (
+            <section className="rounded-lg border border-primary-line bg-primary-soft/20 p-3">
+              <Notice tone="info">
+                生成工作台在独立应用，当前页面不自动跳转；请到生成工作台新建视频，粘贴下方提示词并按参考图清单添加参考图。
+              </Notice>
+              <FormField label="待粘贴提示词" htmlFor="script-copy-prompt" className="mt-2">
+                <textarea
+                  id="script-copy-prompt"
+                  readOnly
+                  rows={5}
+                  value={prompt}
+                  className={inputCls + ' font-mono text-meta'}
+                />
+              </FormField>
+              {copied && <p className="mt-1 text-meta text-ok-deep">已复制到剪贴板</p>}
+            </section>
+          )}
+
           <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-line-soft bg-panel pt-3">
             <Button size="sm" variant="ghost" onClick={onClose}>
               关闭
@@ -517,12 +548,13 @@ export function ScriptModal({
             <Button
               size="sm"
               variant="primary"
+              icon={<Copy size={13} />}
               loading={saving}
               disabled={!draft || tooLong || !canManage}
               title={!canManage ? '需要管理权限' : undefined}
-              onClick={() => void goStudio()}
+              onClick={() => void copyForStudio()}
             >
-              去生成
+              复制提示词
             </Button>
           </div>
         </div>

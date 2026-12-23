@@ -37,6 +37,8 @@ const spies = vi.hoisted(() => ({
   originalsState: { value: null as unknown },
   playbackStatusState: { value: undefined as unknown },
   videoUrlState: { value: undefined as string | undefined },
+  backfillMutate: vi.fn(),
+  itemOverrideState: { value: undefined as Record<string, unknown> | undefined },
 }));
 
 vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
@@ -66,6 +68,9 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
           ...(data as Record<string, unknown>),
           videoUrl: spies.videoUrlState.value,
         };
+      }
+      if (data && typeof data === 'object' && spies.itemOverrideState.value !== undefined) {
+        data = { ...(data as Record<string, unknown>), ...spies.itemOverrideState.value };
       }
       return { data, isLoading: false, isError: false, refetch: vi.fn() };
     },
@@ -108,6 +113,8 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
     useYoumiImport: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useYoumiPreview: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useUploadCreative: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useImportLinks: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useBackfillCreative: () => ({ mutate: spies.backfillMutate, isPending: false }),
     useLanAddress: (p: string) => ({ data: { url: 'http://localhost:5173' + p, candidates: [] } }),
   };
 });
@@ -139,6 +146,8 @@ describe('视频详情与拆解报告（mock）', () => {
     spies.originalsState.value = null;
     spies.playbackStatusState.value = undefined;
     spies.videoUrlState.value = undefined;
+    spies.backfillMutate.mockReset();
+    spies.itemOverrideState.value = undefined;
     spies.updateReportTagsMutate.mockImplementation((vars: { reportId: string; update: Parameters<typeof store.updateReportTags>[1] }, opts?: { onSuccess?: (v: unknown) => void; onError?: (e: unknown) => void }) => {
       try {
         opts?.onSuccess?.(store.updateReportTags(vars.reportId, vars.update));
@@ -200,7 +209,7 @@ describe('视频详情与拆解报告（mock）', () => {
     renderDetail('it-06', ['teardown:read']);
     expect(screen.queryByRole('button', { name: '改标签' })).toBeNull();
     expect(screen.queryAllByRole('button', { name: '重新拆解' })).toHaveLength(0);
-    expect(screen.queryByRole('button', { name: '发送到剪辑工作台' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '生成同款脚本' })).toBeNull();
     expect(screen.queryByRole('button', { name: '加入翻拍片单' })).toBeNull();
     expect(screen.queryByRole('button', { name: '修订报告' })).toBeNull();
   });
@@ -324,5 +333,29 @@ describe('视频详情与拆解报告（mock）', () => {
     fireEvent.click(screen.getByRole('button', { name: '开始拆解' }));
     expect(spies.createReportMutate).toHaveBeenCalledTimes(1);
     expect(spies.createReportMutate.mock.calls[0][0]).toEqual({ itemId: 'it-06', templateId: 'builtin' });
+  });
+  it('链接待补片条目：提示先补片并隐藏一键拆解，上传文件调用补片接口', () => {
+    spies.itemOverrideState.value = {
+      title: '链接待补片视频',
+      origin: 'link',
+      sourceLabel: '链接',
+      sourceUrl: 'https://v.douyin.com/abc/',
+      importStatus: 'pending',
+      status: 'pending',
+      videoUrl: '',
+    };
+    renderDetail('it-06');
+    expect(
+      screen.getByText('链接条目还没有视频，上传视频补片后即可预览和拆解。'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '一键拆解' })).toBeNull();
+    const file = new File(['video'], '补片.mp4', { type: 'video/mp4' });
+    fireEvent.change(screen.getByLabelText('选择补片视频文件'), {
+      target: { files: [file] },
+    });
+    expect(spies.backfillMutate).toHaveBeenCalledTimes(1);
+    const call = spies.backfillMutate.mock.calls[0][0] as { itemId: string; file: File };
+    expect(call.itemId).toBe('it-06');
+    expect(call.file.name).toBe('补片.mp4');
   });
 });

@@ -3,24 +3,33 @@ import { MemoryRouter } from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetMockStore } from '@app/entities/teardown/model/mockStore';
+import type { CreativeItemView } from '@app/entities/teardown/model/types';
 import LibraryPage from './LibraryPage';
 
 const spies = vi.hoisted(() => ({
   addRemakeMutate: vi.fn(),
   deleteMutate: vi.fn(),
   batchMutateAsync: vi.fn(),
+  backfillMutate: vi.fn(),
+  itemsOverride: { value: null as CreativeItemView[] | null },
 }));
 
 vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
   const store = await import('@app/entities/teardown/model/mockStore');
   return {
-    useCreativeItems: () => ({ data: store.listCreativeItems(), isLoading: false, isError: false, refetch: vi.fn() }),
+    useCreativeItems: () => ({
+      data: spies.itemsOverride.value ?? store.listCreativeItems(),
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    }),
     useProducts: () => ({ data: store.listProducts() }),
     useCompetitors: () => ({ data: store.listCompetitors() }),
     useTagGroups: () => ({ data: store.listTagGroups() }),
     useRemakeItems: () => ({ data: store.listRemakeItems() }),
     useAddRemake: () => ({ mutate: spies.addRemakeMutate, isPending: false }),
     useDeleteCreative: () => ({ mutate: spies.deleteMutate, isPending: false }),
+    useBackfillCreative: () => ({ mutate: spies.backfillMutate, isPending: false }),
     useBatchCreateReports: () => ({ mutateAsync: spies.batchMutateAsync, isPending: false }),
     useTemplates: () => ({
       data: [{ id: 'builtin', name: '参考图式创意拆解', builtIn: true, revision: 1 }],
@@ -32,6 +41,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
     useYoumiImport: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useYoumiPreview: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useUploadCreative: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useImportLinks: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useLanAddress: (path: string) => ({ data: { url: 'http://localhost:5173' + path, candidates: [] } }),
   };
 });
@@ -62,6 +72,8 @@ describe('创意库页面（mock）', () => {
     spies.addRemakeMutate.mockReset();
     spies.deleteMutate.mockReset();
     spies.batchMutateAsync.mockReset();
+    spies.backfillMutate.mockReset();
+    spies.itemsOverride.value = null;
   });
 
   it('渲染列表、左侧产品筛选、创意形式筛选与分面计数联动', () => {
@@ -204,5 +216,30 @@ describe('创意库页面（mock）', () => {
     expect(screen.queryByRole('button', { name: /批量开始拆解/ })).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: '完成' }));
     expect(screen.queryByRole('dialog', { name: '批量开始拆解' })).toBeNull();
+  });
+  it('链接待补片条目显示“待补片”并可上传补片', async () => {
+    const store = await import('@app/entities/teardown/model/mockStore');
+    const existing = store.listCreativeItems()[0];
+    spies.itemsOverride.value = [
+      {
+        ...existing,
+        id: 'it-link',
+        title: '链接待补片视频',
+        origin: 'link',
+        sourceLabel: '链接',
+        sourceUrl: 'https://v.douyin.com/abc/',
+        importStatus: 'pending',
+        status: 'pending',
+        ownerId: 'u-demo',
+        ownerName: '演示管理员',
+      },
+    ];
+    renderPage();
+    expect(screen.getByText('待补片')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '上传视频补片 链接待补片视频' }));
+    const file = new File(['video'], '补片.mp4', { type: 'video/mp4' });
+    fireEvent.change(screen.getByLabelText('选择补片视频文件'), { target: { files: [file] } });
+    await waitFor(() => expect(spies.backfillMutate).toHaveBeenCalledTimes(1));
+    expect(spies.backfillMutate.mock.calls[0][0]).toMatchObject({ itemId: 'it-link' });
   });
 });

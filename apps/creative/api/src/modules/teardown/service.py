@@ -39,6 +39,7 @@ from modules.teardown.insights_agent import (
     load_agent_scope,
 )
 from modules.teardown.lan import list_lan_ips
+from modules.teardown.links import parse_share_links
 from modules.teardown.llm_settings import read_all_feature_states
 from modules.teardown.maintenance import (
     delete_report_checkpoints,
@@ -109,6 +110,10 @@ from modules.teardown.schema import (
     TeardownCompetitorOut,
     TeardownCompetitorUpdateIn,
     TeardownCompetitorWithCountOut,
+    TeardownCreativeLinkItemOut,
+    TeardownCreativeLinkRejectedOut,
+    TeardownCreativeLinksIn,
+    TeardownCreativeLinksOut,
     TeardownInsightOverviewOut,
     TeardownInsightPatternOut,
     TeardownInsightStatsOut,
@@ -326,6 +331,7 @@ def _serialize_item(
         competitor_id=row.competitor_id,
         competitor_name=resolved_competitor,
         status=status,
+        import_status=import_status,
         import_error=row.import_error,
         created_at=row.created_at,
         owner_id=row.owner_id,
@@ -526,17 +532,15 @@ class TeardownService:
             owners.get(row.owner_id, ""),
         )
 
-    async def register_upload(
+    async def _store_uploaded_video(
         self,
-        actor: CurrentUser,
         *,
+        item_id: str,
         local_path: Path,
         file_name: str,
-        title: str,
         content_type: str,
-    ) -> CreativeItemOut:
-        stem = Path(file_name).stem if file_name else ""
-        clean_title = (title or stem or "未命名视频").strip()[:MAX_TITLE_LEN] or "未命名视频"
+    ) -> tuple[float, str, str, bool]:
+        """探测并保存上传视频与封面；返回 (时长, storage key, mime, 浏览器是否可直接播放)。"""
         try:
             meta = await asyncio.to_thread(probe_video, local_path)
         except PipelineError as exc:
@@ -552,7 +556,6 @@ class TeardownService:
         suffix = Path(file_name).suffix.lower()
         if suffix not in (".mp4", ".mov", ".m4v", ".webm", ".mkv"):
             suffix = ".mp4"
-        item_id = uuid.uuid4().hex
         key = f"teardown/uploads/{item_id}{suffix}"
         mime = content_type if content_type.startswith("video/") else "video/mp4"
         await get_storage().put_file(key, local_path, content_type=mime)
@@ -569,7 +572,41 @@ class TeardownService:
         except Exception as exc:  # noqa: BLE001
             logger.warning("生成视频封面失败 item=%s: %s", item_id, exc)
 
-        browser_playable = is_browser_playable(meta)
+        return round(meta.duration_sec, 2), key, mime, is_browser_playable(meta)
+
+    async def _enqueue_transcode(self, row: TeardownItem) -> None:
+        """非浏览器友好源入队转码；入队失败只影响在线预览，不阻断登记/拆解。"""
+        try:
+            await get_queue().enqueue(
+                Job(
+                    name=TRANSCODE_JOB_NAME,
+                    payload={"itemId": row.id},
+                    idempotency_key=f"teardown.transcode:{row.id}",
+                    max_attempts=1,
+                    timeout_sec=900,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 入队失败只影响在线预览，不阻断登记/拆解
+            logger.warning("拆解视频转码入队失败 item=%s: %s", row.id, exc)
+            row.playback_status = "failed"
+            await self.session.commit()
+            await self.session.refresh(row)
+
+    async def register_upload(
+        self,
+        actor: CurrentUser,
+        *,
+        local_path: Path,
+        file_name: str,
+        title: str,
+        content_type: str,
+    ) -> CreativeItemOut:
+        stem = Path(file_name).stem if file_name else ""
+        clean_title = (title or stem or "未命名视频").strip()[:MAX_TITLE_LEN] or "未命名视频"
+        item_id = uuid.uuid4().hex
+        duration, key, mime, browser_playable = await self._store_uploaded_video(
+            item_id=item_id, local_path=local_path, file_name=file_name, content_type=content_type
+        )
         row = TeardownItem(
             id=item_id,
             owner_id=actor.id,
@@ -581,7 +618,7 @@ class TeardownService:
             storage_key=key,
             playback_key=key if browser_playable else "",
             playback_status="ready" if browser_playable else "pending",
-            duration_sec=round(meta.duration_sec, 2),
+            duration_sec=duration,
             cover_seed=f"up-{item_id[:8]}",
             author_name=actor.name or "我方账号",
             import_status="ready",
@@ -590,27 +627,125 @@ class TeardownService:
         await self.session.commit()
         await self.session.refresh(row)
         if not browser_playable:
-            try:
-                await get_queue().enqueue(
-                    Job(
-                        name=TRANSCODE_JOB_NAME,
-                        payload={"itemId": row.id},
-                        idempotency_key=f"teardown.transcode:{row.id}",
-                        max_attempts=1,
-                        timeout_sec=900,
-                    )
-                )
-            except Exception as exc:  # noqa: BLE001 - 入队失败只影响在线预览，不阻断登记/拆解
-                logger.warning("拆解视频转码入队失败 item=%s: %s", row.id, exc)
-                row.playback_status = "failed"
-                await self.session.commit()
-                await self.session.refresh(row)
+            await self._enqueue_transcode(row)
         return _serialize_item(
             row,
             [],
             await _presigned(row.playback_key or row.storage_key),
             await _cover_url(row.id, row.storage_key),
             owner_name=actor.name or "",
+        )
+
+    async def create_link_items(
+        self, actor: CurrentUser, payload: TeardownCreativeLinksIn
+    ) -> TeardownCreativeLinksOut:
+        """从分享文本提取抖音链接并登记为待补片条目；不自动下载。"""
+        text = payload.text.strip()
+        if not text:
+            raise BadRequest("请粘贴分享文本或链接")
+        ok, rejected = parse_share_links(text)
+        created: list[TeardownCreativeLinkItemOut] = []
+        already: list[TeardownCreativeLinkItemOut] = []
+        for link in ok:
+            url = link.url[:2000]
+            existing = await self.session.scalar(
+                select(TeardownItem)
+                .where(TeardownItem.source_url == url)
+                .order_by(TeardownItem.created_at.desc(), TeardownItem.id.desc())
+                .limit(1)
+            )
+            if existing is not None:
+                already.append(
+                    TeardownCreativeLinkItemOut(
+                        item_id=existing.id,
+                        title=existing.title,
+                        source_url=existing.source_url,
+                    )
+                )
+                continue
+            item_id = uuid.uuid4().hex
+            row = TeardownItem(
+                id=item_id,
+                owner_id=actor.id,
+                title=url[:MAX_TITLE_LEN] or "抖音链接视频",
+                origin="link",
+                source_label="链接",
+                source_url=url,
+                source_meta={"link": url},
+                cover_seed=f"link-{item_id[:8]}",
+                import_status="pending",
+                duration_sec=0.0,
+                storage_key="",
+                playback_key="",
+                playback_status="",
+                file_name="",
+                content_type="",
+                author_name="",
+                language="",
+                translated=False,
+            )
+            self.session.add(row)
+            created.append(
+                TeardownCreativeLinkItemOut(item_id=item_id, title=row.title, source_url=url)
+            )
+        await self.session.commit()
+        return TeardownCreativeLinksOut(
+            created=created,
+            already=already,
+            rejected=[
+                TeardownCreativeLinkRejectedOut(
+                    input=item.input, url=item.url, reason=item.reason
+                )
+                for item in rejected
+            ],
+        )
+
+    async def backfill_item_source(
+        self,
+        actor: CurrentUser,
+        item_id: str,
+        *,
+        local_path: Path,
+        file_name: str,
+        title: str,
+        content_type: str,
+    ) -> CreativeItemOut:
+        """给待补片的链接条目上传视频：补齐媒体并转为 ready，可继续拆解。"""
+        row = await self._get_item_row(item_id)
+        if row.origin != "link" or row.storage_key or row.import_status != "pending":
+            raise BadRequest("只有待补片的链接条目可以补片")
+        duration, key, mime, browser_playable = await self._store_uploaded_video(
+            item_id=item_id, local_path=local_path, file_name=file_name, content_type=content_type
+        )
+        stem = Path(file_name).stem if file_name else ""
+        clean_title = (title or "").strip()[:MAX_TITLE_LEN]
+        if clean_title:
+            row.title = clean_title
+        elif not row.title or row.title.startswith(("http://", "https://")):
+            row.title = (stem or "链接视频")[:MAX_TITLE_LEN] or "链接视频"
+        row.file_name = file_name[:255]
+        row.content_type = mime
+        row.storage_key = key
+        row.playback_key = key if browser_playable else ""
+        row.playback_status = "ready" if browser_playable else "pending"
+        row.duration_sec = duration
+        row.import_status = "ready"
+        row.import_error = ""
+        row.author_name = actor.name or "我方账号"
+        await self.session.commit()
+        await self.session.refresh(row)
+        if not browser_playable:
+            await self._enqueue_transcode(row)
+        reports = (await self._reports_by_item([row.id])).get(row.id, [])
+        owners = await user_names(self.session, [row.owner_id])
+        names = await self._competitor_names([row.competitor_id or ""])
+        return _serialize_item(
+            row,
+            reports,
+            await _presigned(row.playback_key or row.storage_key),
+            await _cover_url(row.id, row.storage_key),
+            names.get(row.competitor_id or "", ""),
+            owners.get(row.owner_id, ""),
         )
 
     async def delete_item(self, item_id: str) -> None:
@@ -1722,6 +1857,8 @@ class TeardownService:
         if item is None:
             raise NotFound("创意视频不存在")
         if item.import_status != "ready":
+            if item.origin == "link" and not item.storage_key:
+                raise BadRequest("链接条目还没有视频，请先上传视频补片")
             raise BadRequest("视频尚未导入完成，暂不能拆解")
         active = await self.session.scalar(
             select(TeardownReport.id)
@@ -1852,7 +1989,12 @@ class TeardownService:
                 )
                 continue
             if item.import_status != "ready":
-                reason = "视频导入失败" if item.import_status == "failed" else "视频尚未导入完成"
+                if item.import_status == "failed":
+                    reason = "视频导入失败"
+                elif item.origin == "link" and not item.storage_key:
+                    reason = "链接条目需先上传视频补片"
+                else:
+                    reason = "视频尚未导入完成"
                 skipped.append(
                     TeardownBatchSkippedOut(item_id=item_id, title=item.title, reason=reason)
                 )

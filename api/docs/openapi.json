@@ -3811,6 +3811,121 @@
         }
       }
     },
+    "/api/v1/teardown/creative/links": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "粘贴抖音分享文本/链接登记（待补片，不自动下载）",
+        "operationId": "create_creative_links_api_v1_teardown_creative_links_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownCreativeLinksIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownCreativeLinksOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/creative/items/{item_id}/source": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "上传视频补片（链接条目转可拆解）",
+        "operationId": "backfill_creative_source_api_v1_teardown_creative_items__item_id__source_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "title",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120,
+              "default": "",
+              "title": "Title"
+            }
+          },
+          {
+            "name": "X-File-Name",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "default": "",
+              "title": "X-File-Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreativeItemOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/creative/items/{item_id}": {
       "get": {
         "tags": [
@@ -21198,6 +21313,33 @@
         "type": "object",
         "title": "ApiResponse[TeardownCompetitorOut]"
       },
+      "ApiResponse_TeardownCreativeLinksOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownCreativeLinksOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownCreativeLinksOut]"
+      },
       "ApiResponse_TeardownInsightOverviewOut_": {
         "properties": {
           "code": {
@@ -24539,6 +24681,11 @@
             "type": "string",
             "title": "Status",
             "default": "pending"
+          },
+          "importStatus": {
+            "type": "string",
+            "title": "Importstatus",
+            "default": ""
           },
           "importError": {
             "type": "string",
@@ -38801,6 +38948,92 @@
           "name"
         ],
         "title": "TeardownCompetitorWithCountOut"
+      },
+      "TeardownCreativeLinkItemOut": {
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "title": "Itemid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "sourceUrl": {
+            "type": "string",
+            "title": "Sourceurl",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "itemId"
+        ],
+        "title": "TeardownCreativeLinkItemOut"
+      },
+      "TeardownCreativeLinkRejectedOut": {
+        "properties": {
+          "input": {
+            "type": "string",
+            "title": "Input",
+            "default": ""
+          },
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "default": ""
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "TeardownCreativeLinkRejectedOut"
+      },
+      "TeardownCreativeLinksIn": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "TeardownCreativeLinksIn"
+      },
+      "TeardownCreativeLinksOut": {
+        "properties": {
+          "created": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownCreativeLinkItemOut"
+            },
+            "type": "array",
+            "title": "Created"
+          },
+          "already": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownCreativeLinkItemOut"
+            },
+            "type": "array",
+            "title": "Already"
+          },
+          "rejected": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownCreativeLinkRejectedOut"
+            },
+            "type": "array",
+            "title": "Rejected"
+          }
+        },
+        "type": "object",
+        "title": "TeardownCreativeLinksOut"
       },
       "TeardownInsightOverviewOut": {
         "properties": {

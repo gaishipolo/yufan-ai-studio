@@ -45,6 +45,8 @@ from modules.teardown.schema import (
     TeardownCompetitorOut,
     TeardownCompetitorUpdateIn,
     TeardownCompetitorWithCountOut,
+    TeardownCreativeLinksIn,
+    TeardownCreativeLinksOut,
     TeardownInsightOverviewOut,
     TeardownInsightSummaryOut,
     TeardownLanAddressOut,
@@ -88,6 +90,29 @@ router = APIRouter(prefix="/teardown", tags=["创意拆解"])
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 
 
+def _upload_meta(request: Request, x_file_name: str) -> tuple[str, str]:
+    file_name = unquote(x_file_name).strip() or "upload.mp4"
+    content_type = (
+        (request.headers.get("content-type") or "video/mp4").split(";")[0].strip()
+        or "video/mp4"
+    )
+    return file_name, content_type
+
+
+async def _save_upload_stream(request: Request, path: Path) -> None:
+    total = 0
+    with path.open("wb") as handle:
+        async for chunk in request.stream():
+            if not chunk:
+                continue
+            total += len(chunk)
+            if total > MAX_UPLOAD_BYTES:
+                raise BadRequest(f"视频文件超过 {MAX_UPLOAD_BYTES // (1024 * 1024)}MB 上限")
+            await asyncio.to_thread(handle.write, chunk)
+    if total == 0:
+        raise BadRequest("上传内容为空，请选择视频文件")
+
+
 def get_teardown_service(session: SessionDep) -> TeardownService:
     return TeardownService(session)
 
@@ -124,25 +149,54 @@ async def upload_creative(
     title: Annotated[str, Query(max_length=120)] = "",
     x_file_name: Annotated[str, Header(alias="X-File-Name", max_length=512)] = "",
 ) -> ApiResponse[CreativeItemOut]:
-    file_name = unquote(x_file_name).strip() or "upload.mp4"
-    content_type = (request.headers.get("content-type") or "video/mp4").split(";")[
-        0
-    ].strip() or "video/mp4"
+    file_name, content_type = _upload_meta(request, x_file_name)
     with tempfile.TemporaryDirectory(prefix="teardown-upload-") as folder:
         path = Path(folder) / "upload.bin"
-        total = 0
-        with path.open("wb") as handle:
-            async for chunk in request.stream():
-                if not chunk:
-                    continue
-                total += len(chunk)
-                if total > MAX_UPLOAD_BYTES:
-                    raise BadRequest(f"视频文件超过 {MAX_UPLOAD_BYTES // (1024 * 1024)}MB 上限")
-                await asyncio.to_thread(handle.write, chunk)
-        if total == 0:
-            raise BadRequest("上传内容为空，请选择视频文件")
+        await _save_upload_stream(request, path)
         data = await service.register_upload(
             actor, local_path=path, file_name=file_name, title=title, content_type=content_type
+        )
+    return ApiResponse.ok(data)
+
+
+@router.post(
+    "/creative/links",
+    status_code=201,
+    summary="粘贴抖音分享文本/链接登记（待补片，不自动下载）",
+    dependencies=[Depends(rate_limit("teardown.links", limit=20))],
+)
+async def create_creative_links(
+    payload: TeardownCreativeLinksIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownCreativeLinksOut]:
+    return ApiResponse.ok(await service.create_link_items(actor, payload))
+
+
+@router.post(
+    "/creative/items/{item_id}/source",
+    summary="上传视频补片（链接条目转可拆解）",
+    dependencies=[Depends(rate_limit("teardown.upload", limit=10))],
+)
+async def backfill_creative_source(
+    item_id: str,
+    request: Request,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+    title: Annotated[str, Query(max_length=120)] = "",
+    x_file_name: Annotated[str, Header(alias="X-File-Name", max_length=512)] = "",
+) -> ApiResponse[CreativeItemOut]:
+    file_name, content_type = _upload_meta(request, x_file_name)
+    with tempfile.TemporaryDirectory(prefix="teardown-backfill-") as folder:
+        path = Path(folder) / "upload.bin"
+        await _save_upload_stream(request, path)
+        data = await service.backfill_item_source(
+            actor,
+            item_id,
+            local_path=path,
+            file_name=file_name,
+            title=title,
+            content_type=content_type,
         )
     return ApiResponse.ok(data)
 

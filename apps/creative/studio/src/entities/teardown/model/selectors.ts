@@ -117,6 +117,7 @@ export const ORIGIN_OPTIONS = [
   { value: '有米云·赛道', label: '有米云·赛道' },
   { value: '有米云·关键词', label: '有米云·关键词' },
   { value: '上传', label: '上传' },
+  { value: '链接', label: '链接' },
 ];
 
 export const OWNERSHIP_OPTIONS = [

@@ -283,6 +283,8 @@ class CreativeItemOut(CamelModel):
     competitor_id: str | None = None
     competitor_name: str = ""
     status: str = "pending"
+    #: 导入/补片状态：ready / pending（链接待补片）/ importing / failed
+    import_status: str = ""
     import_error: str = ""
     created_at: UtcDateTime
     #: 归属用户：创建（导入/上传/采集）这条创意条目的账号；历史空值前端显示未知用户
@@ -299,6 +301,29 @@ class CreativeItemOut(CamelModel):
     latest_report_status: ReportStatus | None = None
     tags: CreativeTagSummaryOut = Field(default_factory=CreativeTagSummaryOut)
     structure_formula: str = ""
+
+
+class TeardownCreativeLinksIn(CamelModel):
+    #: 整段分享文本或链接（可多行、可一行多条）
+    text: str = Field(min_length=1, max_length=20_000)
+
+
+class TeardownCreativeLinkItemOut(CamelModel):
+    item_id: str
+    title: str = ""
+    source_url: str = ""
+
+
+class TeardownCreativeLinkRejectedOut(CamelModel):
+    input: str = ""
+    url: str = ""
+    reason: str = ""
+
+
+class TeardownCreativeLinksOut(CamelModel):
+    created: list[TeardownCreativeLinkItemOut] = Field(default_factory=list)
+    already: list[TeardownCreativeLinkItemOut] = Field(default_factory=list)
+    rejected: list[TeardownCreativeLinkRejectedOut] = Field(default_factory=list)
 
 
 class CreateReportIn(CamelModel):

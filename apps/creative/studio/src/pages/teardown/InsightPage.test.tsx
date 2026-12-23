@@ -75,6 +75,8 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useYoumiImport: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useYoumiPreview: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUploadCreative: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useImportLinks: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useBackfillCreative: () => ({ mutate: vi.fn(), isPending: false }),
   useLanAddress: (path: string) => ({ data: { url: 'http://localhost:5173' + path, candidates: [] } }),
 }));
 

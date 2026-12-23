@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **332** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **334** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -361,7 +361,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 67 | 见下方 `4.8` |
+| 创意拆解 | 69 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3481,7 +3481,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（67 个）
+### 4.8 创意拆解（69 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3499,6 +3499,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/creative/items/{item_id}` | 创意视频详情 | 🔒 |
 | `DELETE` | `/api/v1/teardown/creative/items/{item_id}` | 删除创意视频 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/items/{item_id}/classification` | 更新创意视频归类 | 🔒 |
+| `POST` | `/api/v1/teardown/creative/items/{item_id}/source` | 上传视频补片（链接条目转可拆解） | 🔒 |
+| `POST` | `/api/v1/teardown/creative/links` | 粘贴抖音分享文本/链接登记（待补片，不自动下载） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/upload` | 上传创意视频（原始字节流） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/youmi/import` | 有米云导入（下载所选素材到创意库） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/youmi/preview` | 有米云素材视频预览（缓存并返回可播放地址） | 🔒 |
@@ -3806,6 +3808,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].competitorId` | `string \| null` | 否 |  |
 | `[].competitorName` | `string` | 否 |  |
 | `[].status` | `string` | 否 |  |
+| `[].importStatus` | `string` | 否 |  |
 | `[].importError` | `string` | 否 |  |
 | `[].createdAt` | `string` | 是 |  |
 | `[].ownerId` | `string` | 否 |  |
@@ -3853,6 +3856,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `competitorId` | `string \| null` | 否 |  |
 | `competitorName` | `string` | 否 |  |
 | `status` | `string` | 否 |  |
+| `importStatus` | `string` | 否 |  |
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `ownerId` | `string` | 否 |  |
@@ -3922,6 +3926,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `competitorId` | `string \| null` | 否 |  |
 | `competitorName` | `string` | 否 |  |
 | `status` | `string` | 否 |  |
+| `importStatus` | `string` | 否 |  |
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `ownerId` | `string` | 否 |  |
@@ -3936,6 +3941,74 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
 | `tags` | `CreativeTagSummaryOut` | 否 |  |
 | `structureFormula` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/creative/items/{item_id}/source`
+
+**上传视频补片（链接条目转可拆解）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `item_id` | path | `string` | 是 |  |
+| `title` | query | `string` | 否 |  |
+| `X-File-Name` | header | `string` | 否 |  |
+
+**响应** `ApiResponse<CreativeItemOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `origin` | `string` | 否 |  |
+| `sourceLabel` | `string` | 否 |  |
+| `sourceUrl` | `string` | 否 |  |
+| `keyword` | `string` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `sourceMeta` | `Record<string, string>` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `shotCount` | `number` | 否 |  |
+| `wordCount` | `number` | 否 |  |
+| `rhythmAvgSec` | `number` | 否 |  |
+| `rhythmLabel` | `string` | 否 |  |
+| `coverSeed` | `string` | 否 |  |
+| `productId` | `string \| null` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string \| null` | 否 |  |
+| `competitorName` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `importStatus` | `string` | 否 |  |
+| `importError` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `videoUrl` | `string` | 否 |  |
+| `playbackStatus` | `string` | 否 |  |
+| `coverUrl` | `string` | 否 |  |
+| `language` | `string` | 否 |  |
+| `translated` | `boolean` | 否 |  |
+| `latestReportId` | `string \| null` | 否 |  |
+| `reportCount` | `number` | 否 |  |
+| `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
+| `tags` | `CreativeTagSummaryOut` | 否 |  |
+| `structureFormula` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/creative/links`
+
+**粘贴抖音分享文本/链接登记（待补片，不自动下载）**
+
+**请求体** `TeardownCreativeLinksIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `text` | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownCreativeLinksOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `created` | `TeardownCreativeLinkItemOut[]` | 否 |  |
+| `already` | `TeardownCreativeLinkItemOut[]` | 否 |  |
+| `rejected` | `TeardownCreativeLinkRejectedOut[]` | 否 |  |
 
 #### `POST /api/v1/teardown/creative/upload`
 
@@ -3970,6 +4043,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `competitorId` | `string \| null` | 否 |  |
 | `competitorName` | `string` | 否 |  |
 | `status` | `string` | 否 |  |
+| `importStatus` | `string` | 否 |  |
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `ownerId` | `string` | 否 |  |
@@ -9214,6 +9288,7 @@ select 项的一个互斥选项。
 | `competitorId` | `string \| null` | 否 |  |
 | `competitorName` | `string` | 否 |  |
 | `status` | `string` | 否 |  |
+| `importStatus` | `string` | 否 |  |
 | `importError` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `ownerId` | `string` | 否 |  |
@@ -12938,6 +13013,36 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `note` | `string` | 否 |  |
 | `creativeCount` | `number` | 否 |  |
 | `reportCount` | `number` | 否 |  |
+
+### `TeardownCreativeLinkItemOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `sourceUrl` | `string` | 否 |  |
+
+### `TeardownCreativeLinkRejectedOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `input` | `string` | 否 |  |
+| `url` | `string` | 否 |  |
+| `reason` | `string` | 否 |  |
+
+### `TeardownCreativeLinksIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `text` | `string` | 是 |  |
+
+### `TeardownCreativeLinksOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `created` | `TeardownCreativeLinkItemOut[]` | 否 |  |
+| `already` | `TeardownCreativeLinkItemOut[]` | 否 |  |
+| `rejected` | `TeardownCreativeLinkRejectedOut[]` | 否 |  |
 
 ### `TeardownInsightOverviewOut`
 

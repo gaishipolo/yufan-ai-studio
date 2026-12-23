@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Play, RefreshCw, Search, Upload } from 'lucide-react';
+import { Link2, Play, RefreshCw, Search, Upload } from 'lucide-react';
 import { Button, Chip, CoverImage, Modal, Notice, Select, Tabs, TextInput } from '@/shared/ui';
 import { toast } from '@/shared/lib/toast';
 import {
+  useImportLinks,
   useSetYoumiStatus,
   useUploadCreative,
   useYoumiImport,
@@ -12,7 +13,12 @@ import {
   useYoumiStatus,
 } from '@app/entities/teardown/api/teardown.queries';
 import { formatClock } from '@app/entities/teardown/model/format';
-import type { YoumiSearchMode, YoumiSearchResponse, YoumiStatus } from '@app/entities/teardown/model/types';
+import type {
+  CreativeLinksResult,
+  YoumiSearchMode,
+  YoumiSearchResponse,
+  YoumiStatus,
+} from '@app/entities/teardown/model/types';
 
 const MODE_TABS: { value: YoumiSearchMode; label: string }[] = [
   { value: 'competitor', label: '按同行/竞品' },
@@ -43,6 +49,7 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
   const search = useYoumiSearch();
   const importMut = useYoumiImport();
   const upload = useUploadCreative();
+  const importLinks = useImportLinks();
   const previewMut = useYoumiPreview();
 
   const [mode, setMode] = useState<YoumiSearchMode>('competitor');
@@ -66,6 +73,9 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
   const [importedIds, setImportedIds] = useState<Set<string>>(new Set());
   const [preview, setPreview] = useState<{ url: string; title: string } | null>(null);
   const [previewingId, setPreviewingId] = useState('');
+  const [linkText, setLinkText] = useState('');
+  const [linkError, setLinkError] = useState('');
+  const [linkResult, setLinkResult] = useState<CreativeLinksResult | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const status: YoumiStatus | undefined = statusQ.data?.status;
@@ -180,6 +190,23 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
       setUploading(false);
       setUploadProgress(null);
       if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+
+  const doImportLinks = async () => {
+    const text = linkText.trim();
+    if (!text || importLinks.isPending) return;
+    setLinkError('');
+    setLinkResult(null);
+    try {
+      const res = await importLinks.mutateAsync(text);
+      setLinkResult(res);
+      setLinkText('');
+      if (res.created.length > 0) {
+        toast('已登记 ' + res.created.length + ' 条链接，待上传视频补片', 'success');
+      }
+    } catch (e) {
+      setLinkError(errMsg(e, '登记失败，请稍后重试'));
     }
   };
 
@@ -379,6 +406,63 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
                     加载更多
                   </Button>
                 </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        <section className="rounded-xl border border-line bg-panel-soft/50 p-3.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-ink">粘贴链接 / 分享文本</span>
+            <span className="text-meta text-ink-mute">
+              只登记抖音链接，进入「待补片」；上传视频补片后即可拆解，不自动下载
+            </span>
+          </div>
+          <textarea
+            aria-label="粘贴抖音分享文本或链接"
+            value={linkText}
+            rows={3}
+            maxLength={20000}
+            placeholder="整段粘贴抖音复制出来的分享文本或链接，可一次多条（最多 20 条）"
+            onChange={(e) => setLinkText(e.target.value)}
+            className="mt-2 w-full resize-y rounded-lg border border-line bg-panel px-3 py-2 text-xs leading-relaxed text-ink outline-none placeholder:text-ink-mute focus:border-primary-line focus:ring-2 focus:ring-primary/70"
+          />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Link2 size={13} />}
+              loading={importLinks.isPending}
+              disabled={!linkText.trim() || importLinks.isPending}
+              onClick={() => void doImportLinks()}
+            >
+              登记链接
+            </Button>
+            {linkError && <span className="text-meta text-danger">{linkError}</span>}
+          </div>
+          {linkResult && (
+            <div className="mt-2.5 flex flex-col gap-2">
+              {linkResult.created.length > 0 && (
+                <Notice tone="success">
+                  已登记 {linkResult.created.length} 条，进入创意库「待补片」；上传视频补片后即可拆解。
+                </Notice>
+              )}
+              {linkResult.already.length > 0 && (
+                <Notice tone="info">
+                  已存在 {linkResult.already.length} 条，未重复登记。
+                </Notice>
+              )}
+              {linkResult.rejected.length > 0 && (
+                <Notice tone="warning">
+                  未登记 {linkResult.rejected.length} 条：
+                  <ul className="mt-1 flex flex-col gap-1">
+                    {linkResult.rejected.map((r, i) => (
+                      <li key={i} className="break-all">
+                        {r.input}：{r.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </Notice>
               )}
             </div>
           )}

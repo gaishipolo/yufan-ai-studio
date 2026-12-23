@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Film, Layers, ListPlus, Trash2 } from 'lucide-react';
+import { Film, Layers, ListPlus, Trash2, Upload } from 'lucide-react';
 import {
   Button,
   Chip,
@@ -19,6 +19,7 @@ import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
 import {
   useAddRemake,
+  useBackfillCreative,
   useCompetitors,
   useCreativeItems,
   useDeleteCreative,
@@ -80,6 +81,9 @@ export default function LibraryPage() {
   const remakeQ = useRemakeItems();
   const addRemake = useAddRemake();
   const deleteItem = useDeleteCreative();
+  const backfill = useBackfillCreative();
+  const backfillInputRef = useRef<HTMLInputElement | null>(null);
+  const backfillTargetRef = useRef<CreativeItemView | null>(null);
 
   const [filter, setFilter] = useState<LibraryFilter>(() => ({
     ...DEFAULT_LIBRARY_FILTER,
@@ -456,6 +460,7 @@ export default function LibraryPage() {
                       const checked = selected.has(item.id);
                       const product = products.find((p) => p.id === item.productId);
                       const busy = item.status === 'analyzing' || item.status === 'importing';
+                      const awaitsSource = item.origin === 'link' && item.importStatus === 'pending';
                       return (
                         <tr
                           key={item.id}
@@ -557,12 +562,27 @@ export default function LibraryPage() {
                             )}
                           </td>
                           <td className="px-2 py-3">
-                            <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap text-meta', meta.text)}>
-                              <span className={cn('h-1.5 w-1.5 rounded-full', meta.dot, item.status === 'analyzing' && 'animate-pulse')} />
-                              {meta.label}
+                            <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap text-meta', awaitsSource ? 'text-warn-deep' : meta.text)}>
+                              <span className={cn('h-1.5 w-1.5 rounded-full', awaitsSource ? 'bg-warn' : meta.dot, item.status === 'analyzing' && 'animate-pulse')} />
+                              {awaitsSource ? '待补片' : meta.label}
                             </span>
                           </td>
                           <td className="px-2 py-3" onClick={(e) => e.stopPropagation()}>
+                            {canManage && awaitsSource && (
+                              <button
+                                type="button"
+                                aria-label={'上传视频补片 ' + item.title}
+                                disabled={backfill.isPending}
+                                onClick={() => {
+                                  backfillTargetRef.current = item;
+                                  backfillInputRef.current?.click();
+                                }}
+                                className="mr-1 inline-flex h-7 items-center gap-1 rounded-md border border-primary-line px-2 text-meta text-primary-deep transition-colors hover:bg-primary-soft disabled:opacity-40"
+                              >
+                                <Upload size={13} />
+                                补片
+                              </button>
+                            )}
                             {canManage && (
                             <button
                               type="button"
@@ -586,6 +606,31 @@ export default function LibraryPage() {
           </Panel>
         </div>
       </div>
+
+      <input
+        ref={backfillInputRef}
+        type="file"
+        accept="video/*"
+        aria-label="选择补片视频文件"
+        className="sr-only"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          const target = backfillTargetRef.current;
+          e.target.value = '';
+          if (!file || !target) return;
+          backfill.mutate(
+            { itemId: target.id, file },
+            {
+              onSuccess: () => toast('视频已补片，可开始拆解', 'success'),
+              onError: (err) =>
+                toast(
+                  err instanceof Error && err.message ? err.message : '补片失败，请稍后重试',
+                  'error',
+                ),
+            },
+          );
+        }}
+      />
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}

@@ -8,6 +8,7 @@ import type {
   AgentThreadSummary,
   BatchReportResult,
   Competitor,
+  CreativeLinksResult,
   ComparisonHistoryItem,
   ComparisonView,
   CreativeItemView,
@@ -73,6 +74,20 @@ export const teardownApi = {
         });
       }
       return api.post<CreativeItemView>(p.creative.upload, { title: body.title, durationSec: body.durationSec });
+    },
+    createLinks: (text: string) => api.post<CreativeLinksResult>(p.creative.links, { text }),
+    backfill: (id: string, body: { title?: string; file: File }) => {
+      if (!USE_MOCK && body.file) {
+        return api.post<CreativeItemView>(p.creative.source(id), body.file, {
+          params: body.title ? { title: body.title } : undefined,
+          headers: {
+            'Content-Type': body.file.type || 'video/mp4',
+            'X-File-Name': encodeURIComponent(body.file.name),
+          },
+          timeout: 180_000,
+        });
+      }
+      return api.post<CreativeItemView>(p.creative.source(id), { title: body.title });
     },
   },
   youmi: {

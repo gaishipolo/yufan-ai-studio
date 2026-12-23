@@ -4,6 +4,7 @@ import type {
   AgentMessage,
   AgentThread,
   ComparisonView,
+  CreativeLinksResult,
   CreativeItemView,
   InsightFilter,
   InsightOverview,
@@ -78,6 +79,29 @@ export function useCreativeItems() {
         : false,
   });
 }
+
+export function useImportLinks() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (text: string) => teardownApi.creative.createLinks(text),
+    onSuccess: (_data: CreativeLinksResult) => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+
+export function useBackfillCreative() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { itemId: string; file: File; title?: string }) =>
+      teardownApi.creative.backfill(vars.itemId, { file: vars.file, title: vars.title }),
+    onSuccess: (data) => {
+      qc.setQueryData(teardownKeys.item(data.id), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+
 
 export function useCreativeItem(id: string | undefined) {
   return useQuery({

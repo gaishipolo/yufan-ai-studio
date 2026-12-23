@@ -167,19 +167,17 @@ describe('同款脚本弹窗 · 历史草稿与异步生成', () => {
     expect(screen.getByRole('button', { name: '按当前简报重写' })).toBeEnabled();
   });
 
-  it('去生成时将详细提示词与参考图清单带入生成工作台', async () => {
+  it('复制提示词：保存草稿、复制到剪贴板并展示提示词，不跳转工作台', async () => {
     spies.scripts.current = [NEWER];
     spies.updateMutateAsync.mockResolvedValue(NEWER);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
     function LocationCapture() {
       const loc = useLocation();
-      const state = loc.state as {
-        teardownPrefill?: { prompt: string; title: string; referenceSlots?: unknown };
-      } | null;
-      return (
-        <div data-testid="studio-state">
-          {loc.pathname + '|' + JSON.stringify(state?.teardownPrefill ?? null)}
-        </div>
-      );
+      return <div data-testid="studio-route">{loc.pathname}</div>;
     }
     render(
       <AccessProvider subject={{ ...GUEST_SUBJECT, permissions: ['*'] }}>
@@ -196,18 +194,31 @@ describe('同款脚本弹窗 · 历史草稿与异步生成', () => {
         </MemoryRouter>
       </AccessProvider>,
     );
-    fireEvent.click(screen.getByRole('button', { name: '去生成' }));
-    await waitFor(() => expect(screen.getByTestId('studio-state')).toBeInTheDocument());
-    const raw = screen.getByTestId('studio-state').textContent ?? '';
-    expect(raw.startsWith('/studio|')).toBe(true);
-    const prefill = JSON.parse(raw.slice(raw.indexOf('|') + 1)) as {
-      prompt: string;
-      title: string;
-      referenceSlots: unknown;
-    };
-    expect(prefill.prompt).toBe('【总体描述】新脚本 的详细提示词');
-    expect(prefill.title).toBe('新脚本');
-    expect(prefill.referenceSlots).toEqual([{ index: 1, role: '产品正面图', note: '锁定款式' }]);
+    fireEvent.click(screen.getByRole('button', { name: '复制提示词' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText).toHaveBeenCalledWith('【总体描述】新脚本 的详细提示词');
+    expect(await screen.findByLabelText('待粘贴提示词')).toHaveValue(
+      '【总体描述】新脚本 的详细提示词',
+    );
+    expect(screen.getByText(/当前页面不自动跳转/)).toBeInTheDocument();
+    expect(screen.getByText('已复制到剪贴板')).toBeInTheDocument();
+    expect(screen.queryByTestId('studio-route')).toBeNull();
+  });
+
+  it('剪贴板不可用时仍展示待粘贴提示词并提示手动复制', async () => {
+    spies.scripts.current = [NEWER];
+    spies.updateMutateAsync.mockResolvedValue(NEWER);
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    renderModal();
+    fireEvent.click(screen.getByRole('button', { name: '复制提示词' }));
+    expect(await screen.findByLabelText('待粘贴提示词')).toHaveValue(
+      '【总体描述】新脚本 的详细提示词',
+    );
+    expect(spies.toast).toHaveBeenCalledWith(
+      '草稿已保存，请手动复制下方提示词到生成工作台',
+      'info',
+    );
+    expect(screen.queryByText('已复制到剪贴板')).toBeNull();
   });
 
   it('确认重写后确认框立即关闭；列表未重拉也显示生成中，完成后应用新草稿', async () => {

@@ -470,6 +470,7 @@ export interface CreativeItemOut {
   competitorId?: string | null;
   competitorName?: string;
   status?: string;
+  importStatus?: string;
   importError?: string;
   createdAt: string;
   ownerId?: string;
@@ -3914,6 +3915,32 @@ export interface TeardownCompetitorWithCountOut {
   reportCount?: number;
 }
 
+/** TeardownCreativeLinkItemOut */
+export interface TeardownCreativeLinkItemOut {
+  itemId: string;
+  title?: string;
+  sourceUrl?: string;
+}
+
+/** TeardownCreativeLinkRejectedOut */
+export interface TeardownCreativeLinkRejectedOut {
+  input?: string;
+  url?: string;
+  reason?: string;
+}
+
+/** TeardownCreativeLinksIn */
+export interface TeardownCreativeLinksIn {
+  text: string;
+}
+
+/** TeardownCreativeLinksOut */
+export interface TeardownCreativeLinksOut {
+  created?: TeardownCreativeLinkItemOut[];
+  already?: TeardownCreativeLinkItemOut[];
+  rejected?: TeardownCreativeLinkRejectedOut[];
+}
+
 /** TeardownInsightOverviewOut */
 export interface TeardownInsightOverviewOut {
   stats: TeardownInsightStatsOut;
@@ -5650,6 +5677,10 @@ export interface EndpointData {
   "GET /api/v1/teardown/creative/items/{item_id}": CreativeItemOut;
   /** 更新创意视频归类 */
   "PUT /api/v1/teardown/creative/items/{item_id}/classification": CreativeItemOut;
+  /** 上传视频补片（链接条目转可拆解） */
+  "POST /api/v1/teardown/creative/items/{item_id}/source": CreativeItemOut;
+  /** 粘贴抖音分享文本/链接登记（待补片，不自动下载） */
+  "POST /api/v1/teardown/creative/links": TeardownCreativeLinksOut;
   /** 上传创意视频（原始字节流） */
   "POST /api/v1/teardown/creative/upload": CreativeItemOut;
   /** 有米云导入（下载所选素材到创意库） */

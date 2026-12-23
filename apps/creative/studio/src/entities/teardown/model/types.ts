@@ -241,6 +241,24 @@ export interface ReportRestoreInput {
   segments?: number[];
 }
 
+export interface CreativeLinkItem {
+  itemId: string;
+  title: string;
+  sourceUrl: string;
+}
+
+export interface CreativeLinkRejected {
+  input: string;
+  url: string;
+  reason: string;
+}
+
+export interface CreativeLinksResult {
+  created: CreativeLinkItem[];
+  already: CreativeLinkItem[];
+  rejected: CreativeLinkRejected[];
+}
+
 export interface BatchReportSkipped {
   itemId: string;
   title: string;
@@ -282,7 +300,7 @@ export interface CreativeTagSummary {
 export interface CreativeItemView {
   id: string;
   title: string;
-  origin: 'upload' | 'youmi_web';
+  origin: 'upload' | 'youmi_web' | 'link';
   sourceLabel: string;
   sourceUrl: string;
   keyword: string;
@@ -307,6 +325,8 @@ export interface CreativeItemView {
   ownerId?: string;
   ownerName?: string;
   status: DisplayStatus;
+  /** 导入/补片状态：ready / pending（链接待补片）/ importing / failed */
+  importStatus?: string;
   importError: string;
   createdAt: string;
   language: string;

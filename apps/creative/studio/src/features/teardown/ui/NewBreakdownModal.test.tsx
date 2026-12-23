@@ -6,6 +6,7 @@ import { NewBreakdownModal } from './NewBreakdownModal';
 const spies = vi.hoisted(() => ({
   uploadMutateAsync: vi.fn(),
   previewMutateAsync: vi.fn(),
+  importLinksMutateAsync: vi.fn(),
   youmiStatus: { data: { status: 'disabled' } } as Record<string, unknown>,
 }));
 
@@ -16,6 +17,8 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useYoumiImport: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useYoumiPreview: () => ({ mutateAsync: spies.previewMutateAsync, isPending: false }),
   useUploadCreative: () => ({ mutateAsync: spies.uploadMutateAsync, isPending: false }),
+  useImportLinks: () => ({ mutateAsync: spies.importLinksMutateAsync, isPending: false }),
+  useBackfillCreative: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
 function renderModal() {
@@ -36,6 +39,7 @@ function pickFiles(files: File[]) {
 describe('新建拆解 · 多文件上传', () => {
   beforeEach(() => {
     spies.uploadMutateAsync.mockReset();
+    spies.importLinksMutateAsync.mockReset();
     spies.youmiStatus = { data: { status: 'disabled' } };
   });
 
@@ -124,5 +128,30 @@ describe('新建拆解 · 有米云状态', () => {
     renderModal();
     expect(screen.getByText('检测失败')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /重新检测/ })).toBeInTheDocument();
+  });
+  it('粘贴分享文本登记链接：展示已登记/已存在/未登记原因并清空输入', async () => {
+    spies.importLinksMutateAsync.mockResolvedValue({
+      created: [{ itemId: 'it-link', title: 'https://v.douyin.com/abc/', sourceUrl: 'https://v.douyin.com/abc/' }],
+      already: [{ itemId: 'it-old', title: 'https://v.douyin.com/old/', sourceUrl: 'https://v.douyin.com/old/' }],
+      rejected: [{ input: 'https://x.example/v', url: 'https://x.example/v', reason: '不是抖音链接' }],
+    });
+    renderModal();
+    const input = screen.getByLabelText('粘贴抖音分享文本或链接');
+    fireEvent.change(input, { target: { value: '整段分享文本' } });
+    fireEvent.click(screen.getByRole('button', { name: '登记链接' }));
+    await waitFor(() => expect(spies.importLinksMutateAsync).toHaveBeenCalledWith('整段分享文本'));
+    expect(await screen.findByText(/已登记 1 条，进入创意库「待补片」/)).toBeInTheDocument();
+    expect(screen.getByText(/已存在 1 条，未重复登记/)).toBeInTheDocument();
+    expect(screen.getByText(/未登记 1 条/)).toBeInTheDocument();
+    expect(screen.getByText(/不是抖音链接/)).toBeInTheDocument();
+    expect(input).toHaveValue('');
+  });
+
+  it('登记链接失败时显示错误', async () => {
+    spies.importLinksMutateAsync.mockRejectedValue(new Error('文本太长'));
+    renderModal();
+    fireEvent.change(screen.getByLabelText('粘贴抖音分享文本或链接'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: '登记链接' }));
+    expect(await screen.findByText('文本太长')).toBeInTheDocument();
   });
 });

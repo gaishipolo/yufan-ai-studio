@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Send,
   Smartphone,
+  Upload,
 } from 'lucide-react';
 import {
   Button,
@@ -37,6 +38,7 @@ import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import {
   teardownKeys,
   useAddRemake,
+  useBackfillCreative,
   useClassifyCreative,
   useCompetitors,
   useCreateReport,
@@ -181,10 +183,13 @@ export default function ItemDetailPage() {
   const resumeReport = useResumeReport();
   const classify = useClassifyCreative();
   const addRemake = useAddRemake();
+  const backfill = useBackfillCreative();
+  const backfillInputRef = useRef<HTMLInputElement | null>(null);
   const updateTags = useUpdateReportTags();
   const restoreReport = useRestoreReport();
 
   const item = itemQ.data;
+  const awaitsSource = Boolean(item && item.origin === 'link' && item.importStatus === 'pending');
   const reports = reportsQ.data ?? [];
   const [selectedReportId, setSelectedReportId] = useState<string | null>(() => searchParams.get('report'));
   const activeReportId = selectedReportId && reports.some((r) => r.id === selectedReportId)
@@ -481,6 +486,18 @@ export default function ItemDetailPage() {
     );
   };
 
+  const doBackfill = (file: File) => {
+    if (!item || !awaitsSource) return;
+    backfill.mutate(
+      { itemId: item.id, file },
+      {
+        onSuccess: () => toast('视频已补片，可开始拆解', 'success'),
+        onError: (err) =>
+          toast(err instanceof Error && err.message ? err.message : '补片失败，请稍后重试', 'error'),
+      },
+    );
+  };
+
   const totalPct = activeReport?.progressPct ?? 0;
   const stepIdx = activeReport ? STAGE_STEP[activeReport.stage] ?? 0 : 0;
 
@@ -493,6 +510,18 @@ export default function ItemDetailPage() {
 
   return (
     <TeardownShell>
+      <input
+        ref={backfillInputRef}
+        type="file"
+        accept="video/*"
+        aria-label="选择补片视频文件"
+        className="sr-only"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) doBackfill(file);
+          e.target.value = '';
+        }}
+      />
       {/* 顶部标题与信息行 */}
       <div className="rounded-card border border-line bg-panel p-4">
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
@@ -524,7 +553,7 @@ export default function ItemDetailPage() {
                   title={!completed ? '需先完成拆解' : undefined}
                   onClick={() => setScriptOpen(true)}
                 >
-                  发送到剪辑工作台
+                  生成同款脚本
                 </Button>
               )}
               {canManage && (
@@ -600,7 +629,19 @@ export default function ItemDetailPage() {
                   }}
                 />
               )}
+              {canManage && awaitsSource && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<Upload size={13} />}
+                  loading={backfill.isPending}
+                  onClick={() => backfillInputRef.current?.click()}
+                >
+                  上传视频补片
+                </Button>
+              )}
               {canAnalyze &&
+                !awaitsSource &&
                 (item.status === 'pending' ? (
                   <Button size="sm" variant="primary" icon={<Play size={13} />} onClick={openAnalyze}>
                     一键拆解
@@ -669,6 +710,11 @@ export default function ItemDetailPage() {
         {/* 左栏：播放器 + 口播对照 */}
         <div className="flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-4 lg:w-[300px]">
           <Panel className="p-3">
+            {awaitsSource && (
+              <p className="mb-2 text-meta leading-relaxed text-ink-mute">
+                链接条目还没有视频，上传视频补片后即可预览和拆解。
+              </p>
+            )}
             {(item.playbackStatus === 'pending' || item.playbackStatus === 'processing') && (
               <p className="mb-2 text-meta leading-relaxed text-ink-mute">
                 视频转码中，完成后可在线播放；不影响拆解。
@@ -856,8 +902,25 @@ export default function ItemDetailPage() {
           ) : !res ? (
             <Panel>
               <div className="flex flex-col items-center justify-center px-4 py-14 text-center">
-                <p className="font-serif text-title text-ink">待拆解</p>
-                {isDesktop && canAnalyze ? (
+                <p className="font-serif text-title text-ink">{awaitsSource ? '待补片' : '待拆解'}</p>
+                {awaitsSource ? (
+                  <>
+                    <p className="mt-1.5 text-meta text-ink-mute">
+                      链接条目需先上传视频补片，再开始拆解
+                    </p>
+                    {!isDesktop && canManage && (
+                      <Button
+                        className="mt-4"
+                        variant="primary"
+                        icon={<Upload size={14} />}
+                        loading={backfill.isPending}
+                        onClick={() => backfillInputRef.current?.click()}
+                      >
+                        上传视频补片
+                      </Button>
+                    )}
+                  </>
+                ) : isDesktop && canAnalyze ? (
                   <>
                     <p className="mt-1.5 text-meta text-ink-mute">选择模板后一键开始拆解</p>
                     <Button className="mt-4" variant="primary" icon={<Play size={14} />} onClick={openAnalyze}>
