@@ -46,6 +46,8 @@ import {
   useProducts,
   useRemakeItems,
   useReport,
+  useReportOriginals,
+  useRestoreReport,
   useTemplates,
   useTagGroups,
   useUpdateReportTags,
@@ -64,6 +66,7 @@ import {
 } from '@app/entities/teardown/model/format';
 import type {
   OwnershipKind,
+  ReportRestoreInput,
   ReportShot,
   ReportStage,
   StructureSegment,
@@ -122,6 +125,42 @@ const chipForm = 'inline-flex items-center rounded-xs border border-gold-line bg
 const chipTech = 'inline-flex items-center rounded-xs border border-primary-line bg-primary-soft px-1.5 py-px text-meta leading-[16px] text-primary-deep';
 const chipCustom = 'inline-flex items-center rounded-xs border border-line bg-panel-soft px-1.5 py-px text-meta leading-[16px] text-ink-soft';
 
+function OriginalHint({
+  text,
+  busy,
+  onRestore,
+}: {
+  text: string;
+  busy: boolean;
+  onRestore: () => void;
+}) {
+  return (
+    <div className="mt-1 flex max-w-full items-center gap-1.5 text-meta leading-relaxed text-ink-mute">
+      <span className="min-w-0 truncate" title={'AI 原值：' + text}>
+        AI 原值：{text}
+      </span>
+      <button
+        type="button"
+        disabled={busy}
+        title="恢复 AI 原值"
+        className="inline-flex shrink-0 items-center gap-0.5 rounded-xs px-1 py-0.5 text-meta text-primary transition-colors hover:bg-primary-soft disabled:opacity-40"
+        onClick={(e) => {
+          e.stopPropagation();
+          onRestore();
+        }}
+      >
+        <RotateCcw size={10} />
+        恢复
+      </button>
+    </div>
+  );
+}
+
+function originalValueText(value: string | string[] | null | undefined): string {
+  if (Array.isArray(value)) return value.length > 0 ? value.join('、') : '（空）';
+  return value && value.trim() ? value : '（空）';
+}
+
 export default function ItemDetailPage() {
   const { itemId } = useParams<{ itemId: string }>();
   const [searchParams] = useSearchParams();
@@ -143,6 +182,7 @@ export default function ItemDetailPage() {
   const classify = useClassifyCreative();
   const addRemake = useAddRemake();
   const updateTags = useUpdateReportTags();
+  const restoreReport = useRestoreReport();
 
   const item = itemQ.data;
   const reports = reportsQ.data ?? [];
@@ -231,8 +271,24 @@ export default function ItemDetailPage() {
   const [exportOpen, setExportOpen] = useState(false);
   const [editingShotTags, setEditingShotTags] = useState<number | null>(null);
   const [shotTagDraft, setShotTagDraft] = useState<string[]>([]);
+  const [restoringKey, setRestoringKey] = useState<string | null>(null);
 
   const completed = Boolean(activeReport && activeReport.status === 'succeeded' && activeReport.result);
+  const originalsQ = useReportOriginals(activeReportId ?? undefined, completed && canManage);
+  const originals = originalsQ.data;
+
+  const doRestore = async (key: string, body: ReportRestoreInput) => {
+    if (!activeReport) return;
+    setRestoringKey(key);
+    try {
+      await restoreReport.mutateAsync({ reportId: activeReport.id, restore: body });
+      toast('已恢复 AI 原值', 'success');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '恢复 AI 原值失败', 'error');
+    } finally {
+      setRestoringKey(null);
+    }
+  };
   const isAnalyzing = activeReport
     ? activeReport.status === 'queued' || activeReport.status === 'running'
     : item?.status === 'analyzing';
@@ -896,6 +952,15 @@ export default function ItemDetailPage() {
                             {badgeLabel(field.badge)}
                           </span>
                         )}
+                        {canManage && originals?.videoFields[field.key] && (
+                          <OriginalHint
+                            text={originalValueText(originals.videoFields[field.key].value)}
+                            busy={restoringKey === 'video:' + field.key}
+                            onRestore={() =>
+                              void doRestore('video:' + field.key, { videoFields: [field.key] })
+                            }
+                          />
+                        )}
                       </div>
                     </div>
                   ))}
@@ -986,6 +1051,15 @@ export default function ItemDetailPage() {
                           const seg = reportSegs.find((s) => s.index === shot.segmentIndex);
                           const on = currentTime >= shot.startSec && currentTime < shot.endSec;
                           const both = shot.transcriptOriginal !== shot.transcriptZh;
+                          const shotOrig = originals?.shots[String(shot.index)];
+                          const shotFnOrig = originals?.shotFunctionTags[String(shot.index)];
+                          const hasShotFnOrig = Boolean(
+                            originals &&
+                              Object.prototype.hasOwnProperty.call(
+                                originals.shotFunctionTags,
+                                String(shot.index),
+                              ),
+                          );
                           return (
                             <tr
                               key={shot.index}
@@ -1072,8 +1146,38 @@ export default function ItemDetailPage() {
                                     )}
                                   </div>
                                 )}
+                                {canManage && hasShotFnOrig && (
+                                  <OriginalHint
+                                    text={
+                                      shotFnOrig && shotFnOrig.length > 0
+                                        ? shotFnOrig.map((t) => t.name).join('、')
+                                        : '（空）'
+                                    }
+                                    busy={restoringKey === 'shotfn:' + shot.index}
+                                    onRestore={() =>
+                                      void doRestore('shotfn:' + shot.index, {
+                                        shotFunctionTags: [shot.index],
+                                      })
+                                    }
+                                  />
+                                )}
                               </td>
-                              <td className="px-2 py-2.5 text-meta leading-relaxed text-ink-soft">{shot.provenSellingPoints || <span className="text-ink-mute">—</span>}</td>
+                              <td className="px-2 py-2.5 text-meta leading-relaxed text-ink-soft">
+                                {shot.provenSellingPoints || <span className="text-ink-mute">—</span>}
+                                {canManage && typeof shotOrig?.provenSellingPoints === 'string' && (
+                                  <OriginalHint
+                                    text={originalValueText(shotOrig.provenSellingPoints)}
+                                    busy={restoringKey === 'shot:' + shot.index + ':proven'}
+                                    onRestore={() =>
+                                      void doRestore('shot:' + shot.index + ':proven', {
+                                        shots: [
+                                          { shotIndex: shot.index, provenSellingPoints: true },
+                                        ],
+                                      })
+                                    }
+                                  />
+                                )}
+                              </td>
                               <td className="px-2 py-2.5 text-meta leading-relaxed">
                                 {both && <span className="block text-ink-mute">{shot.transcriptOriginal}</span>}
                                 <span className="block text-ink-soft">{shot.transcriptZh || shot.transcriptOriginal || '—'}</span>
@@ -1081,6 +1185,17 @@ export default function ItemDetailPage() {
                               {shotFields.map((f) => (
                                 <td key={f.key} className="px-2 py-2.5 text-meta leading-relaxed text-ink-soft">
                                   {shot.fields[f.key] || <span className="text-ink-mute">—</span>}
+                                  {canManage && shotOrig?.fields?.[f.key] !== undefined && (
+                                    <OriginalHint
+                                      text={originalValueText(shotOrig.fields[f.key])}
+                                      busy={restoringKey === 'shot:' + shot.index + ':' + f.key}
+                                      onRestore={() =>
+                                        void doRestore('shot:' + shot.index + ':' + f.key, {
+                                          shots: [{ shotIndex: shot.index, fields: [f.key] }],
+                                        })
+                                      }
+                                    />
+                                  )}
                                 </td>
                               ))}
                             </tr>
@@ -1095,11 +1210,28 @@ export default function ItemDetailPage() {
                       const seg = reportSegs.find((s) => s.index === shot.segmentIndex);
                       const on = currentTime >= shot.startSec && currentTime < shot.endSec;
                       const both = shot.transcriptOriginal !== shot.transcriptZh;
+                      const shotOrig = originals?.shots[String(shot.index)];
+                      const shotFnOrig = originals?.shotFunctionTags[String(shot.index)];
+                      const hasShotFnOrig = Boolean(
+                        originals &&
+                          Object.prototype.hasOwnProperty.call(
+                            originals.shotFunctionTags,
+                            String(shot.index),
+                          ),
+                      );
                       return (
-                        <button
+                        <div
                           key={shot.index}
-                          type="button"
+                          role="button"
+                          tabIndex={0}
                           onClick={() => seek(shot.startSec)}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              seek(shot.startSec);
+                            }
+                          }}
                           className={cn(
                             'rounded-xl border p-3 text-left transition-colors',
                             on ? 'border-primary-line bg-primary-soft/30' : 'border-line-soft bg-panel hover:bg-panel-soft/50',
@@ -1128,20 +1260,56 @@ export default function ItemDetailPage() {
                             </div>
                           </div>
                           <dl className="mt-2.5 flex flex-col gap-1.5 text-meta leading-relaxed">
-                            {shot.functionTags.length > 0 && (
+                            {(shot.functionTags.length > 0 || (canManage && hasShotFnOrig)) && (
                               <div className="flex gap-2">
                                 <dt className="w-16 shrink-0 text-ink-mute">功能标签</dt>
-                                <dd className="flex flex-wrap gap-1">
-                                  {shot.functionTags.map((t) => (
-                                    <Chip key={t.tagId}>{t.name}</Chip>
-                                  ))}
+                                <dd className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap gap-1">
+                                    {shot.functionTags.map((t) => (
+                                      <Chip key={t.tagId}>{t.name}</Chip>
+                                    ))}
+                                    {shot.functionTags.length === 0 && (
+                                      <span className="text-ink-mute">—</span>
+                                    )}
+                                  </div>
+                                  {canManage && hasShotFnOrig && (
+                                    <OriginalHint
+                                      text={
+                                        shotFnOrig && shotFnOrig.length > 0
+                                          ? shotFnOrig.map((t) => t.name).join('、')
+                                          : '（空）'
+                                      }
+                                      busy={restoringKey === 'shotfn:' + shot.index}
+                                      onRestore={() =>
+                                        void doRestore('shotfn:' + shot.index, {
+                                          shotFunctionTags: [shot.index],
+                                        })
+                                      }
+                                    />
+                                  )}
                                 </dd>
                               </div>
                             )}
-                            {shot.provenSellingPoints && (
+                            {(shot.provenSellingPoints ||
+                              (canManage && typeof shotOrig?.provenSellingPoints === 'string')) && (
                               <div className="flex gap-2">
                                 <dt className="w-16 shrink-0 text-ink-mute">证明卖点</dt>
-                                <dd className="min-w-0 flex-1 text-ink-soft">{shot.provenSellingPoints}</dd>
+                                <dd className="min-w-0 flex-1 text-ink-soft">
+                                  {shot.provenSellingPoints || <span className="text-ink-mute">—</span>}
+                                  {canManage && typeof shotOrig?.provenSellingPoints === 'string' && (
+                                    <OriginalHint
+                                      text={originalValueText(shotOrig.provenSellingPoints)}
+                                      busy={restoringKey === 'shot:' + shot.index + ':proven'}
+                                      onRestore={() =>
+                                        void doRestore('shot:' + shot.index + ':proven', {
+                                          shots: [
+                                            { shotIndex: shot.index, provenSellingPoints: true },
+                                          ],
+                                        })
+                                      }
+                                    />
+                                  )}
+                                </dd>
                               </div>
                             )}
                             <div className="flex gap-2">
@@ -1151,16 +1319,32 @@ export default function ItemDetailPage() {
                                 <span className="block text-ink-soft">{shot.transcriptZh || shot.transcriptOriginal || '—'}</span>
                               </dd>
                             </div>
-                            {shotFields.map((f) =>
-                              shot.fields[f.key] ? (
+                            {shotFields.map((f) => {
+                              const value = shot.fields[f.key];
+                              const origField = shotOrig?.fields?.[f.key];
+                              if (!value && origField === undefined) return null;
+                              return (
                                 <div key={f.key} className="flex gap-2">
                                   <dt className="w-16 shrink-0 text-ink-mute">{f.label}</dt>
-                                  <dd className="min-w-0 flex-1 text-ink-soft">{shot.fields[f.key]}</dd>
+                                  <dd className="min-w-0 flex-1 text-ink-soft">
+                                    {value || <span className="text-ink-mute">—</span>}
+                                    {canManage && origField !== undefined && (
+                                      <OriginalHint
+                                        text={originalValueText(origField)}
+                                        busy={restoringKey === 'shot:' + shot.index + ':' + f.key}
+                                        onRestore={() =>
+                                          void doRestore('shot:' + shot.index + ':' + f.key, {
+                                            shots: [{ shotIndex: shot.index, fields: [f.key] }],
+                                          })
+                                        }
+                                      />
+                                    )}
+                                  </dd>
                                 </div>
-                              ) : null,
-                            )}
+                              );
+                            })}
                           </dl>
-                        </button>
+                        </div>
                       );
                     })}
                   </div>

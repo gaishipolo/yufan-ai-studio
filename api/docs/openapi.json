@@ -4824,6 +4824,110 @@
         }
       }
     },
+    "/api/v1/teardown/reports/{report_id}/originals": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "报告的 AI 原值（人工修订前）",
+        "operationId": "get_report_originals_api_v1_teardown_reports__report_id__originals_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownReportOriginalsOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/reports/{report_id}/restore": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "恢复 AI 原值（字段 / 镜头 / 标签 / 段落）",
+        "operationId": "restore_report_api_v1_teardown_reports__report_id__restore_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownReportRestoreIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReportOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/products": {
       "get": {
         "tags": [
@@ -21007,6 +21111,33 @@
         },
         "type": "object",
         "title": "ApiResponse[TeardownRemakeAddOut]"
+      },
+      "ApiResponse_TeardownReportOriginalsOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownReportOriginalsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownReportOriginalsOut]"
       },
       "ApiResponse_TeardownScriptOut_": {
         "properties": {
@@ -38582,6 +38713,110 @@
         "type": "object",
         "title": "TeardownManualEditsOut"
       },
+      "TeardownOriginalSegmentOut": {
+        "properties": {
+          "tagId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tagid"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "opening",
+                  "middle",
+                  "ending"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          }
+        },
+        "type": "object",
+        "title": "TeardownOriginalSegmentOut"
+      },
+      "TeardownOriginalShotOut": {
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Fields"
+          },
+          "provenSellingPoints": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provensellingpoints"
+          },
+          "onScreenText": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onscreentext"
+          }
+        },
+        "type": "object",
+        "title": "TeardownOriginalShotOut"
+      },
+      "TeardownOriginalVideoFieldOut": {
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "badge": {
+            "type": "string",
+            "title": "Badge",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "TeardownOriginalVideoFieldOut"
+      },
       "TeardownProductIn": {
         "properties": {
           "name": {
@@ -38769,6 +39004,126 @@
           "addedAt"
         ],
         "title": "TeardownRemakeItemOut"
+      },
+      "TeardownReportOriginalsOut": {
+        "properties": {
+          "videoFields": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TeardownOriginalVideoFieldOut"
+            },
+            "type": "object",
+            "title": "Videofields"
+          },
+          "shots": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TeardownOriginalShotOut"
+            },
+            "type": "object",
+            "title": "Shots"
+          },
+          "videoTags": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/TagRefOut"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Videotags"
+          },
+          "shotFunctionTags": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/TagRefOut"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Shotfunctiontags"
+          },
+          "segments": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TeardownOriginalSegmentOut"
+            },
+            "type": "object",
+            "title": "Segments"
+          }
+        },
+        "type": "object",
+        "title": "TeardownReportOriginalsOut",
+        "description": "报告被人工修订过的条目对应的 AI 原值（未修订过的条目为空）。"
+      },
+      "TeardownReportRestoreIn": {
+        "properties": {
+          "videoFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Videofields"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownReportRestoreShotIn"
+            },
+            "type": "array",
+            "title": "Shots"
+          },
+          "videoTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Videotags"
+          },
+          "shotFunctionTags": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Shotfunctiontags"
+          },
+          "segments": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Segments"
+          }
+        },
+        "type": "object",
+        "title": "TeardownReportRestoreIn",
+        "description": "恢复 AI 原值：指定要恢复的字段/镜头/标签/段落；至少一项。"
+      },
+      "TeardownReportRestoreShotIn": {
+        "properties": {
+          "shotIndex": {
+            "type": "integer",
+            "title": "Shotindex"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fields"
+          },
+          "provenSellingPoints": {
+            "type": "boolean",
+            "title": "Provensellingpoints",
+            "default": false
+          },
+          "onScreenText": {
+            "type": "boolean",
+            "title": "Onscreentext",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "shotIndex"
+        ],
+        "title": "TeardownReportRestoreShotIn"
       },
       "TeardownReportRevisionIn": {
         "properties": {

@@ -17,7 +17,7 @@ from infra.llm import LlmImagePart, LlmTextPart
 from infra.llm.providers.openai_compatible import wire_content
 from modules.teardown import pipeline, worker
 from modules.teardown.builtin import G_FORM, G_STRUCTURE
-from modules.teardown.models import TeardownItem, TeardownReport
+from modules.teardown.models import TeardownItem, TeardownReport, TeardownReportOriginal
 
 
 def _add_item(item_id: str, *, import_status: str = "ready") -> None:
@@ -115,6 +115,11 @@ def _report_result() -> dict[str, Any]:
 def _cleanup(item_id: str, report_id: str) -> None:
     async def run() -> None:
         async with get_session_factory()() as session:
+            await session.execute(
+                delete(TeardownReportOriginal).where(
+                    TeardownReportOriginal.report_id == report_id
+                )
+            )
             await session.execute(delete(TeardownReport).where(TeardownReport.id == report_id))
             await session.execute(delete(TeardownItem).where(TeardownItem.id == item_id))
             await session.commit()
@@ -4044,3 +4049,200 @@ def test_run_pipeline_prompt_evidence_values(
     assert "内容归属：competitor" in macro_text
     assert "不要把翻译稿当原文" in macro_text
     assert any("口播转写失败：asr down" in w for w in outcome.result["warnings"])
+
+
+def test_report_originals_and_restore_flow(client: TestClient, api: str) -> None:
+    """AI 原值存独立表：修订写原值、重复修订不覆盖、未改动不写、恢复并清理。"""
+    item_id = "tdtestitem00000000000000000101"
+    report_id = "tdtestreport000000000000000101"
+    _add_item(item_id)
+    result = _report_result()
+    result["video_fields"] = [
+        {
+            "key": "scene",
+            "label": "场景",
+            "type": "text",
+            "source": "text",
+            "badge": "ai_guess",
+            "value": "室内",
+        },
+        {
+            "key": "points",
+            "label": "卖点",
+            "type": "list",
+            "source": "text",
+            "badge": "ai_draft",
+            "value": ["旧卖点"],
+        },
+    ]
+    _add_report(report_id, item_id, status="succeeded", result=result)
+    try:
+        base = api + f"/teardown/reports/{report_id}"
+        empty_originals = {
+            "videoFields": {},
+            "shots": {},
+            "videoTags": {},
+            "shotFunctionTags": {},
+            "segments": {},
+        }
+        r = client.get(base + "/originals")
+        assert r.status_code == 200, r.text
+        assert r.json()["data"] == empty_originals
+
+        # 保存完全未改动的标签：不应写任何原值行
+        r = client.put(
+            base + "/tags",
+            json={
+                "videoTags": [{"groupId": "g-form", "tagIds": []}],
+                "shotFunctionTags": [{"shotIndex": 1, "tagIds": ["t-34"]}],
+                "segmentTags": [{"segmentIndex": 0, "tagId": "t-04"}],
+            },
+        )
+        assert r.status_code == 200, r.text
+        assert client.get(base + "/originals").json()["data"] == empty_originals
+
+        async def count_originals() -> int:
+            from sqlalchemy import func, select
+
+            async with get_session_factory()() as session:
+                return int(
+                    await session.scalar(
+                        select(func.count())
+                        .select_from(TeardownReportOriginal)
+                        .where(TeardownReportOriginal.report_id == report_id)
+                    )
+                    or 0
+                )
+
+        assert asyncio.run(count_originals()) == 0
+
+        # 修订整条字段 / 镜头字段 / 卖点 / 画面文字 → 写入原值
+        r = client.put(
+            base + "/revision",
+            json={
+                "videoFields": [
+                    {"key": "scene", "value": "户外夜间"},
+                    {"key": "points", "value": ["轻便", "亮度高"]},
+                ],
+                "shots": [
+                    {
+                        "shotIndex": 1,
+                        "fields": {"visual": "手持特写"},
+                        "provenSellingPoints": "亮度高",
+                        "onScreenText": ["一开就亮"],
+                    }
+                ],
+            },
+        )
+        assert r.status_code == 200, r.text
+        originals = client.get(base + "/originals").json()["data"]
+        assert originals["videoFields"]["scene"] == {"value": "室内", "badge": "ai_guess"}
+        assert originals["videoFields"]["points"] == {
+            "value": ["旧卖点"],
+            "badge": "ai_draft",
+        }
+        assert originals["shots"]["1"]["fields"] == {"visual": "画面"}
+        assert originals["shots"]["1"]["provenSellingPoints"] == ""
+        assert originals["shots"]["1"]["onScreenText"] == []
+
+        # 第二次修订不覆盖最初原值
+        r = client.put(
+            base + "/revision",
+            json={
+                "videoFields": [{"key": "scene", "value": "棚拍"}],
+                "shots": [{"shotIndex": 1, "provenSellingPoints": "更亮"}],
+            },
+        )
+        assert r.status_code == 200, r.text
+        originals = client.get(base + "/originals").json()["data"]
+        assert originals["videoFields"]["scene"] == {"value": "室内", "badge": "ai_guess"}
+        assert originals["shots"]["1"]["provenSellingPoints"] == ""
+
+        # 标签改选：只给实际变化的三个目标写原值
+        r = client.put(
+            base + "/tags",
+            json={
+                "videoTags": [{"groupId": "g-form", "tagIds": ["t-14"]}],
+                "shotFunctionTags": [{"shotIndex": 1, "tagIds": ["t-35"]}],
+                "segmentTags": [{"segmentIndex": 0, "tagId": "t-01"}],
+            },
+        )
+        assert r.status_code == 200, r.text
+        originals = client.get(base + "/originals").json()["data"]
+        assert originals["videoTags"]["g-form"] == []
+        assert originals["shotFunctionTags"]["1"] == [{"tagId": "t-34", "name": "产品展示"}]
+        assert originals["segments"]["0"] == {
+            "tagId": "t-04",
+            "label": "引出产品",
+            "stage": "opening",
+        }
+
+        # 恢复部分字段 / 卖点 / 画面文字
+        r = client.post(
+            base + "/restore",
+            json={
+                "videoFields": ["scene"],
+                "shots": [
+                    {
+                        "shotIndex": 1,
+                        "fields": ["visual"],
+                        "provenSellingPoints": True,
+                        "onScreenText": True,
+                    }
+                ],
+            },
+        )
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]["result"]
+        fields = {f["key"]: f for f in data["videoFields"]}
+        assert fields["scene"] == {
+            **fields["scene"],
+            "value": "室内",
+            "badge": "ai_guess",
+        }
+        assert fields["points"]["value"] == ["轻便", "亮度高"]
+        assert fields["points"]["badge"] == "manual"
+        shot = data["shots"][0]
+        assert shot["fields"]["visual"] == "画面"
+        assert shot["provenSellingPoints"] == ""
+        assert shot["onScreenText"] == []
+        assert data["manualEdits"]["videoFields"] == ["points"]
+        assert data["manualEdits"]["shots"] == []
+        originals = client.get(base + "/originals").json()["data"]
+        assert "scene" not in originals["videoFields"]
+        assert "points" in originals["videoFields"]
+        assert "1" not in originals["shots"]
+
+        # 恢复标签与段落
+        r = client.post(
+            base + "/restore",
+            json={"videoTags": ["g-form"], "shotFunctionTags": [1], "segments": [0]},
+        )
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]["result"]
+        assert data["videoTags"][0]["tags"] == []
+        assert data["shots"][0]["functionTags"] == [{"tagId": "t-34", "name": "产品展示"}]
+        seg = data["structureSegments"][0]
+        assert seg["tagId"] == "t-04" and seg["label"] == "引出产品" and seg["stage"] == "opening"
+        originals = client.get(base + "/originals").json()["data"]
+        assert originals["videoTags"] == {}
+        assert originals["shotFunctionTags"] == {}
+        assert originals["segments"] == {}
+
+        # 恢复最后一个字段：manualEdits 清空，原值表清空
+        r = client.post(base + "/restore", json={"videoFields": ["points"]})
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]["result"]
+        fields = {f["key"]: f for f in data["videoFields"]}
+        assert fields["points"]["value"] == ["旧卖点"]
+        assert fields["points"]["badge"] == "ai_draft"
+        assert data["manualEdits"] is None
+        assert client.get(base + "/originals").json()["data"] == empty_originals
+        assert asyncio.run(count_originals()) == 0
+
+        # 空请求 / 无原值目标 / 不存在报告
+        assert client.post(base + "/restore", json={}).status_code == 400
+        assert client.post(base + "/restore", json={"videoFields": ["scene"]}).status_code == 400
+        assert client.get(api + "/teardown/reports/missing/originals").status_code == 404
+    finally:
+        _cleanup(item_id, report_id)

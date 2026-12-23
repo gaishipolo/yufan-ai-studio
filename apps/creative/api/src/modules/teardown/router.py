@@ -54,6 +54,8 @@ from modules.teardown.schema import (
     TeardownRemakeAddIn,
     TeardownRemakeAddOut,
     TeardownRemakeItemOut,
+    TeardownReportOriginalsOut,
+    TeardownReportRestoreIn,
     TeardownReportRevisionIn,
     TeardownScriptOut,
     TeardownScriptUpdateIn,
@@ -354,6 +356,32 @@ async def revise_report(
     actor: TeardownManageDep,
 ) -> ApiResponse[ReportOut]:
     return ApiResponse.ok(await service.revise_report(report_id, payload, actor))
+
+
+@router.get(
+    "/reports/{report_id}/originals",
+    summary="报告的 AI 原值（人工修订前）",
+)
+async def get_report_originals(
+    report_id: str,
+    service: TeardownServiceDep,
+    _actor: TeardownReadDep,
+) -> ApiResponse[TeardownReportOriginalsOut]:
+    return ApiResponse.ok(await service.get_report_originals(report_id))
+
+
+@router.post(
+    "/reports/{report_id}/restore",
+    summary="恢复 AI 原值（字段 / 镜头 / 标签 / 段落）",
+    dependencies=[Depends(rate_limit("teardown.revision", limit=60))],
+)
+async def restore_report(
+    report_id: str,
+    payload: TeardownReportRestoreIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[ReportOut]:
+    return ApiResponse.ok(await service.restore_report(report_id, payload, actor))
 
 
 # ---------------- 产品 ----------------

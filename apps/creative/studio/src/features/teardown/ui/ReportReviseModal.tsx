@@ -1,10 +1,15 @@
 import { useState } from 'react';
-import { Save } from 'lucide-react';
+import { RotateCcw, Save } from 'lucide-react';
 import { Button, FormField, Modal, Notice } from '@/shared/ui';
 import { toast } from '@/shared/lib/toast';
-import { useReviseReport } from '@app/entities/teardown/api/teardown.queries';
+import {
+  useReportOriginals,
+  useRestoreReport,
+  useReviseReport,
+} from '@app/entities/teardown/api/teardown.queries';
 import { formatRange } from '@app/entities/teardown/model/format';
 import type {
+  ReportRestoreInput,
   ReportRevisionInput,
   ReportRevisionShotInput,
   TeardownReportView,
@@ -17,6 +22,37 @@ interface ShotDraft {
   fields: Record<string, string>;
   proven: string;
   onScreen: string;
+}
+
+function originalText(value: string | string[] | null): string {
+  if (Array.isArray(value)) return value.length > 0 ? value.join('、') : '（空）';
+  return value && value.trim() ? value : '（空）';
+}
+
+function OriginalRow({
+  text,
+  busy,
+  onRestore,
+}: {
+  text: string;
+  busy: boolean;
+  onRestore: () => void;
+}) {
+  return (
+    <div className="mt-1 flex items-start gap-2 rounded-md border border-line-soft bg-panel-soft/50 px-2 py-1.5 text-meta leading-relaxed text-ink-mute">
+      <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">AI 原值：{text}</span>
+      <Button
+        size="sm"
+        variant="ghost"
+        icon={<RotateCcw size={11} />}
+        loading={busy}
+        onClick={onRestore}
+        className="shrink-0"
+      >
+        恢复
+      </Button>
+    </div>
+  );
 }
 
 function initVideoDrafts(report: TeardownReportView): Record<string, string> {
@@ -51,6 +87,10 @@ export function ReportReviseModal({
   onSaved: (updated: TeardownReportView) => void;
 }) {
   const revise = useReviseReport();
+  const restore = useRestoreReport();
+  const originalsQ = useReportOriginals(report.id, open);
+  const originals = originalsQ.data;
+  const [restoringKey, setRestoringKey] = useState<string | null>(null);
   const [videoDrafts, setVideoDrafts] = useState<Record<string, string>>(() =>
     initVideoDrafts(report),
   );
@@ -60,6 +100,26 @@ export function ReportReviseModal({
   const [error, setError] = useState('');
   const result = report.result;
   if (!result) return null;
+
+  const applyUpdated = (updated: TeardownReportView) => {
+    setVideoDrafts(initVideoDrafts(updated));
+    setShotDrafts(initShotDrafts(updated));
+    onSaved(updated);
+  };
+
+  const doRestore = async (key: string, restoreBody: ReportRestoreInput) => {
+    setError('');
+    setRestoringKey(key);
+    try {
+      const updated = await restore.mutateAsync({ reportId: report.id, restore: restoreBody });
+      applyUpdated(updated);
+      toast('已恢复 AI 原值', 'success');
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : '恢复 AI 原值失败，请稍后重试');
+    } finally {
+      setRestoringKey(null);
+    }
+  };
 
   const setVideoDraft = (key: string, value: string) =>
     setVideoDrafts((prev) => ({ ...prev, [key]: value }));
@@ -176,6 +236,15 @@ export function ReportReviseModal({
                     onChange={(e) => setVideoDraft(field.key, e.target.value)}
                     className={inputCls}
                   />
+                  {originals?.videoFields[field.key] && (
+                    <OriginalRow
+                      text={originalText(originals.videoFields[field.key].value)}
+                      busy={restoringKey === 'video:' + field.key}
+                      onRestore={() =>
+                        void doRestore('video:' + field.key, { videoFields: [field.key] })
+                      }
+                    />
+                  )}
                 </FormField>
               ))}
             </div>
@@ -189,6 +258,7 @@ export function ReportReviseModal({
           ) : (
             result.shots.map((shot) => {
               const draft = shotDrafts[shot.index];
+              const shotOrig = originals?.shots[String(shot.index)];
               if (!draft) return null;
               return (
                 <div
@@ -216,6 +286,17 @@ export function ReportReviseModal({
                           onChange={(e) => setShotField(shot.index, f.key, e.target.value)}
                           className={inputCls}
                         />
+                        {shotOrig?.fields?.[f.key] !== undefined && (
+                          <OriginalRow
+                            text={originalText(shotOrig.fields[f.key])}
+                            busy={restoringKey === 'shot:' + shot.index + ':' + f.key}
+                            onRestore={() =>
+                              void doRestore('shot:' + shot.index + ':' + f.key, {
+                                shots: [{ shotIndex: shot.index, fields: [f.key] }],
+                              })
+                            }
+                          />
+                        )}
                       </FormField>
                     ))}
                     <FormField label="卖点举证" htmlFor={'revise-shot-' + shot.index + '-proven'}>
@@ -227,6 +308,17 @@ export function ReportReviseModal({
                         onChange={(e) => setShotLoose(shot.index, { proven: e.target.value })}
                         className={inputCls}
                       />
+                      {typeof shotOrig?.provenSellingPoints === 'string' && (
+                        <OriginalRow
+                          text={originalText(shotOrig.provenSellingPoints)}
+                          busy={restoringKey === 'shot:' + shot.index + ':proven'}
+                          onRestore={() =>
+                            void doRestore('shot:' + shot.index + ':proven', {
+                              shots: [{ shotIndex: shot.index, provenSellingPoints: true }],
+                            })
+                          }
+                        />
+                      )}
                     </FormField>
                     <FormField
                       label="画面上的字（每行一条）"
@@ -240,6 +332,21 @@ export function ReportReviseModal({
                         onChange={(e) => setShotLoose(shot.index, { onScreen: e.target.value })}
                         className={inputCls}
                       />
+                      {Array.isArray(shotOrig?.onScreenText) && (
+                        <OriginalRow
+                          text={
+                            shotOrig.onScreenText.length > 0
+                              ? shotOrig.onScreenText.join('、')
+                              : '（空）'
+                          }
+                          busy={restoringKey === 'shot:' + shot.index + ':onscreen'}
+                          onRestore={() =>
+                            void doRestore('shot:' + shot.index + ':onscreen', {
+                              shots: [{ shotIndex: shot.index, onScreenText: true }],
+                            })
+                          }
+                        />
+                      )}
                     </FormField>
                   </div>
                 </div>

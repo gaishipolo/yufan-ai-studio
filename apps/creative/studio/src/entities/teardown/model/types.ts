@@ -200,6 +200,47 @@ export interface ReportRevisionInput {
   shots?: ReportRevisionShotInput[];
 }
 
+export interface OriginalVideoField {
+  value: string | string[] | null;
+  badge: FieldBadge;
+}
+
+export interface OriginalShot {
+  fields: Record<string, string>;
+  provenSellingPoints?: string | null;
+  onScreenText?: string[] | null;
+}
+
+export interface OriginalSegment {
+  tagId: string | null;
+  label: string;
+  stage: TagStage;
+}
+
+/** 被人工修订过的条目对应的 AI 原值（来自 teardown_report_originals 表）。 */
+export interface ReportOriginals {
+  videoFields: Record<string, OriginalVideoField>;
+  shots: Record<string, OriginalShot>;
+  videoTags: Record<string, TagRef[]>;
+  shotFunctionTags: Record<string, TagRef[]>;
+  segments: Record<string, OriginalSegment>;
+}
+
+export interface ReportRestoreShotInput {
+  shotIndex: number;
+  fields?: string[];
+  provenSellingPoints?: boolean;
+  onScreenText?: boolean;
+}
+
+export interface ReportRestoreInput {
+  videoFields?: string[];
+  shots?: ReportRestoreShotInput[];
+  videoTags?: string[];
+  shotFunctionTags?: number[];
+  segments?: number[];
+}
+
 export interface BatchReportSkipped {
   itemId: string;
   title: string;

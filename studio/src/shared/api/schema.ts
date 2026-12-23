@@ -3985,6 +3985,26 @@ export interface TeardownManualEditsOut {
   shots?: TeardownManualEditShotOut[];
 }
 
+/** TeardownOriginalSegmentOut */
+export interface TeardownOriginalSegmentOut {
+  tagId?: string | null;
+  label?: string;
+  stage?: "opening" | "middle" | "ending" | null;
+}
+
+/** TeardownOriginalShotOut */
+export interface TeardownOriginalShotOut {
+  fields?: Record<string, string>;
+  provenSellingPoints?: string | null;
+  onScreenText?: string[] | null;
+}
+
+/** TeardownOriginalVideoFieldOut */
+export interface TeardownOriginalVideoFieldOut {
+  value?: string | string[] | null;
+  badge?: string;
+}
+
 /** TeardownProductIn */
 export interface TeardownProductIn {
   name?: string;
@@ -4036,6 +4056,32 @@ export interface TeardownRemakeItemOut {
   reportId?: string | null;
   coverSeed?: string;
   coverUrl?: string;
+}
+
+/** 报告被人工修订过的条目对应的 AI 原值（未修订过的条目为空）。 */
+export interface TeardownReportOriginalsOut {
+  videoFields?: Record<string, TeardownOriginalVideoFieldOut>;
+  shots?: Record<string, TeardownOriginalShotOut>;
+  videoTags?: Record<string, TagRefOut[]>;
+  shotFunctionTags?: Record<string, TagRefOut[]>;
+  segments?: Record<string, TeardownOriginalSegmentOut>;
+}
+
+/** 恢复 AI 原值：指定要恢复的字段/镜头/标签/段落；至少一项。 */
+export interface TeardownReportRestoreIn {
+  videoFields?: string[];
+  shots?: TeardownReportRestoreShotIn[];
+  videoTags?: string[];
+  shotFunctionTags?: number[];
+  segments?: number[];
+}
+
+/** TeardownReportRestoreShotIn */
+export interface TeardownReportRestoreShotIn {
+  shotIndex: number;
+  fields?: string[];
+  provenSellingPoints?: boolean;
+  onScreenText?: boolean;
 }
 
 /** TeardownReportRevisionIn */
@@ -5506,6 +5552,10 @@ export interface EndpointData {
   "GET /api/v1/teardown/reports/{report_id}/feedback": ReportFeedbackListOut;
   /** 点踩这份拆解结果并写评价（选填，可修改） */
   "PUT /api/v1/teardown/reports/{report_id}/feedback": ReportFeedbackListOut;
+  /** 报告的 AI 原值（人工修订前） */
+  "GET /api/v1/teardown/reports/{report_id}/originals": TeardownReportOriginalsOut;
+  /** 恢复 AI 原值（字段 / 镜头 / 标签 / 段落） */
+  "POST /api/v1/teardown/reports/{report_id}/restore": ReportOut;
   /** 继续拆解（复用已完成阶段与镜头，仅失败报告可用） */
   "POST /api/v1/teardown/reports/{report_id}/resume": ReportOut;
   /** 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） */

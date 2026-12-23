@@ -3,10 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TeardownReportView } from '@app/entities/teardown/model/types';
 import { ReportReviseModal } from './ReportReviseModal';
 
-const spies = vi.hoisted(() => ({ mutateAsync: vi.fn() }));
+const spies = vi.hoisted(() => ({
+  mutateAsync: vi.fn(),
+  restoreMutateAsync: vi.fn(),
+  originalsState: { value: null as unknown },
+}));
 
 vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useReviseReport: () => ({ mutateAsync: spies.mutateAsync, isPending: false }),
+  useRestoreReport: () => ({ mutateAsync: spies.restoreMutateAsync, isPending: false }),
+  useReportOriginals: () => ({ data: spies.originalsState.value }),
 }));
 
 function sampleReport(): TeardownReportView {
@@ -78,6 +84,8 @@ function renderModal(overrides?: { onSaved?: (v: TeardownReportView) => void; on
 describe('报告修订弹窗', () => {
   beforeEach(() => {
     spies.mutateAsync.mockReset();
+    spies.restoreMutateAsync.mockReset();
+    spies.originalsState.value = null;
   });
 
   it('只提交改动过的字段并包含列表/文本/逐镜头修订', async () => {
@@ -131,5 +139,37 @@ describe('报告修订弹窗', () => {
     fireEvent.change(screen.getByLabelText('整条字段 场景'), { target: { value: '户外' } });
     fireEvent.click(screen.getByRole('button', { name: '保存修订' }));
     expect(await screen.findByText('报告锁住了')).toBeInTheDocument();
+  });
+
+  it('有 AI 原值时展示并提供恢复', async () => {
+    spies.originalsState.value = {
+      videoFields: { scene: { value: '室内', badge: 'ai_guess' } },
+      shots: {
+        '1': {
+          fields: { visual: '旧画面' },
+          provenSellingPoints: '旧卖点',
+          onScreenText: ['旧字幕'],
+        },
+      },
+      videoTags: {},
+      shotFunctionTags: {},
+      segments: {},
+    };
+    const updated = sampleReport();
+    spies.restoreMutateAsync.mockResolvedValue(updated);
+    const { onSaved } = renderModal();
+    expect(screen.getByText('AI 原值：室内')).toBeInTheDocument();
+    expect(screen.getByText('AI 原值：旧画面')).toBeInTheDocument();
+    expect(screen.getByText('AI 原值：旧卖点')).toBeInTheDocument();
+    expect(screen.getByText('AI 原值：旧字幕')).toBeInTheDocument();
+    const restoreButtons = screen.getAllByRole('button', { name: '恢复' });
+    fireEvent.click(restoreButtons[0]);
+    await waitFor(() =>
+      expect(spies.restoreMutateAsync).toHaveBeenCalledWith({
+        reportId: 'rep-1',
+        restore: { videoFields: ['scene'] },
+      }),
+    );
+    expect(onSaved).toHaveBeenCalledWith(updated);
   });
 });

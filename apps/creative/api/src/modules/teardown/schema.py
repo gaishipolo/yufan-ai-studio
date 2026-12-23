@@ -702,6 +702,50 @@ class TeardownReportRevisionIn(CamelModel):
     shots: list[TeardownReportRevisionShotIn] = Field(default_factory=list)
 
 
+class TeardownOriginalVideoFieldOut(CamelModel):
+    value: str | list[str] | None = None
+    badge: str = ""
+
+
+class TeardownOriginalShotOut(CamelModel):
+    fields: dict[str, str] = Field(default_factory=dict)
+    proven_selling_points: str | None = None
+    on_screen_text: list[str] | None = None
+
+
+class TeardownOriginalSegmentOut(CamelModel):
+    tag_id: str | None = None
+    label: str = ""
+    stage: TagStage = None
+
+
+class TeardownReportOriginalsOut(CamelModel):
+    """报告被人工修订过的条目对应的 AI 原值（未修订过的条目为空）。"""
+
+    video_fields: dict[str, TeardownOriginalVideoFieldOut] = Field(default_factory=dict)
+    shots: dict[str, TeardownOriginalShotOut] = Field(default_factory=dict)
+    video_tags: dict[str, list[TagRefOut]] = Field(default_factory=dict)
+    shot_function_tags: dict[str, list[TagRefOut]] = Field(default_factory=dict)
+    segments: dict[str, TeardownOriginalSegmentOut] = Field(default_factory=dict)
+
+
+class TeardownReportRestoreShotIn(CamelModel):
+    shot_index: int
+    fields: list[str] = Field(default_factory=list)
+    proven_selling_points: bool = False
+    on_screen_text: bool = False
+
+
+class TeardownReportRestoreIn(CamelModel):
+    """恢复 AI 原值：指定要恢复的字段/镜头/标签/段落；至少一项。"""
+
+    video_fields: list[str] = Field(default_factory=list)
+    shots: list[TeardownReportRestoreShotIn] = Field(default_factory=list)
+    video_tags: list[str] = Field(default_factory=list)
+    shot_function_tags: list[int] = Field(default_factory=list)
+    segments: list[int] = Field(default_factory=list)
+
+
 # ---------------- 批量拆解 ----------------
 
 

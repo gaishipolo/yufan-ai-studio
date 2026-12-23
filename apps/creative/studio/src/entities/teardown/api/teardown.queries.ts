@@ -7,6 +7,7 @@ import type {
   InsightOverview,
   InsightSummary,
   OwnershipKind,
+  ReportRestoreInput,
   ReportRevisionInput,
   ReportTagUpdateInput,
   ScriptBody,
@@ -29,6 +30,7 @@ export const teardownKeys = {
   templates: ['teardown', 'templates'] as const,
   reports: (itemId: string) => ['teardown', 'reports', itemId] as const,
   report: (id: string) => ['teardown', 'report', id] as const,
+  reportOriginals: (id: string) => ['teardown', 'report-originals', id] as const,
   reportFeedback: (id: string) => ['teardown', 'report-feedback', id] as const,
   feedbackAdminRoot: ['teardown', 'feedback-admin'] as const,
   feedbackAdmin: (status: string) => ['teardown', 'feedback-admin', status] as const,
@@ -379,6 +381,7 @@ export function useUpdateReportTags() {
     mutationFn: (vars: { reportId: string; update: ReportTagUpdateInput }) => teardownApi.reports.updateTags(vars.reportId, vars.update),
     onSuccess: (data) => {
       qc.setQueryData(teardownKeys.report(data.id), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.reportOriginals(data.id) });
       void qc.invalidateQueries({ queryKey: teardownKeys.items });
       void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
@@ -459,6 +462,32 @@ export function useReviseReport() {
       teardownApi.reports.revise(vars.reportId, vars.revision),
     onSuccess: (data) => {
       qc.setQueryData(teardownKeys.report(data.id), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.reportOriginals(data.id) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+      void qc.invalidateQueries({ queryKey: teardownKeys.insightRoot });
+    },
+  });
+}
+
+/** 被人工修订过的条目对应的 AI 原值；仅打开编辑面板/可管理时拉取。 */
+export function useReportOriginals(reportId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: teardownKeys.reportOriginals(reportId ?? ''),
+    queryFn: () => teardownApi.reports.originals(reportId as string),
+    enabled: Boolean(reportId) && enabled,
+  });
+}
+
+export function useRestoreReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { reportId: string; restore: ReportRestoreInput }) =>
+      teardownApi.reports.restore(vars.reportId, vars.restore),
+    onSuccess: (data) => {
+      qc.setQueryData(teardownKeys.report(data.id), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.reportOriginals(data.id) });
       void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.items });

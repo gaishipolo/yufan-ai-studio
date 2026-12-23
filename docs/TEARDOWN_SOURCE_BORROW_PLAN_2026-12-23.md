@@ -120,25 +120,26 @@
 
 ### T2.1 人工修订保留 AI 原值并可恢复（B3，M）
 
-- **决策（开工前定）**：AI 原值存 `result` JSON 内联字段（如 `ai_original` / `ai_badge`）还是独立 revisions 表。建议内联：不建新表、对比/洞察继续读生效值；恢复时把原值写回并清掉 `manual` 标记。
+- **已确认决策（2026-12-23）**：AI 原值存**独立数据库表**（不内联 result JSON，不省工作量）；标签修订一并纳入；恢复后 badge 与 manual_edits 正确回退。
+- **表结构**：新增 `teardown_report_originals`（一目标一行）：`report_id`、`kind`（`video_field` / `shot_field` / `shot_proven` / `shot_on_screen` / `video_tags` / `shot_function_tags` / `segment`）、`target_key`（字段 key / `{镜头序号}:{字段key}` / 镜头序号 / 标签组 id / 段落序号）、`value` JSON、`badge`；唯一约束 `(report_id, kind, target_key)`，索引 `report_id`；迁移 `c7d2e9f4a1b3`。
 - **改动**：
-  - `service.py`：`revise_report`、`update_report_tags` 在首次修订某字段/标签前保存 AI 原值（重复修订不覆盖原始值）；新增恢复端点或 `revise_report` 支持恢复为 AI 原值。
-  - `schema.py`：`TeardownManualEditsOut`/`TeardownManualEditShotOut` 与报告字段输出补充原值/可恢复标志；重新生成契约四件套。
-  - 前端：`ReportReviseModal.tsx` 与 `ItemDetailPage.tsx` 字段旁展示“AI 原值”并提供“恢复 AI 原值”；遵循 `DESIGN.md`。
-  - 历史报告兼容：无 `ai_original` 时视为“原值=当前值”，只读不报错。
-- **验收**：改字段 → 可见 AI 原值 → 一键恢复且 badge 正确；重复修订不覆盖原始值；历史报告正常打开；相关 pytest + `ReportReviseModal.test.tsx`/`ItemDetailPage.test.tsx` 通过。
+  - `service.py`：`revise_report`、`update_report_tags` 在首次修订某目标前写入原值行（重复修订不覆盖）；新增 `GET /reports/{id}/originals` 与 `POST /reports/{id}/restore`（按字段/镜头/标签/段落恢复，恢复后删对应原值行并清 manual 标记；`delete_item` 一并清理原值）。
+  - `schema.py`：新增 `TeardownReportOriginalsOut`、`TeardownReportRestoreIn` 等；`app export-openapi` 重新生成契约四件套。
+  - 前端：`ReportReviseModal.tsx`、`TagEditModal.tsx`、`ItemDetailPage.tsx` 展示“AI 原值”并提供“恢复 AI 原值”；遵循 `DESIGN.md`。
+  - 历史报告无原值 = 没有可恢复项，正常打开不报错。
+- **验收**：改字段/标签/段落 → 可见 AI 原值 → 一键恢复且 badge/manual_edits 正确；重复修订不覆盖原始值；历史报告正常；相关 pytest + vitest 通过。
 
 ### T2.2 非 H.264 源可播放副本（B6，M）
 
+- **已确认决策（2026-12-23）**：详情页加“转码中”提示（前端轮询状态）。
 - **改动**：
-  - `models.py`：`TeardownItem` 增加 `playback_key`（`String(512)`，可空，默认空串）；新增 alembic 迁移并同步 `api/tests/test_migrations.py` 的 head 断言。
-  - `pipeline.py` 或 `infra/media_probe.py`：补浏览器友好判定（H.264 8-bit、长边 ≤1920、AAC 或无音轨）与转码函数（可复用 `create_browser_preview` 的 libx264 720/H.264 8-bit/AAC/faststart 实现，或照 getref `makePlayable` 的 copy 条件与 `h264_nvenc`→`libx264` 回退）。
-  - `service.py`：`register_upload` 探测编码；已是浏览器友好则 `playback_key = storage_key`；否则入队转码任务（`teardown.transcode` job，按条幂等），转码输出到 `teardown/playback/{item_id}.mp4` 并回填 `playback_key`；转码失败只记日志/warning，不阻断拆解与登记。
-  - `worker.py`：新增转码 job handler。
-  - `_serialize_item`：`videoUrl` 优先用 `playback_key`，没有则回退原片 `storage_key`（保持现有行为）。
-  - 前端：可选在详情页显示“转码中/源视频”提示（非必需）。
-- **验收**：上传 HEVC 10-bit 视频，转码完成后 `<video>` 可播放；H.264 源不触发转码；转码失败回退原片地址且不阻断拆解；迁移测试与按脚本升级后的 full 级测试通过。
-- **注意**：本任务含迁移，按 `select_tests.py` 规则跑 `full`；迁移向下兼容（可空列）。
+  - `models.py`：`TeardownItem` 增加 `playback_key`（`String(512)`，默认空串）与 `playback_status`（`"" / pending / processing / ready / failed`）；新增 alembic 迁移并保持 `test_migrations.py` 单 head + `compare_metadata` 零差异。
+  - `pipeline.py` / `modules/teardown/playback.py`：`VideoMeta` 增补 `vcodec`/`acodec`/`pix_fmt`；浏览器友好判定（H.264 8-bit、长边 ≤1920、AAC 或无音轨）；转码函数照 getref `makePlayable`：H.264 且长边 ≤1920 才 copy，否则缩 720 宽（`h264_nvenc` 失败退 `libx264`、非 AAC 转 AAC、`+faststart`、超时 900s）。
+  - `service.py`：`register_upload` 探测编码；友好则 `playback_key=storage_key`、`playback_status="ready"`；否则 `playback_status="pending"` 并入队 `teardown.transcode`；`CreativeItemOut` 输出 `playbackStatus`。
+  - `worker.py`：新增 `teardown.transcode` handler（登记到 `ModuleSpec.jobs`），转码输出上传 `teardown/playback/{item_id}.mp4` 并回填；失败置 `failed`、不阻断拆解；`_serialize_item` 优先 `playback_key or storage_key`；`delete_item` 清理可播放副本。
+  - 前端：`ItemDetailPage.tsx` 在 `playbackStatus` 为 pending/processing 时显示“视频转码中，完成后可播放”，轮询直到 ready/failed（`useCreativeItem` refetchInterval）；失败提示不可预览但不影响拆解。
+- **验收**：上传 HEVC 10-bit 视频，转码完成后 `<video>` 可播放；H.264 源不触发转码；转码失败回退原片地址且不阻断拆解；详情页能看到转码中提示并自动刷新；迁移测试与 full 级测试通过。
+- **注意**：本任务含迁移，跑 full 级；迁移向下兼容。
 
 ### Phase 2 交付目标 / DoD
 

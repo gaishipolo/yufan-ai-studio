@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, RotateCcw, Trash2 } from 'lucide-react';
 import {
   Button,
   Chip,
@@ -14,6 +14,8 @@ import { toast } from '@/shared/lib/toast';
 import {
   useAddTag,
   useDeleteTag,
+  useReportOriginals,
+  useRestoreReport,
   useTagGroups,
   useUpdateReportTags,
   useUpdateTag,
@@ -27,6 +29,7 @@ import {
   valueToStage,
 } from '@app/entities/teardown/model/format';
 import type {
+  ReportRestoreInput,
   ReportTagUpdateInput,
   Tag,
   TagGroupWithTags,
@@ -98,6 +101,10 @@ function TagEditBody({
   onSaved: (updated: TeardownReportView) => void;
 }) {
   const updateReportTags = useUpdateReportTags();
+  const restoreReport = useRestoreReport();
+  const originalsQ = useReportOriginals(report.id, true);
+  const originals = originalsQ.data;
+  const [restoringKey, setRestoringKey] = useState<string | null>(null);
   const addTag = useAddTag();
   const updateTag = useUpdateTag();
   const deleteTag = useDeleteTag();
@@ -127,6 +134,35 @@ function TagEditBody({
   const [addingGroup, setAddingGroup] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
   const [newStage, setNewStage] = useState<TagStage>(null);
+
+  const resetSelections = (updated: TeardownReportView) => {
+    const next = updated.result!;
+    const initVideo: Record<string, string[]> = {};
+    videoGroups.forEach((g) => {
+      initVideo[g.id] = next.videoTags.find((x) => x.groupId === g.id)?.tags.map((t) => t.tagId) ?? [];
+    });
+    setVideoSel(initVideo);
+    const initSeg: Record<number, string | null> = {};
+    next.structureSegments.forEach((seg) => {
+      initSeg[seg.index] = seg.tagId;
+    });
+    setSegSel(initSeg);
+  };
+
+  const doRestore = async (key: string, body: ReportRestoreInput) => {
+    setError('');
+    setRestoringKey(key);
+    try {
+      const updated = await restoreReport.mutateAsync({ reportId: report.id, restore: body });
+      resetSelections(updated);
+      onSaved(updated);
+      toast('已恢复 AI 原标签', 'success');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '恢复 AI 原标签失败');
+    } finally {
+      setRestoringKey(null);
+    }
+  };
 
   const toggleVideo = (g: TagGroupWithTags, tagId: string) => {
     setVideoSel((prev) => {
@@ -324,6 +360,26 @@ function TagEditBody({
                     );
                   })}
                 </div>
+                {originals && Object.prototype.hasOwnProperty.call(originals.videoTags, g.id) && (
+                  <div className="mt-2 flex items-start gap-2 rounded-md border border-line-soft bg-panel px-2 py-1.5 text-meta leading-relaxed text-ink-mute">
+                    <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">
+                      AI 原标签：
+                      {originals.videoTags[g.id].length > 0
+                        ? originals.videoTags[g.id].map((t) => t.name).join('、')
+                        : '（空）'}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon={<RotateCcw size={11} />}
+                      loading={restoringKey === 'video:' + g.id}
+                      onClick={() => void doRestore('video:' + g.id, { videoTags: [g.id] })}
+                      className="shrink-0"
+                    >
+                      恢复
+                    </Button>
+                  </div>
+                )}
                 {addingGroup === g.id && renderAddRow(g)}
               </div>
             );
@@ -356,6 +412,23 @@ function TagEditBody({
                 ) : (
                   <span className="text-meta text-warn-deep">未选到合适标签</span>
                 )}
+                {originals &&
+                  Object.prototype.hasOwnProperty.call(originals.segments, String(seg.index)) && (
+                    <span className="ml-auto inline-flex items-center gap-1.5 text-meta text-ink-mute">
+                      AI 原标签：{originals.segments[String(seg.index)].label || '未命名'}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<RotateCcw size={11} />}
+                        loading={restoringKey === 'segment:' + seg.index}
+                        onClick={() =>
+                          void doRestore('segment:' + seg.index, { segments: [seg.index] })
+                        }
+                      >
+                        恢复
+                      </Button>
+                    </span>
+                  )}
               </div>
             );
           })}

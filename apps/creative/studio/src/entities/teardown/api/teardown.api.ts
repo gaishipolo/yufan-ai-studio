@@ -18,6 +18,8 @@ import type {
   ReportFeedbackAdminList,
   ReportFeedbackKind,
   ReportFeedbackList,
+  ReportOriginals,
+  ReportRestoreInput,
   ReportRevisionInput,
   ReportTagUpdateInput,
   ScriptBody,
@@ -137,6 +139,8 @@ export const teardownApi = {
       api.post<TeardownReportView>(p.reports.create(itemId), body),
     updateTags: (id: string, body: ReportTagUpdateInput) => api.put<TeardownReportView>(p.reports.tags(id), body),
     revise: (id: string, body: ReportRevisionInput) => api.put<TeardownReportView>(p.reports.revise(id), body),
+    originals: (id: string) => api.get<ReportOriginals>(p.reports.originals(id)),
+    restore: (id: string, body: ReportRestoreInput) => api.post<TeardownReportView>(p.reports.restore(id), body),
     /* 报告整体结果的反馈：点赞/点踩互斥二选一；点踩可选填评价；再次提交是修改/切换；取消删自己的那条 */
     feedback: (id: string) => api.get<ReportFeedbackList>(p.reports.feedback(id)),
     setFeedback: (id: string, body: { kind: ReportFeedbackKind; comment?: string }) =>

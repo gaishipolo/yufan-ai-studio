@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **325** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **327** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -361,7 +361,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 60 | 见下方 `4.8` |
+| 创意拆解 | 62 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3481,7 +3481,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（60 个）
+### 4.8 创意拆解（62 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3528,6 +3528,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/reports/{report_id}/feedback` | 拆解报告反馈：点赞/点踩与评价列表 | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/feedback` | 点踩这份拆解结果并写评价（选填，可修改） | 🔒 |
 | `DELETE` | `/api/v1/teardown/reports/{report_id}/feedback` | 取消本人对这份拆解结果的点踩与评价 | 🔒 |
+| `GET` | `/api/v1/teardown/reports/{report_id}/originals` | 报告的 AI 原值（人工修订前） | 🔒 |
+| `POST` | `/api/v1/teardown/reports/{report_id}/restore` | 恢复 AI 原值（字段 / 镜头 / 标签 / 段落） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/resume` | 继续拆解（复用已完成阶段与镜头，仅失败报告可用） | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/revision` | 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}/scripts` | 该报告的脚本草稿列表（最新在前） | 🔒 |
@@ -4587,6 +4589,65 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `items` | `ReportFeedbackOut[]` | 否 |  |
 | `total` | `number` | 否 |  |
 | `likeTotal` | `number` | 否 |  |
+
+#### `GET /api/v1/teardown/reports/{report_id}/originals`
+
+**报告的 AI 原值（人工修订前）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownReportOriginalsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoFields` | `Record<string, TeardownOriginalVideoFieldOut>` | 否 |  |
+| `shots` | `Record<string, TeardownOriginalShotOut>` | 否 |  |
+| `videoTags` | `Record<string, TagRefOut[]>` | 否 |  |
+| `shotFunctionTags` | `Record<string, TagRefOut[]>` | 否 |  |
+| `segments` | `Record<string, TeardownOriginalSegmentOut>` | 否 |  |
+
+#### `POST /api/v1/teardown/reports/{report_id}/restore`
+
+**恢复 AI 原值（字段 / 镜头 / 标签 / 段落）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownReportRestoreIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoFields` | `string[]` | 否 |  |
+| `shots` | `TeardownReportRestoreShotIn[]` | 否 |  |
+| `videoTags` | `string[]` | 否 |  |
+| `shotFunctionTags` | `number[]` | 否 |  |
+| `segments` | `number[]` | 否 |  |
+
+**响应** `ApiResponse<ReportOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `templateId` | `string` | 是 |  |
+| `templateRevision` | `number` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateSnapshot` | `TeardownTemplateSpecOut` | 是 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 是 |  |
+| `stage` | `string` | 是 |  |
+| `errorMessage` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `models` | `string` | 否 |  |
+| `usage` | `number \| null` | 否 |  |
+| `progressPct` | `number` | 否 |  |
+| `shotsDone` | `number` | 否 |  |
+| `shotsTotal` | `number` | 否 |  |
+| `result` | `ReportResultOut \| null` | 否 |  |
+| `warnings` | `string[]` | 否 |  |
 
 #### `POST /api/v1/teardown/reports/{report_id}/resume`
 
@@ -12817,6 +12878,29 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `videoFields` | `string[]` | 否 |  |
 | `shots` | `TeardownManualEditShotOut[]` | 否 |  |
 
+### `TeardownOriginalSegmentOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `tagId` | `string \| null` | 否 |  |
+| `label` | `string` | 否 |  |
+| `stage` | `"opening" \| "middle" \| "ending" \| null` | 否 |  |
+
+### `TeardownOriginalShotOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `fields` | `Record<string, string>` | 否 |  |
+| `provenSellingPoints` | `string \| null` | 否 |  |
+| `onScreenText` | `string[] \| null` | 否 |  |
+
+### `TeardownOriginalVideoFieldOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `value` | `string \| string[] \| null` | 否 |  |
+| `badge` | `string` | 否 |  |
+
 ### `TeardownProductIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -12876,6 +12960,39 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `reportId` | `string \| null` | 否 |  |
 | `coverSeed` | `string` | 否 |  |
 | `coverUrl` | `string` | 否 |  |
+
+### `TeardownReportOriginalsOut`
+
+报告被人工修订过的条目对应的 AI 原值（未修订过的条目为空）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoFields` | `Record<string, TeardownOriginalVideoFieldOut>` | 否 |  |
+| `shots` | `Record<string, TeardownOriginalShotOut>` | 否 |  |
+| `videoTags` | `Record<string, TagRefOut[]>` | 否 |  |
+| `shotFunctionTags` | `Record<string, TagRefOut[]>` | 否 |  |
+| `segments` | `Record<string, TeardownOriginalSegmentOut>` | 否 |  |
+
+### `TeardownReportRestoreIn`
+
+恢复 AI 原值：指定要恢复的字段/镜头/标签/段落；至少一项。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoFields` | `string[]` | 否 |  |
+| `shots` | `TeardownReportRestoreShotIn[]` | 否 |  |
+| `videoTags` | `string[]` | 否 |  |
+| `shotFunctionTags` | `number[]` | 否 |  |
+| `segments` | `number[]` | 否 |  |
+
+### `TeardownReportRestoreShotIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `shotIndex` | `number` | 是 |  |
+| `fields` | `string[]` | 否 |  |
+| `provenSellingPoints` | `boolean` | 否 |  |
+| `onScreenText` | `boolean` | 否 |  |
 
 ### `TeardownReportRevisionIn`
 

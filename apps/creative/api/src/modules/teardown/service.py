@@ -47,6 +47,7 @@ from modules.teardown.models import (
     TeardownRemakeItem,
     TeardownReport,
     TeardownReportFeedback,
+    TeardownReportOriginal,
     TeardownScript,
     TeardownTag,
     TeardownTagGroup,
@@ -77,6 +78,7 @@ from modules.teardown.schema import (
     ScriptBodyIn,
     ScriptBriefIn,
     TagGroupWithTagsOut,
+    TagRefOut,
     TeardownBatchReportIn,
     TeardownBatchReportOut,
     TeardownBatchSkippedOut,
@@ -93,6 +95,9 @@ from modules.teardown.schema import (
     TeardownInsightStatsOut,
     TeardownInsightSummaryOut,
     TeardownLanAddressOut,
+    TeardownOriginalSegmentOut,
+    TeardownOriginalShotOut,
+    TeardownOriginalVideoFieldOut,
     TeardownProductIn,
     TeardownProductOut,
     TeardownProductUpdateIn,
@@ -100,6 +105,8 @@ from modules.teardown.schema import (
     TeardownRemakeAddIn,
     TeardownRemakeAddOut,
     TeardownRemakeItemOut,
+    TeardownReportOriginalsOut,
+    TeardownReportRestoreIn,
     TeardownReportRevisionIn,
     TeardownScriptOut,
     TeardownScriptUpdateIn,
@@ -608,6 +615,11 @@ class TeardownService:
                 )
             )
             await delete_report_checkpoints(self.session, report_ids)
+            await self.session.execute(
+                delete(TeardownReportOriginal).where(
+                    TeardownReportOriginal.report_id.in_(report_ids)
+                )
+            )
         await self.session.execute(
             delete(TeardownReportFeedback).where(TeardownReportFeedback.item_id == item_id)
         )
@@ -2076,6 +2088,37 @@ class TeardownService:
         )
         return self._admin_feedback_item(row, titles={row.item_id: title}, names=names)
 
+    async def _originals_rows(
+        self, report_id: str
+    ) -> dict[tuple[str, str], TeardownReportOriginal]:
+        rows = await self.session.scalars(
+            select(TeardownReportOriginal).where(TeardownReportOriginal.report_id == report_id)
+        )
+        return {(row.kind, row.target_key): row for row in rows}
+
+    def _remember_original(
+        self,
+        rows: dict[tuple[str, str], TeardownReportOriginal],
+        report_id: str,
+        kind: str,
+        target_key: str,
+        value: Any,
+        badge: str = "",
+    ) -> None:
+        """首次改某目标前记录 AI 原值；已记录过的不覆盖。"""
+        key = (kind, target_key)
+        if key in rows:
+            return
+        row = TeardownReportOriginal(
+            report_id=report_id,
+            kind=kind,
+            target_key=target_key,
+            value=copy.deepcopy(value),
+            badge=badge,
+        )
+        self.session.add(row)
+        rows[key] = row
+
     async def update_report_tags(self, report_id: str, payload: ReportTagUpdateIn) -> ReportOut:
         # 锁报告行再读改写整份 result：并发改标签/修订不再因「后写覆盖先写」丢修改。
         row = await self.session.scalar(
@@ -2093,6 +2136,7 @@ class TeardownService:
         group_by_id = {g.id: g for g in groups}
         tags_by_id = {t.id: (g.id, t) for g in groups for t in g.tags}
         result = copy.deepcopy(row.result)
+        originals = await self._originals_rows(report_id)
 
         if payload.video_tags is not None:
             seen: set[str] = set()
@@ -2107,6 +2151,21 @@ class TeardownService:
                 picked = self._pick_tags(
                     group.id, selection.tag_ids, group.selection_mode, tags_by_id, group.name
                 )
+                existing_group = current.get(group.id) or {}
+                old_tags = [
+                    {
+                        "tag_id": str(t.get("tag_id") or ""),
+                        "name": str(t.get("name") or ""),
+                    }
+                    for t in existing_group.get("tags") or []
+                    if isinstance(t, dict) and t.get("tag_id")
+                ]
+                old_ids = sorted(t["tag_id"] for t in old_tags)
+                new_ids = sorted(t.id for t in picked)
+                if new_ids != old_ids:
+                    self._remember_original(
+                        originals, report_id, "video_tags", group.id, old_tags
+                    )
                 current[group.id] = {
                     "group_id": group.id,
                     "group_name": group.name,
@@ -2136,6 +2195,24 @@ class TeardownService:
                 picked = self._pick_tags(
                     group.id, update.tag_ids, group.selection_mode, tags_by_id, group.name
                 )
+                old_tags = [
+                    {
+                        "tag_id": str(t.get("tag_id") or ""),
+                        "name": str(t.get("name") or ""),
+                    }
+                    for t in target.get("function_tags") or []
+                    if isinstance(t, dict) and t.get("tag_id")
+                ]
+                old_ids = sorted(t["tag_id"] for t in old_tags)
+                new_ids = sorted(t.id for t in picked)
+                if new_ids != old_ids:
+                    self._remember_original(
+                        originals,
+                        report_id,
+                        "shot_function_tags",
+                        str(update.shot_index),
+                        old_tags,
+                    )
                 target["function_tags"] = [{"tag_id": t.id, "name": t.name} for t in picked]
 
         if payload.segment_tags is not None:
@@ -2153,6 +2230,19 @@ class TeardownService:
                 if target is None:
                     raise BadRequest(f"结构段落不存在：{segment_update.segment_index}")
                 if segment_update.tag_id is None:
+                    if target.get("tag_id") is None:
+                        continue
+                    self._remember_original(
+                        originals,
+                        report_id,
+                        "segment",
+                        str(segment_update.segment_index),
+                        {
+                            "tag_id": target.get("tag_id"),
+                            "label": target.get("label") or "",
+                            "stage": target.get("stage"),
+                        },
+                    )
                     target["tag_id"] = None
                     target["label"] = ""
                     target["stage"] = None
@@ -2163,9 +2253,21 @@ class TeardownService:
                 tag_group_id, tag = found_tag
                 if tag_group_id != structure_group.id:
                     raise BadRequest("结构段落标签不在词表内")
-                target["tag_id"] = tag.id
-                target["label"] = tag.name
-                target["stage"] = tag.stage
+                if target.get("tag_id") != tag.id:
+                    self._remember_original(
+                        originals,
+                        report_id,
+                        "segment",
+                        str(segment_update.segment_index),
+                        {
+                            "tag_id": target.get("tag_id"),
+                            "label": target.get("label") or "",
+                            "stage": target.get("stage"),
+                        },
+                    )
+                    target["tag_id"] = tag.id
+                    target["label"] = tag.name
+                    target["stage"] = tag.stage
 
         sync_warnings(result)
         row.result = result
@@ -2192,6 +2294,7 @@ class TeardownService:
         if not payload.video_fields and not payload.shots:
             raise BadRequest("请至少修订一项内容")
         result = copy.deepcopy(row.result)
+        originals = await self._originals_rows(report_id)
 
         video_fields = {
             str(f.get("key")): f
@@ -2205,14 +2308,33 @@ class TeardownService:
                 raise BadRequest(f"整条字段不存在：{update.key}")
             label = str(field.get("label") or update.key)
             kind = str(field.get("type") or "text")
+            current_value = field.get("value")
             if kind == "list":
                 if isinstance(update.value, str):
                     raise BadRequest(f"「{label}」需要列表值")
-                field["value"] = [str(v).strip() for v in update.value if str(v).strip()]
+                new_value: Any = [str(v).strip() for v in update.value if str(v).strip()]
+                current_normalized = (
+                    [str(v).strip() for v in current_value if str(v).strip()]
+                    if isinstance(current_value, list)
+                    else []
+                )
+                if new_value == current_normalized:
+                    continue
             else:
                 if not isinstance(update.value, str):
                     raise BadRequest(f"「{label}」需要文本值")
-                field["value"] = update.value.strip()
+                new_value = update.value.strip()
+                if str(current_value or "") == new_value:
+                    continue
+            self._remember_original(
+                originals,
+                report_id,
+                "video_field",
+                update.key,
+                field.get("value"),
+                str(field.get("badge") or ""),
+            )
+            field["value"] = new_value
             field["badge"] = "manual"
             if update.key not in edited_video_keys:
                 edited_video_keys.append(update.key)
@@ -2245,17 +2367,48 @@ class TeardownService:
                 for key, value in shot_update.fields.items():
                     if key not in allowed:
                         raise BadRequest(f"镜头字段不存在：{key}")
-                    shot_fields[key] = str(value).strip()
+                    new_text = str(value).strip()
+                    if str(shot_fields.get(key, "")) == new_text:
+                        continue
+                    self._remember_original(
+                        originals,
+                        report_id,
+                        "shot_field",
+                        f"{shot_update.shot_index}:{key}",
+                        str(shot_fields.get(key, "")),
+                    )
+                    shot_fields[key] = new_text
                     if key not in entry["fields"]:
                         entry["fields"].append(key)
             if shot_update.proven_selling_points is not None:
-                shot["proven_selling_points"] = shot_update.proven_selling_points.strip()
-                entry["proven_selling_points"] = True
+                new_proven = shot_update.proven_selling_points.strip()
+                if str(shot.get("proven_selling_points") or "") != new_proven:
+                    self._remember_original(
+                        originals,
+                        report_id,
+                        "shot_proven",
+                        str(shot_update.shot_index),
+                        str(shot.get("proven_selling_points") or ""),
+                    )
+                    shot["proven_selling_points"] = new_proven
+                    entry["proven_selling_points"] = True
             if shot_update.on_screen_text is not None:
-                shot["on_screen_text"] = [
+                new_on_screen = [
                     str(t).strip() for t in shot_update.on_screen_text if str(t).strip()
                 ]
-                entry["on_screen_text"] = True
+                current_on_screen = [
+                    str(t).strip() for t in shot.get("on_screen_text") or []
+                ]
+                if new_on_screen != current_on_screen:
+                    self._remember_original(
+                        originals,
+                        report_id,
+                        "shot_on_screen",
+                        str(shot_update.shot_index),
+                        list(shot.get("on_screen_text") or []),
+                    )
+                    shot["on_screen_text"] = new_on_screen
+                    entry["on_screen_text"] = True
         has_shot_edit = any(
             e["fields"] or e["proven_selling_points"] or e["on_screen_text"]
             for e in edited_shots.values()
@@ -2295,6 +2448,285 @@ class TeardownService:
             "video_fields": list(dict.fromkeys([*prev_keys, *edited_video_keys])),
             "shots": merged_shots,
         }
+        sync_warnings(result)
+        row.result = result
+        row.warnings = list(result.get("warnings") or [])
+        await self.session.commit()
+        await self.session.refresh(row)
+        return await _report_out(row)
+
+    async def get_report_originals(self, report_id: str) -> TeardownReportOriginalsOut:
+        row = await self.session.get(TeardownReport, report_id)
+        if row is None:
+            raise NotFound("拆解报告不存在")
+        originals = await self._originals_rows(report_id)
+        video_fields: dict[str, TeardownOriginalVideoFieldOut] = {}
+        shots: dict[str, dict[str, Any]] = {}
+        video_tags: dict[str, list[TagRefOut]] = {}
+        shot_function_tags: dict[str, list[TagRefOut]] = {}
+        segments: dict[str, dict[str, Any]] = {}
+        for (kind, target_key), orig in originals.items():
+            if kind == "video_field":
+                video_fields[target_key] = TeardownOriginalVideoFieldOut(
+                    value=orig.value, badge=orig.badge or ""
+                )
+            elif kind == "shot_field":
+                shot_key, sep, field_key = target_key.partition(":")
+                if not sep or not shot_key or not field_key:
+                    continue
+                entry = shots.setdefault(shot_key, {})
+                fields = entry.setdefault("fields", {})
+                if isinstance(fields, dict):
+                    fields[field_key] = str(orig.value if orig.value is not None else "")
+            elif kind == "shot_proven":
+                shots.setdefault(target_key, {})["proven_selling_points"] = str(
+                    orig.value if orig.value is not None else ""
+                )
+            elif kind == "shot_on_screen":
+                raw = orig.value if isinstance(orig.value, list) else []
+                shots.setdefault(target_key, {})["on_screen_text"] = [str(x) for x in raw]
+            elif kind == "video_tags":
+                raw = orig.value if isinstance(orig.value, list) else []
+                video_tags[target_key] = [
+                    TagRefOut(
+                        tag_id=str(t.get("tag_id") or ""),
+                        name=str(t.get("name") or ""),
+                    )
+                    for t in raw
+                    if isinstance(t, dict) and t.get("tag_id")
+                ]
+            elif kind == "shot_function_tags":
+                raw = orig.value if isinstance(orig.value, list) else []
+                shot_function_tags[target_key] = [
+                    TagRefOut(
+                        tag_id=str(t.get("tag_id") or ""),
+                        name=str(t.get("name") or ""),
+                    )
+                    for t in raw
+                    if isinstance(t, dict) and t.get("tag_id")
+                ]
+            elif kind == "segment":
+                raw_seg = orig.value if isinstance(orig.value, dict) else {}
+                segments[target_key] = {
+                    "tag_id": raw_seg.get("tag_id"),
+                    "label": str(raw_seg.get("label") or ""),
+                    "stage": raw_seg.get("stage"),
+                }
+        return TeardownReportOriginalsOut(
+            video_fields=video_fields,
+            shots={
+                key: TeardownOriginalShotOut.model_validate(value)
+                for key, value in shots.items()
+            },
+            video_tags=video_tags,
+            shot_function_tags=shot_function_tags,
+            segments={
+                key: TeardownOriginalSegmentOut.model_validate(value)
+                for key, value in segments.items()
+            },
+        )
+
+    async def restore_report(
+        self, report_id: str, payload: TeardownReportRestoreIn, actor: CurrentUser
+    ) -> ReportOut:
+        """按目标恢复 AI 原值：还原值/badge/标签、清 manual 标记与对应原值行。"""
+        del actor  # 恢复是系统按原值回退，不依赖操作者信息；保留参数与修订接口同签名。
+        row = await self.session.scalar(
+            select(TeardownReport)
+            .where(TeardownReport.id == report_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if row is None:
+            raise NotFound("拆解报告不存在")
+        if row.status != "succeeded" or not isinstance(row.result, dict):
+            raise BadRequest("报告尚未完成，暂不能恢复 AI 原值")
+        if not (
+            payload.video_fields
+            or payload.shots
+            or payload.video_tags
+            or payload.shot_function_tags
+            or payload.segments
+        ):
+            raise BadRequest("请至少选择一项要恢复的 AI 原值")
+        originals = await self._originals_rows(report_id)
+        if not originals:
+            raise BadRequest("没有可恢复的 AI 原值")
+        result = copy.deepcopy(row.result)
+
+        def take(kind: str, target_key: str) -> TeardownReportOriginal:
+            orig = originals.get((kind, target_key))
+            if orig is None:
+                raise BadRequest("没有可恢复的 AI 原值：" + kind + ":" + target_key)
+            return orig
+
+        manual_raw = result.get("manual_edits")
+        manual_dict: dict[str, Any] | None = (
+            manual_raw if isinstance(manual_raw, dict) else None
+        )
+        removed: list[TeardownReportOriginal] = []
+
+        for key in dict.fromkeys(payload.video_fields):
+            orig = take("video_field", key)
+            field = next(
+                (
+                    f
+                    for f in result.get("video_fields") or []
+                    if isinstance(f, dict) and str(f.get("key")) == key
+                ),
+                None,
+            )
+            if field is None:
+                raise BadRequest(f"整条字段不存在：{key}")
+            field["value"] = copy.deepcopy(orig.value)
+            field["badge"] = orig.badge or ""
+            if manual_dict is not None:
+                manual_dict["video_fields"] = [
+                    str(k)
+                    for k in manual_dict.get("video_fields") or []
+                    if str(k) != key
+                ]
+            removed.append(orig)
+
+        for shot_update in payload.shots:
+            idx = int(shot_update.shot_index)
+            shot = next(
+                (
+                    s
+                    for s in result.get("shots") or []
+                    if isinstance(s, dict) and int(s.get("index", -1)) == idx
+                ),
+                None,
+            )
+            if shot is None:
+                raise BadRequest(f"镜头不存在：{idx}")
+            shot_fields = shot.setdefault("fields", {})
+            if not isinstance(shot_fields, dict):
+                shot_fields = {}
+                shot["fields"] = shot_fields
+            entry: dict[str, Any] | None = None
+            if manual_dict is not None:
+                entry = next(
+                    (
+                        e
+                        for e in manual_dict.get("shots") or []
+                        if isinstance(e, dict) and int(e.get("index", -1)) == idx
+                    ),
+                    None,
+                )
+            for key in dict.fromkeys(shot_update.fields):
+                orig = take("shot_field", f"{idx}:{key}")
+                shot_fields[key] = str(orig.value if orig.value is not None else "")
+                removed.append(orig)
+                if entry is not None:
+                    entry["fields"] = [
+                        str(k) for k in entry.get("fields") or [] if str(k) != key
+                    ]
+            if shot_update.proven_selling_points:
+                orig = take("shot_proven", str(idx))
+                shot["proven_selling_points"] = str(
+                    orig.value if orig.value is not None else ""
+                )
+                removed.append(orig)
+                if entry is not None:
+                    entry["proven_selling_points"] = False
+            if shot_update.on_screen_text:
+                orig = take("shot_on_screen", str(idx))
+                raw = orig.value if isinstance(orig.value, list) else []
+                shot["on_screen_text"] = [str(x) for x in raw]
+                removed.append(orig)
+                if entry is not None:
+                    entry["on_screen_text"] = False
+            if (
+                manual_dict is not None
+                and entry is not None
+                and not [k for k in entry.get("fields") or [] if str(k)]
+                and not entry.get("proven_selling_points")
+                and not entry.get("on_screen_text")
+            ):
+                manual_dict["shots"] = [
+                    e for e in manual_dict.get("shots") or [] if e is not entry
+                ]
+
+        for group_id in dict.fromkeys(payload.video_tags):
+            orig = take("video_tags", group_id)
+            group = next(
+                (
+                    g
+                    for g in result.get("video_tags") or []
+                    if isinstance(g, dict) and str(g.get("group_id")) == group_id
+                ),
+                None,
+            )
+            if group is None:
+                raise BadRequest(f"整条标签组不存在：{group_id}")
+            raw = orig.value if isinstance(orig.value, list) else []
+            group["tags"] = [
+                {"tag_id": str(t.get("tag_id") or ""), "name": str(t.get("name") or "")}
+                for t in raw
+                if isinstance(t, dict) and t.get("tag_id")
+            ]
+            removed.append(orig)
+
+        for shot_index in dict.fromkeys(payload.shot_function_tags):
+            orig = take("shot_function_tags", str(shot_index))
+            shot = next(
+                (
+                    s
+                    for s in result.get("shots") or []
+                    if isinstance(s, dict) and int(s.get("index", -1)) == int(shot_index)
+                ),
+                None,
+            )
+            if shot is None:
+                raise BadRequest(f"镜头不存在：{shot_index}")
+            raw = orig.value if isinstance(orig.value, list) else []
+            shot["function_tags"] = [
+                {"tag_id": str(t.get("tag_id") or ""), "name": str(t.get("name") or "")}
+                for t in raw
+                if isinstance(t, dict) and t.get("tag_id")
+            ]
+            removed.append(orig)
+
+        for seg_index in dict.fromkeys(payload.segments):
+            orig = take("segment", str(seg_index))
+            seg = next(
+                (
+                    s
+                    for s in result.get("structure_segments") or []
+                    if isinstance(s, dict) and int(s.get("index", -1)) == int(seg_index)
+                ),
+                None,
+            )
+            if seg is None:
+                raise BadRequest(f"结构段落不存在：{seg_index}")
+            raw_seg = orig.value if isinstance(orig.value, dict) else {}
+            seg["tag_id"] = raw_seg.get("tag_id")
+            seg["label"] = str(raw_seg.get("label") or "")
+            seg["stage"] = raw_seg.get("stage")
+            removed.append(orig)
+
+        if manual_dict is not None:
+            manual_dict["video_fields"] = [
+                str(k) for k in manual_dict.get("video_fields") or [] if str(k)
+            ]
+            manual_dict["shots"] = [
+                e
+                for e in manual_dict.get("shots") or []
+                if isinstance(e, dict)
+                and (
+                    [k for k in e.get("fields") or [] if str(k)]
+                    or e.get("proven_selling_points")
+                    or e.get("on_screen_text")
+                )
+            ]
+            if manual_dict["video_fields"] or manual_dict["shots"]:
+                result["manual_edits"] = manual_dict
+            else:
+                result["manual_edits"] = None
+
+        for orig in {id(item): item for item in removed}.values():
+            await self.session.delete(orig)
         sync_warnings(result)
         row.result = result
         row.warnings = list(result.get("warnings") or [])

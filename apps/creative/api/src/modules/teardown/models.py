@@ -195,6 +195,41 @@ class TeardownReport(Base, UUIDMixin, TimestampMixin):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class TeardownReportOriginal(Base, UUIDMixin, TimestampMixin):
+    """人工修订前某个目标的 AI 原值（与报告 result 分开存，一目标一行）。
+
+    kind / target_key 约定：
+    - video_field / 字段 key
+    - shot_field / "{镜头序号}:{字段key}"
+    - shot_proven / "{镜头序号}"
+    - shot_on_screen / "{镜头序号}"
+    - video_tags / 标签组 id
+    - shot_function_tags / "{镜头序号}"
+    - segment / "{结构段落序号}"
+    value 存原值（字符串/数组/对象，按 kind 定），badge 只给 video_field 存原 badge。
+    首次人工修订某目标时写入，重复修订不覆盖；恢复原值后删除对应行。
+    """
+
+    __tablename__ = "teardown_report_originals"
+    __table_args__ = (
+        UniqueConstraint(
+            "report_id",
+            "kind",
+            "target_key",
+            name="uq_teardown_report_originals_target",
+        ),
+        Index("ix_teardown_report_originals_report", "report_id"),
+    )
+
+    report_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    target_key: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    value: Mapped[Any] = mapped_column(JSON, nullable=True)
+    badge: Mapped[str] = mapped_column(
+        String(16), default="", server_default="", nullable=False
+    )
+
+
 class TeardownReportFeedback(Base, UUIDMixin, TimestampMixin):
     """一份拆解报告整体结果的反馈（点踩 + 评价）。
 

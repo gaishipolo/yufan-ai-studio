@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -33,6 +33,8 @@ const spies = vi.hoisted(() => ({
   addTagMutateAsync: vi.fn(),
   updateTagMutateAsync: vi.fn(),
   deleteTagMutateAsync: vi.fn(),
+  restoreReportMutateAsync: vi.fn(),
+  originalsState: { value: null as unknown },
 }));
 
 vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
@@ -74,6 +76,8 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
     useAddRemake: () => ({ mutate: spies.addRemakeMutate, isPending: false }),
     useUpdateReportTags: () => ({ mutate: spies.updateReportTagsMutate, mutateAsync: vi.fn(), isPending: false }),
     useReviseReport: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useRestoreReport: () => ({ mutateAsync: spies.restoreReportMutateAsync, isPending: false }),
+    useReportOriginals: () => ({ data: spies.originalsState.value }),
     useAddTag: () => ({ mutateAsync: spies.addTagMutateAsync, isPending: false }),
     useUpdateTag: () => ({ mutateAsync: spies.updateTagMutateAsync, isPending: false }),
     useDeleteTag: () => ({ mutateAsync: spies.deleteTagMutateAsync, isPending: false }),
@@ -117,6 +121,8 @@ describe('视频详情与拆解报告（mock）', () => {
     spies.resumeReportMutate.mockReset();
     spies.classifyMutate.mockReset();
     spies.addRemakeMutate.mockReset();
+    spies.restoreReportMutateAsync.mockReset();
+    spies.originalsState.value = null;
     spies.updateReportTagsMutate.mockImplementation((vars: { reportId: string; update: Parameters<typeof store.updateReportTags>[1] }, opts?: { onSuccess?: (v: unknown) => void; onError?: (e: unknown) => void }) => {
       try {
         opts?.onSuccess?.(store.updateReportTags(vars.reportId, vars.update));
@@ -187,6 +193,41 @@ describe('视频详情与拆解报告（mock）', () => {
     renderDetail('it-01', ['*']);
     fireEvent.click(screen.getByRole('button', { name: '修订报告' }));
     expect(screen.getByRole('dialog', { name: '修订报告' })).toBeInTheDocument();
+  });
+
+  it('详情页展示 AI 原值并可点击恢复', async () => {
+    const report = store.getReport('r-it-01-1');
+    const field = report.result!.videoFields[0];
+    const shot = report.result!.shots[0];
+    const shotFieldKey = report.templateSnapshot.shotFields[0].key;
+    spies.originalsState.value = {
+      videoFields: { [field.key]: { value: '旧原值', badge: '' } },
+      shots: {
+        [String(shot.index)]: {
+          fields: { [shotFieldKey]: '原画面' },
+          provenSellingPoints: '原卖点',
+          onScreenText: [],
+        },
+      },
+      videoTags: {},
+      shotFunctionTags: {
+        [String(shot.index)]: [{ tagId: 't-34', name: '产品展示' }],
+      },
+      segments: {},
+    };
+    spies.restoreReportMutateAsync.mockResolvedValue(report);
+    renderDetail('it-01', ['*']);
+    expect(screen.getAllByText('AI 原值：旧原值').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('AI 原值：原画面').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('AI 原值：原卖点').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('AI 原值：产品展示').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: '恢复' })[0]);
+    await waitFor(() =>
+      expect(spies.restoreReportMutateAsync).toHaveBeenCalledWith({
+        reportId: 'r-it-01-1',
+        restore: { videoFields: [field.key] },
+      }),
+    );
   });
 
   it('改标签弹窗：新增标签输入框连续输入不丢焦点', async () => {
