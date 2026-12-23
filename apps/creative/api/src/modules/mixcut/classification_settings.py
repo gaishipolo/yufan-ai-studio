@@ -28,6 +28,7 @@ from modules.mixcut.classification_config import (
     DEFAULT_TEMPERATURE,
     DEFAULT_TIMEOUT_SEC,
     DEFAULT_USER_PROMPT_TEMPLATE,
+    MAX_MODEL_ID_LENGTH,
     MAX_SYSTEM_PROMPT,
     MAX_TOKENS_LIMIT,
     TIMEOUT_LIMIT_SEC,
@@ -82,12 +83,18 @@ def _parse(raw: Any) -> ClassificationSettingsState:
     if not isinstance(raw, dict):
         return ClassificationSettingsState(defaults(), customized=False)
     model = raw.get("model")
+    fallback = raw.get("fallback_model")
     prompt = raw.get("system_prompt")
     template = raw.get("user_prompt_template")
     extra = raw.get("extra_params")
     settings = normalize_settings(
         ClassificationSettings(
             model=model.strip() if isinstance(model, str) else "",
+            fallback_model=(
+                fallback.strip()[:MAX_MODEL_ID_LENGTH]
+                if isinstance(fallback, str)
+                else ""
+            ),
             system_prompt=(
                 prompt
                 if isinstance(prompt, str) and prompt.strip()
@@ -121,6 +128,7 @@ async def save_classification_settings(
     session: AsyncSession,
     *,
     model: str,
+    fallback_model: str = "",
     system_prompt: str,
     user_prompt_template: str,
     temperature: float,
@@ -160,13 +168,21 @@ async def save_classification_settings(
         raise BadRequest("额外参数必须是 JSON 对象")
     try:
         canonical_model = require_video_model(model, purpose="素材分类")
+        canonical_fallback = (
+            require_video_model(fallback_model, purpose="素材分类备用模型")
+            if (fallback_model or "").strip()
+            else ""
+        )
         check_extra_params(extra_params)
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
+    if canonical_fallback and canonical_fallback == canonical_model:
+        raise BadRequest("备用模型不能与主模型相同")
 
     settings = normalize_settings(
         ClassificationSettings(
             model=canonical_model,
+            fallback_model=canonical_fallback,
             system_prompt=system_prompt,
             user_prompt_template=template,
             temperature=temperature,
@@ -177,19 +193,22 @@ async def save_classification_settings(
         )
     )
     entry = await read_entry(session, CLASSIFICATION_SETTINGS_KEY)
+    stored: dict[str, Any] = {
+        "model": settings.model,
+        "system_prompt": settings.system_prompt,
+        "user_prompt_template": settings.user_prompt_template,
+        "temperature": settings.temperature,
+        "max_tokens": settings.max_tokens,
+        "timeout_sec": settings.timeout_sec,
+        "budget_sec": settings.budget_sec,
+        "extra_params": dict(settings.extra_params),
+    }
+    if settings.fallback_model:
+        stored["fallback_model"] = settings.fallback_model
     written = await set_json(
         session,
         CLASSIFICATION_SETTINGS_KEY,
-        {
-            "model": settings.model,
-            "system_prompt": settings.system_prompt,
-            "user_prompt_template": settings.user_prompt_template,
-            "temperature": settings.temperature,
-            "max_tokens": settings.max_tokens,
-            "timeout_sec": settings.timeout_sec,
-            "budget_sec": settings.budget_sec,
-            "extra_params": dict(settings.extra_params),
-        },
+        stored,
         # 带上读到的版本：并发保存只有一方能写成功；输的一方必须报 409，
         # 不能让「回执是自己的、库里是别人的」静默发生。
         expected_version=0 if entry is None else entry.version,

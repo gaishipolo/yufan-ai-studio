@@ -40,6 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.audit import record as audit
 from core.context import CurrentUser
 from core.exceptions import UpstreamError
+from core.logging import get_logger
 from core.ports.library_lookup import (
     LibraryAssetKind,
     LibraryAssetRef,
@@ -80,6 +81,8 @@ from modules.mixcut.schema import (
     MixcutClassifyTestOut,
     MixcutClassifyUsageOut,
 )
+
+logger = get_logger(__name__)
 
 #: 全局业务上限：原片体积 / 时长。超限在**发送前**拒绝，不抽帧、不压缩、不换 File ID。
 MAX_VIDEO_BYTES = 50 * 1024 * 1024
@@ -470,6 +473,16 @@ def _usage_of(answer: LlmResponse) -> MixcutClassifyUsageOut:
     )
 
 
+def _add_usage(
+    total: MixcutClassifyUsageOut, extra: MixcutClassifyUsageOut
+) -> MixcutClassifyUsageOut:
+    return MixcutClassifyUsageOut(
+        prompt_tokens=total.prompt_tokens + extra.prompt_tokens,
+        completion_tokens=total.completion_tokens + extra.completion_tokens,
+        total_tokens=total.total_tokens + extra.total_tokens,
+    )
+
+
 async def _audit_paid_call(
     *,
     actor: CurrentUser,
@@ -523,6 +536,16 @@ async def run_classification_test(
     # 由下面的 `require_video_asset(ref)` 校验。
     # 模型能力在读取 50MB 原片之前校验：能力不对时连字节都不读。
     model_id = _require_video_model(payload.model_id)
+    fallback_model = ""
+    if payload.fallback_model.strip():
+        try:
+            fallback_model = require_video_model(
+                payload.fallback_model, purpose="素材分类备用模型"
+            )
+        except ValueError as exc:
+            raise _reject(str(exc)) from exc
+        if fallback_model == model_id:
+            raise _reject("备用模型不能与主模型相同")
     _check_extra_params(payload.extra_params)
     _check_user_prompt_template(payload.user_prompt_template)
     require_video_asset(ref)
@@ -560,66 +583,92 @@ async def run_classification_test(
         "max_tokens": payload.max_tokens,
         **payload.extra_params,
     }
-    request = LlmRequest(
-        model=model_id,
-        messages=messages,
-        params=params,
-    )
-
+    candidates = [model_id]
+    if fallback_model and fallback_model != model_id:
+        candidates.append(fallback_model)
     started = time.monotonic()
-    try:
-        # 显式模型 id：不走 `llm/default` 降级链，视频只编码一次、只发一家。
-        answer = await llm_complete(
-            request,
-            timeout_sec=payload.timeout_sec,
-            deadline=budget_deadline,
-        )
-    except httpx.HTTPError as exc:
-        # 网络层异常（连不上 / 超时）客户端不包装；给一句不泄露细节的明确错误。
-        raise UpstreamError("分类测试失败：无法连接到模型网关") from exc
-    elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
-
-    usage = _usage_of(answer)
-    model = answer.platform_model or model_id
-    try:
-        parsed = parse_classification_answer(answer.text, taxonomy)
-    except ClassificationParseError as exc:
+    total_usage = MixcutClassifyUsageOut()
+    for index, target_model in enumerate(candidates):
+        is_last = index == len(candidates) - 1
+        request = LlmRequest(model=target_model, messages=messages, params=params)
+        try:
+            # 显式模型 id：默认不走 `llm/default` 降级链，视频只编码一次、只发一家；
+            # 只有显式配置了备用模型时，主模型这一轮失败后才用备用模型再试一次。
+            answer = await llm_complete(
+                request,
+                timeout_sec=payload.timeout_sec,
+                deadline=budget_deadline,
+            )
+        except httpx.HTTPError as exc:
+            if not is_last:
+                logger.warning(
+                    "分类测试主模型调用失败，改用备用模型 %s：%s",
+                    candidates[index + 1],
+                    type(exc).__name__,
+                )
+                continue
+            # 网络层异常（连不上 / 超时）客户端不包装；给一句不泄露细节的明确错误。
+            raise UpstreamError("分类测试失败：无法连接到模型网关") from exc
+        except Exception as exc:  # noqa: BLE001 - 主模型失败后交给备用模型，最后原样抛出
+            if not is_last:
+                logger.warning(
+                    "分类测试主模型调用失败，改用备用模型 %s：%s: %s",
+                    candidates[index + 1],
+                    type(exc).__name__,
+                    str(exc)[:200],
+                )
+                continue
+            raise
+        total_usage = _add_usage(total_usage, _usage_of(answer))
+        elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
+        actual_model = answer.platform_model or target_model
+        try:
+            parsed = parse_classification_answer(answer.text, taxonomy)
+        except ClassificationParseError as exc:
+            if not is_last:
+                logger.warning(
+                    "分类测试主模型解析失败，改用备用模型 %s：%s",
+                    candidates[index + 1],
+                    str(exc)[:200],
+                )
+                continue
+            await _audit_paid_call(
+                actor=actor,
+                reference_id=payload.asset_id,
+                model=actual_model,
+                usage=total_usage,
+                elapsed_ms=elapsed_ms,
+                ok=False,
+            )
+            # HTTP 200 + ok=false：调用成功且已计费，解析失败是测试结果而不是传输错误。
+            return MixcutClassifyTestOut(
+                ok=False,
+                model=actual_model,
+                result=None,
+                raw_response=answer.text,
+                finish_reason=answer.finish_reason or "",
+                usage=total_usage,
+                elapsed_ms=elapsed_ms,
+                error=str(exc),
+            )
         await _audit_paid_call(
             actor=actor,
             reference_id=payload.asset_id,
-            model=model,
-            usage=usage,
+            model=actual_model,
+            usage=total_usage,
             elapsed_ms=elapsed_ms,
-            ok=False,
+            ok=True,
         )
-        # HTTP 200 + ok=false：调用成功且已计费，解析失败是测试结果而不是传输错误。
         return MixcutClassifyTestOut(
-            ok=False,
-            model=model,
-            result=None,
+            ok=True,
+            model=actual_model,
+            result=parsed,
             raw_response=answer.text,
             finish_reason=answer.finish_reason or "",
-            usage=usage,
+            usage=total_usage,
             elapsed_ms=elapsed_ms,
-            error=str(exc),
         )
-    await _audit_paid_call(
-        actor=actor,
-        reference_id=payload.asset_id,
-        model=model,
-        usage=usage,
-        elapsed_ms=elapsed_ms,
-        ok=True,
-    )
-    return MixcutClassifyTestOut(
-        ok=True,
-        model=model,
-        result=parsed,
-        raw_response=answer.text,
-        finish_reason=answer.finish_reason or "",
-        usage=usage,
-        elapsed_ms=elapsed_ms,
-    )
+    raise UpstreamError("分类测试失败：没有可用模型")  # pragma: no cover - 循环至少一项
 
 
 __all__ = [

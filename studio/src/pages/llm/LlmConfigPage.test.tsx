@@ -228,6 +228,28 @@ describe('LLM 配置页', () => {
     });
   });
 
+  it('模型可填每百万 token 单价并随保存提交', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /新增供应商/ }));
+    await user.type(screen.getByLabelText('供应商名'), 'minimax');
+    await user.type(screen.getByLabelText('网关地址'), 'https://api.minimaxi.com/v1');
+    await user.type(screen.getByLabelText('密钥'), 'sk-secret');
+    await user.click(screen.getByRole('button', { name: /加一个模型映射/ }));
+    await user.type(screen.getByLabelText('平台模型 id 1'), 'minimax/flash');
+    await user.type(screen.getByLabelText('上游模型名 1'), 'MiniMax-M3.1-Flash');
+    await user.type(screen.getByLabelText('模型 1 输入单价（每百万 token）'), '1.5');
+    await user.type(screen.getByLabelText('模型 1 输出单价（每百万 token）'), '4.5');
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
+    expect(saveMock.mock.calls[0][0].models[0]).toMatchObject({
+      id: 'minimax/flash',
+      inputPricePerMtok: 1.5,
+      outputPricePerMtok: 4.5,
+    });
+  });
+
   it('每个模型行都有文本/图片/视频能力勾选，新模型默认只有文本', async () => {
     const user = userEvent.setup();
     renderPage();

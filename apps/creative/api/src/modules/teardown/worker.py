@@ -1,14 +1,15 @@
-"""`teardown.analyze`：执行一条拆解报告的后台任务。
+"""`teardown.analyze`：执行一条拆解报告的后台任务（含 `repair` 失败镜头补跑）。
 
 幂等：只有 `queued` 能 CAS 到 `running`；完成后写 `succeeded` + result，
-任何失败都落 `failed` + errorMessage，不向队列抛异常（max_attempts=1，
-重试由用户重新发起一条报告）。
+失败落 `failed` + errorMessage（`repair` 失败则保留原成功报告并追加「补跑失败」warning），
+不向队列抛异常（max_attempts=1，重试由用户重新发起一条报告）。
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import copy
 import tempfile
 import time
 import uuid
@@ -41,19 +42,22 @@ from modules.teardown.models import (
     TeardownComparison,
     TeardownItem,
     TeardownReport,
+    TeardownReportOriginal,
     TeardownScript,
     TeardownTag,
     TeardownTagGroup,
 )
 from modules.teardown.pipeline import run_pipeline
 from modules.teardown.playback import transcode_for_browser
+from modules.teardown.repair import RepairOutcome, run_repair_pipeline
 from modules.teardown.script_gen import generate_script, split_points
+from modules.teardown.usage import append_usage_run, build_usage_detail
 from workers import register_handler
 
 logger = get_logger(__name__)
 
 
-async def _claim(report_id: str) -> bool:
+async def _claim(report_id: str, *, stage: str = "preflight") -> bool:
     async with get_session_factory()() as session:
         claimed = await session.execute(
             update(TeardownReport)
@@ -61,7 +65,7 @@ async def _claim(report_id: str) -> bool:
             .where(TeardownReport.status == "queued")
             .values(
                 status="running",
-                stage="preflight",
+                stage=stage,
                 progress_pct=0,
                 shots_done=0,
                 error_message="",
@@ -223,6 +227,11 @@ async def _succeed(report_id: str, item_id: str, outcome: Any) -> None:
                 warnings=list(result.get("warnings") or []),
                 models=outcome.models[:255],
                 usage=int(outcome.usage),
+                usage_detail=(
+                    build_usage_detail([outcome.usage_run])
+                    if getattr(outcome, "usage_run", None)
+                    else None
+                ),
                 error_message="",
                 finished_at=utcnow(),
                 updated_at=utcnow(),
@@ -241,6 +250,105 @@ async def _succeed(report_id: str, item_id: str, outcome: Any) -> None:
         )
         # 成功后检查点不再需要（续跑只针对失败报告），与报告状态同一事务清理。
         await delete_report_checkpoints(session, [report_id])
+        await session.commit()
+
+
+async def _restore_after_failed_repair(report_id: str, message: str) -> None:
+    """补跑失败：保留原成功报告（结果/用量不动），追加一条「补跑失败」warning。"""
+    warning = f"补跑失败：{message}"[:300]
+    async with get_session_factory()() as session:
+        row = await session.scalar(
+            select(TeardownReport)
+            .where(TeardownReport.id == report_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if row is None or row.status != "running":
+            return
+        result = copy.deepcopy(row.result) if isinstance(row.result, dict) else None
+        total_shots = (
+            len([s for s in result.get("shots") or [] if isinstance(s, dict)])
+            if isinstance(result, dict)
+            else int(row.shots_total or 0)
+        )
+        warnings = [
+            str(w)
+            for w in (row.warnings or [])
+            if w and not str(w).startswith("补跑失败：")
+        ]
+        warnings.append(warning)
+        if isinstance(result, dict):
+            result["warnings"] = warnings
+            row.result = result
+        row.status = "succeeded"
+        row.stage = "done"
+        row.progress_pct = 100
+        row.shots_done = total_shots
+        row.shots_total = total_shots
+        row.warnings = warnings
+        row.error_message = ""
+        row.finished_at = utcnow()
+        row.updated_at = utcnow()
+        await session.commit()
+
+
+async def _succeed_repair(
+    report_id: str,
+    item_id: str,
+    outcome: RepairOutcome,
+    original_ids: dict[tuple[str, str], str],
+) -> None:
+    result = outcome.result
+    shots_total = len(result.get("shots") or [])
+    async with get_session_factory()() as session:
+        row = await session.get(TeardownReport, report_id)
+        existing_usage = int(row.usage or 0) if row is not None else 0
+        existing_detail = row.usage_detail if row is not None else None
+        merged_usage = existing_usage + int(outcome.usage)
+        merged_detail = append_usage_run(existing_detail, outcome.usage_run)
+        await session.execute(
+            update(TeardownReport)
+            .where(TeardownReport.id == report_id, TeardownReport.status == "running")
+            .values(
+                status="succeeded",
+                stage="done",
+                progress_pct=100,
+                shots_done=shots_total,
+                shots_total=shots_total,
+                result=result,
+                warnings=list(result.get("warnings") or []),
+                models=outcome.models[:255],
+                usage=merged_usage,
+                usage_detail=merged_detail,
+                error_message="",
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.execute(
+            update(TeardownItem)
+            .where(TeardownItem.id == item_id)
+            .values(
+                language=str(result.get("transcript_language") or ""),
+                translated=bool(result.get("translated")),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        for (kind, target_key), new_ai in outcome.original_updates.items():
+            row_id = original_ids.get((kind, target_key))
+            if not row_id:
+                continue
+            values: dict[str, Any] = {"value": new_ai.get("value")}
+            if kind == "video_field":
+                values["badge"] = str(new_ai.get("badge") or "")
+            await session.execute(
+                update(TeardownReportOriginal)
+                .where(TeardownReportOriginal.id == row_id)
+                .values(**values)
+                .execution_options(synchronize_session=False)
+            )
         await session.commit()
 
 
@@ -282,12 +390,18 @@ async def _fail_script(script_id: str, message: str) -> None:
 @register_handler("teardown.analyze")
 async def analyze_report(job: Job) -> None:
     report_id = str(job.payload.get("reportId") or "").strip()
+    repair = bool(job.payload.get("repair"))
     if not report_id:
         return
-    if not await _claim(report_id):
+    if not await _claim(report_id, stage="visual" if repair else "preflight"):
         return
 
+    repair_outcome: RepairOutcome | None = None
+    outcome: Any = None
     try:
+        repair_result: dict[str, Any] | None = None
+        original_ids: dict[tuple[str, str], str] = {}
+        originals: list[dict[str, Any]] = []
         async with get_session_factory()() as session:
             report = await session.get(TeardownReport, report_id)
             if report is None:
@@ -302,24 +416,59 @@ async def analyze_report(job: Job) -> None:
             ownership = item.ownership_kind or ""
             llm_settings = await read_all_feature_states(session)
             saved_checkpoint = await get_json(session, _checkpoint_key(report_id))
+            if repair:
+                if not isinstance(report.result, dict):
+                    raise RuntimeError("报告没有可补跑的结果")
+                repair_result = copy.deepcopy(report.result)
+                original_rows = list(
+                    await session.scalars(
+                        select(TeardownReportOriginal).where(
+                            TeardownReportOriginal.report_id == report_id
+                        )
+                    )
+                )
+                for original in original_rows:
+                    original_ids[(original.kind, original.target_key)] = original.id
+                    originals.append(
+                        {"kind": original.kind, "target_key": original.target_key}
+                    )
 
         groups = await _load_tag_groups()
         storage = get_storage()
         async with _materialize(storage, storage_key) as video_path:
-            outcome = await run_pipeline(
-                video_path,
-                template_spec=template_spec,
-                tag_groups=groups,
-                progress=lambda stage, pct, done, total, models: _update_progress(
-                    report_id, stage, pct, done, total, models
-                ),
-                coverage_id=coverage_id,
-                llm_settings=llm_settings,
-                resume=saved_checkpoint if isinstance(saved_checkpoint, dict) else None,
-                checkpoint=lambda state: _save_checkpoint(report_id, state),
-                store_keyframe=lambda index, data: _store_keyframe(report_id, index, data),
-                ownership=ownership,
-            )
+            if repair:
+                repair_outcome = await run_repair_pipeline(
+                    video_path,
+                    existing_result=repair_result or {},
+                    template_spec=template_spec,
+                    tag_groups=groups,
+                    progress=lambda stage, pct, done, total, models: _update_progress(
+                        report_id, stage, pct, done, total, models
+                    ),
+                    llm_settings=llm_settings,
+                    ownership=ownership,
+                    coverage_id=coverage_id,
+                    originals=originals,
+                )
+            else:
+                outcome = await run_pipeline(
+                    video_path,
+                    template_spec=template_spec,
+                    tag_groups=groups,
+                    progress=lambda stage, pct, done, total, models: _update_progress(
+                        report_id, stage, pct, done, total, models
+                    ),
+                    coverage_id=coverage_id,
+                    llm_settings=llm_settings,
+                    resume=saved_checkpoint if isinstance(saved_checkpoint, dict) else None,
+                    checkpoint=lambda state: _save_checkpoint(report_id, state),
+                    store_keyframe=lambda index, data: _store_keyframe(report_id, index, data),
+                    ownership=ownership,
+                )
+        if repair:
+            assert repair_outcome is not None
+            await _succeed_repair(report_id, item_id, repair_outcome, original_ids)
+            return
         # 逐镜头关键帧落对象存储，报告里只存 key（读取时再签短期地址）
         for shot_index, data in outcome.keyframes.items():
             key = f"teardown/frames/{report_id}/shot-{int(shot_index)}.jpg"
@@ -336,11 +485,19 @@ async def analyze_report(job: Job) -> None:
     except asyncio.CancelledError:
         # 队列超时 / 停机取消：外层 wait_for 注入的是 CancelledError（BaseException），
         # 不落 failed 会让报告一直停在 running、前端无限轮询。
-        await asyncio.shield(_fail(report_id, "拆解任务被中断，可点击继续拆解"))
+        if repair:
+            await asyncio.shield(
+                _restore_after_failed_repair(report_id, "补跑被中断，已保留原报告")
+            )
+        else:
+            await asyncio.shield(_fail(report_id, "拆解任务被中断，可点击继续拆解"))
         raise
     except Exception as exc:  # noqa: BLE001 - 任务失败要落 failed 让前端可见
         logger.warning("拆解任务失败 report=%s: %s", report_id, exc)
-        await _fail(report_id, str(exc) or "拆解失败")
+        if repair:
+            await _restore_after_failed_repair(report_id, str(exc) or "补跑失败")
+        else:
+            await _fail(report_id, str(exc) or "拆解失败")
 
 
 @register_handler("teardown.transcode")

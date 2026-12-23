@@ -157,6 +157,7 @@ async def run_debug_rewrite(session: AsyncSession, payload: RewriteDebugIn) -> R
         spec,
         settings=RandomRewriteSettings(
             model=payload.model,
+            fallback_model=payload.fallback_model,
             system_prompt=payload.system_prompt,
             temperature=payload.temperature,
             max_tokens=payload.max_tokens,
@@ -199,6 +200,7 @@ async def save_debug_settings(
     state = await save_random_settings(
         session,
         model=payload.model,
+        fallback_model=payload.fallback_model,
         system_prompt=payload.system_prompt,
         temperature=payload.temperature,
         max_tokens=payload.max_tokens,

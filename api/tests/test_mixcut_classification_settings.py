@@ -357,3 +357,58 @@ def test_model_only_read_uses_classify_permission_and_hides_prompt(
     denied = client.get(f"{API}/mixcut/classification/model", headers=config_reader)
     assert denied.status_code == 403, denied.text
     assert "mixcut:asset:classify" in denied.json()["message"]
+
+
+def test_fallback_model_saved_validated_and_cleared(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = _admin(client)
+    backup = f"{PROVIDER}/vlm2"
+    values = {
+        f"LLM_{PROVIDER.upper()}_BASE_URL": "https://llm.example.com/v1",
+        f"LLM_{PROVIDER.upper()}_API_KEY": "sk-test",
+        f"LLM_{PROVIDER.upper()}_MODELS": json.dumps(
+            [
+                {"id": VIDEO_MODEL, "upstream": "vlm", "capabilities": ["text", "video"]},
+                {"id": backup, "upstream": "vlm2", "capabilities": ["text", "video"]},
+                {"id": TEXT_MODEL, "upstream": "text-small", "capabilities": ["text"]},
+            ]
+        ),
+    }
+    monkeypatch.setattr(
+        classification_config,
+        "get_resolver",
+        lambda: SimpleNamespace(values=lambda: values),
+    )
+    saved = client.put(
+        f"{API}/mixcut/classification/settings",
+        json=_payload(fallbackModel=backup),
+        headers=headers,
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["data"]["fallbackModel"] == backup
+    assert _get_settings(client, headers)["fallbackModel"] == backup
+
+    same = client.put(
+        f"{API}/mixcut/classification/settings",
+        json=_payload(fallbackModel=VIDEO_MODEL),
+        headers=headers,
+    )
+    assert same.status_code == 400, same.text
+    assert "相同" in same.json()["message"]
+
+    not_video = client.put(
+        f"{API}/mixcut/classification/settings",
+        json=_payload(fallbackModel=TEXT_MODEL),
+        headers=headers,
+    )
+    assert not_video.status_code == 400, not_video.text
+    assert "视频" in not_video.json()["message"]
+
+    cleared = client.put(
+        f"{API}/mixcut/classification/settings",
+        json=_payload(fallbackModel=""),
+        headers=headers,
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["data"]["fallbackModel"] == ""

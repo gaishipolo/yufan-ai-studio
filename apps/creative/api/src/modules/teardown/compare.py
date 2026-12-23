@@ -363,6 +363,7 @@ async def generate_conclusion(
         deadline=time.monotonic() + 600,
         temperature=cfg.temperature,
         fallback_models=cfg.fallbacks,
+        backup_model=cfg.fallback_model,
     )
     conclusion = normalize_conclusion(
         parsed, blocks_a=blocks_a, blocks_b=blocks_b, stats_a=stats_a, stats_b=stats_b

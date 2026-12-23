@@ -33,6 +33,7 @@ const spies = vi.hoisted(() => ({
   updateReportTagsMutate: vi.fn(),
   createReportMutate: vi.fn(),
   resumeReportMutate: vi.fn(),
+  retryFailedShotsMutate: vi.fn(),
   classifyMutate: vi.fn(),
   addRemakeMutate: vi.fn(),
   addTagMutateAsync: vi.fn(),
@@ -44,6 +45,7 @@ const spies = vi.hoisted(() => ({
   videoUrlState: { value: undefined as string | undefined },
   backfillMutate: vi.fn(),
   itemOverrideState: { value: undefined as Record<string, unknown> | undefined },
+  reportOverrideState: { value: undefined as Record<string, unknown> | undefined },
 }));
 
 vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
@@ -87,6 +89,9 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
       } catch {
         data = undefined;
       }
+      if (data && typeof data === 'object' && spies.reportOverrideState.value !== undefined) {
+        data = { ...(data as Record<string, unknown>), ...spies.reportOverrideState.value };
+      }
       return { data, isLoading: false };
     },
     useTemplates: () => ({ data: m.listTemplates() }),
@@ -96,6 +101,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
     useRemakeItems: () => ({ data: m.listRemakeItems() }),
     useCreateReport: () => ({ mutate: spies.createReportMutate, isPending: false }),
     useResumeReport: () => ({ mutate: spies.resumeReportMutate, isPending: false }),
+    useRetryFailedShots: () => ({ mutate: spies.retryFailedShotsMutate, isPending: false }),
     useClassifyCreative: () => ({ mutate: spies.classifyMutate, isPending: false }),
     useAddRemake: () => ({ mutate: spies.addRemakeMutate, isPending: false }),
     useUpdateReportTags: () => ({ mutate: spies.updateReportTagsMutate, mutateAsync: vi.fn(), isPending: false }),
@@ -160,6 +166,8 @@ describe('视频详情与拆解报告（mock）', () => {
     spies.updateReportTagsMutate.mockReset();
     spies.createReportMutate.mockReset();
     spies.resumeReportMutate.mockReset();
+    spies.retryFailedShotsMutate.mockReset();
+    spies.reportOverrideState.value = undefined;
     spies.classifyMutate.mockReset();
     spies.addRemakeMutate.mockReset();
     spies.restoreReportMutateAsync.mockReset();
@@ -223,6 +231,41 @@ describe('视频详情与拆解报告（mock）', () => {
       'r-it-07-1',
       expect.objectContaining({ onSuccess: expect.any(Function), onError: expect.any(Function) }),
     );
+  });
+
+  it('已完成报告有失败镜头时显示「补跑失败镜头」，点击调用补跑接口并展示用量', () => {
+    const report = store.getReport('r-it-01-1');
+    const failedResult = {
+      ...report.result!,
+      shots: report.result!.shots.map((shot, i) => (i === 0 ? { ...shot, visionFailed: true } : shot)),
+    };
+    spies.reportOverrideState.value = {
+      result: failedResult,
+      usageDetail: {
+        totalTokens: 12345,
+        cost: 0.0123,
+        unpricedCalls: 0,
+        stages: [
+          { stage: 'translate', totalTokens: 1000 },
+          { stage: 'visual', totalTokens: 9000 },
+          { stage: 'macro', totalTokens: 2345 },
+        ],
+      },
+    };
+    renderDetail('it-01');
+    expect(screen.getByText(/用量 12,345 tokens/)).toBeInTheDocument();
+    expect(screen.getByText(/费用 0.0123/)).toBeInTheDocument();
+    expect(screen.getByText(/视觉 9,000/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /补跑失败镜头（1）/ }));
+    expect(spies.retryFailedShotsMutate).toHaveBeenCalledWith(
+      'r-it-01-1',
+      expect.objectContaining({ onSuccess: expect.any(Function), onError: expect.any(Function) }),
+    );
+  });
+
+  it('没有失败镜头时不显示「补跑失败镜头」', () => {
+    renderDetail('it-01');
+    expect(screen.queryByRole('button', { name: /补跑失败镜头/ })).toBeNull();
   });
 
   it('只读账号不显示写与拆解操作按钮', () => {

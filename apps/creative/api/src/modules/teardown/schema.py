@@ -96,6 +96,8 @@ class ReportShotOut(CamelModel):
     fields: dict[str, str] = Field(default_factory=dict)
     keyframe_seed: str = ""
     keyframe_url: str = ""
+    #: 单镜头视觉分析失败、字段为占位；可对报告发起「补跑失败镜头」
+    vision_failed: bool = False
 
 
 class TranscriptSegmentOut(CamelModel):
@@ -160,6 +162,49 @@ class ReportResultOut(CamelModel):
     manual_edits: TeardownManualEditsOut | None = None
 
 
+class TeardownLlmCallUsageOut(CamelModel):
+    stage: str = ""
+    shot_index: int | None = None
+    requested_model: str = ""
+    model: str = ""
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    cost: float | None = None
+    ok: bool = True
+    fallback: bool = False
+
+
+class TeardownLlmStageUsageOut(CamelModel):
+    stage: str = ""
+    calls: int = 0
+    failed_calls: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    cost: float | None = None
+    unpriced_calls: int = 0
+
+
+class TeardownReportUsageRunOut(CamelModel):
+    kind: str = "analyze"
+    at: str = ""
+    calls: list[TeardownLlmCallUsageOut] = Field(default_factory=list)
+    stages: list[TeardownLlmStageUsageOut] = Field(default_factory=list)
+    total_tokens: int = 0
+    cost: float | None = None
+    unpriced_calls: int = 0
+
+
+class TeardownReportUsageOut(CamelModel):
+    version: int = 1
+    runs: list[TeardownReportUsageRunOut] = Field(default_factory=list)
+    stages: list[TeardownLlmStageUsageOut] = Field(default_factory=list)
+    total_tokens: int = 0
+    cost: float | None = None
+    unpriced_calls: int = 0
+
+
 class ReportOut(CamelModel):
     id: str
     item_id: str
@@ -174,6 +219,8 @@ class ReportOut(CamelModel):
     finished_at: UtcDateTime | None = None
     models: str = ""
     usage: int | None = None
+    #: 分阶段用量与费用明细（老报告为空）
+    usage_detail: TeardownReportUsageOut | None = None
     progress_pct: int = 0
     shots_done: int = 0
     shots_total: int = 0
@@ -1066,6 +1113,8 @@ class TeardownLlmFeatureOut(CamelModel):
     default_concurrency: int = 1
     #: 当前生产配置；model 为空串表示自动（按能力从全局模型链挑选）
     model: str = ""
+    #: 备用模型：主模型这一轮失败后再试一轮；空串表示不配置
+    fallback_model: str = ""
     system_prompt: str
     user_prompt_template: str
     temperature: float
@@ -1101,6 +1150,7 @@ class TeardownLlmDebugOptionsOut(CamelModel):
 
 class TeardownLlmSettingsIn(CamelModel):
     model: str = Field(default="", max_length=120)
+    fallback_model: str = Field(default="", max_length=120)
     system_prompt: str = Field(min_length=1, max_length=20_000)
     #: 用户指令模板，{{占位符}} 注入镜头/标签/报告等数据
     user_prompt_template: str = Field(min_length=1, max_length=20_000)

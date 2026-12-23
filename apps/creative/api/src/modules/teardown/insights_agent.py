@@ -1276,7 +1276,11 @@ async def run_agent_turn(
         max_rounds=AGENT_MAX_LLM_CALLS,
         max_total_tokens=AGENT_MAX_TOTAL_TOKENS,
         deadline=started + AGENT_TURN_TIMEOUT_SEC,
-        fallback_models=cfg.fallbacks,
+        fallback_models=(
+            (*cfg.fallbacks, cfg.fallback_model)
+            if cfg.fallback_model and cfg.fallback_model not in cfg.fallbacks
+            else cfg.fallbacks
+        ),
         complete_fn=complete_fn,
     )
     duration_ms = int((time.monotonic() - started) * 1000)

@@ -24,6 +24,8 @@ class DebugTemplateOut(CamelModel):
 
 class RandomRewriteSettingsOut(CamelModel):
     model: str
+    #: 备用模型（可选）；空串表示未配置
+    fallback_model: str = ""
     system_prompt: str
     temperature: float
     max_tokens: int | None = None
@@ -46,6 +48,8 @@ class RewriteDebugOptionsOut(CamelModel):
 
 class RandomRewriteSettingsIn(StrictIn):
     model: str = Field(default="llm/default", min_length=1, max_length=80)
+    #: 备用模型（可选）：主模型这一轮失败后再试一次
+    fallback_model: str = Field(default="", max_length=80)
     system_prompt: str = Field(min_length=1, max_length=MAX_PROMPT)
     temperature: float = Field(default=1.0, ge=0, le=2)
     max_tokens: int | None = Field(default=DEFAULT_MAX_TOKENS, ge=1, le=32000)
@@ -69,6 +73,8 @@ class RewriteDebugIn(StrictIn):
     version: int | None = Field(default=None, ge=1)
     #: `llm/default` 走平台降级链；也可以传具体平台模型 id。
     model: str = Field(default="llm/default", min_length=1, max_length=80)
+    #: 备用模型（可选）：主模型这一轮失败后再试一次
+    fallback_model: str = Field(default="", max_length=80)
     system_prompt: str = Field(min_length=1, max_length=MAX_PROMPT)
     temperature: float = Field(default=1.0, ge=0, le=2)
     #: 默认 8000；可覆盖。max_tokens 只是模型输出上限，不强制生成长文本。

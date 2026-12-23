@@ -63,12 +63,16 @@ def _parse(raw: Any) -> RandomSettingsState:
     extra = raw.get("extra_params")
     system_prompt = raw.get("system_prompt")
     model = raw.get("model")
+    fallback = raw.get("fallback_model")
     # 没保存过就用 .env 的全局默认；保存过就以页面为准（改动不必重启）。
     call_timeout = _positive_float(raw.get("call_timeout_sec"), 0)
     total_budget = _positive_float(raw.get("total_budget_sec"), 0)
     settings = effective_settings(
         RandomRewriteSettings(
             model=model.strip() if isinstance(model, str) and model.strip() else DEFAULT_LLM_MODEL,
+            fallback_model=(
+                fallback.strip()[:80] if isinstance(fallback, str) else ""
+            ),
             system_prompt=(
                 system_prompt
                 if isinstance(system_prompt, str) and system_prompt.strip()
@@ -92,6 +96,7 @@ async def save_random_settings(
     session: AsyncSession,
     *,
     model: str,
+    fallback_model: str = "",
     system_prompt: str,
     temperature: float,
     max_tokens: int | None,
@@ -106,9 +111,14 @@ async def save_random_settings(
         raise BadRequest("总预算必须至少 1 秒")
     if total_budget_sec < call_timeout_sec:
         raise BadRequest("总预算不能小于单次超时：否则降级链的下一项没有时间可用")
+    canonical_model = model.strip() or DEFAULT_LLM_MODEL
+    canonical_fallback = (fallback_model or "").strip()
+    if canonical_fallback and canonical_fallback == canonical_model:
+        raise BadRequest("备用模型不能与主模型相同")
     settings = effective_settings(
         RandomRewriteSettings(
-            model=model.strip() or DEFAULT_LLM_MODEL,
+            model=canonical_model,
+            fallback_model=canonical_fallback,
             system_prompt=system_prompt,
             temperature=temperature,
             max_tokens=max_tokens,
@@ -118,18 +128,21 @@ async def save_random_settings(
         )
     )
     entry = await read_entry(session, RANDOM_REWRITE_KEY)
+    stored: dict[str, Any] = {
+        "model": settings.model,
+        "system_prompt": settings.system_prompt,
+        "temperature": settings.temperature,
+        "max_tokens": settings.max_tokens,
+        "extra_params": dict(settings.extra_params),
+        "call_timeout_sec": settings.call_timeout_sec,
+        "total_budget_sec": settings.total_budget_sec,
+    }
+    if settings.fallback_model:
+        stored["fallback_model"] = settings.fallback_model
     written = await set_json(
         session,
         RANDOM_REWRITE_KEY,
-        {
-            "model": settings.model,
-            "system_prompt": settings.system_prompt,
-            "temperature": settings.temperature,
-            "max_tokens": settings.max_tokens,
-            "extra_params": dict(settings.extra_params),
-            "call_timeout_sec": settings.call_timeout_sec,
-            "total_budget_sec": settings.total_budget_sec,
-        },
+        stored,
         # 带上读到的版本：并发保存（两个运维同时改、滚动发布两个实例）
         # 只有一方能写成功；输的一方必须报 409，不能让「回执是自己的、
         # 库里是别人的」静默发生。

@@ -215,6 +215,7 @@ describe('创意拆解调试面板', () => {
     await waitFor(() =>
       expect(saveMock).toHaveBeenCalledWith('translate', {
         model: 'minimax/flash',
+        fallbackModel: '',
         systemPrompt: '已保存翻译提示词',
         userPromptTemplate: '已保存翻译模板 {{lines_json}}',
         temperature: 0.7,
@@ -327,6 +328,7 @@ describe('创意拆解调试面板', () => {
     await waitFor(() =>
       expect(saveMock).toHaveBeenCalledWith('visual', {
         model: '',
+        fallbackModel: '',
         systemPrompt: '视觉默认',
         userPromptTemplate: '视觉模板 {{shot_fields}}',
         temperature: 0.2,
@@ -342,6 +344,26 @@ describe('创意拆解调试面板', () => {
     await user.click(screen.getByRole('button', { name: /保存为生产配置/ }));
     expect(await screen.findByText('并发数必须是 1–8 的整数')).toBeInTheDocument();
     expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it('备用模型随生产配置保存：视觉功能只列具备图片能力的模型', async () => {
+    const user = userEvent.setup();
+    saveMock.mockResolvedValue({ ...FEATURES[1], fallbackModel: 'primary/vl' });
+    renderPanel();
+    await waitFor(() => expect(screen.getByLabelText('System prompt')).toHaveValue('已保存翻译提示词'));
+    await user.selectOptions(screen.getByLabelText('功能'), 'visual');
+    await waitFor(() => expect(screen.getByLabelText('System prompt')).toHaveValue('视觉默认'));
+    const fallback = screen.getByLabelText('备用模型（可选）');
+    expect(within(fallback as HTMLElement).getByRole('option', { name: /primary\/vl/ })).toBeInTheDocument();
+    expect(within(fallback as HTMLElement).queryByRole('option', { name: /minimax\/flash/ })).toBeNull();
+    await user.selectOptions(fallback, 'primary/vl');
+    await user.click(screen.getByRole('button', { name: /保存为生产配置/ }));
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        'visual',
+        expect.objectContaining({ fallbackModel: 'primary/vl' }),
+      ),
+    );
   });
 
   it('解析失败也展示原始输出与失败提示', async () => {

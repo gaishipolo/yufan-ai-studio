@@ -55,6 +55,7 @@ export const teardownPaths = {
     create: (itemId: string) => P + '/items/' + enc(itemId) + '/reports',
     item: (id: string) => P + '/reports/' + enc(id),
     resume: (id: string) => P + '/reports/' + enc(id) + '/resume',
+    retryFailedShots: (id: string) => P + '/reports/' + enc(id) + '/retry-failed-shots',
     tags: (id: string) => P + '/reports/' + enc(id) + '/tags',
     revise: (id: string) => P + '/reports/' + enc(id) + '/revision',
     originals: (id: string) => P + '/reports/' + enc(id) + '/originals',

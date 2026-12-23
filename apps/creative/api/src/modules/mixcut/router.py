@@ -835,6 +835,7 @@ async def put_classification_settings(
     state = await save_classification_settings(
         session,
         model=payload.model,
+        fallback_model=payload.fallback_model,
         system_prompt=payload.system_prompt,
         user_prompt_template=payload.user_prompt_template,
         temperature=payload.temperature,

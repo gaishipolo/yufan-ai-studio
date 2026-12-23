@@ -101,6 +101,7 @@ def test_debug_options_lists_templates_and_defaults(client: TestClient) -> None:
     assert data["customized"] is False
     assert data["currentSettings"] == {
         "model": "llm/default",
+        "fallbackModel": "",
         "systemPrompt": data["defaultSystemPrompt"],
         "temperature": 1.0,
         "maxTokens": 8000,
@@ -318,3 +319,31 @@ def test_save_settings_reports_a_concurrent_writer(
         },
     )
     assert resp.status_code == 409, resp.text
+
+
+def test_保存随机改写备用模型并拒绝与主模型相同(client: TestClient) -> None:
+    debug = _debug_headers(client)
+    payload = {
+        "model": "primary/qwen-plus",
+        "fallbackModel": "primary/qwen-max",
+        "systemPrompt": "带备用模型的生产配置",
+        "temperature": 0.5,
+        "maxTokens": 900,
+        "callTimeoutSec": 30,
+        "totalBudgetSec": 60,
+        "extraParams": {},
+    }
+    saved = client.put(f"{API}/debug/settings", headers=debug, json=payload)
+    assert saved.status_code == 200, saved.text
+    data = saved.json()["data"]
+    assert data["fallbackModel"] == "primary/qwen-max"
+    options = client.get(f"{API}/debug/templates", headers=debug).json()["data"]
+    assert options["currentSettings"]["fallbackModel"] == "primary/qwen-max"
+
+    same = client.put(
+        f"{API}/debug/settings",
+        headers=debug,
+        json={**payload, "model": "primary/qwen-max", "fallbackModel": "primary/qwen-max"},
+    )
+    assert same.status_code == 400, same.text
+    assert "相同" in same.text

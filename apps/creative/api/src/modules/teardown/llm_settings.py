@@ -596,6 +596,8 @@ class FeatureSettings:
     max_tokens: int = 0
     #: 并发调用模型的镜头数（目前只有逐镜头视觉分析使用；0/缺省按功能默认值）
     concurrency: int = 0
+    #: 备用模型：主模型这一轮失败后再试一轮；空串表示不配置
+    fallback_model: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -620,6 +622,8 @@ class FeatureRuntime:
     #: 自动选模型时，全局链里后续具备所需能力的模型（失败时按顺序降级）。
     #: 功能里手动固定了模型时为空的，保持「精确调用不静默换模型」。
     fallbacks: tuple[str, ...] = ()
+    #: 显式配置的备用模型（主模型这一轮失败后再试一轮）；空串表示不配置
+    fallback_model: str = ""
 
 
 def defaults_for(key: str) -> FeatureSettings:
@@ -661,6 +665,7 @@ def _parse_state(key: str, raw: Any, version: int | None = None) -> FeatureState
     model = raw.get("model")
     prompt = raw.get("system_prompt")
     template = raw.get("user_prompt_template")
+    raw_fallback = raw.get("fallback_model")
     settings = FeatureSettings(
         model=model.strip() if isinstance(model, str) else "",
         system_prompt=(
@@ -684,6 +689,11 @@ def _parse_state(key: str, raw: Any, version: int | None = None) -> FeatureState
         concurrency=_concurrency(
             raw.get("concurrency", spec.default_concurrency),
             spec.default_concurrency,
+        ),
+        fallback_model=(
+            raw_fallback.strip()[:MAX_MODEL_ID_LENGTH]
+            if isinstance(raw_fallback, str)
+            else ""
         ),
     )
     return FeatureState(settings, True, version)
@@ -783,6 +793,7 @@ async def save_feature_state(
     max_tokens: int,
     actor: str,
     concurrency: int | None = None,
+    fallback_model: str = "",
 ) -> FeatureState:
     """校验并保存一项功能的生产配置；CAS 落败 409，成功返回保存后的生效值。"""
     spec = feature_spec(key)
@@ -804,8 +815,11 @@ async def save_feature_state(
     try:
         validate_user_prompt_template(key, user_prompt_template)
         canonical = validate_model_for_feature(key, model)
+        canonical_fallback = validate_model_for_feature(key, fallback_model)
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
+    if canonical_fallback and canonical_fallback == canonical:
+        raise BadRequest("备用模型不能与主模型相同")
     settings = FeatureSettings(
         model=canonical,
         system_prompt=system_prompt,
@@ -813,20 +827,24 @@ async def save_feature_state(
         temperature=float(temperature),
         max_tokens=int(max_tokens),
         concurrency=int(effective_concurrency),
+        fallback_model=canonical_fallback,
     )
     meta_key = feature_meta_key(key)
     entry = await read_entry(session, meta_key)
+    stored: dict[str, Any] = {
+        "model": canonical,
+        "system_prompt": system_prompt,
+        "user_prompt_template": user_prompt_template,
+        "temperature": settings.temperature,
+        "max_tokens": settings.max_tokens,
+        "concurrency": settings.concurrency,
+    }
+    if canonical_fallback:
+        stored["fallback_model"] = canonical_fallback
     written = await set_json(
         session,
         meta_key,
-        {
-            "model": canonical,
-            "system_prompt": system_prompt,
-            "user_prompt_template": user_prompt_template,
-            "temperature": settings.temperature,
-            "max_tokens": settings.max_tokens,
-            "concurrency": settings.concurrency,
-        },
+        stored,
         expected_version=0 if entry is None else entry.version,
         actor=actor,
         detail=f"创意拆解 LLM 配置：{spec.label}",
@@ -882,6 +900,13 @@ def runtime_config(
     model = validate_model_for_feature(key, settings.model) if settings.model else auto_model
     if not model:
         raise ValueError(f"没有可用于「{spec.label}」的模型，请先在 LLM 配置中选择模型")
+    fallback_model = (
+        validate_model_for_feature(key, settings.fallback_model)
+        if settings.fallback_model
+        else ""
+    )
+    if fallback_model == model:
+        fallback_model = ""
     fallbacks: tuple[str, ...] = ()
     if not settings.model:
         fallbacks = _auto_fallback_models(
@@ -903,6 +928,7 @@ def runtime_config(
         max_tokens=settings.max_tokens or spec.default_max_tokens,
         concurrency=_concurrency(settings.concurrency, spec.default_concurrency),
         fallbacks=fallbacks,
+        fallback_model=fallback_model,
     )
 
 

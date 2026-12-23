@@ -405,6 +405,7 @@ def test_create_task_queues_task_and_pending_suggestions(
     # 设置快照是发起时冻结的：前端确认弹窗里的参数就是执行方将来用的参数。
     assert data["settings"] == {
         "model": VIDEO_MODEL,
+        "fallbackModel": "",
         "temperature": 0.4,
         "maxTokens": 512,
         "timeoutSec": 60.0,

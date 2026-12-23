@@ -191,6 +191,7 @@ describe('素材分类测试面板', () => {
       expect(testMock).toHaveBeenCalledWith({
         assetId: 'ref-rain',
         modelId: 'primary/qwen-vl',
+        fallbackModel: '',
         systemPrompt: '你是分类助手。',
         userPromptTemplate: '用户指令模板：{{asset_name}} / {{duration_sec}}',
         temperature: 0.2,
@@ -325,6 +326,7 @@ describe('素材分类测试面板', () => {
     await waitFor(() =>
       expect(saveMock).toHaveBeenCalledWith({
         model: 'primary/qwen-vl',
+        fallbackModel: '',
         systemPrompt: '你是分类助手。',
         userPromptTemplate: '用户指令模板：{{asset_name}} / {{duration_sec}}',
         temperature: 0.2,
@@ -338,6 +340,35 @@ describe('素材分类测试面板', () => {
     expect(screen.getByLabelText('总预算（秒）')).toHaveValue(120);
     // 保存不跑测试：这两个动作互不放行。
     expect(testMock).not.toHaveBeenCalled();
+  });
+
+  it('备用模型随测试提交：只列其它视频模型，不与主模型相同', async () => {
+    const user = userEvent.setup();
+    const models = [
+      ...VIDEO_MODELS,
+      { id: 'primary/qwen-vl-2', label: 'primary/qwen-vl-2 · qwen-vl-2' },
+    ];
+    renderPanel(models);
+    await waitFor(() =>
+      expect(screen.getByLabelText('System prompt')).toHaveValue('你是分类助手。'),
+    );
+    const fallback = screen.getByLabelText('备用模型（可选）') as HTMLSelectElement;
+    expect(
+      within(fallback).getByRole('option', { name: /primary\/qwen-vl-2/ }),
+    ).toBeInTheDocument();
+    expect(within(fallback).queryByRole('option', { name: /qwen-vl ·/ })).toBeNull();
+    await user.selectOptions(fallback, 'primary/qwen-vl-2');
+    await pickAsset(user, /雨天街道/);
+    testMock.mockResolvedValue(OK_RESULT);
+    await user.click(screen.getByRole('button', { name: '运行测试' }));
+    await waitFor(() =>
+      expect(testMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          modelId: 'primary/qwen-vl',
+          fallbackModel: 'primary/qwen-vl-2',
+        }),
+      ),
+    );
   });
 
   it('额外参数必须是 JSON 对象，否则不提交', async () => {

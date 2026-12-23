@@ -148,6 +148,7 @@ from modules.teardown.schema import (
     TeardownReportOriginalsOut,
     TeardownReportRestoreIn,
     TeardownReportRevisionIn,
+    TeardownReportUsageOut,
     TeardownScriptOut,
     TeardownScriptUpdateIn,
     TeardownTagIn,
@@ -240,6 +241,11 @@ async def _report_out(row: TeardownReport) -> ReportOut:
         finished_at=row.finished_at,
         models=row.models,
         usage=row.usage,
+        usage_detail=(
+            TeardownReportUsageOut.model_validate(row.usage_detail)
+            if isinstance(row.usage_detail, dict)
+            else None
+        ),
         progress_pct=row.progress_pct,
         shots_done=row.shots_done,
         shots_total=row.shots_total,
@@ -2242,6 +2248,77 @@ class TeardownService:
             row.status = "failed"
             row.stage = "done"
             row.error_message = f"任务入队失败：{exc}"[:300]
+            row.finished_at = utcnow()
+            await self.session.commit()
+        return await _report_out(row)
+
+    async def retry_failed_shots(self, report_id: str) -> ReportOut:
+        """补跑已完成报告里的失败镜头：只重跑 vision_failed 镜头并重算综合，原地更新。"""
+        row = await self.session.scalar(
+            select(TeardownReport)
+            .where(TeardownReport.id == report_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if row is None:
+            raise NotFound("拆解报告不存在")
+        if row.status in ("queued", "running"):
+            raise Conflict("该报告正在拆解中，请等待完成")
+        if row.status != "succeeded" or not isinstance(row.result, dict):
+            raise BadRequest("只有已完成的拆解报告可以补跑失败镜头")
+        shots = row.result.get("shots")
+        shot_list = shots if isinstance(shots, list) else []
+        failed = [
+            shot
+            for shot in shot_list
+            if isinstance(shot, dict) and shot.get("vision_failed")
+        ]
+        if not failed:
+            raise BadRequest("这份报告没有失败的镜头，无需补跑")
+        item = await self.session.get(TeardownItem, row.item_id)
+        if item is None or not item.storage_key:
+            raise BadRequest("创意视频不存在或没有可读取的源文件")
+        total_shots = len([shot for shot in shot_list if isinstance(shot, dict)])
+        row.status = "queued"
+        row.stage = "visual"
+        row.progress_pct = 0
+        row.shots_done = 0
+        row.shots_total = len(failed)
+        row.error_message = ""
+        row.finished_at = None
+        row.updated_at = utcnow()
+        await self.session.commit()
+        await self.session.refresh(row)
+        try:
+            await get_queue().enqueue(
+                Job(
+                    name=ANALYZE_JOB_NAME,
+                    payload={"reportId": row.id, "repair": True},
+                    idempotency_key=f"teardown.analyze:{row.id}:repair:{uuid.uuid4().hex[:8]}",
+                    max_attempts=1,
+                    timeout_sec=1800,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 入队失败不能让成功报告卡在 queued
+            logger.warning("补跑失败镜头任务入队失败 report=%s: %s", row.id, exc)
+            warning = f"补跑失败：任务入队失败：{exc}"[:300]
+            result = copy.deepcopy(row.result) if isinstance(row.result, dict) else None
+            warnings = [
+                str(w)
+                for w in (row.warnings or [])
+                if w and not str(w).startswith("补跑失败：")
+            ]
+            warnings.append(warning)
+            if isinstance(result, dict):
+                result["warnings"] = warnings
+                row.result = result
+            row.status = "succeeded"
+            row.stage = "done"
+            row.progress_pct = 100
+            row.shots_done = total_shots
+            row.shots_total = total_shots
+            row.warnings = warnings
+            row.error_message = ""
             row.finished_at = utcnow()
             await self.session.commit()
         return await _report_out(row)

@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **345** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **346** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -361,7 +361,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 80 | 见下方 `4.8` |
+| 创意拆解 | 81 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -2103,6 +2103,7 @@ LLM 配置页「素材分类测试」读取生产配置。
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `model` | `string` | 否 | 平台模型 id；空串表示还没保存 |
+| `fallbackModel` | `string` | 否 | 备用模型 id（可选）；空串表示未配置 |
 | `systemPrompt` | `string` | 是 | 生产分类的 system prompt |
 | `userPromptTemplate` | `string` | 是 | 生产分类的用户指令模板 |
 | `temperature` | `number` | 是 | 采样温度 0–2 |
@@ -2129,6 +2130,7 @@ LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `model` | `string` | 是 | 平台模型 id；必须已在 LLM 配置里标记 video 能力 |
+| `fallbackModel` | `string` | 否 | 备用模型 id（可选）；必须已在 LLM 配置里标记 video 能力 |
 | `systemPrompt` | `string` | 是 | 生产分类的 system prompt；不能为空或只有空白 |
 | `userPromptTemplate` | `string` | 否 | 生产分类的用户指令模板；留空用内置默认；可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}} |
 | `temperature` | `number` | 否 | 采样温度 0–2 |
@@ -2142,6 +2144,7 @@ LLM 配置页「覆盖生产配置」：模型、提示词、temperature、token
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `model` | `string` | 否 | 平台模型 id；空串表示还没保存 |
+| `fallbackModel` | `string` | 否 | 备用模型 id（可选）；空串表示未配置 |
 | `systemPrompt` | `string` | 是 | 生产分类的 system prompt |
 | `userPromptTemplate` | `string` | 是 | 生产分类的用户指令模板 |
 | `temperature` | `number` | 是 | 采样温度 0–2 |
@@ -2381,6 +2384,7 @@ LLM 配置页的「素材分类测试」。
 |---|---|---|---|
 | `assetId` | `string` | 是 | 剪辑素材引用 id（不是素材库原片 id） |
 | `modelId` | `string` | 是 | 平台模型 id；必须已在 LLM 配置里标记 video 能力 |
+| `fallbackModel` | `string` | 否 | 备用模型 id（可选）；必须已在 LLM 配置里标记 video 能力 |
 | `systemPrompt` | `string` | 否 | 临时 system prompt；留空用内置默认（任务说明与 JSON schema 始终内置） |
 | `userPromptTemplate` | `string` | 否 | 临时用户指令模板；留空用内置默认（可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}}） |
 | `temperature` | `number` | 否 | 采样温度 0–2 |
@@ -3481,7 +3485,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（80 个）
+### 4.8 创意拆解（81 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3549,6 +3553,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/reports/{report_id}/originals` | 报告的 AI 原值（人工修订前） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/restore` | 恢复 AI 原值（字段 / 镜头 / 标签 / 段落） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/resume` | 继续拆解（复用已完成阶段与镜头，仅失败报告可用） | 🔒 |
+| `POST` | `/api/v1/teardown/reports/{report_id}/retry-failed-shots` | 补跑失败镜头（只重跑 vision_failed 镜头并重算综合，原地更新已完成报告） | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/revision` | 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}/scripts` | 该报告的脚本草稿列表（最新在前） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/scripts` | 生成同款脚本草稿 | 🔒 |
@@ -4656,6 +4661,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `finishedAt` | `string \| null` | 否 |  |
 | `models` | `string` | 否 |  |
 | `usage` | `number \| null` | 否 |  |
+| `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `progressPct` | `number` | 否 |  |
 | `shotsDone` | `number` | 否 |  |
 | `shotsTotal` | `number` | 否 |  |
@@ -4687,6 +4693,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].finishedAt` | `string \| null` | 否 |  |
 | `[].models` | `string` | 否 |  |
 | `[].usage` | `number \| null` | 否 |  |
+| `[].usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `[].progressPct` | `number` | 否 |  |
 | `[].shotsDone` | `number` | 否 |  |
 | `[].shotsTotal` | `number` | 否 |  |
@@ -4721,6 +4728,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `model` | `string` | 否 |  |
+| `fallbackModel` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
@@ -4744,6 +4752,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `defaultMaxTokens` | `number` | 是 |  |
 | `defaultConcurrency` | `number` | 否 |  |
 | `model` | `string` | 否 |  |
+| `fallbackModel` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 是 |  |
@@ -5003,6 +5012,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `finishedAt` | `string \| null` | 否 |  |
 | `models` | `string` | 否 |  |
 | `usage` | `number \| null` | 否 |  |
+| `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `progressPct` | `number` | 否 |  |
 | `shotsDone` | `number` | 否 |  |
 | `shotsTotal` | `number` | 否 |  |
@@ -5137,6 +5147,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `finishedAt` | `string \| null` | 否 |  |
 | `models` | `string` | 否 |  |
 | `usage` | `number \| null` | 否 |  |
+| `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `progressPct` | `number` | 否 |  |
 | `shotsDone` | `number` | 否 |  |
 | `shotsTotal` | `number` | 否 |  |
@@ -5168,6 +5179,39 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `finishedAt` | `string \| null` | 否 |  |
 | `models` | `string` | 否 |  |
 | `usage` | `number \| null` | 否 |  |
+| `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
+| `progressPct` | `number` | 否 |  |
+| `shotsDone` | `number` | 否 |  |
+| `shotsTotal` | `number` | 否 |  |
+| `result` | `ReportResultOut \| null` | 否 |  |
+| `warnings` | `string[]` | 否 |  |
+
+#### `POST /api/v1/teardown/reports/{report_id}/retry-failed-shots`
+
+**补跑失败镜头（只重跑 vision_failed 镜头并重算综合，原地更新已完成报告）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<ReportOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `templateId` | `string` | 是 |  |
+| `templateRevision` | `number` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateSnapshot` | `TeardownTemplateSpecOut` | 是 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 是 |  |
+| `stage` | `string` | 是 |  |
+| `errorMessage` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `models` | `string` | 否 |  |
+| `usage` | `number \| null` | 否 |  |
+| `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `progressPct` | `number` | 否 |  |
 | `shotsDone` | `number` | 否 |  |
 | `shotsTotal` | `number` | 否 |  |
@@ -5206,6 +5250,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `finishedAt` | `string \| null` | 否 |  |
 | `models` | `string` | 否 |  |
 | `usage` | `number \| null` | 否 |  |
+| `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `progressPct` | `number` | 否 |  |
 | `shotsDone` | `number` | 否 |  |
 | `shotsTotal` | `number` | 否 |  |
@@ -5302,6 +5347,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `finishedAt` | `string \| null` | 否 |  |
 | `models` | `string` | 否 |  |
 | `usage` | `number \| null` | 否 |  |
+| `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `progressPct` | `number` | 否 |  |
 | `shotsDone` | `number` | 否 |  |
 | `shotsTotal` | `number` | 否 |  |
@@ -8293,6 +8339,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `templateKey` | `string` | 是 |  |
 | `version` | `number \| null` | 否 |  |
 | `model` | `string` | 否 |  |
+| `fallbackModel` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number \| null` | 否 |  |
@@ -8337,6 +8384,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `model` | `string` | 否 |  |
+| `fallbackModel` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number \| null` | 否 |  |
@@ -8349,6 +8397,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `model` | `string` | 是 |  |
+| `fallbackModel` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `temperature` | `number` | 是 |  |
 | `maxTokens` | `number \| null` | 否 |  |
@@ -10490,6 +10539,8 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `id` | `string` | 是 |  |
 | `upstream` | `string` | 是 |  |
 | `capabilities` | `string[]` | 否 | 模型能力：text / image / video；省略为 text |
+| `inputPricePerMtok` | `number \| null` | 否 | 每百万输入 token 单价；不填表示未配置 |
+| `outputPricePerMtok` | `number \| null` | 否 | 每百万输出 token 单价；不填表示未配置 |
 
 ### `LlmProviderOut`
 
@@ -10742,6 +10793,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `model` | `string` | 是 | 平台模型 id；必须已在 LLM 配置里标记 video 能力 |
+| `fallbackModel` | `string` | 否 | 备用模型 id（可选）；必须已在 LLM 配置里标记 video 能力 |
 | `systemPrompt` | `string` | 是 | 生产分类的 system prompt；不能为空或只有空白 |
 | `userPromptTemplate` | `string` | 否 | 生产分类的用户指令模板；留空用内置默认；可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}} |
 | `temperature` | `number` | 否 | 采样温度 0–2 |
@@ -10760,6 +10812,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `model` | `string` | 否 | 平台模型 id；空串表示还没保存 |
+| `fallbackModel` | `string` | 否 | 备用模型 id（可选）；空串表示未配置 |
 | `systemPrompt` | `string` | 是 | 生产分类的 system prompt |
 | `userPromptTemplate` | `string` | 是 | 生产分类的用户指令模板 |
 | `temperature` | `number` | 是 | 采样温度 0–2 |
@@ -10924,6 +10977,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `model` | `string` | 是 | 发起时使用的平台模型 id |
+| `fallbackModel` | `string` | 否 | 发起时使用的备用模型 id；空串表示未配置 |
 | `temperature` | `number` | 是 | 采样温度 0–2 |
 | `maxTokens` | `number` | 是 | 最大输出 token |
 | `timeoutSec` | `number` | 是 | 单条请求超时（秒） |
@@ -10966,6 +11020,7 @@ id；原片超过全局上下限时直接 400，不做抽帧、压缩或换 File
 |---|---|---|---|
 | `assetId` | `string` | 是 | 剪辑素材引用 id（不是素材库原片 id） |
 | `modelId` | `string` | 是 | 平台模型 id；必须已在 LLM 配置里标记 video 能力 |
+| `fallbackModel` | `string` | 否 | 备用模型 id（可选）；必须已在 LLM 配置里标记 video 能力 |
 | `systemPrompt` | `string` | 否 | 临时 system prompt；留空用内置默认（任务说明与 JSON schema 始终内置） |
 | `userPromptTemplate` | `string` | 否 | 临时用户指令模板；留空用内置默认（可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}}） |
 | `temperature` | `number` | 否 | 采样温度 0–2 |
@@ -11997,6 +12052,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `model` | `string` | 否 |  |
+| `fallbackModel` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number \| null` | 否 |  |
@@ -12009,6 +12065,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `model` | `string` | 是 |  |
+| `fallbackModel` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `temperature` | `number` | 是 |  |
 | `maxTokens` | `number \| null` | 否 |  |
@@ -12184,6 +12241,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `finishedAt` | `string \| null` | 否 |  |
 | `models` | `string` | 否 |  |
 | `usage` | `number \| null` | 否 |  |
+| `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `progressPct` | `number` | 否 |  |
 | `shotsDone` | `number` | 否 |  |
 | `shotsTotal` | `number` | 否 |  |
@@ -12221,6 +12279,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `fields` | `Record<string, string>` | 否 |  |
 | `keyframeSeed` | `string` | 否 |  |
 | `keyframeUrl` | `string` | 否 |  |
+| `visionFailed` | `boolean` | 否 |  |
 
 ### `ReportTagUpdateIn`
 
@@ -12251,6 +12310,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `templateKey` | `string` | 是 |  |
 | `version` | `number \| null` | 否 |  |
 | `model` | `string` | 否 |  |
+| `fallbackModel` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number \| null` | 否 |  |
@@ -13517,6 +13577,21 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `url` | `string` | 否 |  |
 | `candidates` | `string[]` | 否 |  |
 
+### `TeardownLlmCallUsageOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `stage` | `string` | 否 |  |
+| `shotIndex` | `number \| null` | 否 |  |
+| `requestedModel` | `string` | 否 |  |
+| `model` | `string` | 否 |  |
+| `promptTokens` | `number` | 否 |  |
+| `completionTokens` | `number` | 否 |  |
+| `totalTokens` | `number` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `ok` | `boolean` | 否 |  |
+| `fallback` | `boolean` | 否 |  |
+
 ### `TeardownLlmDebugIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -13627,6 +13702,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `defaultMaxTokens` | `number` | 是 |  |
 | `defaultConcurrency` | `number` | 否 |  |
 | `model` | `string` | 否 |  |
+| `fallbackModel` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 是 |  |
@@ -13646,11 +13722,25 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `model` | `string` | 否 |  |
+| `fallbackModel` | `string` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number` | 否 |  |
 | `concurrency` | `number` | 否 |  |
+
+### `TeardownLlmStageUsageOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `stage` | `string` | 否 |  |
+| `calls` | `number` | 否 |  |
+| `failedCalls` | `number` | 否 |  |
+| `promptTokens` | `number` | 否 |  |
+| `completionTokens` | `number` | 否 |  |
+| `totalTokens` | `number` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `unpricedCalls` | `number` | 否 |  |
 
 ### `TeardownManualEditShotOut`
 
@@ -13837,6 +13927,29 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `key` | `string` | 是 |  |
 | `value` | `string \| string[]` | 是 |  |
+
+### `TeardownReportUsageOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `version` | `number` | 否 |  |
+| `runs` | `TeardownReportUsageRunOut[]` | 否 |  |
+| `stages` | `TeardownLlmStageUsageOut[]` | 否 |  |
+| `totalTokens` | `number` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `unpricedCalls` | `number` | 否 |  |
+
+### `TeardownReportUsageRunOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `kind` | `string` | 否 |  |
+| `at` | `string` | 否 |  |
+| `calls` | `TeardownLlmCallUsageOut[]` | 否 |  |
+| `stages` | `TeardownLlmStageUsageOut[]` | 否 |  |
+| `totalTokens` | `number` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `unpricedCalls` | `number` | 否 |  |
 
 ### `TeardownScriptOut`
 

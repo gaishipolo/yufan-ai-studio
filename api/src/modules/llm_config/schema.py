@@ -33,6 +33,13 @@ class LlmModelOut(CamelModel):
         default_factory=lambda: [CAPABILITY_TEXT],
         description="模型能力：text / image / video；省略为 text",
     )
+    #: 每百万输入/输出 token 的单价（费用单位与配置一致）；不填表示未配置、不算费用。
+    input_price_per_mtok: float | None = Field(
+        default=None, ge=0, description="每百万输入 token 单价；不填表示未配置"
+    )
+    output_price_per_mtok: float | None = Field(
+        default=None, ge=0, description="每百万输出 token 单价；不填表示未配置"
+    )
 
 
 class LlmProviderOut(CamelModel):

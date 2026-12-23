@@ -677,9 +677,66 @@ async def test_改名只由环境变量提供的供应商报环境变量错误(
     async with get_session_factory()() as session:
         with pytest.raises(ValueError, match="环境变量") as excinfo:
             await rename_provider(session, "primary", "primary2", actor=ACTOR)
-
     assert "不存在" not in str(excinfo.value)
     assert "LLM_PRIMARY_BASE_URL" in str(excinfo.value)
+
+
+# --------------------------------------------------------------------------- #
+# 模型单价：落盘、读回、改名保留；未配置不写字段
+# --------------------------------------------------------------------------- #
+async def test_模型单价落库并原样读回() -> None:
+    await save(
+        "primary",
+        api_key="k",
+        models=(
+            ModelMapping("primary/priced", "p", ("text", "image"), 1.5, 4.5),
+            ModelMapping("primary/plain", "q"),
+        ),
+    )
+    raw = await _raw_row("LLM_PRIMARY_MODELS")
+    assert raw is not None
+    assert json.loads(raw.value) == [
+        {
+            "id": "primary/priced",
+            "upstream": "p",
+            "capabilities": ["text", "image"],
+            "input_price_per_mtok": 1.5,
+            "output_price_per_mtok": 4.5,
+        },
+        {"id": "primary/plain", "upstream": "q"},
+    ]
+    by_id = {model.id: model for model in listed().providers[0].models}
+    assert by_id["primary/priced"].input_price_per_mtok == 1.5
+    assert by_id["primary/priced"].output_price_per_mtok == 4.5
+    assert by_id["primary/plain"].input_price_per_mtok is None
+    assert by_id["primary/plain"].output_price_per_mtok is None
+
+
+async def test_改名会保留模型单价() -> None:
+    await save(
+        "minimax",
+        api_key="k",
+        models=(ModelMapping("minimax/flash", "F", ("text", "image"), 1.0, 3.0),),
+    )
+    async with get_session_factory()() as session:
+        result = await rename_provider(session, "minimax", "minimax2", actor=ACTOR)
+    (model,) = result.provider.models
+    assert model.id == "minimax2/flash"
+    assert (model.input_price_per_mtok, model.output_price_per_mtok) == (1.0, 3.0)
+    (provider,) = listed().providers
+    assert (
+        provider.models[0].input_price_per_mtok,
+        provider.models[0].output_price_per_mtok,
+    ) == (1.0, 3.0)
+
+
+async def test_非法模型单价保存时报错() -> None:
+    with pytest.raises(ValueError, match="不小于 0"):
+        await save(
+            "primary",
+            api_key="k",
+            models=(ModelMapping("primary/a", "a", ("text",), -1.0, None),),
+        )
 
 
 # --------------------------------------------------------------------------- #

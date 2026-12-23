@@ -121,6 +121,8 @@ export interface ReportShot {
   fields: Record<string, string>;
   keyframeSeed: string;
   keyframeUrl?: string;
+  /** 单镜头视觉分析失败、字段为占位；可对报告发起「补跑失败镜头」 */
+  visionFailed?: boolean;
 }
 
 export interface TranscriptSegment {
@@ -300,6 +302,49 @@ export interface BatchReportResult {
   skipped: BatchReportSkipped[];
 }
 
+export interface ReportLlmCallUsage {
+  stage: string;
+  shotIndex?: number | null;
+  requestedModel?: string;
+  model?: string;
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+  cost?: number | null;
+  ok?: boolean;
+  fallback?: boolean;
+}
+
+export interface ReportLlmStageUsage {
+  stage: string;
+  calls?: number;
+  failedCalls?: number;
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+  cost?: number | null;
+  unpricedCalls?: number;
+}
+
+export interface ReportUsageRun {
+  kind: string;
+  at?: string;
+  calls?: ReportLlmCallUsage[];
+  stages?: ReportLlmStageUsage[];
+  totalTokens?: number;
+  cost?: number | null;
+  unpricedCalls?: number;
+}
+
+export interface ReportUsageDetail {
+  version?: number;
+  runs?: ReportUsageRun[];
+  stages?: ReportLlmStageUsage[];
+  totalTokens?: number;
+  cost?: number | null;
+  unpricedCalls?: number;
+}
+
 export interface TeardownReportView {
   id: string;
   itemId: string;
@@ -314,6 +359,8 @@ export interface TeardownReportView {
   finishedAt: string | null;
   models: string;
   usage: number | null;
+  /** 分阶段用量与费用明细（老报告为空） */
+  usageDetail?: ReportUsageDetail | null;
   progressPct: number;
   shotsDone: number;
   shotsTotal: number;

@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createTestQueryClient } from '@/test/query-client';
-import {render, screen, waitFor} from '@testing-library/react';
+import {render, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {RewriteDebugPanel} from './RewriteDebugPanel';
@@ -19,10 +19,10 @@ vi.mock('@/entities/llm/api/llm-config.api', () => ({
   },
 }));
 
-function renderPanel() {
+function renderPanel(models = [{id: 'primary/qwen-plus', label: 'primary/qwen-plus · qwen'}]) {
   const client = createTestQueryClient();  return render(
     <QueryClientProvider client={client}>
-      <RewriteDebugPanel models={[{id: 'primary/qwen-plus', label: 'primary/qwen-plus · qwen'}]} />
+      <RewriteDebugPanel models={models} />
     </QueryClientProvider>,
   );
 }
@@ -84,6 +84,31 @@ beforeEach(() => {
 });
 
 describe('随机改写调试面板', () => {
+  it('备用模型随保存提交，可选择非主模型的其它模型', async () => {
+    const user = userEvent.setup();
+    renderPanel([
+      {id: 'primary/qwen-plus', label: 'primary/qwen-plus · qwen'},
+      {id: 'primary/qwen-max', label: 'primary/qwen-max · qwen-max'},
+    ]);
+    await waitFor(() =>
+      expect(screen.getByLabelText('System prompt')).toHaveValue('你是提示词改写器。'),
+    );
+    await user.selectOptions(screen.getByLabelText('模型'), 'primary/qwen-plus');
+    const fallback = screen.getByLabelText('备用模型（可选）') as HTMLSelectElement;
+    expect(within(fallback).getByRole('option', {name: /primary\/qwen-max/})).toBeInTheDocument();
+    expect(within(fallback).queryByRole('option', {name: /primary\/qwen-plus/})).toBeNull();
+    await user.selectOptions(fallback, 'primary/qwen-max');
+    await user.click(screen.getByRole('button', {name: /覆盖生产配置/}));
+    await waitFor(() =>
+      expect(saveSettingsMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          model: 'primary/qwen-plus',
+          fallbackModel: 'primary/qwen-max',
+        }),
+      ),
+    );
+  });
+
   it('列模板、预填默认 system prompt，提交参数并展示原文与最终提示词', async () => {
     const user = userEvent.setup();
     renderPanel();
@@ -114,6 +139,7 @@ describe('随机改写调试面板', () => {
         templateKey: 'demo',
         version: 3,
         model: 'primary/qwen-plus',
+        fallbackModel: '',
         systemPrompt: '你是提示词改写器。',
         temperature: 0.3,
         maxTokens: 456,
@@ -228,6 +254,7 @@ describe('覆盖生产配置', () => {
     await waitFor(() =>
       expect(saveSettingsMock).toHaveBeenCalledWith({
         model: 'primary/qwen-plus',
+        fallbackModel: '',
         systemPrompt: '你是提示词改写器。',
         temperature: 0.3,
         maxTokens: 456,

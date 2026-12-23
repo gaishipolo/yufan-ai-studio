@@ -34,6 +34,8 @@ class RandomRewriteSettings:
     """随机改写的运行配置。生产从 `app_meta` 读，调试台可临时覆盖。"""
 
     model: str = DEFAULT_LLM_MODEL
+    #: 备用模型（可选）：主模型这一轮失败后再试一次；空串表示不配置
+    fallback_model: str = ""
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     temperature: float = DEFAULT_TEMPERATURE
     max_tokens: int | None = DEFAULT_MAX_TOKENS
@@ -69,6 +71,7 @@ def settings_payload(settings: RandomRewriteSettings) -> dict[str, Any]:
     current = effective_settings(settings)
     return {
         "model": current.model,
+        "fallback_model": current.fallback_model,
         "system_prompt": current.system_prompt,
         "temperature": current.temperature,
         "max_tokens": current.max_tokens,

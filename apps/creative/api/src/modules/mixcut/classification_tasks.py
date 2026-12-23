@@ -323,8 +323,22 @@ def _snapshot(state: ClassificationSettingsState) -> tuple[str, dict[str, Any]]:
     except ValueError as exc:
         # 模型被删 / 能力被取消 / 供应商下线：文案来自 `infra.llm`，可直接展示。
         raise MixcutClassifyTaskInvalid(str(exc)) from exc
+    fallback_model = ""
+    fallback_raw = (settings.fallback_model or "").strip()
+    if fallback_raw:
+        try:
+            fallback_model = require_video_model(
+                fallback_raw, purpose="素材分类备用模型"
+            )
+        except ValueError as exc:
+            # 备用模型是可选兜底：过期的备用模型不该挡住主模型可用的分类任务。
+            logger.warning("素材分类备用模型不可用，已忽略：%s", str(exc)[:200])
+            fallback_model = ""
+        if fallback_model == model:
+            fallback_model = ""
     return model, {
         "model": model,
+        "fallback_model": fallback_model,
         "system_prompt": settings.system_prompt,
         "user_prompt_template": settings.user_prompt_template,
         "temperature": settings.temperature,
@@ -379,6 +393,7 @@ async def _check_media(
 def _settings_out(snapshot: dict[str, Any]) -> MixcutClassifyTaskSettingsOut:
     return MixcutClassifyTaskSettingsOut(
         model=str(snapshot.get("model") or ""),
+        fallback_model=str(snapshot.get("fallback_model") or ""),
         temperature=float(snapshot.get("temperature") or 0),
         max_tokens=int(snapshot.get("max_tokens") or 0),
         timeout_sec=float(snapshot.get("timeout_sec") or 0),

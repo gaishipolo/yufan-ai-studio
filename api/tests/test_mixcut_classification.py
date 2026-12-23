@@ -1105,3 +1105,62 @@ def test_parse_accepts_known_reasoning_tag_variants(tag: str) -> None:
     )
     parsed = classification.parse_classification_answer(raw, _parser_taxonomy())
     assert parsed.category_id == "cat_mid"
+
+
+def test_classification_test_falls_back_to_backup_model(
+    client: TestClient, monkeypatch
+) -> None:
+    headers, owner_id = _admin(client)
+    backup_model = f"{PROVIDER}/vlm2"
+    values = {
+        f"LLM_{PROVIDER.upper()}_BASE_URL": "https://llm.example.com/v1",
+        f"LLM_{PROVIDER.upper()}_API_KEY": "sk-test",
+        f"LLM_{PROVIDER.upper()}_MODELS": json.dumps(
+            [
+                {"id": VIDEO_MODEL, "upstream": "vlm", "capabilities": ["text", "video"]},
+                {"id": backup_model, "upstream": "vlm2", "capabilities": ["text", "video"]},
+            ]
+        ),
+    }
+    monkeypatch.setattr(
+        classification_config,
+        "get_resolver",
+        lambda: SimpleNamespace(values=lambda: values),
+    )
+    tag_id = _create_tag(client, headers)
+    reference_id, _ = _video_reference(client, headers, owner_id, duration=12.0)
+    calls: list[str] = []
+
+    async def fake(
+        request: Any, *, timeout_sec: float | None = None, deadline: float | None = None
+    ) -> LlmResponse:
+        calls.append(request.model)
+        if request.model == VIDEO_MODEL:
+            return LlmResponse(
+                text="不是 JSON",
+                model="vlm",
+                finish_reason="stop",
+                usage=LlmUsage(5, 5, 10),
+                platform_model=VIDEO_MODEL,
+            )
+        return LlmResponse(
+            text=_answer("cat_front", [tag_id]),
+            model="vlm2",
+            finish_reason="stop",
+            usage=LlmUsage(6, 4, 10),
+            platform_model=backup_model,
+        )
+
+    monkeypatch.setattr(classification, "llm_complete", fake)
+    response = client.post(
+        f"{API}/mixcut/classification/test",
+        json=_payload(reference_id, fallbackModel=backup_model),
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["ok"] is True
+    assert data["model"] == backup_model
+    assert data["result"]["categoryId"] == "cat_front"
+    assert data["usage"] == {"promptTokens": 11, "completionTokens": 9, "totalTokens": 20}
+    assert calls == [VIDEO_MODEL, backup_model]

@@ -60,7 +60,13 @@ def test_put_then_get_reads_database(client: TestClient, api: str) -> None:
     assert provider["source"] == "database"
     # 不带 capabilities 提交的模型按文本处理：历史页面/旧请求不必改
     assert provider["models"] == [
-        {"id": "primary/a", "upstream": "a", "capabilities": ["text"]}
+        {
+            "id": "primary/a",
+            "upstream": "a",
+            "capabilities": ["text"],
+            "inputPricePerMtok": None,
+            "outputPricePerMtok": None,
+        }
     ]
     # 明文不进任何出参
     assert "sk-123456" not in response.text
@@ -89,8 +95,20 @@ def test_模型能力可保存并读回(client: TestClient, api: str) -> None:
     assert response.status_code == 200, response.text
     # 规范顺序输出（text → image → video），不受提交顺序影响
     assert response.json()["data"]["models"] == [
-        {"id": "primary/text", "upstream": "t", "capabilities": ["text"]},
-        {"id": "primary/video", "upstream": "v", "capabilities": ["text", "video"]},
+        {
+            "id": "primary/text",
+            "upstream": "t",
+            "capabilities": ["text"],
+            "inputPricePerMtok": None,
+            "outputPricePerMtok": None,
+        },
+        {
+            "id": "primary/video",
+            "upstream": "v",
+            "capabilities": ["text", "video"],
+            "inputPricePerMtok": None,
+            "outputPricePerMtok": None,
+        },
     ]
 
     response = client.get(f"{api}/llm-config/providers")
@@ -177,3 +195,39 @@ def test_put_maps_unavailable_config_to_503(
 
     assert response.status_code == 503, response.text
     assert response.json()["code"] // 100 == 503
+
+
+def test_模型单价可保存并读回(client: TestClient, api: str) -> None:
+    response = client.put(
+        f"{api}/llm-config/providers",
+        json={
+            **_SAVE,
+            "models": [
+                {
+                    "id": "primary/priced",
+                    "upstream": "p",
+                    "capabilities": ["text", "image"],
+                    "inputPricePerMtok": 1.5,
+                    "outputPricePerMtok": 4.5,
+                },
+                {"id": "primary/plain", "upstream": "q"},
+            ],
+        },
+    )
+    assert response.status_code == 200, response.text
+    models = {m["id"]: m for m in response.json()["data"]["models"]}
+    assert models["primary/priced"]["inputPricePerMtok"] == 1.5
+    assert models["primary/priced"]["outputPricePerMtok"] == 4.5
+    assert models["primary/plain"]["inputPricePerMtok"] is None
+    assert models["primary/plain"]["outputPricePerMtok"] is None
+
+    bad = client.put(
+        f"{api}/llm-config/providers",
+        json={
+            **_SAVE,
+            "models": [
+                {"id": "primary/a", "upstream": "a", "inputPricePerMtok": -1}
+            ],
+        },
+    )
+    assert bad.status_code in (400, 422), bad.text

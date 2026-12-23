@@ -323,6 +323,7 @@ async def generate_script(
         retry_hint="请只输出一个 JSON 对象，不要代码围栏或解释；分镜描述从简，确保 JSON 完整结束。",
         temperature=script_cfg.temperature,
         fallback_models=script_cfg.fallbacks,
+        backup_model=script_cfg.fallback_model,
     )
     fallback_title = product_name + " · " + (points[0] if points else "同款脚本")
     body = normalize_script(parsed, fallback_title=fallback_title, duration_sec=duration_sec)
@@ -350,6 +351,7 @@ async def generate_script(
             ),
             temperature=prompt_cfg.temperature,
             fallback_models=prompt_cfg.fallbacks,
+            backup_model=prompt_cfg.fallback_model,
         )
         prompt_part = normalize_video_prompt(prompt_parsed)
         body["video_prompt"] = prompt_part["video_prompt"]

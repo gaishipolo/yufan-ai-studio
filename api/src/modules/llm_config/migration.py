@@ -84,7 +84,15 @@ def _renamed_models(
         mapping[model.id] = new_id
         # 能力标记跟着模型走；改名顺手把「视频/图片」抹成默认文本，
         # 会让分类任务在改名后突然找不到视频模型。
-        renamed.append(ModelMapping(new_id, model.upstream, model.capabilities))
+        renamed.append(
+            ModelMapping(
+                new_id,
+                model.upstream,
+                model.capabilities,
+                model.input_price_per_mtok,
+                model.output_price_per_mtok,
+            )
+        )
     return tuple(renamed), mapping
 
 

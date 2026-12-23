@@ -385,7 +385,11 @@ async def _run_rewrite(
     settings: RandomRewriteSettings,
     complete: Completer,
 ) -> RewriteTrace:
-    """执行一次改写并返回完整轨迹。错误也记录在 trace 里，由调用方决定抛还是展示。"""
+    """执行一次改写并返回完整轨迹。错误也记录在 trace 里，由调用方决定抛还是展示。
+
+    主模型这一轮失败（调用异常或输出不可用）且配置了备用模型时，用备用模型再试一次；
+    两次尝试共用同一份总预算。
+    """
     started = time.monotonic()
     call_timeout, total_budget = effective_budgets(settings)
     normalized: TemplateSpec | None = None
@@ -395,25 +399,61 @@ async def _run_rewrite(
     targets: tuple[RewriteTarget, ...] = ()
     try:
         normalized, targets = _prepare_rewrite(spec)
-        request = _build_request(
-            targets,
-            _allowed_refs(normalized),
-            settings=settings,
-        )
-        try:
-            response = await complete(
-                request,
-                timeout_sec=call_timeout,
-                deadline=started + total_budget,
+        candidates = [settings.model]
+        if settings.fallback_model and settings.fallback_model != settings.model:
+            candidates.append(settings.fallback_model)
+        allowed_refs = _allowed_refs(normalized)
+        for index, target_model in enumerate(candidates):
+            is_last = index == len(candidates) - 1
+            call_settings = (
+                settings
+                if target_model == settings.model
+                else replace(settings, model=target_model)
             )
-        except (Unauthorized, Forbidden, httpx.HTTPError) as exc:
-            raise _translate_upstream_error(exc) from exc
-
-        overrides = _parse_response(response, targets)
-        # 与使用者改写的唯一闸门：长度 / 空值 / 自引用 / 非法引用 / 残留占位符。
-        apply_slot_text_overrides(normalized, overrides, {})
-        _check_refs_preserved(targets, overrides)
-        return _success_trace(normalized, targets, request, response, overrides, started)
+            request = _build_request(targets, allowed_refs, settings=call_settings)
+            try:
+                response = await complete(
+                    request,
+                    timeout_sec=call_timeout,
+                    deadline=started + total_budget,
+                )
+            except (Unauthorized, Forbidden, httpx.HTTPError) as exc:
+                if not is_last:
+                    logger.warning(
+                        "随机改写主模型调用失败，改用备用模型 %s：%s: %s",
+                        candidates[index + 1],
+                        type(exc).__name__,
+                        str(exc)[:200],
+                    )
+                    continue
+                raise _translate_upstream_error(exc) from exc
+            except AppError as exc:
+                if not is_last:
+                    logger.warning(
+                        "随机改写主模型调用失败，改用备用模型 %s：%s",
+                        candidates[index + 1],
+                        str(exc)[:200],
+                    )
+                    continue
+                raise
+            try:
+                overrides = _parse_response(response, targets)
+                # 与使用者改写的唯一闸门：长度 / 空值 / 自引用 / 非法引用 / 残留占位符。
+                apply_slot_text_overrides(normalized, overrides, {})
+                _check_refs_preserved(targets, overrides)
+            except AppError as exc:
+                if not is_last:
+                    logger.warning(
+                        "随机改写主模型输出不可用，改用备用模型 %s：%s",
+                        candidates[index + 1],
+                        str(exc)[:200],
+                    )
+                    continue
+                raise
+            return _success_trace(
+                normalized, targets, request, response, overrides, started
+            )
+        raise AssertionError("随机改写候选模型为空")  # pragma: no cover - 至少主模型一项
     except AppError as exc:
         # 成功有 info，失败也必须留痕：生产随机档连续 400 时，只有用户贴前端
         # 文案才能排查，等于没有服务端证据。不打 spec 正文，只打可定位的键与原因。

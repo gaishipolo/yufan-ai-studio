@@ -392,5 +392,6 @@ async def generate_insight(
         deadline=time.monotonic() + 300,
         temperature=cfg.temperature,
         fallback_models=cfg.fallbacks,
+        backup_model=cfg.fallback_model,
     )
     return normalize_insight(parsed, valid_titles=valid_titles), cfg.model

@@ -36,6 +36,7 @@ LLM_<NAME>_BASE_URL / _API_KEY / _MODELS / _TIMEOUT_SEC
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from collections.abc import Mapping, Sequence
@@ -135,27 +136,66 @@ def normalize_capabilities(items: object, *, label: str = "模型能力") -> tup
     return tuple(cap for cap in CAPABILITIES if cap in caps)
 
 
+def normalize_price(raw: object, *, label: str) -> float | None:
+    """每百万 token 的单价：缺省/空为 None（未配置）；给了必须是不小于 0 的有限数字。"""
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise ValueError(f"{label}必须是数字")
+    value = float(raw)
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(f"{label}必须是不小于 0 的有限数字")
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class ModelSpec:
-    """一个模型：平台 id、上游 model 名、能力标记。
+    """一个模型：平台 id、上游 model 名、能力标记、输入/输出单价（每百万 token）。
 
-    构造即校验：能力在这里统一收敛（小写、去重、规范顺序），
-    所以落盘、出参、运行时读到的是同一份形状。
+    构造即校验：能力在这里统一收敛（小写、去重、规范顺序），单价也在这里
+    收敛（缺省为 None = 未配置），所以落盘、出参、运行时读到的是同一份形状。
     """
 
     id: str
     upstream: str
     capabilities: tuple[str, ...] = DEFAULT_CAPABILITIES
+    input_price_per_mtok: float | None = None
+    output_price_per_mtok: float | None = None
 
     def __post_init__(self) -> None:
         caps = normalize_capabilities(
             self.capabilities, label=f"模型 {self.id} 的能力"
         )
         object.__setattr__(self, "capabilities", caps)
+        object.__setattr__(
+            self,
+            "input_price_per_mtok",
+            normalize_price(
+                self.input_price_per_mtok, label=f"模型 {self.id} 的输入单价"
+            ),
+        )
+        object.__setattr__(
+            self,
+            "output_price_per_mtok",
+            normalize_price(
+                self.output_price_per_mtok, label=f"模型 {self.id} 的输出单价"
+            ),
+        )
+
+    def cost_of(self, prompt_tokens: int, completion_tokens: int) -> float | None:
+        """按输入/输出 token 数算一次调用费用；任一单价未配置时返回 None（费用未知）。"""
+        if self.input_price_per_mtok is None or self.output_price_per_mtok is None:
+            return None
+        return (
+            int(prompt_tokens) * self.input_price_per_mtok
+            + int(completion_tokens) * self.output_price_per_mtok
+        ) / 1_000_000
 
 
 def parse_model_specs(raw: str) -> tuple[ModelSpec, ...]:
-    """解析 ``LLM_*_MODELS``：``{id, upstream, capabilities?}`` 数组。
+    """解析 ``LLM_*_MODELS`` 数组。
+
+    每项形状：``{id, upstream, capabilities?, input_price_per_mtok?, output_price_per_mtok?}``。
 
     页面读取、保存和运行时加载共用这一处：坏 JSON 不再出现"页面 500、
     运行时静默忽略"两套行为。空串表示没配置，返回空元组。
@@ -190,6 +230,8 @@ def parse_model_specs(raw: str) -> tuple[ModelSpec, ...]:
                 model_id.strip(),
                 upstream.strip(),
                 DEFAULT_CAPABILITIES if raw_caps is None else raw_caps,
+                item.get("input_price_per_mtok"),
+                item.get("output_price_per_mtok"),
             )
         )
     return tuple(specs)
@@ -402,7 +444,15 @@ def model_specs_of(config: ProviderConfig) -> tuple[ModelSpec, ...]:
         if model_id in seen:
             raise ValueError(f"模型 id 重复：{model_id}")
         seen.add(model_id)
-        specs.append(ModelSpec(model_id, spec.upstream, spec.capabilities))
+        specs.append(
+            ModelSpec(
+                model_id,
+                spec.upstream,
+                spec.capabilities,
+                spec.input_price_per_mtok,
+                spec.output_price_per_mtok,
+            )
+        )
     return tuple(specs)
 
 
@@ -475,6 +525,28 @@ def credentials_of(name: str, values: Mapping[str, str]) -> tuple[str, str]:
     """服务端内部取明文 (base_url, api_key)；不进任何出参。"""
     config = provider_config(name, values)
     return config.base_url, config.api_key
+
+
+def model_call_cost(
+    model_id: str,
+    prompt_tokens: int,
+    completion_tokens: int,
+    values: Mapping[str, str],
+) -> float | None:
+    """按平台模型 id 查单价并算一次调用费用；模型不存在/未配置单价返回 None。"""
+    wanted = (model_id or "").strip()
+    if not wanted:
+        return None
+    try:
+        provider_name = provider_of(wanted)
+        profile = load_provider_profile(provider_name, values)
+        normalized = normalize_model_id(provider_name, wanted)
+    except ValueError:
+        return None
+    spec = profile.spec_of(normalized)
+    if spec is None:
+        return None
+    return spec.cost_of(prompt_tokens, completion_tokens)
 
 
 def parse_model_chain(raw: str) -> tuple[str, ...]:
@@ -551,9 +623,11 @@ __all__ = [
     "encode_model_chain",
     "keys_of",
     "load_provider_profile",
+    "model_call_cost",
     "model_prefix",
     "model_specs_of",
     "normalize_capabilities",
+    "normalize_price",
     "normalize_model_chain",
     "normalize_model_id",
     "normalize_provider_name",

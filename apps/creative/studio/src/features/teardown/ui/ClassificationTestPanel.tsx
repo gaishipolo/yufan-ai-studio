@@ -54,6 +54,7 @@ interface ModelOption {
 
 interface FormState {
   model: string;
+  fallbackModel: string;
   systemPrompt: string;
   userPromptTemplate: string;
   temperature: string;
@@ -65,6 +66,7 @@ interface FormState {
 
 function formOf(settings: MixcutClassificationSettingsOut): Partial<FormState> {
   return {
+    fallbackModel: settings.fallbackModel ?? '',
     systemPrompt: settings.systemPrompt,
     userPromptTemplate: settings.userPromptTemplate ?? '',
     temperature: String(settings.temperature),
@@ -176,6 +178,7 @@ export function ClassificationTestPanel({
 
   const [form, setForm] = useState<FormState>({
     model: '',
+    fallbackModel: '',
     systemPrompt: '',
     userPromptTemplate: '',
     temperature: '0.2',
@@ -228,6 +231,19 @@ export function ClassificationTestPanel({
   }
 
   const modelIsVideo = videoModels.some((model) => model.id === form.model);
+  const fallbackOptions: ModelOption[] = [{ id: '', label: '不使用备用模型' }];
+  for (const model of videoModels) {
+    if (model.id !== form.model) fallbackOptions.push(model);
+  }
+  if (
+    form.fallbackModel &&
+    !fallbackOptions.some((model) => model.id === form.fallbackModel)
+  ) {
+    fallbackOptions.push({
+      id: form.fallbackModel,
+      label: form.fallbackModel + '（当前配置）',
+    });
+  }
 
   /**
    * 表单 → 可提交的数字与参数。
@@ -246,6 +262,16 @@ export function ClassificationTestPanel({
         '模型必须是标记了「视频」能力的模型；下拉里只列视频模型，请先在「供应商配置」为它勾选视频能力',
       );
       return null;
+    }
+    if (form.fallbackModel) {
+      if (form.fallbackModel === form.model) {
+        setLocalError('备用模型不能与主模型相同');
+        return null;
+      }
+      if (!videoModels.some((model) => model.id === form.fallbackModel)) {
+        setLocalError('备用模型必须是标记了「视频」能力的模型');
+        return null;
+      }
     }
     if (mode === 'save') {
       if (!form.systemPrompt.trim()) {
@@ -349,6 +375,7 @@ export function ClassificationTestPanel({
     run.mutate({
       assetId: asset.id,
       modelId: form.model,
+      fallbackModel: form.fallbackModel,
       // 留空 = 后端用内置默认提示词；任务说明与 JSON schema 始终内置。
       systemPrompt: form.systemPrompt,
       userPromptTemplate: form.userPromptTemplate,
@@ -371,6 +398,7 @@ export function ClassificationTestPanel({
     save.mutate(
       {
         model: form.model,
+        fallbackModel: form.fallbackModel,
         systemPrompt: form.systemPrompt.trim(),
         userPromptTemplate: form.userPromptTemplate.trim(),
         temperature: values.temperature,
@@ -386,6 +414,7 @@ export function ClassificationTestPanel({
             ...prev,
             ...formOf(data),
             model: data.model ?? prev.model,
+            fallbackModel: data.fallbackModel ?? prev.fallbackModel,
           }));
           setSaved(
             budgetClampedRef.current
@@ -460,6 +489,18 @@ export function ClassificationTestPanel({
             onChange={(event) => patch({ model: event.target.value })}
             options={options.map((model) => ({ value: model.id, label: model.label }))}
           />
+        </FormField>
+        <FormField label="备用模型（可选）" htmlFor="classify-fallback-model">
+          <Select
+            id="classify-fallback-model"
+            block
+            value={form.fallbackModel}
+            onChange={(event) => patch({ fallbackModel: event.target.value })}
+            options={fallbackOptions.map((model) => ({ value: model.id, label: model.label }))}
+          />
+          <p className="mt-1 text-micro text-ink-mute">
+            主模型调用或解析失败后再用备用模型试一次；不选则不启用
+          </p>
         </FormField>
         <FormField label="temperature" htmlFor="classify-temperature">
           <TextInput

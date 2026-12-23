@@ -262,6 +262,8 @@ class TeardownReport(Base, UUIDMixin, TimestampMixin):
     error_message: Mapped[str] = mapped_column(String(500), default="", nullable=False)
     models: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     usage: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: 分阶段用量与费用明细（逐次调用 + 按阶段汇总 + 多轮运行）
+    usage_detail: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     warnings: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

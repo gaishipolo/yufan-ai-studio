@@ -125,3 +125,49 @@ def test_页面读取带出每个模型的能力(monkeypatch: pytest.MonkeyPatch
         "primary/a": ("text",),
         "primary/v": ("text", "video"),
     }
+
+
+# --------------------------------------------------------------------------- #
+# 模型单价：每百万 token 的输入/输出单价，缺省表示未配置
+# --------------------------------------------------------------------------- #
+def test_模型单价可解析且缺省为空() -> None:
+    (plain,) = parse_model_specs('[{"id":"primary/a","upstream":"a"}]')
+    assert plain.input_price_per_mtok is None and plain.output_price_per_mtok is None
+
+    (priced,) = parse_model_specs(
+        '[{"id":"primary/a","upstream":"a","input_price_per_mtok":2,'
+        '"output_price_per_mtok":8.5}]'
+    )
+    assert priced.input_price_per_mtok == 2.0
+    assert priced.output_price_per_mtok == 8.5
+    assert priced.cost_of(1_000_000, 1_000_000) == 10.5
+    assert priced.cost_of(1_000, 500) == (1000 * 2 + 500 * 8.5) / 1_000_000
+    assert plain.cost_of(1000, 500) is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "match"),
+    [
+        ('[{"id":"p/a","upstream":"a","input_price_per_mtok":-1}]', "不小于 0"),
+        ('[{"id":"p/a","upstream":"a","output_price_per_mtok":"2"}]', "必须是数字"),
+        ('[{"id":"p/a","upstream":"a","input_price_per_mtok":true}]', "必须是数字"),
+    ],
+    ids=["negative", "string", "bool"],
+)
+def test_非法模型单价明确报错(raw: str, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        parse_model_specs(raw)
+
+
+def test_按平台模型id算调用费用() -> None:
+    from infra.llm.providers.source import model_call_cost
+
+    values = {
+        "LLM_PRIMARY_BASE_URL": "https://db/v1",
+        "LLM_PRIMARY_MODELS": (
+            '[{"id":"primary/a","upstream":"a",'
+            '"input_price_per_mtok":1,"output_price_per_mtok":2}]'
+        ),
+    }
+    assert model_call_cost("primary/a", 1_000_000, 500_000, values) == 2.0
+    assert model_call_cost("primary/missing", 100, 100, values) is None

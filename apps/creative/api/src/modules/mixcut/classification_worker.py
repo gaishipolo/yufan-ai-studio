@@ -47,7 +47,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, cast
 
@@ -156,6 +156,8 @@ class _Snapshot:
     timeout_sec: float
     budget_sec: float
     extra_params: dict[str, Any]
+    #: 备用模型（可选）：主模型这一轮调用或解析失败后再试一次
+    fallback_model: str = ""
 
     @property
     def params(self) -> dict[str, Any]:
@@ -164,6 +166,20 @@ class _Snapshot:
             "max_tokens": self.max_tokens,
             **self.extra_params,
         }
+
+
+@dataclass(slots=True)
+class _UsageTotals:
+    """一条素材为完成分类实际花掉的全部 token（主模型 + 备用模型各次尝试相加）。"""
+
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+    def add(self, usage: Any) -> None:
+        self.prompt_tokens += int(getattr(usage, "prompt_tokens", 0) or 0)
+        self.completion_tokens += int(getattr(usage, "completion_tokens", 0) or 0)
+        self.total_tokens += int(getattr(usage, "total_tokens", 0) or 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,6 +245,20 @@ def _read_snapshot(task: MixcutClassificationTask) -> _Snapshot:
         model = require_video_model(model, purpose="素材分类任务")
     except ValueError as exc:
         raise _TaskAborted(str(exc)) from exc
+    raw_fallback = raw.get("fallback_model")
+    fallback_model = raw_fallback.strip() if isinstance(raw_fallback, str) else ""
+    if fallback_model:
+        try:
+            fallback_model = require_video_model(
+                fallback_model, purpose="素材分类备用模型"
+            )
+        except ValueError as exc:
+            logger.warning(
+                "分类备用模型不可用，已忽略 task=%s：%s", task.id, str(exc)[:200]
+            )
+            fallback_model = ""
+        if fallback_model == model:
+            fallback_model = ""
     extra = raw.get("extra_params")
     extra_params = dict(extra) if isinstance(extra, dict) else {}
     try:
@@ -254,6 +284,7 @@ def _read_snapshot(task: MixcutClassificationTask) -> _Snapshot:
         timeout_sec=_number(raw.get("timeout_sec"), 120.0),
         budget_sec=_number(raw.get("budget_sec"), 180.0),
         extra_params=extra_params,
+        fallback_model=fallback_model,
     )
 
 
@@ -563,52 +594,81 @@ async def _process_one(
         video=prepared.video,
         media_type=video_media_type(prepared.ref),
     )
-    request = LlmRequest(model=snapshot.model, messages=messages, params=snapshot.params)
+    candidates = [snapshot.model]
+    if snapshot.fallback_model and snapshot.fallback_model != snapshot.model:
+        candidates.append(snapshot.fallback_model)
     # 耗时只记模型调用这一跳；预算截止点在上面（读盘之前）已经定下。
     started = time.monotonic()
-    try:
-        answer = await _complete(request, snapshot=snapshot, deadline=deadline)
-    except Exception as exc:  # noqa: BLE001 - 失败原因必须落库，不能只进日志
+    totals = _UsageTotals()
+    last_answer: LlmResponse | None = None
+    for index, target_model in enumerate(candidates):
+        is_last = index == len(candidates) - 1
+        request = LlmRequest(model=target_model, messages=messages, params=snapshot.params)
+        try:
+            answer = await _complete(
+                request, snapshot=snapshot, deadline=deadline, model=target_model
+            )
+        except Exception as exc:  # noqa: BLE001 - 失败原因必须落库，不能只进日志
+            if not is_last:
+                logger.warning(
+                    "分类调用主模型失败，改用备用模型 %s：%s: %s",
+                    candidates[index + 1],
+                    type(exc).__name__,
+                    str(exc)[:200],
+                )
+                continue
+            elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
+            await _fail_suggestion(
+                session,
+                suggestion_id,
+                _failure_message(exc),
+                elapsed_ms=elapsed_ms,
+                answer=last_answer,
+                usage=totals,
+                actor_id=actor_id,
+            )
+            return
+        totals.add(answer.usage)
+        last_answer = answer
+        try:
+            parsed = parse_classification_answer(answer.text, taxonomy)
+        except ClassificationParseError as exc:
+            if not is_last:
+                logger.warning(
+                    "分类主模型解析失败，改用备用模型 %s：%s",
+                    candidates[index + 1],
+                    str(exc)[:200],
+                )
+                continue
+            # 调用已成功并计费：用量、耗时、原始回复都要留下，只是解析判失败。
+            elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
+            await _fail_suggestion(
+                session,
+                suggestion_id,
+                str(exc),
+                elapsed_ms=elapsed_ms,
+                answer=answer,
+                usage=totals,
+                actor_id=actor_id,
+            )
+            return
+
         elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
-        await _fail_suggestion(
-            session,
-            suggestion_id,
-            _failure_message(exc),
-            elapsed_ms=elapsed_ms,
-            actor_id=actor_id,
-        )
+        suggestion.status = str(ClassifySuggestionStatus.SUCCEEDED)
+        suggestion.category_id = parsed.category_id or None
+        suggestion.tag_ids = list(parsed.tag_ids)
+        suggestion.confidence = parsed.confidence
+        suggestion.reason = parsed.reason[:_TEXT_MAX]
+        suggestion.raw_response = answer.text
+        suggestion.error = ""
+        _accumulate_usage(suggestion, totals, elapsed_ms)
+        finish = _suggestion_fact(suggestion)
+        task_id = task.id
+        await refresh_task_counts(session, task_id)
+        await session.commit()
+        # 逐条留痕：素材、状态、用量与耗时；模型的 reason / raw_response 不进审计。
+        await audit_suggestion_finish(actor_id=actor_id, **finish)
         return
-    elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
-
-    usage = answer.usage
-    try:
-        parsed = parse_classification_answer(answer.text, taxonomy)
-    except ClassificationParseError as exc:
-        # 调用已成功并计费：用量、耗时、原始回复都要留下，只是解析判失败。
-        await _fail_suggestion(
-            session,
-            suggestion_id,
-            str(exc),
-            elapsed_ms=elapsed_ms,
-            answer=answer,
-            actor_id=actor_id,
-        )
-        return
-
-    suggestion.status = str(ClassifySuggestionStatus.SUCCEEDED)
-    suggestion.category_id = parsed.category_id or None
-    suggestion.tag_ids = list(parsed.tag_ids)
-    suggestion.confidence = parsed.confidence
-    suggestion.reason = parsed.reason[:_TEXT_MAX]
-    suggestion.raw_response = answer.text
-    suggestion.error = ""
-    _accumulate_usage(suggestion, usage, elapsed_ms)
-    finish = _suggestion_fact(suggestion)
-    task_id = task.id
-    await refresh_task_counts(session, task_id)
-    await session.commit()
-    # 逐条留痕：素材、状态、用量与耗时；模型的 reason / raw_response 不进审计。
-    await audit_suggestion_finish(actor_id=actor_id, **finish)
 
 
 async def _prepare(
@@ -655,29 +715,36 @@ async def _prepare(
 
 
 async def _complete(
-    request: LlmRequest, *, snapshot: _Snapshot, deadline: float
+    request: LlmRequest,
+    *,
+    snapshot: _Snapshot,
+    deadline: float,
+    model: str | None = None,
 ) -> LlmResponse:
     """发一次调用；只有「连接没建立」允许自动重试一次。
 
     为什么这一条可以重试而别的都不行：`ConnectError` / `ConnectTimeout` 发生在
     TCP/TLS 建连阶段，请求体还没有发出去，上游不可能受理、也不会计费。读写超时
     与 5xx 则相反——请求已经在路上甚至已被受理，再打一次就是重复付费。
+    `model` 用于显式指定这一轮发给哪个模型（主模型或备用模型）。
     """
+    target = model or request.model
+    call_request = request if target == request.model else replace(request, model=target)
     try:
         return await llm_complete(
-            request,
+            call_request,
             timeout_sec=snapshot.timeout_sec,
             deadline=deadline,
         )
     except _CONNECT_ERRORS as exc:
         logger.warning(
             "分类调用连接失败，自动重试一次 model=%s：%s: %s",
-            snapshot.model,
+            target,
             type(exc).__name__,
             str(exc)[:200],
         )
     return await llm_complete(
-        request,
+        call_request,
         timeout_sec=snapshot.timeout_sec,
         deadline=deadline,
     )
@@ -914,9 +981,13 @@ async def _fail_suggestion(
     *,
     elapsed_ms: int = 0,
     answer: LlmResponse | None = None,
+    usage: Any = None,
     actor_id: str | None = None,
 ) -> None:
-    """写一条失败结论；用量与耗时照实累加（调用可能已经计费）。"""
+    """写一条失败结论；用量与耗时照实累加（调用可能已经计费）。
+
+    `usage` 给了就按它累加（主模型 + 备用模型多次尝试的合计），否则回落到 `answer.usage`。
+    """
     suggestion = await session.get(
         MixcutClassificationSuggestion, suggestion_id, populate_existing=True
     )
@@ -929,8 +1000,9 @@ async def _fail_suggestion(
     suggestion.confidence = None
     suggestion.reason = ""
     suggestion.raw_response = answer.text if answer is not None else ""
-    if answer is not None:
-        _accumulate_usage(suggestion, answer.usage, elapsed_ms)
+    effective_usage = usage if usage is not None else (answer.usage if answer is not None else None)
+    if effective_usage is not None:
+        _accumulate_usage(suggestion, effective_usage, elapsed_ms)
     elif elapsed_ms:
         suggestion.elapsed_ms = (suggestion.elapsed_ms or 0) + elapsed_ms
     finish = _suggestion_fact(suggestion)

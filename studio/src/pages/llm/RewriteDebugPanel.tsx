@@ -31,6 +31,7 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
 
   const [templateKey, setTemplateKey] = useState('');
   const [model, setModel] = useState('llm/default');
+  const [fallbackModel, setFallbackModel] = useState('');
   const [systemPrompt, setSystemPrompt] = useState('');
   const [temperature, setTemperature] = useState('1');
   const [maxTokens, setMaxTokens] = useState('8000');
@@ -53,11 +54,25 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
     }
     return result;
   }, [models]);
+  const fallbackOptions = useMemo(() => {
+    const result: ModelOption[] = [{ id: '', label: '不使用备用模型' }];
+    const seen = new Set(['']);
+    for (const item of models) {
+      if (item.id === 'llm/default' || item.id === model || seen.has(item.id)) continue;
+      seen.add(item.id);
+      result.push(item);
+    }
+    if (fallbackModel && !seen.has(fallbackModel)) {
+      result.push({ id: fallbackModel, label: fallbackModel + '（当前配置）' });
+    }
+    return result;
+  }, [models, model, fallbackModel]);
 
   const applySaved = () => {
     const current = savedConfig ?? options.data?.currentSettings;
     if (!current) return;
     setModel(current.model);
+    setFallbackModel(current.fallbackModel ?? '');
     setSystemPrompt(current.systemPrompt);
     setTemperature(String(current.temperature));
     setMaxTokens(String(current.maxTokens ?? 8000));
@@ -80,6 +95,7 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
     if (loadedRef.current) return;
     loadedRef.current = true;
     setModel(current.model);
+    setFallbackModel(current.fallbackModel ?? '');
     setSystemPrompt(current.systemPrompt);
     setTemperature(String(current.temperature));
     setMaxTokens(String(current.maxTokens ?? 8000));
@@ -108,6 +124,7 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
     onSuccess: data => {
       setSavedConfig(data);
       setModel(data.model);
+      setFallbackModel(data.fallbackModel ?? '');
       setSystemPrompt(data.systemPrompt);
       setTemperature(String(data.temperature));
       setMaxTokens(String(data.maxTokens ?? 8000));
@@ -126,6 +143,10 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
   const buildSettings = (): RandomRewriteSettingsIn | null => {
     if (!systemPrompt.trim()) {
       setLocalError('System prompt 不能为空');
+      return null;
+    }
+    if (fallbackModel && fallbackModel === model) {
+      setLocalError('备用模型不能与主模型相同');
       return null;
     }
     const temp = Number(temperature);
@@ -171,6 +192,7 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
     }
     return {
       model,
+      fallbackModel,
       systemPrompt,
       temperature: temp,
       maxTokens: tokens,
@@ -215,7 +237,8 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
         options.data ? (
           <>
             {options.data.customized ? '已自定义' : '默认'} ·{' '}
-            {options.data.currentSettings.model} · temperature{' '}
+            {options.data.currentSettings.model} · 备用{' '}
+            {options.data.currentSettings.fallbackModel || '未配置'} · temperature{' '}
             {options.data.currentSettings.temperature} · max tokens{' '}
             {options.data.currentSettings.maxTokens ?? 8000} · 超时{' '}
             {options.data.currentSettings.callTimeoutSec ?? 120}s / 预算{' '}
@@ -246,6 +269,18 @@ export function RewriteDebugPanel({models}: {models: ModelOption[]}) {
             onChange={event => setModel(event.target.value)}
             options={modelOptions.map(item => ({value: item.id, label: item.label}))}
           />
+        </FormField>
+        <FormField label="备用模型（可选）" htmlFor="llm-debug-fallback-model">
+          <Select
+            id="llm-debug-fallback-model"
+            block
+            value={fallbackModel}
+            onChange={event => setFallbackModel(event.target.value)}
+            options={fallbackOptions.map(item => ({value: item.id, label: item.label}))}
+          />
+          <p className="mt-1 text-micro text-ink-mute">
+            主模型调用或输出不可用后再用备用模型试一次；不选则不启用
+          </p>
         </FormField>
         <FormField label="模板" htmlFor="llm-debug-template">
           <Select

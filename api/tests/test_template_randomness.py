@@ -402,3 +402,43 @@ async def test_trace_保留原始输出与校验错误(caplog: pytest.LogCapture
         "随机改写失败" in record.message and "demo" in record.message
         for record in caplog.records
     )
+
+
+@pytest.mark.asyncio
+async def test_主模型输出不可用时改用备用模型() -> None:
+    calls: list[str] = []
+
+    async def fake(
+        request: LlmRequest,
+        *,
+        timeout_sec: float | None = None,
+        deadline: float | None = None,
+    ) -> LlmResponse:
+        calls.append(request.model)
+        if request.model == "primary/qwen-plus":
+            return LlmResponse(
+                text="不是 JSON",
+                model="qwen-plus",
+                finish_reason="stop",
+                usage=LlmUsage(5, 5, 10),
+                platform_model="primary/qwen-plus",
+            )
+        return LlmResponse(
+            text=json.dumps(
+                _ok(scene="雨后的街道，{{slot:hero}} 站在霓虹里"), ensure_ascii=False
+            ),
+            model="backup",
+            finish_reason="stop",
+            usage=LlmUsage(3, 3, 6),
+            platform_model="backup/model",
+        )
+
+    overrides = await rewrite_slot_texts(
+        _spec(scene_text="站在{{slot:hero}}旁边，霓虹灯亮着"),
+        settings=RandomRewriteSettings(
+            model="primary/qwen-plus", fallback_model="backup/model"
+        ),
+        complete=fake,
+    )
+    assert calls == ["primary/qwen-plus", "backup/model"]
+    assert overrides["scene"] == "雨后的街道，{{slot:hero}} 站在霓虹里"

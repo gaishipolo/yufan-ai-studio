@@ -118,6 +118,8 @@ class ClassificationSettings:
 
     #: 空串 = 还没有保存过视频模型；生产任务在发起前必须另有校验。
     model: str = ""
+    #: 备用模型（可选）：主模型这一轮失败后再试一次；空串表示不配置
+    fallback_model: str = ""
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     user_prompt_template: str = DEFAULT_USER_PROMPT_TEMPLATE
     temperature: float = DEFAULT_TEMPERATURE
@@ -157,6 +159,7 @@ def settings_payload(settings: ClassificationSettings) -> dict[str, Any]:
     current = normalize_settings(settings)
     return {
         "model": current.model,
+        "fallback_model": current.fallback_model,
         "system_prompt": current.system_prompt,
         "user_prompt_template": current.user_prompt_template,
         "temperature": current.temperature,

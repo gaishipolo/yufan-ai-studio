@@ -1360,6 +1360,10 @@ export interface LlmModelOut {
   upstream: string;
   /** 模型能力：text / image / video；省略为 text */
   capabilities?: string[];
+  /** 每百万输入 token 单价；不填表示未配置 */
+  inputPricePerMtok?: number | null;
+  /** 每百万输出 token 单价；不填表示未配置 */
+  outputPricePerMtok?: number | null;
 }
 
 /** LlmProviderOut */
@@ -1600,6 +1604,8 @@ export interface MixcutCategoryOut {
 export interface MixcutClassificationSettingsIn {
   /** 平台模型 id；必须已在 LLM 配置里标记 video 能力 */
   model: string;
+  /** 备用模型 id（可选）；必须已在 LLM 配置里标记 video 能力 */
+  fallbackModel?: string;
   /** 生产分类的 system prompt；不能为空或只有空白 */
   systemPrompt: string;
   /** 生产分类的用户指令模板；留空用内置默认；可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}} */
@@ -1623,6 +1629,8 @@ export interface MixcutClassificationSettingsIn {
 export interface MixcutClassificationSettingsOut {
   /** 平台模型 id；空串表示还没保存 */
   model?: string;
+  /** 备用模型 id（可选）；空串表示未配置 */
+  fallbackModel?: string;
   /** 生产分类的 system prompt */
   systemPrompt: string;
   /** 生产分类的用户指令模板 */
@@ -1778,6 +1786,8 @@ export interface MixcutClassifyTaskOut {
 export interface MixcutClassifyTaskSettingsOut {
   /** 发起时使用的平台模型 id */
   model: string;
+  /** 发起时使用的备用模型 id；空串表示未配置 */
+  fallbackModel?: string;
   /** 采样温度 0–2 */
   temperature: number;
   /** 最大输出 token */
@@ -1821,6 +1831,8 @@ export interface MixcutClassifyTestIn {
   assetId: string;
   /** 平台模型 id；必须已在 LLM 配置里标记 video 能力 */
   modelId: string;
+  /** 备用模型 id（可选）；必须已在 LLM 配置里标记 video 能力 */
+  fallbackModel?: string;
   /** 临时 system prompt；留空用内置默认（任务说明与 JSON schema 始终内置） */
   systemPrompt?: string;
   /** 临时用户指令模板；留空用内置默认（可用占位符 {{taxonomy}}/{{asset_name}}/{{duration_sec}}） */
@@ -2737,6 +2749,7 @@ export interface ProviderTestOut {
 /** RandomRewriteSettingsIn */
 export interface RandomRewriteSettingsIn {
   model?: string;
+  fallbackModel?: string;
   systemPrompt: string;
   temperature?: number;
   maxTokens?: number | null;
@@ -2748,6 +2761,7 @@ export interface RandomRewriteSettingsIn {
 /** RandomRewriteSettingsOut */
 export interface RandomRewriteSettingsOut {
   model: string;
+  fallbackModel?: string;
   systemPrompt: string;
   temperature: number;
   maxTokens?: number | null;
@@ -2897,6 +2911,7 @@ export interface ReportOut {
   finishedAt?: string | null;
   models?: string;
   usage?: number | null;
+  usageDetail?: TeardownReportUsageOut | null;
   progressPct?: number;
   shotsDone?: number;
   shotsTotal?: number;
@@ -2932,6 +2947,7 @@ export interface ReportShotOut {
   fields?: Record<string, string>;
   keyframeSeed?: string;
   keyframeUrl?: string;
+  visionFailed?: boolean;
 }
 
 /** ReportTagUpdateIn */
@@ -2958,6 +2974,7 @@ export interface RewriteDebugIn {
   templateKey: string;
   version?: number | null;
   model?: string;
+  fallbackModel?: string;
   systemPrompt: string;
   temperature?: number;
   maxTokens?: number | null;
@@ -4110,6 +4127,20 @@ export interface TeardownLanAddressOut {
   candidates?: string[];
 }
 
+/** TeardownLlmCallUsageOut */
+export interface TeardownLlmCallUsageOut {
+  stage?: string;
+  shotIndex?: number | null;
+  requestedModel?: string;
+  model?: string;
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+  cost?: number | null;
+  ok?: boolean;
+  fallback?: boolean;
+}
+
 /** TeardownLlmDebugIn */
 export interface TeardownLlmDebugIn {
   feature: string;
@@ -4211,6 +4242,7 @@ export interface TeardownLlmFeatureOut {
   defaultMaxTokens: number;
   defaultConcurrency?: number;
   model?: string;
+  fallbackModel?: string;
   systemPrompt: string;
   userPromptTemplate: string;
   temperature: number;
@@ -4228,11 +4260,24 @@ export interface TeardownLlmPlaceholderOut {
 /** TeardownLlmSettingsIn */
 export interface TeardownLlmSettingsIn {
   model?: string;
+  fallbackModel?: string;
   systemPrompt: string;
   userPromptTemplate: string;
   temperature?: number;
   maxTokens?: number;
   concurrency?: number;
+}
+
+/** TeardownLlmStageUsageOut */
+export interface TeardownLlmStageUsageOut {
+  stage?: string;
+  calls?: number;
+  failedCalls?: number;
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+  cost?: number | null;
+  unpricedCalls?: number;
 }
 
 /** TeardownManualEditShotOut */
@@ -4395,6 +4440,27 @@ export interface TeardownReportRevisionShotIn {
 export interface TeardownReportRevisionVideoFieldIn {
   key: string;
   value: string | string[];
+}
+
+/** TeardownReportUsageOut */
+export interface TeardownReportUsageOut {
+  version?: number;
+  runs?: TeardownReportUsageRunOut[];
+  stages?: TeardownLlmStageUsageOut[];
+  totalTokens?: number;
+  cost?: number | null;
+  unpricedCalls?: number;
+}
+
+/** TeardownReportUsageRunOut */
+export interface TeardownReportUsageRunOut {
+  kind?: string;
+  at?: string;
+  calls?: TeardownLlmCallUsageOut[];
+  stages?: TeardownLlmStageUsageOut[];
+  totalTokens?: number;
+  cost?: number | null;
+  unpricedCalls?: number;
 }
 
 /** TeardownScriptOut */
@@ -5887,6 +5953,8 @@ export interface EndpointData {
   "POST /api/v1/teardown/reports/{report_id}/restore": ReportOut;
   /** 继续拆解（复用已完成阶段与镜头，仅失败报告可用） */
   "POST /api/v1/teardown/reports/{report_id}/resume": ReportOut;
+  /** 补跑失败镜头（只重跑 vision_failed 镜头并重算综合，原地更新已完成报告） */
+  "POST /api/v1/teardown/reports/{report_id}/retry-failed-shots": ReportOut;
   /** 人工修订报告（整条字段 / 逐镜头字段 / 卖点举证 / 画面文字） */
   "PUT /api/v1/teardown/reports/{report_id}/revision": ReportOut;
   /** 该报告的脚本草稿列表（最新在前） */

@@ -44,6 +44,7 @@ import {
   useCompetitors,
   useCreateReport,
   useResumeReport,
+  useRetryFailedShots,
   useCreativeItem,
   useItemReports,
   useProducts,
@@ -96,6 +97,21 @@ const STAGE_STEP: Record<ReportStage, number> = {
   audio: 4,
   macro: 4,
   done: 5,
+};
+
+function formatTokens(value: number): string {
+  return value.toLocaleString('zh-CN');
+}
+
+function formatCost(value: number): string {
+  if (value === 0) return '0';
+  return value >= 0.01 ? value.toFixed(4) : value.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+const USAGE_STAGE_LABELS: Record<string, string> = {
+  translate: '翻译',
+  visual: '视觉',
+  macro: '综合',
 };
 
 function langLabel(language: string): string {
@@ -185,6 +201,7 @@ export default function ItemDetailPage() {
   const canWriteFramework = useCan('mixcut:framework:write');
   const createReport = useCreateReport();
   const resumeReport = useResumeReport();
+  const retryFailedShots = useRetryFailedShots();
   const classify = useClassifyCreative();
   const addRemake = useAddRemake();
   const backfill = useBackfillCreative();
@@ -397,6 +414,18 @@ export default function ItemDetailPage() {
     setAnalyzeOpen(true);
   };
 
+  /* 补跑失败镜头：仅已完成且有 vision_failed 镜头的报告可用（原地更新） */
+  const retryFailedShotsNow = () => {
+    if (!activeReport) return;
+    retryFailedShots.mutate(activeReport.id, {
+      onSuccess: () => {
+        setPlaying(false);
+        toast('已开始补跑失败镜头', 'success');
+      },
+      onError: (e) => toast(e instanceof Error ? e.message : '补跑失败镜头失败', 'error'),
+    });
+  };
+
   /* 继续拆解：仅失败报告可用，原地续跑（复用已完成的转写与逐镜头结果） */
   const resumeAnalyze = () => {
     if (!activeReport) return;
@@ -507,6 +536,9 @@ export default function ItemDetailPage() {
   const stepIdx = activeReport ? STAGE_STEP[activeReport.stage] ?? 0 : 0;
 
   const res = completed && activeReport?.result ? activeReport.result : null;
+  const failedShotCount = res ? res.shots.filter((shot) => shot.visionFailed).length : 0;
+  const isRepairing = Boolean(activeReport && activeReport.result && isAnalyzing);
+  const usageDetail = activeReport?.usageDetail;
   const reportSegs: StructureSegment[] = res?.structureSegments ?? [];
   /* 显示层合并：相邻同名段落合成一段、连续同标签镜头并成色带组；底层镜头与段落数据不变 */
   const displaySegs = mergeAdjacentSegments(reportSegs);
@@ -655,22 +687,34 @@ export default function ItemDetailPage() {
                   上传视频补片
                 </Button>
               )}
-              {canAnalyze &&
-                !awaitsSource &&
-                (item.status === 'pending' ? (
-                  <Button size="sm" variant="primary" icon={<Play size={13} />} onClick={openAnalyze}>
-                    一键拆解
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    icon={<RotateCcw size={13} />}
-                    disabled={isAnalyzing || item.status === 'importing'}
-                    onClick={openAnalyze}
-                  >
-                    {isAnalyzing ? '拆解中…' : '重新拆解'}
-                  </Button>
-                ))}
+              {canAnalyze && !awaitsSource && (
+                <>
+                  {item.status === 'pending' ? (
+                    <Button size="sm" variant="primary" icon={<Play size={13} />} onClick={openAnalyze}>
+                      一键拆解
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      icon={<RotateCcw size={13} />}
+                      disabled={isAnalyzing || item.status === 'importing'}
+                      onClick={openAnalyze}
+                    >
+                      {isAnalyzing ? '拆解中…' : '重新拆解'}
+                    </Button>
+                  )}
+                  {completed && failedShotCount > 0 && (
+                    <Button
+                      size="sm"
+                      icon={<Play size={13} />}
+                      disabled={isAnalyzing || retryFailedShots.isPending}
+                      onClick={retryFailedShotsNow}
+                    >
+                      {retryFailedShots.isPending ? '提交中…' : '补跑失败镜头（' + failedShotCount + '）'}
+                    </Button>
+                  )}
+                </>
+              )}
             </div>
           )}
         </div>
@@ -718,6 +762,22 @@ export default function ItemDetailPage() {
             节奏 {item.rhythmLabel}
             <span className="text-ink-mute">（平均 {item.rhythmAvgSec} 秒一个镜头）</span>
           </span>
+          {usageDetail && (
+            <span className="inline-flex flex-wrap items-center gap-x-2 tabular-nums">
+              用量 {formatTokens(usageDetail.totalTokens ?? 0)} tokens
+              {(usageDetail.stages ?? []).map((stage) => (
+                <span key={stage.stage} className="text-ink-mute">
+                  {USAGE_STAGE_LABELS[stage.stage] ?? stage.stage} {formatTokens(stage.totalTokens ?? 0)}
+                </span>
+              ))}
+              {usageDetail.cost != null && (
+                <span className="text-ink-mute">费用 {formatCost(usageDetail.cost)}</span>
+              )}
+              {(usageDetail.unpricedCalls ?? 0) > 0 && (
+                <span className="text-ink-mute">（{usageDetail.unpricedCalls} 次调用未配置单价）</span>
+              )}
+            </span>
+          )}
         </div>
       </div>
 
@@ -873,12 +933,12 @@ export default function ItemDetailPage() {
             </Panel>
           ) : isAnalyzing ? (
             <Panel>
-              <PanelHeader title="拆解中" meta={totalPct + '%'} />
+              <PanelHeader title={isRepairing ? '补跑失败镜头中' : '拆解中'} meta={totalPct + '%'} />
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-panel-soft">
                 <div className="h-full rounded-full bg-cta transition-all duration-500" style={{ width: Math.max(4, totalPct) + '%' }} />
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-                {STEP_LABELS.map((label, i) => {
+                {!isRepairing && STEP_LABELS.map((label, i) => {
                   const done = i < stepIdx;
                   const on = i === stepIdx;
                   return (
@@ -890,7 +950,11 @@ export default function ItemDetailPage() {
                 })}
               </div>
               <p className="mt-3 text-meta text-ink-mute">
-                {activeReport ? '逐镜头 ' + activeReport.shotsDone + ' / ' + activeReport.shotsTotal + ' · 完成后自动显示报告' : '正在准备拆解…'}
+                {isRepairing
+                  ? '正在补跑失败镜头 ' + (activeReport?.shotsDone ?? 0) + ' / ' + (activeReport?.shotsTotal ?? 0) + ' · 完成后自动更新报告'
+                  : activeReport
+                    ? '逐镜头 ' + activeReport.shotsDone + ' / ' + activeReport.shotsTotal + ' · 完成后自动显示报告'
+                    : '正在准备拆解…'}
               </p>
             </Panel>
           ) : isFailed ? (

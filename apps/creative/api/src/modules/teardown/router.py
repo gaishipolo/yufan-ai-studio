@@ -290,6 +290,19 @@ async def resume_report(
     return ApiResponse.ok(await service.resume_report(report_id))
 
 
+@router.post(
+    "/reports/{report_id}/retry-failed-shots",
+    summary="补跑失败镜头（只重跑 vision_failed 镜头并重算综合，原地更新已完成报告）",
+    dependencies=[Depends(rate_limit("teardown.retry_failed_shots", limit=10))],
+)
+async def retry_failed_shots(
+    report_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownAnalyzeDep,
+) -> ApiResponse[ReportOut]:
+    return ApiResponse.ok(await service.retry_failed_shots(report_id))
+
+
 @router.get("/reports/{report_id}", summary="拆解报告状态与结果")
 async def get_report(
     report_id: str,

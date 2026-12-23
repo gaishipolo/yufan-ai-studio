@@ -245,6 +245,14 @@ function CapabilityPicker({
   );
 }
 
+function parsePrice(raw: string): number | null {
+  const text = raw.trim();
+  if (!text) return null;
+  const value = Number(text);
+  return Number.isFinite(value) ? value : null;
+}
+
+
 function ProviderEditor({
   open,
   initial,
@@ -423,6 +431,40 @@ function ProviderEditor({
                 value={capabilitiesOf(model)}
                 onChange={(capabilities) => setModel(index, { capabilities })}
               />
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-1">
+                <span className="text-micro text-ink-mute">每百万 token 单价</span>
+                <label className="flex items-center gap-1 text-micro text-ink-soft">
+                  输入
+                  <TextInput
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={model.inputPricePerMtok ?? ''}
+                    onChange={(e) =>
+                      setModel(index, { inputPricePerMtok: parsePrice(e.target.value) })
+                    }
+                    placeholder="未配置"
+                    aria-label={`模型 ${index + 1} 输入单价（每百万 token）`}
+                    className="w-24"
+                  />
+                </label>
+                <label className="flex items-center gap-1 text-micro text-ink-soft">
+                  输出
+                  <TextInput
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={model.outputPricePerMtok ?? ''}
+                    onChange={(e) =>
+                      setModel(index, { outputPricePerMtok: parsePrice(e.target.value) })
+                    }
+                    placeholder="未配置"
+                    aria-label={`模型 ${index + 1} 输出单价（每百万 token）`}
+                    className="w-24"
+                  />
+                </label>
+                <span className="text-micro text-ink-mute">不填表示未配置，只记 token 不算费用</span>
+              </div>
             </div>
           ))}
           <Button
@@ -538,6 +580,11 @@ function ProviderCard({
                 <span className="text-ink-mute">→</span>
                 <code className="font-mono text-ink-soft">{model.upstream}</code>
                 <Chip className="shrink-0">{capabilities.map(capabilityLabel).join(' · ')}</Chip>
+                {(model.inputPricePerMtok != null || model.outputPricePerMtok != null) && (
+                  <span className="text-micro text-ink-mute">
+                    输入 {model.inputPricePerMtok ?? '—'} · 输出 {model.outputPricePerMtok ?? '—'} / 百万 token
+                  </span>
+                )}
                 {model.id === defaultModelId ? (
                   /* 「默认」是当前所在：用墨块反白，与页面级页签同一套语言 */
                   <CardBadge tone="ink">默认</CardBadge>

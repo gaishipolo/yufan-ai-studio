@@ -101,6 +101,7 @@ def _feature_out(spec_key: str, state: FeatureState) -> TeardownLlmFeatureOut:
         default_max_tokens=spec.default_max_tokens,
         default_concurrency=spec.default_concurrency,
         model=state.settings.model,
+        fallback_model=state.settings.fallback_model,
         system_prompt=state.settings.system_prompt,
         user_prompt_template=state.settings.user_prompt_template,
         temperature=state.settings.temperature,
@@ -193,6 +194,7 @@ async def save_feature(
         temperature=payload.temperature,
         max_tokens=payload.max_tokens,
         concurrency=payload.concurrency,
+        fallback_model=payload.fallback_model,
         actor=actor,
     )
     return _feature_out(feature, state)

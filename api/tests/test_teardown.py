@@ -2160,6 +2160,7 @@ def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch)
         retry_hint: Any = None,
         temperature: float = 0.2,
         fallback_models: Any = None,
+        **extra: Any,
     ):
         calls.append(max_tokens)
         return (script_payload if len(calls) % 2 == 1 else prompt_payload), 10
@@ -2189,6 +2190,7 @@ def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch)
         retry_hint: Any = None,
         temperature: float = 0.2,
         fallback_models: Any = None,
+        **extra: Any,
     ):
         calls.append(max_tokens)
         if len(calls) % 2 == 1:
@@ -2863,6 +2865,7 @@ def test_generate_script_uses_feature_settings(monkeypatch: pytest.MonkeyPatch) 
         retry_hint: Any = None,
         temperature: float = 0.2,
         fallback_models: Any = None,
+        **extra: Any,
     ) -> tuple[dict[str, Any], int]:
         calls.append((model, messages, max_tokens, temperature))
         return (script_payload if len(calls) == 1 else prompt_payload), 10
@@ -3153,6 +3156,7 @@ def test_run_pipeline_parallel_and_resume_with_checkpoint(
         retry_hint: Any = None,
         temperature: float = 0.2,
         fallback_models: Any = None,
+        **extra: Any,
     ) -> tuple[dict[str, Any], int]:
         state["inflight"] += 1
         state["max"] = max(state["max"], state["inflight"])
@@ -3333,6 +3337,7 @@ def test_中文口播ASR未返回语种时不调用LLM翻译(
         retry_hint: Any = None,
         temperature: float = 0.2,
         fallback_models: Any = None,
+        **extra: Any,
     ) -> tuple[dict[str, Any], int]:
         system = str(messages[0].content)
         if system == "TR":
@@ -3834,6 +3839,7 @@ def test_run_pipeline_uses_real_strip_and_strip_fields(
         retry_hint: Any = None,
         temperature: float = 0.2,
         fallback_models: Any = None,
+        **extra: Any,
     ) -> tuple[dict[str, Any], int]:
         content = messages[1].content
         if isinstance(content, tuple):
@@ -3943,6 +3949,7 @@ def test_run_pipeline_vision_failure_isolation_and_resume(
         retry_hint: Any = None,
         temperature: float = 0.2,
         fallback_models: Any = None,
+        **extra: Any,
     ) -> tuple[dict[str, Any], int]:
         content = messages[1].content
         if isinstance(content, tuple):
@@ -4069,6 +4076,7 @@ def test_run_pipeline_tag_warnings_and_caps(
         retry_hint: Any = None,
         temperature: float = 0.2,
         fallback_models: Any = None,
+        **extra: Any,
     ) -> tuple[dict[str, Any], int]:
         content = messages[1].content
         if isinstance(content, tuple):
@@ -4172,6 +4180,7 @@ def test_run_pipeline_prompt_evidence_values(
         retry_hint: Any = None,
         temperature: float = 0.2,
         fallback_models: Any = None,
+        **extra: Any,
     ) -> tuple[dict[str, Any], int]:
         content = messages[1].content
         if isinstance(content, tuple):
@@ -4763,3 +4772,690 @@ def test_recover_interrupted_marks_stuck_playback_failed() -> None:
                 await session.commit()
 
         asyncio.run(drop_item())
+
+
+# --------------------------------------------------------------------------- #
+# C8：用量明细 / 费用 / 备用模型；TD-B2：失败镜头补跑
+# --------------------------------------------------------------------------- #
+def _repair_sample_result() -> dict[str, Any]:
+    return {
+        "transcript_language": "zh",
+        "translated": True,
+        "asr": {
+            "status": "ok",
+            "provider": "local",
+            "model": "small",
+            "model_version": "",
+            "degraded": False,
+            "error": "",
+        },
+        "transcript_segments": [
+            {"start_sec": 0.0, "end_sec": 5.0, "original": "第一句", "zh": "第一句"},
+            {"start_sec": 5.0, "end_sec": 10.0, "original": "第二句", "zh": "第二句"},
+            {"start_sec": 10.0, "end_sec": 15.0, "original": "第三句", "zh": "第三句"},
+        ],
+        "shots": [
+            {
+                "index": 1,
+                "start_sec": 0.0,
+                "end_sec": 5.0,
+                "segment_index": 0,
+                "transcript_original": "第一句",
+                "transcript_zh": "第一句",
+                "on_screen_text": ["原字幕"],
+                "proven_selling_points": "原卖点",
+                "function_tags": [{"tag_id": "t-34", "name": "产品展示"}],
+                "fields": {"visual": "人工画面1"},
+                "keyframe_seed": "up-1-s1",
+                "keyframe_key": "teardown/frames/r/shot-1.jpg",
+            },
+            {
+                "index": 2,
+                "start_sec": 5.0,
+                "end_sec": 10.0,
+                "segment_index": 0,
+                "transcript_original": "",
+                "transcript_zh": "",
+                "on_screen_text": [],
+                "proven_selling_points": "",
+                "function_tags": [],
+                "fields": {"visual": "人工占位画面"},
+                "keyframe_seed": "up-1-s2",
+                "keyframe_key": "teardown/frames/r/shot-2.jpg",
+                "vision_failed": True,
+            },
+            {
+                "index": 3,
+                "start_sec": 10.0,
+                "end_sec": 15.0,
+                "segment_index": 1,
+                "transcript_original": "第三句",
+                "transcript_zh": "第三句",
+                "on_screen_text": [],
+                "proven_selling_points": "原卖点3",
+                "function_tags": [],
+                "fields": {"visual": "旧画面3"},
+                "keyframe_seed": "up-1-s3",
+                "keyframe_key": "teardown/frames/r/shot-3.jpg",
+            },
+        ],
+        "structure_segments": [
+            {
+                "index": 0,
+                "start_sec": 0.0,
+                "end_sec": 7.5,
+                "tag_id": "t-01",
+                "label": "场景钩子",
+                "stage": "opening",
+            },
+            {
+                "index": 1,
+                "start_sec": 7.5,
+                "end_sec": 15.0,
+                "tag_id": None,
+                "label": "",
+                "stage": None,
+            },
+        ],
+        "video_fields": [
+            {
+                "key": "hook_5s",
+                "label": "5秒钩子",
+                "type": "text",
+                "source": "text",
+                "badge": "manual",
+                "value": "人工钩子",
+            }
+        ],
+        "video_tags": [
+            {
+                "group_id": "g-form",
+                "group_name": "创意形式",
+                "selection_mode": "multi",
+                "ai_selectable": True,
+                "tags": [{"tag_id": "t-14", "name": "口播"}],
+            }
+        ],
+        "warnings": ["第 2 个镜头视觉分析失败，字段为空"],
+    }
+
+
+def _repair_sample_originals() -> list[dict[str, Any]]:
+    return [
+        {"id": "orig-1", "kind": "video_field", "target_key": "hook_5s"},
+        {"id": "orig-2", "kind": "shot_field", "target_key": "2:visual"},
+        {"id": "orig-3", "kind": "segment", "target_key": "0"},
+    ]
+
+
+def test_call_json_retry_backup_model_and_usage_sink(monkeypatch: Any) -> None:
+    """主模型整轮失败后备用模型接管；每次调用（含失败重试）都记用量与费用。"""
+    import time
+
+    from infra.llm import LlmResponse, LlmUsage
+
+    values = {
+        "LLM_TDTEST_BASE_URL": "https://example.com/v1",
+        "LLM_TDTEST_API_KEY": "k",
+        "LLM_TDTEST_MODELS": json.dumps(
+            [
+                {
+                    "id": "tdtest/primary",
+                    "upstream": "p",
+                    "capabilities": ["text", "image"],
+                    "input_price_per_mtok": 2,
+                    "output_price_per_mtok": 8,
+                },
+                {
+                    "id": "tdtest/backup",
+                    "upstream": "b",
+                    "capabilities": ["text", "image"],
+                    "input_price_per_mtok": 1,
+                    "output_price_per_mtok": 4,
+                },
+            ]
+        ),
+    }
+    monkeypatch.setattr(
+        pipeline, "get_resolver", lambda: SimpleNamespace(values=lambda: values)
+    )
+    calls: list[str] = []
+
+    async def fake_complete(request: Any, **kwargs: Any) -> LlmResponse:
+        calls.append(request.model)
+        text = "not json" if request.model == "tdtest/primary" else '{"ok": true}'
+        return LlmResponse(
+            text=text,
+            model="upstream",
+            finish_reason="stop",
+            usage=LlmUsage(prompt_tokens=100, completion_tokens=50, total_tokens=150),
+            platform_model=request.model,
+        )
+
+    monkeypatch.setattr(pipeline, "llm_complete", fake_complete)
+    sink: list[dict[str, Any]] = []
+    parsed, tokens = asyncio.run(
+        pipeline._call_json_retry(
+            "tdtest/primary",
+            [pipeline.LlmMessage("user", "hi")],
+            max_tokens=100,
+            deadline=time.monotonic() + 30,
+            backup_model="tdtest/backup",
+            stage="visual",
+            shot_index=2,
+            usage_sink=sink,
+        )
+    )
+    assert parsed == {"ok": True}
+    assert tokens == 150
+    assert calls == ["tdtest/primary"] * 4 + ["tdtest/backup"]
+    assert [r["ok"] for r in sink] == [False, False, False, False, True]
+    assert [r["fallback"] for r in sink] == [False, False, False, False, True]
+    assert sink[-1]["model"] == "tdtest/backup"
+    assert sink[-1]["requested_model"] == "tdtest/primary"
+    assert sink[-1]["stage"] == "visual" and sink[-1]["shot_index"] == 2
+    assert sink[-1]["prompt_tokens"] == 100 and sink[-1]["completion_tokens"] == 50
+    # 备用模型：100 * 1 + 50 * 4 = 300 / 1e6；主模型：100 * 2 + 50 * 8 = 600 / 1e6
+    assert sink[-1]["cost"] == pytest.approx(0.0003)
+    assert sink[0]["cost"] == pytest.approx(0.0006)
+
+
+def test_call_json_retry_uses_backup_on_provider_error(monkeypatch: Any) -> None:
+    """供应商级失败不重试同一模型，直接交给备用模型。"""
+    import time
+
+    from infra.llm import LlmResponse, LlmUsage
+
+    calls: list[str] = []
+
+    async def fake_complete(request: Any, **kwargs: Any) -> LlmResponse:
+        calls.append(request.model)
+        if request.model == "p/a":
+            raise RuntimeError("provider down")
+        return LlmResponse(
+            text='{"ok": true}',
+            model="upstream",
+            finish_reason="stop",
+            usage=LlmUsage(1, 1, 2),
+            platform_model=request.model,
+        )
+
+    monkeypatch.setattr(pipeline, "llm_complete", fake_complete)
+    sink: list[dict[str, Any]] = []
+    parsed, tokens = asyncio.run(
+        pipeline._call_json_retry(
+            "p/a",
+            [pipeline.LlmMessage("user", "hi")],
+            max_tokens=100,
+            deadline=time.monotonic() + 30,
+            backup_model="p/b",
+            stage="macro",
+            usage_sink=sink,
+        )
+    )
+    assert parsed == {"ok": True}
+    assert tokens == 2
+    assert calls == ["p/a", "p/b"]
+    assert [r["fallback"] for r in sink] == [False, True]
+    assert sink[-1]["cost"] is None
+
+
+def test_teardown_llm_fallback_model_save_validate_and_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from core.exceptions import BadRequest
+    from modules.teardown import llm_settings
+    from modules.teardown.llm_settings import (
+        FeatureSettings,
+        FeatureState,
+        read_all_feature_states,
+        runtime_config,
+        save_feature_state,
+    )
+
+    keys = [
+        llm_settings.feature_meta_key("translate"),
+        llm_settings.feature_meta_key("visual"),
+    ]
+    _delete_meta_keys(keys)
+    monkeypatch.setattr(
+        llm_settings, "get_resolver", lambda: SimpleNamespace(values=lambda: _llm_test_values())
+    )
+    try:
+
+        async def flow() -> None:
+            async with get_session_factory()() as session:
+                saved = await save_feature_state(
+                    session,
+                    "translate",
+                    model="tdtest/text",
+                    fallback_model="tdtest/vision",
+                    system_prompt="S",
+                    user_prompt_template="{{lines_json}}",
+                    temperature=0.2,
+                    max_tokens=100,
+                    actor="tester",
+                )
+                assert saved.settings.fallback_model == "tdtest/vision"
+                states = await read_all_feature_states(session)
+                assert states["translate"].settings.fallback_model == "tdtest/vision"
+                with pytest.raises(BadRequest, match="相同"):
+                    await save_feature_state(
+                        session,
+                        "translate",
+                        model="tdtest/text",
+                        fallback_model="tdtest/text",
+                        system_prompt="S",
+                        user_prompt_template="{{lines_json}}",
+                        temperature=0.2,
+                        max_tokens=100,
+                        actor="tester",
+                    )
+                with pytest.raises(BadRequest, match="图片"):
+                    await save_feature_state(
+                        session,
+                        "visual",
+                        model="tdtest/vision",
+                        fallback_model="tdtest/text",
+                        system_prompt="S",
+                        user_prompt_template=llm_settings.defaults_for(
+                            "visual"
+                        ).user_prompt_template,
+                        temperature=0.2,
+                        max_tokens=100,
+                        concurrency=1,
+                        actor="tester",
+                    )
+
+        asyncio.run(flow())
+        states = {
+            "translate": FeatureState(
+                FeatureSettings(
+                    model="tdtest/text",
+                    system_prompt="S",
+                    fallback_model="tdtest/vision",
+                ),
+                True,
+            )
+        }
+        cfg = runtime_config("translate", states, auto_model="")
+        assert cfg.model == "tdtest/text" and cfg.fallback_model == "tdtest/vision"
+        auto_state = {
+            "translate": FeatureState(
+                FeatureSettings(system_prompt="S", fallback_model="tdtest/text"), True
+            )
+        }
+        cfg_auto = runtime_config("translate", auto_state, auto_model="tdtest/text")
+        assert cfg_auto.model == "tdtest/text" and cfg_auto.fallback_model == ""
+    finally:
+        _delete_meta_keys(keys)
+
+
+def test_repair_pipeline_reruns_only_failed_shots_and_keeps_manual_edits(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    from modules.teardown import llm_settings
+    from modules.teardown import repair as repair_module
+    from modules.teardown.llm_settings import FeatureSettings, FeatureState
+    from modules.teardown.repair import run_repair_pipeline
+
+    monkeypatch.setattr(
+        llm_settings, "get_resolver", lambda: SimpleNamespace(values=lambda: _llm_test_values())
+    )
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"fake-video")
+    monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
+    monkeypatch.setattr(pipeline, "extract_shot_strip", lambda path, s, e, target: b"strip")
+    calls: list[tuple[str, int | None]] = []
+
+    async def fake_call(
+        model: str,
+        messages: Any,
+        *,
+        max_tokens: int,
+        deadline: float,
+        retry_hint: Any = None,
+        temperature: float = 0.2,
+        fallback_models: Any = (),
+        backup_model: str = "",
+        stage: str = "",
+        shot_index: int | None = None,
+        usage_sink: Any = None,
+        **extra: Any,
+    ) -> tuple[dict[str, Any], int]:
+        calls.append((stage, shot_index))
+        if stage == "visual":
+            parsed = {
+                "fields": {"visual": "新画面2"},
+                "provenSellingPoints": "新卖点2",
+                "onScreenText": ["新字幕"],
+                "functionTags": ["t-34"],
+            }
+            tokens = 7
+        else:
+            parsed = {
+                "structureSegments": [{"startSec": 0, "endSec": 15, "tagId": None}],
+                "videoFields": {"hook_5s": "新钩子"},
+                "videoTags": {"g-form": ["t-14"]},
+            }
+            tokens = 3
+        if usage_sink is not None:
+            usage_sink.append(
+                {
+                    "stage": stage,
+                    "shot_index": shot_index,
+                    "requested_model": model,
+                    "model": model,
+                    "prompt_tokens": tokens - 2,
+                    "completion_tokens": 2,
+                    "total_tokens": tokens,
+                    "cost": 0.000001,
+                    "ok": True,
+                    "fallback": False,
+                }
+            )
+        return parsed, tokens
+
+    monkeypatch.setattr(pipeline, "_call_json_retry", fake_call)
+    monkeypatch.setattr(repair_module, "_call_json_retry", fake_call)
+    states = {
+        "visual": FeatureState(
+            FeatureSettings(model="tdtest/vision", system_prompt="S", max_tokens=100), True
+        ),
+        "macro": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="MA", max_tokens=100), True
+        ),
+    }
+    existing = _repair_sample_result()
+    originals = _repair_sample_originals()
+    outcome = asyncio.run(
+        run_repair_pipeline(
+            video,
+            existing_result=existing,
+            template_spec=_pipeline_test_spec(),
+            tag_groups=_pipeline_test_tag_groups(),
+            llm_settings=states,
+            coverage_id="up-1",
+            originals=originals,
+        )
+    )
+    assert calls == [("visual", 2), ("macro", None)]
+    assert outcome.repaired_indices == (2,)
+    assert outcome.remaining_failed == ()
+    shots = outcome.result["shots"]
+    assert [s["index"] for s in shots] == [1, 2, 3]
+    assert "vision_failed" not in shots[1]
+    # 失败镜头上人工填过的字段保留；新 AI 值写进原值表
+    assert shots[1]["fields"]["visual"] == "人工占位画面"
+    assert shots[1]["proven_selling_points"] == "新卖点2"
+    assert shots[1]["keyframe_key"] == "teardown/frames/r/shot-2.jpg"
+    assert shots[1]["transcript_zh"] == "第二句"
+    assert shots[0]["fields"]["visual"] == "人工画面1"
+    assert shots[2]["fields"]["visual"] == "旧画面3"
+    assert not any("视觉分析失败" in w for w in outcome.result["warnings"])
+    # 人工修订保留 + 原值表更新为新 AI 值
+    assert outcome.result["video_fields"][0]["value"] == "人工钩子"
+    assert outcome.result["video_fields"][0]["badge"] == "manual"
+    assert outcome.original_updates[("video_field", "hook_5s")] == {
+        "value": "新钩子",
+        "badge": "",
+    }
+    assert outcome.original_updates[("shot_field", "2:visual")] == {"value": "新画面2"}
+    assert ("shot_field", "1:visual") not in outcome.original_updates
+    assert outcome.result["structure_segments"][0]["tag_id"] == "t-01"
+    assert outcome.original_updates[("segment", "0")] == {
+        "value": {"tag_id": None, "label": "", "stage": None}
+    }
+    assert outcome.result["video_tags"][0]["tags"] == [{"tag_id": "t-14", "name": "口播"}]
+    assert outcome.usage == 10
+    assert outcome.usage_run["kind"] == "repair"
+    assert outcome.usage_run["total_tokens"] == 10
+    assert [s["stage"] for s in outcome.usage_run["stages"]] == ["visual", "macro"]
+
+
+def test_repair_pipeline_raises_when_no_shot_repaired(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    from modules.teardown import llm_settings
+    from modules.teardown.llm_settings import FeatureSettings, FeatureState
+    from modules.teardown.pipeline import PipelineError
+    from modules.teardown.repair import run_repair_pipeline
+
+    monkeypatch.setattr(
+        llm_settings, "get_resolver", lambda: SimpleNamespace(values=lambda: _llm_test_values())
+    )
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"fake-video")
+    monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
+    monkeypatch.setattr(pipeline, "extract_shot_strip", lambda path, s, e, target: b"strip")
+
+    async def always_fail(model: str, messages: Any, **kwargs: Any) -> tuple[dict[str, Any], int]:
+        raise ValueError("视觉模型不可用")
+
+    monkeypatch.setattr(pipeline, "_call_json_retry", always_fail)
+    states = {
+        "visual": FeatureState(
+            FeatureSettings(model="tdtest/vision", system_prompt="S", max_tokens=100), True
+        ),
+        "macro": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="MA", max_tokens=100), True
+        ),
+    }
+    with pytest.raises(PipelineError, match="失败镜头补跑未成功"):
+        asyncio.run(
+            run_repair_pipeline(
+                video,
+                existing_result=_repair_sample_result(),
+                template_spec=_pipeline_test_spec(),
+                tag_groups=_pipeline_test_tag_groups(),
+                llm_settings=states,
+                coverage_id="up-1",
+            )
+        )
+    with pytest.raises(PipelineError, match="没有失败的镜头"):
+        repaired_input = _repair_sample_result()
+        repaired_input["shots"][1].pop("vision_failed")
+        asyncio.run(
+            run_repair_pipeline(
+                video,
+                existing_result=repaired_input,
+                template_spec=_pipeline_test_spec(),
+                tag_groups=_pipeline_test_tag_groups(),
+                llm_settings=states,
+                coverage_id="up-1",
+            )
+        )
+
+
+def test_retry_failed_shots_api_and_worker(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """补跑接口：只接受有失败镜头的已完成报告；worker 原地更新并追加用量轮次。"""
+    from infra import get_storage
+    from infra.queue.base import Job
+    from modules.teardown import worker as worker_module
+    from modules.teardown.models import TeardownReportOriginal
+    from modules.teardown.repair import RepairOutcome
+    from modules.teardown.usage import build_usage_detail, build_usage_run
+
+    item_id = "tdtestitem00000000000000000301"
+    report_id = "tdtestreport000000000000000301"
+    clean_id = "tdtestreport000000000000000302"
+    failed_id = "tdtestreport000000000000000303"
+    _add_item(item_id)
+    base_result = _repair_sample_result()
+    _add_report(report_id, item_id, status="succeeded", result=base_result)
+    clean = _report_result()
+    _add_report(clean_id, item_id, status="succeeded", result=clean)
+    _add_report(failed_id, item_id, status="failed", result=None)
+    original_id = "tdtestorig00000000000000000301"
+
+    async def seed() -> None:
+        await get_storage().put(f"teardown/uploads/{item_id}.mp4", b"video", "video/mp4")
+        detail = build_usage_detail(
+            [
+                build_usage_run(
+                    "analyze",
+                    [
+                        {
+                            "stage": "visual",
+                            "shot_index": 1,
+                            "requested_model": "tdtest/vision",
+                            "model": "tdtest/vision",
+                            "prompt_tokens": 10,
+                            "completion_tokens": 5,
+                            "total_tokens": 15,
+                            "cost": 0.001,
+                            "ok": True,
+                            "fallback": False,
+                        }
+                    ],
+                )
+            ]
+        )
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownReport, report_id)
+            assert row is not None
+            row.usage = 15
+            row.usage_detail = detail
+            session.add(
+                TeardownReportOriginal(
+                    id=original_id,
+                    report_id=report_id,
+                    kind="video_field",
+                    target_key="hook_5s",
+                    value="旧AI",
+                    badge="",
+                )
+            )
+            await session.commit()
+
+    asyncio.run(seed())
+    seen: list[dict[str, Any]] = []
+
+    async def fake_repair(video_path: Any, **kwargs: Any) -> RepairOutcome:
+        seen.append(kwargs)
+        updated = _repair_sample_result()
+        updated["shots"][1].pop("vision_failed")
+        updated["shots"][1]["fields"]["visual"] = "补跑画面2"
+        updated["video_fields"][0]["value"] = "人工钩子"
+        updated["warnings"] = []
+        return RepairOutcome(
+            result=updated,
+            models="视觉：v2 · 文本：t2",
+            usage=25,
+            usage_run=build_usage_run(
+                "repair",
+                [
+                    {
+                        "stage": "visual",
+                        "shot_index": 2,
+                        "requested_model": "tdtest/vision",
+                        "model": "tdtest/vision",
+                        "prompt_tokens": 20,
+                        "completion_tokens": 5,
+                        "total_tokens": 25,
+                        "cost": 0.002,
+                        "ok": True,
+                        "fallback": False,
+                    }
+                ],
+            ),
+            repaired_indices=(2,),
+            remaining_failed=(),
+            original_updates={("video_field", "hook_5s"): {"value": "新AI", "badge": ""}},
+        )
+
+    monkeypatch.setattr(worker_module, "run_repair_pipeline", fake_repair)
+    route = api + f"/teardown/reports/{report_id}/retry-failed-shots"
+    r = client.post(route)
+    assert r.status_code == 200, r.text
+    queued = r.json()["data"]
+    assert queued["status"] == "queued" and queued["stage"] == "visual"
+    assert queued["shotsTotal"] == 1
+    assert client.post(route).status_code == 409
+    assert client.post(api + f"/teardown/reports/{clean_id}/retry-failed-shots").status_code == 400
+    assert client.post(api + f"/teardown/reports/{failed_id}/retry-failed-shots").status_code == 400
+    assert client.post(api + "/teardown/reports/nope/retry-failed-shots").status_code == 404
+
+    asyncio.run(
+        worker_module.analyze_report(
+            Job(name="teardown.analyze", payload={"reportId": report_id, "repair": True})
+        )
+    )
+    assert seen and seen[-1]["existing_result"]["shots"][1]["vision_failed"] is True
+    done = client.get(api + f"/teardown/reports/{report_id}").json()["data"]
+    assert done["status"] == "succeeded", done
+    assert done["usage"] == 40
+    assert done["result"]["shots"][1]["fields"]["visual"] == "补跑画面2"
+    assert done["result"]["shots"][1]["visionFailed"] is False
+    usage_detail = done["usageDetail"]
+    assert [run["kind"] for run in usage_detail["runs"]] == ["analyze", "repair"]
+    assert usage_detail["totalTokens"] == 40
+    assert usage_detail["cost"] == pytest.approx(0.003)
+    assert [s["stage"] for s in usage_detail["stages"]] == ["visual"]
+
+    async def read_original() -> Any:
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownReportOriginal, original_id)
+            assert row is not None
+            return row.value
+
+    assert asyncio.run(read_original()) == "新AI"
+
+
+def test_retry_failed_shots_worker_failure_keeps_original_report(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """补跑失败（含取消）不改写原成功报告：保留结果与用量，追加一条补跑失败 warning。"""
+    from infra import get_storage
+    from infra.queue.base import Job
+    from modules.teardown import worker as worker_module
+
+    item_id = "tdtestitem00000000000000000311"
+    report_id = "tdtestreport000000000000000311"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_repair_sample_result())
+
+    async def seed() -> None:
+        await get_storage().put(f"teardown/uploads/{item_id}.mp4", b"video", "video/mp4")
+
+    asyncio.run(seed())
+
+    async def broken(video_path: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("失败镜头补跑未成功（1 个镜头视觉分析仍然失败）")
+
+    monkeypatch.setattr(worker_module, "run_repair_pipeline", broken)
+    r = client.post(api + f"/teardown/reports/{report_id}/retry-failed-shots")
+    assert r.status_code == 200, r.text
+    asyncio.run(
+        worker_module.analyze_report(
+            Job(name="teardown.analyze", payload={"reportId": report_id, "repair": True})
+        )
+    )
+    kept = client.get(api + f"/teardown/reports/{report_id}").json()["data"]
+    assert kept["status"] == "succeeded"
+    assert kept["result"]["shots"][1]["visionFailed"] is True
+    assert kept["result"]["shots"][1]["fields"]["visual"] == "人工占位画面"
+    assert kept["usage"] is None
+    assert any(w.startswith("补跑失败：") for w in kept["warnings"])
+    assert any(w.startswith("补跑失败：") for w in kept["result"]["warnings"])
+
+    async def cancelled(video_path: Any, **kwargs: Any) -> Any:
+        raise asyncio.CancelledError()
+
+    monkeypatch.setattr(worker_module, "run_repair_pipeline", cancelled)
+    r = client.post(api + f"/teardown/reports/{report_id}/retry-failed-shots")
+    assert r.status_code == 200, r.text
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(
+            worker_module.analyze_report(
+                Job(name="teardown.analyze", payload={"reportId": report_id, "repair": True})
+            )
+        )
+    kept2 = client.get(api + f"/teardown/reports/{report_id}").json()["data"]
+    assert kept2["status"] == "succeeded"
+    assert kept2["result"]["shots"][1]["visionFailed"] is True
+    failed_warnings = [w for w in kept2["warnings"] if w.startswith("补跑失败：")]
+    assert len(failed_warnings) == 1
+    assert "中断" in failed_warnings[0]

@@ -182,6 +182,12 @@ class MixcutClassifyTestIn(CamelModel):
         max_length=120,
         description="平台模型 id；必须已在 LLM 配置里标记 video 能力",
     )
+    #: 备用模型（可选）：主模型调用或解析失败后再试一次；同样必须标记「视频」能力
+    fallback_model: str = Field(
+        default="",
+        max_length=120,
+        description="备用模型 id（可选）；必须已在 LLM 配置里标记 video 能力",
+    )
     #: 临时 system prompt；留空用内置默认提示词（任务说明与输出 schema 始终内置）
     system_prompt: str = Field(
         default="",
@@ -291,6 +297,8 @@ class MixcutClassifyTaskSettingsOut(CamelModel):
     """发起时冻结的分类设置快照（不含 system prompt：提示词在 LLM 配置页管）。"""
 
     model: str = Field(description="发起时使用的平台模型 id")
+    #: 发起时冻结的备用模型 id（可选，空串表示未配置）
+    fallback_model: str = Field(default="", description="发起时使用的备用模型 id；空串表示未配置")
     temperature: float = Field(description="采样温度 0–2")
     max_tokens: int = Field(description="最大输出 token")
     timeout_sec: float = Field(description="单条请求超时（秒）")
@@ -482,6 +490,8 @@ class MixcutClassificationSettingsOut(CamelModel):
 
     #: 平台模型 id；空串 = 还没保存过视频模型
     model: str = Field(default="", description="平台模型 id；空串表示还没保存")
+    #: 备用模型 id；空串 = 未配置
+    fallback_model: str = Field(default="", description="备用模型 id（可选）；空串表示未配置")
     system_prompt: str = Field(description="生产分类的 system prompt")
     user_prompt_template: str = Field(description="生产分类的用户指令模板")
     temperature: float = Field(description="采样温度 0–2")
@@ -520,6 +530,12 @@ class MixcutClassificationSettingsIn(CamelModel):
         min_length=1,
         max_length=MAX_MODEL_ID_LENGTH,
         description="平台模型 id；必须已在 LLM 配置里标记 video 能力",
+    )
+    #: 备用模型 id（可选）：主模型失败后再试一次，同样必须标记「视频」能力
+    fallback_model: str = Field(
+        default="",
+        max_length=MAX_MODEL_ID_LENGTH,
+        description="备用模型 id（可选）；必须已在 LLM 配置里标记 video 能力",
     )
     system_prompt: str = Field(
         max_length=MAX_SYSTEM_PROMPT,

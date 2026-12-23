@@ -34,6 +34,7 @@ from infra.llm.providers.source import (
     discover_provider_names,
     effective,
     load_provider_profile,
+    model_call_cost,
     parse_model_chain,
     resolve_model_profile,
 )
@@ -49,6 +50,7 @@ from modules.teardown.llm_settings import (
     runtime_config,
     saved_model,
 )
+from modules.teardown.usage import build_usage_run
 
 logger = get_logger(__name__)
 
@@ -122,6 +124,8 @@ class PipelineOutcome:
     usage: int
     #: 逐镜头关键帧 JPEG 原始字节：worker 负责落对象存储并回填 key
     keyframes: dict[int, bytes] = dataclass_field(default_factory=dict)
+    #: 本次运行的 LLM 用量明细（逐次调用 + 分阶段汇总），worker 负责落库
+    usage_run: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -424,6 +428,11 @@ async def _call_json(
     deadline: float,
     temperature: float = 0.2,
     fallback_models: Sequence[str] = (),
+    stage: str = "",
+    shot_index: int | None = None,
+    usage_sink: list[dict[str, Any]] | None = None,
+    used_fallback: bool = False,
+    requested_model: str = "",
 ) -> tuple[dict[str, Any], int]:
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -444,29 +453,77 @@ async def _call_json(
     }
     if fallback_models:
         complete_kwargs["fallback_models"] = fallback_models
-    response = await llm_complete(request, **complete_kwargs)
-    tokens = int(getattr(response.usage, "total_tokens", 0) or 0)
+    try:
+        response = await llm_complete(request, **complete_kwargs)
+    except Exception:
+        if usage_sink is not None:
+            usage_sink.append(
+                {
+                    "stage": stage,
+                    "shot_index": shot_index,
+                    "requested_model": requested_model or model,
+                    "model": model,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "total_tokens": 0,
+                    "cost": None,
+                    "ok": False,
+                    "fallback": used_fallback,
+                }
+            )
+        raise
+    usage = response.usage
+    prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+    completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+    tokens = int(getattr(usage, "total_tokens", 0) or 0)
+    actual_model = str(getattr(response, "platform_model", "") or response.model or model)
+    try:
+        cost_raw = model_call_cost(
+            actual_model, prompt_tokens, completion_tokens, get_resolver().values()
+        )
+    except Exception:  # noqa: BLE001 - 费用查询失败不影响拆解
+        cost_raw = None
+    record: dict[str, Any] = {
+        "stage": stage,
+        "shot_index": shot_index,
+        "requested_model": requested_model or model,
+        "model": actual_model,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": tokens,
+        "cost": round(cost_raw, 6) if cost_raw is not None else None,
+        "ok": False,
+        "fallback": used_fallback,
+    }
     raw = (response.text or "").strip()
     if response.finish_reason == "length":
         # 超出 max_tokens 被截断：即使碰巧还能解析也不可用（内容不完整），交给重试。
+        if usage_sink is not None:
+            usage_sink.append(record)
         logger.warning(
             "拆解 LLM 输出被截断 model=%s finish=%s len=%s",
-            response.platform_model or model,
+            actual_model,
             response.finish_reason,
             len(raw),
         )
         raise ValueError("模型输出超出最大 token 被截断（finish_reason=length）")
     try:
-        return parse_json_object(response.text), tokens
+        parsed = parse_json_object(response.text)
     except ValueError as exc:
+        if usage_sink is not None:
+            usage_sink.append(record)
         logger.warning(
             "拆解 LLM 返回无法解析 model=%s finish=%s len=%s head=%r",
-            response.platform_model or model,
+            actual_model,
             response.finish_reason,
             len(raw),
             raw[:120],
         )
         raise ValueError(str(exc)) from exc
+    record["ok"] = True
+    if usage_sink is not None:
+        usage_sink.append(record)
+    return parsed, tokens
 
 
 async def _call_json_retry(
@@ -478,51 +535,80 @@ async def _call_json_retry(
     retry_hint: str | None = None,
     temperature: float = 0.2,
     fallback_models: Sequence[str] = (),
+    backup_model: str = "",
+    stage: str = "",
+    shot_index: int | None = None,
+    usage_sink: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], int]:
     """返回不是合法 JSON 或输出超出 max_tokens 被截断时自动重试。
 
     首次调用 + 最多 ``MAX_JSON_RETRIES`` 次重试（每次重试附一条提醒，提高模型改正的概率）；
-    网络/上游错误（非 ValueError）不重试，交给调用方按原口径处理。
+    网络/上游错误（非 ValueError）不重试；配置了 ``backup_model`` 且主模型这一轮
+    仍失败时，再用备用模型试一轮（显式配置才启用，不改变「固定模型不静默换模型」）。
+    每次调用（含失败重试）都会写入 ``usage_sink``，供报告用量明细与费用核算。
     """
+    candidates: list[tuple[str, bool]] = [(model, False)]
+    if backup_model and backup_model != model:
+        candidates.append((backup_model, True))
     tokens = 0
-    last_error: ValueError | None = None
-    current_max_tokens = max_tokens
-    for attempt in range(1, MAX_JSON_RETRIES + 2):
-        current = list(messages)
-        if last_error is not None:
-            truncated = "finish_reason=length" in str(last_error)
-            if truncated:
-                hint = "上次输出超出最大 token 被截断。" + (
-                    retry_hint or "请精简各字段文字，只输出一个完整闭合的 JSON 对象。"
+    last_error: BaseException | None = None
+    for current_model, used_fallback in candidates:
+        current_max_tokens = max_tokens
+        phase_error: ValueError | None = None
+        for attempt in range(1, MAX_JSON_RETRIES + 2):
+            current = list(messages)
+            if phase_error is not None:
+                truncated = "finish_reason=length" in str(phase_error)
+                if truncated:
+                    hint = "上次输出超出最大 token 被截断。" + (
+                        retry_hint or "请精简各字段文字，只输出一个完整闭合的 JSON 对象。"
+                    )
+                else:
+                    hint = "上次返回不是合法 JSON。" + (
+                        retry_hint or "请只输出一个 JSON 对象，不要代码围栏或解释。"
+                    )
+                current = [*current, LlmMessage(role="user", content=hint)]
+                logger.info(
+                    "拆解 LLM JSON 调用失败（第 %d 次失败，共 %d 次机会），重试：%s",
+                    attempt - 1,
+                    MAX_JSON_RETRIES + 1,
+                    phase_error,
                 )
-            else:
-                hint = "上次返回不是合法 JSON。" + (
-                    retry_hint or "请只输出一个 JSON 对象，不要代码围栏或解释。"
+            try:
+                parsed, used = await _call_json(
+                    current_model,
+                    current,
+                    max_tokens=current_max_tokens,
+                    deadline=deadline,
+                    temperature=temperature,
+                    fallback_models=fallback_models,
+                    stage=stage,
+                    shot_index=shot_index,
+                    usage_sink=usage_sink,
+                    used_fallback=used_fallback,
+                    requested_model=model,
                 )
-            current = [*current, LlmMessage(role="user", content=hint)]
-            logger.info(
-                "拆解 LLM JSON 调用失败（第 %d 次失败，共 %d 次机会），重试：%s",
-                attempt - 1,
-                MAX_JSON_RETRIES + 1,
+                return parsed, tokens + used
+            except ValueError as exc:
+                last_error = exc
+                phase_error = exc
+                if (
+                    "finish_reason=length" in str(exc)
+                    and current_max_tokens < JSON_MAX_TOKENS_CEILING
+                ):
+                    current_max_tokens = min(
+                        current_max_tokens * 2, JSON_MAX_TOKENS_CEILING
+                    )
+            except Exception as exc:  # noqa: BLE001 - 供应商错误交给备用模型或原样抛出
+                last_error = exc
+                break
+        if not used_fallback and len(candidates) > 1:
+            logger.warning(
+                "拆解 LLM 主模型失败，改用备用模型 %s：%s",
+                candidates[1][0],
                 last_error,
             )
-        try:
-            parsed, used = await _call_json(
-                model,
-                current,
-                max_tokens=current_max_tokens,
-                deadline=deadline,
-                temperature=temperature,
-                fallback_models=fallback_models,
-            )
-            return parsed, tokens + used
-        except ValueError as exc:
-            last_error = exc
-            if (
-                "finish_reason=length" in str(exc)
-                and current_max_tokens < JSON_MAX_TOKENS_CEILING
-            ):
-                current_max_tokens = min(current_max_tokens * 2, JSON_MAX_TOKENS_CEILING)
+            continue
     assert last_error is not None
     raise last_error
 
@@ -530,7 +616,7 @@ async def _call_json_retry(
 # --------------------------------------------------------------------------- #
 # 提示词
 # --------------------------------------------------------------------------- #
-def _shot_fields_text(spec: dict[str, Any]) -> str:
+def _shot_fields_text(spec: Mapping[str, Any]) -> str:
     rows = []
     for field in spec.get("shot_fields") or []:
         rows.append(f"- {field.get('key')}（{field.get('label')}）：{field.get('instruction', '')}")
@@ -542,8 +628,8 @@ def _visual_messages(
     shot: ShotSpan,
     image: bytes,
     transcript: str,
-    spec: dict[str, Any],
-    function_tags: Sequence[dict[str, Any]],
+    spec: Mapping[str, Any],
+    function_tags: Sequence[Mapping[str, Any]],
     system_prompt: str = "",
     user_prompt_template: str = "",
     image_media_type: str = "image/jpeg",
@@ -613,7 +699,7 @@ def _macro_messages(
     *,
     duration_sec: float,
     shots: Sequence[dict[str, Any]],
-    spec: dict[str, Any],
+    spec: Mapping[str, Any],
     structure_tags: Sequence[dict[str, Any]],
     video_groups: Sequence[dict[str, Any]],
     system_prompt: str = "",
@@ -785,6 +871,260 @@ CheckpointFn = Callable[[dict[str, Any]], Awaitable[None]]
 StoreKeyframeFn = Callable[[int, bytes], Awaitable[str]]
 
 
+def _shot_from_parsed(
+    span: ShotSpan,
+    parsed: Mapping[str, Any],
+    *,
+    template_spec: Mapping[str, Any],
+    allowed_tags: Mapping[str, Mapping[str, Any]],
+    tag_problems: list[str],
+    coverage_id: str,
+) -> dict[str, Any]:
+    fields_value = parsed.get("fields")
+    fields_raw = fields_value if isinstance(fields_value, dict) else {}
+    fields = {}
+    for field in template_spec.get("shot_fields") or []:
+        fields[str(field.get("key"))] = _as_text(fields_raw.get(field.get("key")))
+    picked_ids = list(dict.fromkeys(_as_list(parsed.get("functionTags"))))
+    for tid in picked_ids:
+        if tid not in allowed_tags:
+            tag_problems.append(f"功能标签「{tid}」不在词表里，未采用")
+    valid_ids = [tid for tid in picked_ids if tid in allowed_tags]
+    if len(valid_ids) > MAX_VISUAL_FUNCTION_TAGS:
+        tag_problems.append(
+            f"功能标签超过 {MAX_VISUAL_FUNCTION_TAGS} 个，"
+            f"只保留前 {MAX_VISUAL_FUNCTION_TAGS} 个"
+        )
+        valid_ids = valid_ids[:MAX_VISUAL_FUNCTION_TAGS]
+    picked = [
+        {"tag_id": tid, "name": allowed_tags[tid]["name"]} for tid in valid_ids
+    ]
+    return {
+        "index": span.index,
+        "start_sec": span.start_sec,
+        "end_sec": span.end_sec,
+        "segment_index": 0,
+        "transcript_original": "",
+        "transcript_zh": "",
+        "on_screen_text": _as_list(parsed.get("onScreenText"))[:12],
+        "proven_selling_points": _as_text(parsed.get("provenSellingPoints")),
+        "function_tags": picked,
+        "fields": fields,
+        "keyframe_seed": f"{coverage_id}-s{span.index}",
+    }
+
+
+def _placeholder_shot(
+    span: ShotSpan, *, template_spec: Mapping[str, Any], coverage_id: str
+) -> dict[str, Any]:
+    return {
+        "index": span.index,
+        "start_sec": span.start_sec,
+        "end_sec": span.end_sec,
+        "segment_index": 0,
+        "transcript_original": "",
+        "transcript_zh": "",
+        "on_screen_text": [],
+        "proven_selling_points": "",
+        "function_tags": [],
+        "fields": {
+            str(field.get("key")): ""
+            for field in template_spec.get("shot_fields") or []
+        },
+        "keyframe_seed": f"{coverage_id}-s{span.index}",
+        "vision_failed": True,
+    }
+
+
+async def analyze_visual_shot(
+    video_path: Path,
+    span: ShotSpan,
+    root: Path,
+    *,
+    template_spec: Mapping[str, Any],
+    function_tags: Sequence[Mapping[str, Any]],
+    allowed_tags: Mapping[str, Mapping[str, Any]],
+    tag_problems: list[str],
+    transcript: str,
+    transcript_status: str,
+    transcript_language: str,
+    ownership: str,
+    visual_cfg: Any,
+    deadline: float,
+    usage_sink: list[dict[str, Any]],
+    coverage_id: str,
+) -> tuple[dict[str, Any], bool, bytes, int]:
+    """分析一个镜头：三帧拼图（失败回退单帧）→ 视觉模型 → 字段与功能标签。
+
+    返回 (shot, ok, keyframe_jpeg, tokens)；模型失败时返回占位 shot 与 ok=False，
+    不抛错（整份报告的失败比例阈值由调用方判定）。首次拆解与失败镜头补跑共用。
+    """
+    frame = root / f"shot-{span.index}.jpg"
+    frame_image = await asyncio.to_thread(
+        extract_keyframe, video_path, (span.start_sec + span.end_sec) / 2, frame
+    )
+    try:
+        strip = await asyncio.to_thread(
+            extract_shot_strip,
+            video_path,
+            span.start_sec,
+            span.end_sec,
+            root / f"shot-{span.index}-strip.jpg",
+        )
+    except Exception as exc:  # noqa: BLE001 - 拼图失败回退单帧，不阻断拆解
+        logger.warning("镜头三帧拼图失败，回退单帧 shot=%s: %s", span.index, exc)
+        strip = b""
+    messages = _visual_messages(
+        shot=span,
+        image=strip or frame_image,
+        transcript=transcript,
+        transcript_status=transcript_status,
+        transcript_language=transcript_language,
+        ownership=ownership,
+        spec=template_spec,
+        function_tags=function_tags,
+        system_prompt=visual_cfg.system_prompt,
+        user_prompt_template=visual_cfg.user_prompt_template,
+        frame_mode="strip" if strip else "single",
+    )
+    try:
+        parsed, tokens = await _call_json_retry(
+            visual_cfg.model,
+            messages,
+            max_tokens=visual_cfg.max_tokens,
+            deadline=deadline,
+            temperature=visual_cfg.temperature,
+            retry_hint="请精简各字段文字，只输出一个 JSON 对象并确保完整闭合。",
+            fallback_models=visual_cfg.fallbacks,
+            backup_model=visual_cfg.fallback_model,
+            stage="visual",
+            shot_index=span.index,
+            usage_sink=usage_sink,
+        )
+        shot = _shot_from_parsed(
+            span,
+            parsed,
+            template_spec=template_spec,
+            allowed_tags=allowed_tags,
+            tag_problems=tag_problems,
+            coverage_id=coverage_id,
+        )
+        return shot, True, frame_image, tokens
+    except Exception as exc:  # noqa: BLE001 - 单镜头失败降级占位，稍后按阈值判定
+        logger.warning("第 %s 个镜头视觉分析失败，写占位继续: %s", span.index, exc)
+        return (
+            _placeholder_shot(span, template_spec=template_spec, coverage_id=coverage_id),
+            False,
+            frame_image,
+            0,
+        )
+
+
+def _macro_shots_payload(shots: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "index": s["index"],
+            "time": f"{s['start_sec']:.1f}-{s['end_sec']:.1f}s",
+            "transcript": s.get("transcript_original", ""),
+            "transcriptZh": s.get("transcript_zh", ""),
+            "fields": s.get("fields") or {},
+            "provenSellingPoints": s.get("proven_selling_points", ""),
+            "onScreenText": s.get("on_screen_text") or [],
+            "functionTags": [t["name"] for t in s.get("function_tags") or []],
+        }
+        for s in shots
+    ]
+
+
+def _apply_macro_parsed(
+    parsed: Mapping[str, Any],
+    *,
+    duration: float,
+    shots: list[dict[str, Any]],
+    template_spec: Mapping[str, Any],
+    tag_groups: Sequence[Mapping[str, Any]],
+    tag_problems: list[str],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """把整条综合的模型输出落成 structure_segments / video_fields / video_tags，并挂回镜头。"""
+    groups_by_id = {str(g["id"]): g for g in tag_groups}
+    structure_group = next((g for g in tag_groups if g.get("purpose") == "structure"), None)
+    structure_tags = [
+        t for t in (structure_group or {}).get("tags", []) if t.get("active", True)
+    ]
+    video_group_ids = [str(g) for g in (template_spec.get("video_tag_group_ids") or [])]
+    segments = _normalize_structure(parsed.get("structureSegments"), duration, structure_tags)
+    _assign_segments(shots, segments)
+
+    raw_fields_value = parsed.get("videoFields")
+    raw_fields = raw_fields_value if isinstance(raw_fields_value, dict) else {}
+    video_fields: list[dict[str, Any]] = []
+    for field in template_spec.get("video_fields") or []:
+        key = str(field.get("key"))
+        source = field.get("source") or "text"
+        kind = field.get("type") or "text"
+        if source == "audio":
+            val: Any = None
+        elif kind == "list":
+            val = _as_list(raw_fields.get(key))
+        else:
+            val = _as_text(raw_fields.get(key))
+        video_fields.append(
+            {
+                "key": key,
+                "label": field.get("label", key),
+                "type": kind,
+                "source": source,
+                "badge": field.get("badge", ""),
+                "value": val,
+            }
+        )
+
+    raw_video_tags_value = parsed.get("videoTags")
+    raw_video_tags = raw_video_tags_value if isinstance(raw_video_tags_value, dict) else {}
+    for raw_gid in raw_video_tags:
+        if raw_gid not in video_group_ids:
+            tag_problems.append(f"整条标签组「{raw_gid}」不在模板里，未采用")
+    video_tags: list[dict[str, Any]] = []
+    for gid in video_group_ids:
+        group = groups_by_id.get(gid)
+        if group is None:
+            continue
+        allowed = {t["id"]: t for t in group.get("tags", []) if t.get("active", True)}
+        picked_video_tags: list[dict[str, str]] = []
+        if group.get("ai_selectable", True):
+            unique_ids = list(dict.fromkeys(_as_list(raw_video_tags.get(gid))))
+            for tid in unique_ids:
+                if tid not in allowed:
+                    tag_problems.append(
+                        f"整条标签「{tid}」不在组「{group['name']}」词表里，未采用"
+                    )
+            valid_ids = [tid for tid in unique_ids if tid in allowed]
+            if group.get("selection_mode") == "single":
+                cap = 1
+            elif gid == G_FORM:
+                cap = MAX_CREATIVE_FORM_TAGS
+            else:
+                cap = MAX_MULTI_VIDEO_TAGS
+            if len(valid_ids) > cap:
+                tag_problems.append(
+                    f"组「{group['name']}」最多选 {cap} 个，只保留前 {cap} 个"
+                )
+                valid_ids = valid_ids[:cap]
+            picked_video_tags = [
+                {"tag_id": tid, "name": allowed[tid]["name"]} for tid in valid_ids
+            ]
+        video_tags.append(
+            {
+                "group_id": group["id"],
+                "group_name": group["name"],
+                "selection_mode": group.get("selection_mode", "multi"),
+                "ai_selectable": bool(group.get("ai_selectable", True)),
+                "tags": picked_video_tags,
+            }
+        )
+    return segments, video_fields, video_tags
+
+
 async def run_pipeline(
     video_path: Path,
     *,
@@ -846,6 +1186,8 @@ async def run_pipeline(
         usage = int(saved.get("usage") or 0)
     except (TypeError, ValueError):
         usage = 0
+    saved_usage = usage
+    usage_calls: list[dict[str, Any]] = []
     shots_by_index: dict[int, dict[str, Any]] = {}
 
     async def flush() -> None:
@@ -1072,6 +1414,9 @@ async def run_pipeline(
                     deadline=deadline,
                     temperature=translate_cfg.temperature,
                     fallback_models=translate_cfg.fallbacks,
+                    backup_model=translate_cfg.fallback_model,
+                    stage="translate",
+                    usage_sink=usage_calls,
                 )
                 usage += tokens
                 values = parsed.get("translations")
@@ -1133,111 +1478,36 @@ async def run_pipeline(
         sem = asyncio.Semaphore(concurrency)
         allowed_tags = {t["id"]: t for t in function_tags}
 
-        async def analyze_shot(span: ShotSpan, root: Path) -> tuple[int, dict[str, Any], int]:
+        async def analyze_shot(
+            span: ShotSpan, root: Path
+        ) -> tuple[int, dict[str, Any], int, bool]:
             async with sem:
-                frame = root / f"shot-{span.index}.jpg"
-                frame_image = await asyncio.to_thread(
-                    extract_keyframe, video_path, (span.start_sec + span.end_sec) / 2, frame
-                )
-                try:
-                    strip = await asyncio.to_thread(
-                        extract_shot_strip,
-                        video_path,
-                        span.start_sec,
-                        span.end_sec,
-                        root / f"shot-{span.index}-strip.jpg",
-                    )
-                except Exception as exc:  # noqa: BLE001 - 拼图失败回退单帧，不阻断拆解
-                    logger.warning("镜头三帧拼图失败，回退单帧 shot=%s: %s", span.index, exc)
-                    strip = b""
-                messages = _visual_messages(
-                    shot=span,
-                    image=strip or frame_image,
+                shot, ok, frame_image, tokens = await analyze_visual_shot(
+                    video_path,
+                    span,
+                    root,
+                    template_spec=template_spec,
+                    function_tags=function_tags,
+                    allowed_tags=allowed_tags,
+                    tag_problems=tag_problems,
                     transcript=transcript_for(span),
                     transcript_status=transcript_status_value,
                     transcript_language=language,
                     ownership=ownership_value,
-                    spec=template_spec,
-                    function_tags=function_tags,
-                    system_prompt=visual_cfg.system_prompt,
-                    user_prompt_template=visual_cfg.user_prompt_template,
-                    frame_mode="strip" if strip else "single",
+                    visual_cfg=visual_cfg,
+                    deadline=deadline,
+                    usage_sink=usage_calls,
+                    coverage_id=coverage_id,
                 )
-                tokens = 0
-                try:
-                    parsed, tokens = await _call_json_retry(
-                        visual_cfg.model,
-                        messages,
-                        max_tokens=visual_cfg.max_tokens,
-                        deadline=deadline,
-                        temperature=visual_cfg.temperature,
-                        retry_hint="请精简各字段文字，只输出一个 JSON 对象并确保完整闭合。",
-                        fallback_models=visual_cfg.fallbacks,
-                    )
-                    fields_value = parsed.get("fields")
-                    fields_raw = fields_value if isinstance(fields_value, dict) else {}
-                    fields = {}
-                    for field in template_spec.get("shot_fields") or []:
-                        fields[str(field.get("key"))] = _as_text(
-                            fields_raw.get(field.get("key"))
-                        )
-                    picked_ids = list(dict.fromkeys(_as_list(parsed.get("functionTags"))))
-                    for tid in picked_ids:
-                        if tid not in allowed_tags:
-                            tag_problems.append(f"功能标签「{tid}」不在词表里，未采用")
-                    valid_ids = [tid for tid in picked_ids if tid in allowed_tags]
-                    if len(valid_ids) > MAX_VISUAL_FUNCTION_TAGS:
-                        tag_problems.append(
-                            f"功能标签超过 {MAX_VISUAL_FUNCTION_TAGS} 个，"
-                            f"只保留前 {MAX_VISUAL_FUNCTION_TAGS} 个"
-                        )
-                        valid_ids = valid_ids[:MAX_VISUAL_FUNCTION_TAGS]
-                    picked = [
-                        {"tag_id": tid, "name": allowed_tags[tid]["name"]}
-                        for tid in valid_ids
-                    ]
-                    shot = {
-                        "index": span.index,
-                        "start_sec": span.start_sec,
-                        "end_sec": span.end_sec,
-                        "segment_index": 0,
-                        "transcript_original": "",
-                        "transcript_zh": "",
-                        "on_screen_text": _as_list(parsed.get("onScreenText"))[:12],
-                        "proven_selling_points": _as_text(parsed.get("provenSellingPoints")),
-                        "function_tags": picked,
-                        "fields": fields,
-                        "keyframe_seed": f"{coverage_id}-s{span.index}",
-                    }
-                except Exception as exc:  # noqa: BLE001 - 单镜头失败降级占位，稍后按阈值判定
-                    logger.warning(
-                        "第 %s 个镜头视觉分析失败，写占位继续: %s", span.index, exc
-                    )
+                if not ok:
                     failed_visual.append(span.index)
-                    shot = {
-                        "index": span.index,
-                        "start_sec": span.start_sec,
-                        "end_sec": span.end_sec,
-                        "segment_index": 0,
-                        "transcript_original": "",
-                        "transcript_zh": "",
-                        "on_screen_text": [],
-                        "proven_selling_points": "",
-                        "function_tags": [],
-                        "fields": {
-                            str(field.get("key")): ""
-                            for field in template_spec.get("shot_fields") or []
-                        },
-                        "keyframe_seed": f"{coverage_id}-s{span.index}",
-                        "vision_failed": True,
-                    }
                 if store_keyframe is not None:
                     key = await store_keyframe(span.index, frame_image)
                     if key:
                         shot["keyframe_key"] = key
                 else:
                     keyframes[span.index] = frame_image
-                return span.index, shot, tokens
+                return span.index, shot, tokens, ok
 
         with tempfile.TemporaryDirectory(prefix="teardown-frames-") as folder:
             root = Path(folder)
@@ -1246,7 +1516,7 @@ async def run_pipeline(
             ]
             try:
                 for future in asyncio.as_completed(tasks):
-                    index, shot, tokens = await future
+                    index, shot, tokens, _ok = await future
                     shots_by_index[index] = shot
                     usage += tokens
                     done += 1
@@ -1298,19 +1568,7 @@ async def run_pipeline(
         for gid in video_group_ids
         if gid in groups_by_id and groups_by_id[gid].get("ai_selectable", True)
     ]
-    macro_shots = [
-        {
-            "index": s["index"],
-            "time": f"{s['start_sec']:.1f}-{s['end_sec']:.1f}s",
-            "transcript": s["transcript_original"],
-            "transcriptZh": s["transcript_zh"],
-            "fields": s["fields"],
-            "provenSellingPoints": s["proven_selling_points"],
-            "onScreenText": s["on_screen_text"],
-            "functionTags": [t["name"] for t in s["function_tags"]],
-        }
-        for s in shots
-    ]
+    macro_shots = _macro_shots_payload(shots)
     try:
         parsed, tokens = await _call_json_retry(
             macro_cfg.model,
@@ -1334,81 +1592,22 @@ async def run_pipeline(
                 "（上次因输出过长被截断）。"
             ),
             fallback_models=macro_cfg.fallbacks,
+            backup_model=macro_cfg.fallback_model,
+            stage="macro",
+            usage_sink=usage_calls,
         )
     except ValueError as exc:
         raise PipelineError(f"整条综合失败：{exc}") from exc
     usage += tokens
 
-    segments = _normalize_structure(parsed.get("structureSegments"), duration, structure_tags)
-    _assign_segments(shots, segments)
-
-    raw_fields_value = parsed.get("videoFields")
-    raw_fields = raw_fields_value if isinstance(raw_fields_value, dict) else {}
-    video_fields: list[dict[str, Any]] = []
-    for field in template_spec.get("video_fields") or []:
-        key = str(field.get("key"))
-        source = field.get("source") or "text"
-        kind = field.get("type") or "text"
-        if source == "audio":
-            val: Any = None
-        elif kind == "list":
-            val = _as_list(raw_fields.get(key))
-        else:
-            val = _as_text(raw_fields.get(key))
-        video_fields.append(
-            {
-                "key": key,
-                "label": field.get("label", key),
-                "type": kind,
-                "source": source,
-                "badge": field.get("badge", ""),
-                "value": val,
-            }
-        )
-
-    raw_video_tags_value = parsed.get("videoTags")
-    raw_video_tags = raw_video_tags_value if isinstance(raw_video_tags_value, dict) else {}
-    for raw_gid in raw_video_tags:
-        if raw_gid not in video_group_ids:
-            tag_problems.append(f"整条标签组「{raw_gid}」不在模板里，未采用")
-    video_tags: list[dict[str, Any]] = []
-    for gid in video_group_ids:
-        group = groups_by_id.get(gid)
-        if group is None:
-            continue
-        allowed = {t["id"]: t for t in group.get("tags", []) if t.get("active", True)}
-        picked_video_tags: list[dict[str, str]] = []
-        if group.get("ai_selectable", True):
-            unique_ids = list(dict.fromkeys(_as_list(raw_video_tags.get(gid))))
-            for tid in unique_ids:
-                if tid not in allowed:
-                    tag_problems.append(
-                        f"整条标签「{tid}」不在组「{group['name']}」词表里，未采用"
-                    )
-            valid_ids = [tid for tid in unique_ids if tid in allowed]
-            if group.get("selection_mode") == "single":
-                cap = 1
-            elif gid == G_FORM:
-                cap = MAX_CREATIVE_FORM_TAGS
-            else:
-                cap = MAX_MULTI_VIDEO_TAGS
-            if len(valid_ids) > cap:
-                tag_problems.append(
-                    f"组「{group['name']}」最多选 {cap} 个，只保留前 {cap} 个"
-                )
-                valid_ids = valid_ids[:cap]
-            picked_video_tags = [
-                {"tag_id": tid, "name": allowed[tid]["name"]} for tid in valid_ids
-            ]
-        video_tags.append(
-            {
-                "group_id": group["id"],
-                "group_name": group["name"],
-                "selection_mode": group.get("selection_mode", "multi"),
-                "ai_selectable": bool(group.get("ai_selectable", True)),
-                "tags": picked_video_tags,
-            }
-        )
+    segments, video_fields, video_tags = _apply_macro_parsed(
+        parsed,
+        duration=duration,
+        shots=shots,
+        template_spec=template_spec,
+        tag_groups=tag_groups,
+        tag_problems=tag_problems,
+    )
 
     warnings: list[str] = []
     if transcript_error:
@@ -1455,4 +1654,12 @@ async def run_pipeline(
     }
     sync_warnings(result)
     await report("done", 100, total, total, None)
-    return PipelineOutcome(result=result, models=models_label, usage=usage, keyframes=keyframes)
+    recorded_usage = sum(int(call.get("total_tokens") or 0) for call in usage_calls)
+    total_usage = saved_usage + (recorded_usage if usage_calls else usage - saved_usage)
+    return PipelineOutcome(
+        result=result,
+        models=models_label,
+        usage=total_usage,
+        keyframes=keyframes,
+        usage_run=build_usage_run("analyze", usage_calls),
+    )

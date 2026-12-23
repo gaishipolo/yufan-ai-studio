@@ -4925,6 +4925,53 @@
         }
       }
     },
+    "/api/v1/teardown/reports/{report_id}/retry-failed-shots": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "补跑失败镜头（只重跑 vision_failed 镜头并重算综合，原地更新已完成报告）",
+        "operationId": "retry_failed_shots_api_v1_teardown_reports__report_id__retry_failed_shots_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReportOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/reports/{report_id}": {
       "get": {
         "tags": [
@@ -29040,6 +29087,32 @@
             "type": "array",
             "title": "Capabilities",
             "description": "模型能力：text / image / video；省略为 text"
+          },
+          "inputPricePerMtok": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inputpricepermtok",
+            "description": "每百万输入 token 单价；不填表示未配置"
+          },
+          "outputPricePerMtok": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outputpricepermtok",
+            "description": "每百万输出 token 单价；不填表示未配置"
           }
         },
         "type": "object",
@@ -30095,6 +30168,13 @@
             "title": "Model",
             "description": "平台模型 id；必须已在 LLM 配置里标记 video 能力"
           },
+          "fallbackModel": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Fallbackmodel",
+            "description": "备用模型 id（可选）；必须已在 LLM 配置里标记 video 能力",
+            "default": ""
+          },
           "systemPrompt": {
             "type": "string",
             "maxLength": 20000,
@@ -30161,6 +30241,12 @@
             "type": "string",
             "title": "Model",
             "description": "平台模型 id；空串表示还没保存",
+            "default": ""
+          },
+          "fallbackModel": {
+            "type": "string",
+            "title": "Fallbackmodel",
+            "description": "备用模型 id（可选）；空串表示未配置",
             "default": ""
           },
           "systemPrompt": {
@@ -30681,6 +30767,12 @@
             "title": "Model",
             "description": "发起时使用的平台模型 id"
           },
+          "fallbackModel": {
+            "type": "string",
+            "title": "Fallbackmodel",
+            "description": "发起时使用的备用模型 id；空串表示未配置",
+            "default": ""
+          },
           "temperature": {
             "type": "number",
             "title": "Temperature",
@@ -30828,6 +30920,13 @@
             "minLength": 1,
             "title": "Modelid",
             "description": "平台模型 id；必须已在 LLM 配置里标记 video 能力"
+          },
+          "fallbackModel": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Fallbackmodel",
+            "description": "备用模型 id（可选）；必须已在 LLM 配置里标记 video 能力",
+            "default": ""
           },
           "systemPrompt": {
             "type": "string",
@@ -34900,6 +34999,12 @@
             "title": "Model",
             "default": "llm/default"
           },
+          "fallbackModel": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Fallbackmodel",
+            "default": ""
+          },
           "systemPrompt": {
             "type": "string",
             "maxLength": 20000,
@@ -34957,6 +35062,11 @@
           "model": {
             "type": "string",
             "title": "Model"
+          },
+          "fallbackModel": {
+            "type": "string",
+            "title": "Fallbackmodel",
+            "default": ""
           },
           "systemPrompt": {
             "type": "string",
@@ -35529,6 +35639,16 @@
             ],
             "title": "Usage"
           },
+          "usageDetail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownReportUsageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "progressPct": {
             "type": "integer",
             "title": "Progresspct",
@@ -35709,6 +35829,11 @@
             "type": "string",
             "title": "Keyframeurl",
             "default": ""
+          },
+          "visionFailed": {
+            "type": "boolean",
+            "title": "Visionfailed",
+            "default": false
           }
         },
         "type": "object",
@@ -35824,6 +35949,12 @@
             "minLength": 1,
             "title": "Model",
             "default": "llm/default"
+          },
+          "fallbackModel": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Fallbackmodel",
+            "default": ""
           },
           "systemPrompt": {
             "type": "string",
@@ -40398,6 +40529,74 @@
         "type": "object",
         "title": "TeardownLanAddressOut"
       },
+      "TeardownLlmCallUsageOut": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": ""
+          },
+          "shotIndex": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shotindex"
+          },
+          "requestedModel": {
+            "type": "string",
+            "title": "Requestedmodel",
+            "default": ""
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "promptTokens": {
+            "type": "integer",
+            "title": "Prompttokens",
+            "default": 0
+          },
+          "completionTokens": {
+            "type": "integer",
+            "title": "Completiontokens",
+            "default": 0
+          },
+          "totalTokens": {
+            "type": "integer",
+            "title": "Totaltokens",
+            "default": 0
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "fallback": {
+            "type": "boolean",
+            "title": "Fallback",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "TeardownLlmCallUsageOut"
+      },
       "TeardownLlmDebugIn": {
         "properties": {
           "feature": {
@@ -40865,6 +41064,11 @@
             "title": "Model",
             "default": ""
           },
+          "fallbackModel": {
+            "type": "string",
+            "title": "Fallbackmodel",
+            "default": ""
+          },
           "systemPrompt": {
             "type": "string",
             "title": "Systemprompt"
@@ -40933,6 +41137,12 @@
             "title": "Model",
             "default": ""
           },
+          "fallbackModel": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Fallbackmodel",
+            "default": ""
+          },
           "systemPrompt": {
             "type": "string",
             "maxLength": 20000,
@@ -40973,6 +41183,58 @@
           "userPromptTemplate"
         ],
         "title": "TeardownLlmSettingsIn"
+      },
+      "TeardownLlmStageUsageOut": {
+        "properties": {
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": ""
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls",
+            "default": 0
+          },
+          "failedCalls": {
+            "type": "integer",
+            "title": "Failedcalls",
+            "default": 0
+          },
+          "promptTokens": {
+            "type": "integer",
+            "title": "Prompttokens",
+            "default": 0
+          },
+          "completionTokens": {
+            "type": "integer",
+            "title": "Completiontokens",
+            "default": 0
+          },
+          "totalTokens": {
+            "type": "integer",
+            "title": "Totaltokens",
+            "default": 0
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "unpricedCalls": {
+            "type": "integer",
+            "title": "Unpricedcalls",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TeardownLlmStageUsageOut"
       },
       "TeardownManualEditShotOut": {
         "properties": {
@@ -41684,6 +41946,103 @@
           "value"
         ],
         "title": "TeardownReportRevisionVideoFieldIn"
+      },
+      "TeardownReportUsageOut": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "default": 1
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownReportUsageRunOut"
+            },
+            "type": "array",
+            "title": "Runs"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownLlmStageUsageOut"
+            },
+            "type": "array",
+            "title": "Stages"
+          },
+          "totalTokens": {
+            "type": "integer",
+            "title": "Totaltokens",
+            "default": 0
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "unpricedCalls": {
+            "type": "integer",
+            "title": "Unpricedcalls",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TeardownReportUsageOut"
+      },
+      "TeardownReportUsageRunOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "default": "analyze"
+          },
+          "at": {
+            "type": "string",
+            "title": "At",
+            "default": ""
+          },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownLlmCallUsageOut"
+            },
+            "type": "array",
+            "title": "Calls"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownLlmStageUsageOut"
+            },
+            "type": "array",
+            "title": "Stages"
+          },
+          "totalTokens": {
+            "type": "integer",
+            "title": "Totaltokens",
+            "default": 0
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "unpricedCalls": {
+            "type": "integer",
+            "title": "Unpricedcalls",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TeardownReportUsageRunOut"
       },
       "TeardownScriptOut": {
         "properties": {

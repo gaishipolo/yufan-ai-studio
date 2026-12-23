@@ -44,6 +44,7 @@ const MAX_INSIGHT_REPORTS = 20;
 
 interface FormState {
   model: string;
+  fallbackModel: string;
   systemPrompt: string;
   userPromptTemplate: string;
   temperature: string;
@@ -72,6 +73,7 @@ const EMPTY_BRIEF: BriefForm = {
 function formOf(feature: TeardownLlmFeatureOut): FormState {
   return {
     model: feature.model ?? '',
+    fallbackModel: feature.fallbackModel ?? '',
     systemPrompt: feature.systemPrompt,
     userPromptTemplate: feature.userPromptTemplate,
     temperature: String(feature.temperature),
@@ -203,6 +205,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
   const [featureKey, setFeatureKey] = useState('translate');
   const [form, setForm] = useState<FormState>({
     model: '',
+    fallbackModel: '',
     systemPrompt: '',
     userPromptTemplate: '',
     temperature: '0.2',
@@ -316,6 +319,24 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
     }
     return result;
   }, [models, feature, form.model]);
+  const fallbackOptions = useMemo(() => {
+    const needImage = feature?.requiresImage ?? false;
+    const options = [{ value: '', label: '不使用备用模型' }];
+    const seen = new Set(['']);
+    for (const item of models) {
+      const caps = item.capabilities;
+      const capable = needImage
+        ? caps.includes('image') && caps.includes('text')
+        : caps.includes('text');
+      if (!capable || item.id === form.model || seen.has(item.id)) continue;
+      seen.add(item.id);
+      options.push({ value: item.id, label: item.label });
+    }
+    if (form.fallbackModel && !seen.has(form.fallbackModel)) {
+      options.push({ value: form.fallbackModel, label: form.fallbackModel + '（当前配置）' });
+    }
+    return options;
+  }, [models, feature, form.model, form.fallbackModel]);
 
   const shotQuery = useQuery({
     queryKey: ['teardown', 'report', visualReportId],
@@ -354,6 +375,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
 
   const parseCommon = (): {
     model: string;
+    fallbackModel: string;
     systemPrompt: string;
     userPromptTemplate: string;
     temperature: number;
@@ -385,6 +407,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
     }
     return {
       model: form.model,
+      fallbackModel: form.fallbackModel,
       systemPrompt: form.systemPrompt,
       userPromptTemplate: form.userPromptTemplate,
       temperature,
@@ -558,6 +581,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
     loadedFor.current = featureKey;
     setForm({
       model: '',
+      fallbackModel: '',
       systemPrompt: feature.defaultSystemPrompt,
       userPromptTemplate: feature.defaultUserPromptTemplate,
       temperature: String(feature.defaultTemperature),
@@ -661,6 +685,18 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
                 onChange={(event) => patchForm({ model: event.target.value })}
                 options={modelOptions}
               />
+            </FormField>
+            <FormField label="备用模型（可选）" htmlFor="td-llm-fallback-model">
+              <Select
+                id="td-llm-fallback-model"
+                block
+                value={form.fallbackModel}
+                onChange={(event) => patchForm({ fallbackModel: event.target.value })}
+                options={fallbackOptions}
+              />
+              <p className="mt-1 text-micro text-ink-mute">
+                主模型这一轮失败后再用备用模型试一轮；不选则不启用
+              </p>
             </FormField>
             <FormField label="temperature" htmlFor="td-llm-temperature">
               <TextInput

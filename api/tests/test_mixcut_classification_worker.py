@@ -2114,3 +2114,43 @@ def test_fifty_items_run_across_five_batches_and_finish_once(
     assert task["status"] == "completed"
     assert task["succeededCount"] == 50
     assert [row["status"] for row in task["suggestions"]] == ["succeeded"] * 50
+
+
+def test_worker_falls_back_to_backup_model(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers, owner_id = _admin(client)
+    backup_model = f"{PROVIDER}/vlm2"
+    values = {
+        f"LLM_{PROVIDER.upper()}_BASE_URL": "https://llm.example.com/v1",
+        f"LLM_{PROVIDER.upper()}_API_KEY": "sk-test",
+        f"LLM_{PROVIDER.upper()}_MODELS": json.dumps(
+            [
+                {"id": VIDEO_MODEL, "upstream": "vlm", "capabilities": ["text", "video"]},
+                {"id": backup_model, "upstream": "vlm2", "capabilities": ["text", "video"]},
+                {"id": TEXT_MODEL, "upstream": "text-small", "capabilities": ["text"]},
+            ]
+        ),
+    }
+    monkeypatch.setattr(
+        classification_config,
+        "get_resolver",
+        lambda: SimpleNamespace(values=lambda: values),
+    )
+    _save_settings(client, headers, fallbackModel=backup_model)
+    reference_id = _video_reference(client, headers, owner_id)
+    created = _create(client, headers, [reference_id])
+    model = _install_model(monkeypatch, FakeModel(["不是 JSON", _answer("cat_front", [])]))
+
+    _run_task(created["id"])
+
+    task = _task(client, headers, created["id"])
+    assert task["status"] == "completed"
+    assert task["settings"]["fallbackModel"] == backup_model
+    row = task["suggestions"][0]
+    assert row["status"] == "succeeded"
+    assert row["categoryId"] == "cat_front"
+    assert [call.request.model for call in model.calls] == [VIDEO_MODEL, backup_model]
+    # 两次调用都已计费：用量按尝试累加
+    assert row["totalTokens"] == 36
+    assert row["rawResponse"].startswith("```json")
