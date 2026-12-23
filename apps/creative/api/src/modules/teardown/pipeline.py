@@ -533,6 +533,9 @@ def _visual_messages(
     user_prompt_template: str = "",
     image_media_type: str = "image/jpeg",
     frame_mode: str = "single",
+    transcript_status: str = "unknown",
+    transcript_language: str = "",
+    ownership: str = "unknown",
 ) -> list[LlmMessage]:
     tag_rows = "、".join(f"{t['id']}={t['name']}" for t in function_tags)
     defaults = defaults_for("visual")
@@ -547,6 +550,9 @@ def _visual_messages(
             "end_sec": f"{shot.end_sec:.2f}",
             "analysis_guidance": str(spec.get("analysis_guidance", "") or ""),
             "transcript": transcript or "（无）",
+            "transcript_status": transcript_status or "unknown",
+            "transcript_language": transcript_language or "（未知）",
+            "ownership": ownership or "unknown",
             "shot_fields": _shot_fields_text(spec),
             "function_tags": tag_rows or "（无）",
             "output_shape": VISUAL_OUTPUT_SHAPE,
@@ -597,6 +603,9 @@ def _macro_messages(
     video_groups: Sequence[dict[str, Any]],
     system_prompt: str = "",
     user_prompt_template: str = "",
+    transcript_status: str = "unknown",
+    transcript_language: str = "",
+    ownership: str = "unknown",
 ) -> list[LlmMessage]:
     structure_rows = "、".join(
         f"{t['id']}={t['name']}（{t.get('stage') or '未标阶段'}）" for t in structure_tags
@@ -622,6 +631,9 @@ def _macro_messages(
         {
             "duration_sec": f"{duration_sec:.2f}",
             "shot_count": str(len(shots)),
+            "transcript_status": transcript_status or "unknown",
+            "transcript_language": transcript_language or "（未知）",
+            "ownership": ownership or "unknown",
             "analysis_guidance": str(spec.get("analysis_guidance", "") or ""),
             "structure_instruction": str(spec.get("structure_instruction", "") or ""),
             "shots_json": shots_text,
@@ -769,6 +781,7 @@ async def run_pipeline(
     resume: Mapping[str, Any] | None = None,
     checkpoint: CheckpointFn | None = None,
     store_keyframe: StoreKeyframeFn | None = None,
+    ownership: str = "",
 ) -> PipelineOutcome:
     """对本地视频文件跑完整拆解，返回 result（snake_case 字典）。
 
@@ -788,6 +801,7 @@ async def run_pipeline(
             await progress(stage, pct, done, total, models)
 
     states = llm_settings or {}
+    ownership_value = ownership if ownership in ("self", "competitor") else "unknown"
     need_vision_auto = not saved_model(states, "visual")
     need_text_auto = not (saved_model(states, "translate") and saved_model(states, "macro"))
     if need_vision_auto or need_text_auto:
@@ -1064,6 +1078,9 @@ async def run_pipeline(
     await flush()
 
     # 4. 逐镜头视觉分析（并发调用模型，可续跑）
+    transcript_status_value = str(asr_info.get("status") or "") or (
+        "failed" if transcript_error else "unknown"
+    )
     groups_by_id = {g["id"]: g for g in tag_groups}
     shot_group = groups_by_id.get(str(template_spec.get("shot_tag_group_id") or ""))
     function_tags = [t for t in (shot_group or {}).get("tags", []) if t.get("active", True)]
@@ -1122,6 +1139,9 @@ async def run_pipeline(
                     shot=span,
                     image=strip or frame_image,
                     transcript=transcript_for(span),
+                    transcript_status=transcript_status_value,
+                    transcript_language=language,
+                    ownership=ownership_value,
                     spec=template_spec,
                     function_tags=function_tags,
                     system_prompt=visual_cfg.system_prompt,
@@ -1287,6 +1307,9 @@ async def run_pipeline(
                 video_groups=video_groups,
                 system_prompt=macro_cfg.system_prompt,
                 user_prompt_template=macro_cfg.user_prompt_template,
+                transcript_status=transcript_status_value,
+                transcript_language=language,
+                ownership=ownership_value,
             ),
             max_tokens=macro_cfg.max_tokens,
             deadline=deadline,

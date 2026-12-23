@@ -3249,8 +3249,9 @@ def test_report_resume_api_and_worker_checkpoint(
         resume: Any = None,
         checkpoint: Any = None,
         store_keyframe: Any = None,
+        ownership: Any = "",
     ) -> Any:
-        seen.append({"resume": resume, "llm_settings": llm_settings})
+        seen.append({"resume": resume, "llm_settings": llm_settings, "ownership": ownership})
         if checkpoint is not None:
             await checkpoint({"version": 1, "shots": [{"index": 1}], "usage": 5})
         key = ""
@@ -3939,3 +3940,106 @@ def test_run_pipeline_tag_warnings_and_caps(
     assert "组「创意形式」最多选 2 个，只保留前 2 个" in warnings
     form_group = next(g for g in outcome.result["video_tags"] if g["group_id"] == "g-form")
     assert [t["tag_id"] for t in form_group["tags"]] == ["t-14", "t-15"]
+
+
+def test_run_pipeline_prompt_evidence_values(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """默认模板渲染 ASR 状态/语种/归属；ASR 失败不猜、竞品不写成我方。"""
+    from modules.teardown import llm_settings
+    from modules.teardown.llm_settings import FeatureSettings, FeatureState
+
+    llm_settings.validate_user_prompt_template(
+        "visual", "{{transcript_status}} {{transcript_language}} {{ownership}}"
+    )
+    llm_settings.validate_user_prompt_template(
+        "macro", "{{transcript_status}} {{transcript_language}} {{ownership}}"
+    )
+    monkeypatch.setattr(
+        llm_settings,
+        "get_resolver",
+        lambda: SimpleNamespace(values=lambda: _llm_test_values()),
+    )
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"fake-video")
+    monkeypatch.setattr(
+        pipeline, "probe_video", lambda path: pipeline.VideoMeta(10.0, 1080, 1920, 30.0, True)
+    )
+    monkeypatch.setattr(pipeline, "detect_boundaries", lambda path, dur: [5.0])
+    monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
+    monkeypatch.setattr(
+        pipeline, "extract_shot_strip", lambda path, start, end, target: b"strip"
+    )
+    monkeypatch.setattr(pipeline, "extract_audio", lambda v, a, timeout=0.0: None)
+
+    class BrokenTranscriber:
+        def transcribe(self, path: str, lang: str) -> Any:
+            raise RuntimeError("asr down")
+
+    monkeypatch.setattr(pipeline, "get_transcriber", lambda: BrokenTranscriber())
+
+    prompts: list[str] = []
+
+    async def fake_call(
+        model: str,
+        messages: Any,
+        *,
+        max_tokens: int,
+        deadline: float,
+        retry_hint: Any = None,
+        temperature: float = 0.2,
+        fallback_models: Any = None,
+    ) -> tuple[dict[str, Any], int]:
+        content = messages[1].content
+        if isinstance(content, tuple):
+            prompts.append(content[0].text)
+            return (
+                {
+                    "fields": {"visual": "画面"},
+                    "provenSellingPoints": "",
+                    "onScreenText": [],
+                    "functionTags": [],
+                },
+                5,
+            )
+        prompts.append(str(content))
+        return (
+            {
+                "structureSegments": [{"startSec": 0, "endSec": 10, "tagId": "t-01"}],
+                "videoFields": {"hook_5s": "钩子"},
+                "videoTags": {},
+            },
+            3,
+        )
+
+    monkeypatch.setattr(pipeline, "_call_json_retry", fake_call)
+    states = {
+        "visual": FeatureState(
+            FeatureSettings(model="tdtest/vision", system_prompt="S", max_tokens=100), True
+        ),
+        "translate": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="TR", max_tokens=100), True
+        ),
+        "macro": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="MA", max_tokens=100), True
+        ),
+    }
+    outcome = asyncio.run(
+        pipeline.run_pipeline(
+            video,
+            template_spec=_pipeline_test_spec(),
+            tag_groups=_pipeline_test_tag_groups(),
+            llm_settings=states,
+            ownership="competitor",
+        )
+    )
+    visual_text = next(t for t in prompts if "这是视频的第 1 个镜头" in t)
+    assert "语音状态：failed" in visual_text
+    assert "内容归属：competitor" in visual_text
+    assert "不要把翻译稿当原文" in visual_text
+    assert "不要把它说成我方的" in visual_text
+    macro_text = next(t for t in prompts if "逐镜头分析（JSON）" in t)
+    assert "语音状态：failed" in macro_text
+    assert "内容归属：competitor" in macro_text
+    assert "不要把翻译稿当原文" in macro_text
+    assert any("口播转写失败：asr down" in w for w in outcome.result["warnings"])

@@ -82,7 +82,11 @@ _VISUAL_USER_TEMPLATE = "\n".join(
     (
         "这是视频的第 {{shot_index}} 个镜头（{{start_sec}}s - {{end_sec}}s）的画面（三帧拼图从左到右依次为该镜头前/中/后时刻）。",
         "模板分析指导：{{analysis_guidance}}",
+        "语音状态：{{transcript_status}}；识别语言：{{transcript_language}}；内容归属：{{ownership}}。",
         "本镜头口播（可能为空，仅作参考）：{{transcript}}",
+        "证据口径：台词可能是外语原文，按其真实含义分析、用中文写结论，不要把翻译稿当原文；"
+        "语音状态不是 ok 时，不猜缺失内容，也不要从无台词推断无人说话；"
+        "内容归属为竞品（competitor）时，不要把它说成我方的。",
         "",
         "请严格按模板字段输出 JSON：",
         "1. fields：逐镜头字段，键必须来自下面定义，值为中文字符串：",
@@ -104,6 +108,7 @@ _VISUAL_USER_TEMPLATE = "\n".join(
 _MACRO_USER_TEMPLATE = "\n".join(
     (
         "视频总时长：{{duration_sec}} 秒，共 {{shot_count}} 个镜头。",
+        "语音状态：{{transcript_status}}；识别语言：{{transcript_language}}；内容归属：{{ownership}}。",
         "整体拆解指导：{{analysis_guidance}}",
         "结构分段说明：{{structure_instruction}}",
         "",
@@ -124,6 +129,9 @@ _MACRO_USER_TEMPLATE = "\n".join(
         "{{video_groups}}",
         "4. 镜头内的多个节拍不等于多次切镜或多次生成；不编造逐镜头结果里没有的画面、台词、"
         "价格、销量或功效数据。",
+        "5. 证据口径：台词可能是外语原文，按其真实含义分析并用中文写结论，不要把翻译稿当原文；"
+        "语音状态不是 ok 时不猜缺失内容，也不从无台词推断无人说话；内容归属为竞品"
+        "（competitor）时，不要把它说成我方的。",
         "",
         "输出形状：{{output_shape}}",
     )
@@ -337,6 +345,9 @@ FEATURES: tuple[FeatureSpec, ...] = (
             ("end_sec", "该镜头的结束时间（秒，两位小数）"),
             ("analysis_guidance", "所选拆解模板的「分析指导」文本（可为空）"),
             ("transcript", "该镜头口播（中文译文优先，其次原文；为空时注入「（无）」）"),
+            ("transcript_status", "口播转写状态（ok / failed / skipped / unknown）"),
+            ("transcript_language", "口播识别出的语言代码（未知为空）"),
+            ("ownership", "内容归属：self（我方）/ competitor（竞品）/ unknown（未知）"),
             ("shot_fields", "模板的逐镜头字段定义，每行「- key（字段名）：填写说明」"),
             ("function_tags", "当前词表「功能标签」组，id=名称 用顿号连接；空时为「（无）」"),
             ("output_shape", "期望输出 JSON 的示例字符串"),
@@ -366,6 +377,9 @@ FEATURES: tuple[FeatureSpec, ...] = (
         placeholder_docs=(
             ("duration_sec", "视频总时长（秒，两位小数）"),
             ("shot_count", "镜头数量（整数）"),
+            ("transcript_status", "口播转写状态（ok / failed / skipped / unknown）"),
+            ("transcript_language", "口播识别出的语言代码（未知为空）"),
+            ("ownership", "内容归属：self（我方）/ competitor（竞品）/ unknown（未知）"),
             ("analysis_guidance", "模板的「分析指导」文本"),
             ("structure_instruction", "模板的「结构分段说明」文本"),
             (

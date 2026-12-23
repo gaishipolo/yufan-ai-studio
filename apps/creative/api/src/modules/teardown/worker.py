@@ -287,6 +287,7 @@ async def analyze_report(job: Job) -> None:
             storage_key = item.storage_key
             template_spec = dict(report.template_snapshot or {})
             coverage_id = item.cover_seed or "shot"
+            ownership = item.ownership_kind or ""
             llm_settings = await read_all_feature_states(session)
             saved_checkpoint = await get_json(session, _checkpoint_key(report_id))
 
@@ -305,6 +306,7 @@ async def analyze_report(job: Job) -> None:
                 resume=saved_checkpoint if isinstance(saved_checkpoint, dict) else None,
                 checkpoint=lambda state: _save_checkpoint(report_id, state),
                 store_keyframe=lambda index, data: _store_keyframe(report_id, index, data),
+                ownership=ownership,
             )
         # 逐镜头关键帧落对象存储，报告里只存 key（读取时再签短期地址）
         for shot_index, data in outcome.keyframes.items():
