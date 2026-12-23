@@ -25,7 +25,7 @@ from infra.llm import complete as llm_complete
 from infra.llm.json_fence import strip_json_fence
 from infra.llm.providers.openai_compatible import SUPPORTED_IMAGE_MEDIA_TYPES
 from modules.teardown.builtin import builtin_template_spec
-from modules.teardown.compare import _STAGES, build_compare_messages, summarize_stage
+from modules.teardown.compare import build_blocks, build_compare_messages
 from modules.teardown.insights import aggregate_insights, build_insight_messages
 from modules.teardown.llm_settings import (
     FEATURES,
@@ -487,19 +487,17 @@ async def _compare_debug_messages(
         right_result = _json_dict(payload.right_result_json, "右侧拆解结果 JSON")
         left_title = payload.left_title.strip() or "视频 A"
         right_title = payload.right_title.strip() or "视频 B"
-    stage_summaries = {
-        key: {
-            "a_summary": summarize_stage(left_result, key),
-            "b_summary": summarize_stage(right_result, key),
-        }
-        for key, _ in _STAGES
-    }
+    blocks_a, stats_a = build_blocks(left_result, "a")
+    blocks_b, stats_b = build_blocks(right_result, "b")
     return build_compare_messages(
         left_title=left_title,
         left_result=left_result,
         right_title=right_title,
         right_result=right_result,
-        stage_summaries=stage_summaries,
+        blocks_a=blocks_a,
+        stats_a=stats_a,
+        blocks_b=blocks_b,
+        stats_b=stats_b,
         system_prompt=payload.system_prompt,
         user_prompt_template=payload.user_prompt_template,
     )

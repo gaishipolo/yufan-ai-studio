@@ -525,17 +525,60 @@ class TeardownCompareCreateIn(CamelModel):
     right_report_id: str
 
 
-class ComparisonStageDiffOut(CamelModel):
+class ComparisonBlockShotOut(CamelModel):
+    index: int = 0
+    start_sec: float = 0.0
+    end_sec: float = 0.0
+    transcript: str = ""
+    proven_selling_points: str = ""
+    function_tags: list[str] = Field(default_factory=list)
+    on_screen_text: list[str] = Field(default_factory=list)
+
+
+class ComparisonBlockOut(CamelModel):
+    id: str
+    segment_index: int = 0
+    label: str = ""
+    stage: Literal["opening", "middle", "ending", "unmarked"] = "unmarked"
+    function_tags: list[str] = Field(default_factory=list)
+    start_sec: float = 0.0
+    end_sec: float = 0.0
+    duration_sec: float = 0.0
+    covered_sec: float = 0.0
+    shots: list[ComparisonBlockShotOut] = Field(default_factory=list)
+
+
+class ComparisonStageStatOut(CamelModel):
     stage: Literal["opening", "middle", "ending", "unmarked"]
-    stage_label: str = ""
-    a_summary: str = ""
-    b_summary: str = ""
+    label: str = ""
+    duration_sec: float = 0.0
+    ratio: float = 0.0
+    block_count: int = 0
+
+
+class ComparisonStatsOut(CamelModel):
+    total_duration_sec: float = 0.0
+    shot_count: int = 0
+    block_count: int = 0
+    covered_sec: float = 0.0
+    coverage_ratio: float = 0.0
+    avg_block_duration_sec: float = 0.0
+    stage_stats: list[ComparisonStageStatOut] = Field(default_factory=list)
+
+
+class ComparisonBlockDiffOut(CamelModel):
+    a_block_id: str | None = None
+    b_block_id: str | None = None
     diff: str = ""
 
 
 class ComparisonConclusionOut(CamelModel):
     summary: str = ""
-    stage_diffs: list[ComparisonStageDiffOut] = Field(default_factory=list)
+    blocks_a: list[ComparisonBlockOut] = Field(default_factory=list)
+    blocks_b: list[ComparisonBlockOut] = Field(default_factory=list)
+    stats_a: ComparisonStatsOut = Field(default_factory=ComparisonStatsOut)
+    stats_b: ComparisonStatsOut = Field(default_factory=ComparisonStatsOut)
+    differences: list[ComparisonBlockDiffOut] = Field(default_factory=list)
     learnings: list[str] = Field(default_factory=list)
     suggestions: list[str] = Field(default_factory=list)
 
@@ -547,6 +590,8 @@ class TeardownComparisonOut(CamelModel):
     status: Literal["running", "succeeded", "failed"]
     conclusion: ComparisonConclusionOut | None = None
     model: str = ""
+    #: 两侧源报告自生成对比后是否被修订/改标签（快照 hash 不一致）
+    source_updated: bool = False
     created_at: UtcDateTime
     finished_at: UtcDateTime | None = None
 

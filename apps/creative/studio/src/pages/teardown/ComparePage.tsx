@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowLeftRight, GitCompareArrows, RefreshCw, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, GitCompareArrows, Play, RefreshCw, Sparkles } from 'lucide-react';
 import {
   Button,
   Chip,
@@ -27,11 +27,14 @@ import {
   useReport,
 } from '@app/entities/teardown/api/teardown.queries';
 import { useQueryClient } from '@tanstack/react-query';
-import { formatDateTime, formatRange } from '@app/entities/teardown/model/format';
-import type { ReportResult, StructureSegment, TeardownReportView } from '@app/entities/teardown/model/types';
+import { formatDateTime, formatRange, stageBlockClass } from '@app/entities/teardown/model/format';
+import type {
+  ComparisonBlock,
+  ComparisonStats,
+  ComparisonStage,
+  TeardownReportView,
+} from '@app/entities/teardown/model/types';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
-
-type StageKey = 'opening' | 'middle' | 'ending' | 'unmarked';
 
 const COMPARE_STATUS_LABEL: Record<'running' | 'succeeded' | 'failed', string> = {
   running: '生成中',
@@ -39,44 +42,12 @@ const COMPARE_STATUS_LABEL: Record<'running' | 'succeeded' | 'failed', string> =
   failed: '失败',
 };
 
-const STAGES: { key: StageKey; label: string }[] = [
-  { key: 'opening', label: '开头' },
-  { key: 'middle', label: '中段' },
-  { key: 'ending', label: '结尾' },
-  { key: 'unmarked', label: '未标阶段' },
-];
-
-interface StageDigest {
-  segments: StructureSegment[];
-  lines: string[];
-  tags: string[];
-  points: string[];
-  chars: number;
-}
-
-function digestStage(res: ReportResult, stage: StageKey): StageDigest {
-  const segs = res.structureSegments.filter((s) => (stage === 'unmarked' ? !s.stage : s.stage === stage));
-  const segIdx = new Set(segs.map((s) => s.index));
-  const shots = res.shots.filter((sh) => segIdx.has(sh.segmentIndex));
-  const tagIds = new Set<string>();
-  const tagNames: string[] = [];
-  shots.forEach((sh) =>
-    sh.functionTags.forEach((t) => {
-      if (!tagIds.has(t.tagId)) {
-        tagIds.add(t.tagId);
-        tagNames.push(t.name);
-      }
-    }),
-  );
-  const points = Array.from(new Set(shots.map((s) => s.provenSellingPoints).filter(Boolean)));
-  return {
-    segments: segs,
-    lines: shots.map((s) => s.transcriptZh || s.transcriptOriginal).filter(Boolean),
-    tags: tagNames,
-    points,
-    chars: shots.reduce((n, s) => n + (s.transcriptZh || s.transcriptOriginal).length, 0),
-  };
-}
+const STAGE_LABELS: Record<ComparisonStage, string> = {
+  opening: '开头',
+  middle: '中段',
+  ending: '结尾',
+  unmarked: '未标阶段',
+};
 
 function SideCard({ label, report }: { label: string; report: TeardownReportView }) {
   const res = report.result;
@@ -125,48 +96,116 @@ function SideCard({ label, report }: { label: string; report: TeardownReportView
   );
 }
 
-function StageCell({ digest, stage }: { digest: StageDigest; stage: StageKey }) {
+function StatsSummary({ stats }: { stats: ComparisonStats }) {
+  return (
+    <div className="mb-2 rounded-lg border border-line-soft bg-panel-soft/40 px-2.5 py-2">
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-meta tabular-nums text-ink-soft">
+        <span>总时长 {stats.totalDurationSec.toFixed(1)}s</span>
+        <span>{stats.shotCount} 镜</span>
+        <span>{stats.blockCount} 块</span>
+        <span>
+          覆盖 {stats.coveredSec.toFixed(1)}s（{Math.round(stats.coverageRatio * 100)}%）
+        </span>
+        <span>平均块长 {stats.avgBlockDurationSec.toFixed(1)}s</span>
+      </div>
+      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-meta tabular-nums text-ink-mute">
+        {stats.stageStats.map((st) => (
+          <span key={st.stage}>
+            {st.label} {st.durationSec.toFixed(1)}s · {Math.round(st.ratio * 100)}% · {st.blockCount} 块
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function BlockColumn({
+  label,
+  blocks,
+  stats,
+  itemId,
+  reportId,
+  onOpen,
+}: {
+  label: string;
+  blocks: ComparisonBlock[];
+  stats: ComparisonStats;
+  itemId: string;
+  reportId: string;
+  onOpen: (itemId: string, reportId: string, block: ComparisonBlock) => void;
+}) {
   return (
     <div className="min-w-0">
-      {digest.segments.length === 0 ? (
-        <p className="text-meta text-ink-mute">该阶段没有段落</p>
-      ) : (
-        <div className="flex flex-col gap-1.5">
-          {digest.segments.map((seg) => (
-            <div key={seg.index} className="flex flex-wrap items-center gap-1.5">
-              <span
-                className={cn(
-                  'inline-flex items-center rounded-xs border px-1.5 py-px text-meta',
-                  stage === 'opening'
-                    ? 'border-warn-line bg-warn-soft text-warn-deep'
-                    : stage === 'ending'
-                      ? 'border-ok-line bg-ok-soft text-ok-deep'
-                      : stage === 'middle'
-                        ? 'border-primary-line bg-primary-soft text-primary-deep'
-                        : 'border-line bg-panel-soft text-ink-mute',
-                )}
-              >
-                {seg.label || '未命名'}
-              </span>
-              <span className="font-mono text-meta tabular-nums text-ink-mute">{formatRange(seg.startSec, seg.endSec)}</span>
-            </div>
-          ))}
-        </div>
-      )}
-      {digest.lines.length > 0 && (
-        <p className="mt-2 line-clamp-3 text-meta leading-relaxed text-ink-soft" title={digest.lines.join(' / ')}>
-          {digest.lines.join(' / ')}
+      <div className="mb-1.5 flex items-center gap-2">
+        <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-primary text-xs font-semibold text-white">{label}</span>
+      </div>
+      <StatsSummary stats={stats} />
+      {blocks.length === 0 ? (
+        <p className="rounded-lg border border-line-soft bg-panel-soft/30 px-3 py-2 text-meta text-ink-mute">
+          该侧没有可对照的镜头块
         </p>
-      )}
-      {(digest.tags.length > 0 || digest.points.length > 0) && (
-        <div className="mt-2 flex flex-wrap gap-1">
-          {digest.tags.map((t) => (
-            <Chip key={t}>{t}</Chip>
-          ))}
-          {digest.points.slice(0, 2).map((p) => (
-            <span key={p} className="text-meta text-gold-deep">
-              {p}
-            </span>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {blocks.map((block) => (
+            <article key={block.id} className="rounded-lg border border-line-soft bg-panel-soft/30 p-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-mono text-meta tabular-nums text-ink-mute">{block.id}</span>
+                <span
+                  className={cn(
+                    'inline-flex items-center rounded-xs border px-1.5 py-px text-meta',
+                    stageBlockClass(block.stage === 'unmarked' ? null : block.stage),
+                  )}
+                >
+                  {STAGE_LABELS[block.stage]}
+                </span>
+                <span className="text-xs font-medium text-ink">{block.label || '未命名'}</span>
+                <button
+                  type="button"
+                  onClick={() => onOpen(itemId, reportId, block)}
+                  aria-label={`${label} ${block.id} 回看原片 ${block.startSec.toFixed(1)} 秒`}
+                  className="ml-auto inline-flex items-center gap-1 rounded-xs border border-line-soft bg-panel px-1.5 py-0.5 font-mono text-meta tabular-nums text-primary-deep transition hover:border-primary-line hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                >
+                  <Play size={11} />
+                  {formatRange(block.startSec, block.endSec)}
+                </button>
+              </div>
+              {block.functionTags.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {block.functionTags.map((t) => (
+                    <Chip key={t}>{t}</Chip>
+                  ))}
+                </div>
+              )}
+              <p className="mt-1 font-mono text-meta tabular-nums text-ink-mute">
+                时长 {block.durationSec.toFixed(1)}s
+                {Math.abs(block.coveredSec - block.durationSec) > 0.05
+                  ? ` · 有效覆盖 ${block.coveredSec.toFixed(1)}s`
+                  : ''}
+              </p>
+              <ol className="mt-2 flex flex-col gap-1.5">
+                {block.shots.map((shot) => (
+                  <li key={shot.index} className="border-l-2 border-line-soft pl-2">
+                    <p className="flex flex-wrap items-center gap-1.5 font-mono text-meta tabular-nums text-ink-mute">
+                      <span>#{shot.index}</span>
+                      <span>{formatRange(shot.startSec, shot.endSec)}</span>
+                    </p>
+                    {shot.transcript && (
+                      <p className="mt-0.5 text-meta leading-relaxed text-ink-soft">{shot.transcript}</p>
+                    )}
+                    {shot.provenSellingPoints && (
+                      <p className="mt-0.5 text-meta leading-relaxed text-gold-deep">
+                        卖点：{shot.provenSellingPoints}
+                      </p>
+                    )}
+                    {shot.onScreenText.length > 0 && (
+                      <p className="mt-0.5 text-meta leading-relaxed text-ink-mute">
+                        画面文字：{shot.onScreenText.join(' / ')}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </article>
           ))}
         </div>
       )}
@@ -285,14 +324,23 @@ export default function ComparePage() {
     });
   };
 
-  const leftDigest = (stage: StageKey) => (leftReport?.result ? digestStage(leftReport.result, stage) : null);
-  const rightDigest = (stage: StageKey) => (rightReport?.result ? digestStage(rightReport.result, stage) : null);
+  const openAt = (itemId: string, reportId: string, block: ComparisonBlock) => {
+    const query = new URLSearchParams({ report: reportId, t: String(block.startSec) });
+    navigate(`/teardown/items/${itemId}?${query.toString()}`);
+  };
+
+  const conclusion = comparison?.conclusion ?? null;
+  const blockLabel = (blocks: ComparisonBlock[], id: string | null) => {
+    if (!id) return '';
+    const found = blocks.find((b) => b.id === id);
+    return found ? found.id + ' ' + (found.label || '未命名') : id;
+  };
 
   return (
     <TeardownShell>
       <PageHeader
         title="拆片对比"
-        meta={<span>选两条视频，按开头、中段、结尾对照</span>}
+        meta={<span>选两条视频，按段落块并排对照</span>}
         actions={
           <>
             <Button size="sm" variant="ghost" icon={<ArrowLeft size={13} />} onClick={() => navigate('/teardown/library')}>
@@ -395,7 +443,7 @@ export default function ComparePage() {
           <EmptyState
             icon={<GitCompareArrows size={26} />}
             title="还没有已完成的拆解"
-            description="先完成至少两条视频的拆解，再来按开头、中段、结尾对照。"
+            description="先完成至少两条视频的拆解，再来按段落块对照。"
             action={<Button variant="primary" onClick={() => navigate('/teardown/library')}>去创意库</Button>}
           />
         </Panel>
@@ -423,37 +471,35 @@ export default function ComparePage() {
             <SideCard label="B" report={rightReport as TeardownReportView} />
           </div>
 
-          <Panel>
-            <PanelHeader title="按阶段对照" meta="开头 · 中段 · 结尾" />
-            <div className="flex flex-col gap-3">
-              {STAGES.map((st) => {
-                const a = leftDigest(st.key);
-                const b = rightDigest(st.key);
-                if (!a || !b) return null;
-                if (st.key === 'unmarked' && a.segments.length === 0 && b.segments.length === 0) return null;
-                return (
-                  <div key={st.key} className="rounded-lg border border-line-soft bg-panel-soft/30 p-3">
-                    <div className="mb-2 flex items-center gap-2">
-                      <span className="text-xs font-medium text-ink">{st.label}</span>
-                      <span className="font-mono text-meta text-ink-mute">
-                        A 口播 {a.chars} 字 · B 口播 {b.chars} 字
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                      <div className="min-w-0">
-                        <p className="mb-1 text-meta text-ink-mute">A</p>
-                        <StageCell digest={a} stage={st.key} />
-                      </div>
-                      <div className="min-w-0 border-t border-line-soft pt-2 md:border-l md:border-t-0 md:pl-3 md:pt-0">
-                        <p className="mb-1 text-meta text-ink-mute">B</p>
-                        <StageCell digest={b} stage={st.key} />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </Panel>
+          {comparison?.sourceUpdated && (
+            <Notice tone="warning">源拆解报告已更新（修订或改过标签），当前对照基于生成时的快照；建议点击右上角「刷新对照」重新生成。</Notice>
+          )}
+
+          {conclusion && (
+            <Panel>
+              <PanelHeader title="按段落块对照" meta="相邻镜头、同结构段落与同功能标签合并；点击时间回看原片" />
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <BlockColumn
+                  label="A"
+                  blocks={conclusion.blocksA}
+                  stats={conclusion.statsA}
+                  itemId={(leftReport as TeardownReportView).itemId}
+                  reportId={(leftReport as TeardownReportView).id}
+                  onOpen={openAt}
+                />
+                <div className="min-w-0 border-t border-line-soft pt-3 md:border-l md:border-t-0 md:pl-3 md:pt-0">
+                  <BlockColumn
+                    label="B"
+                    blocks={conclusion.blocksB}
+                    stats={conclusion.statsB}
+                    itemId={(rightReport as TeardownReportView).itemId}
+                    reportId={(rightReport as TeardownReportView).id}
+                    onOpen={openAt}
+                  />
+                </div>
+              </div>
+            </Panel>
+          )}
 
           <Panel>
             <PanelHeader
@@ -489,22 +535,28 @@ export default function ComparePage() {
             ) : comparison.conclusion ? (
               <div className="flex flex-col gap-3">
                 <p className="text-body leading-relaxed text-ink-soft">{comparison.conclusion.summary}</p>
-                <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                  {comparison.conclusion.stageDiffs.map((d) => (
-                    <div key={d.stage} className="rounded-lg border border-line-soft bg-panel-soft/40 p-3">
-                      <p className="text-xs font-medium text-ink">{d.stageLabel}</p>
-                      <p className="mt-1 text-meta leading-relaxed text-ink-soft">
-                        <span className="text-ink-mute">A：</span>
-                        {d.aSummary}
-                      </p>
-                      <p className="mt-1 text-meta leading-relaxed text-ink-soft">
-                        <span className="text-ink-mute">B：</span>
-                        {d.bSummary}
-                      </p>
-                      <p className="mt-1.5 text-meta leading-relaxed text-gold-deep">{d.diff}</p>
-                    </div>
-                  ))}
-                </div>
+                {comparison.conclusion.differences.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    {comparison.conclusion.differences.map((d, i) => (
+                      <div key={i} className="rounded-lg border border-line-soft bg-panel-soft/40 p-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {d.aBlockId ? (
+                            <Chip>A · {blockLabel(comparison.conclusion!.blocksA, d.aBlockId)}</Chip>
+                          ) : (
+                            <span className="text-meta text-ink-mute">A 无对应块</span>
+                          )}
+                          <span className="text-meta text-ink-mute">↔</span>
+                          {d.bBlockId ? (
+                            <Chip>B · {blockLabel(comparison.conclusion!.blocksB, d.bBlockId)}</Chip>
+                          ) : (
+                            <span className="text-meta text-ink-mute">B 无对应块</span>
+                          )}
+                        </div>
+                        <p className="mt-1.5 text-meta leading-relaxed text-gold-deep">{d.diff}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   <div>
                     <p className="text-xs font-medium text-ink">可借鉴</p>

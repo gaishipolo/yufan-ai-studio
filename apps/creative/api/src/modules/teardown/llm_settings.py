@@ -62,7 +62,7 @@ MACRO_OUTPUT_SHAPE = (
     '"videoFields":{"hook_5s":"..."},"videoTags":{"g-form":["t-14"]}}'
 )
 COMPARE_OUTPUT_SHAPE = (
-    '{"summary":"...","stageDiffs":[{"stage":"opening","diff":"..."}],'
+    '{"summary":"...","differences":[{"aBlockId":"a-1","bBlockId":"b-1","diff":"..."}],'
     '"learnings":["..."],"suggestions":["..."]}'
 )
 INSIGHT_OUTPUT_SHAPE = (
@@ -141,18 +141,21 @@ _MACRO_USER_TEMPLATE = "\n".join(
 
 _COMPARE_USER_TEMPLATE = "\n".join(
     (
-        "下面是两条视频的拆解报告摘要（JSON）以及按阶段（opening 开头 / middle 中段 / "
-        "ending 结尾 / unmarked 未标阶段）整理好的阶段摘要：",
+        "下面是两条视频 A/B 的拆解报告摘要与按段落块整理的内容（JSON）："
+        "每侧的 blocks 数组已由程序按「相邻镜头 + 同结构段落 + 同功能标签」合并并算好时长/覆盖，"
+        "stats 为程序统计（总时长、镜头数、块数、覆盖时长与占比、各阶段时长占比）。",
         "{{payload_json}}",
         "",
         "请输出 JSON 对象，包含：",
         "1. summary：总体对比总结（150 字以内，说明两条在结构链路、钩子、"
         "卖点举证与引导上的核心异同）",
-        "2. stageDiffs：数组，4 项，分别对应 opening / middle / ending / unmarked，每项 "
-        '{"stage":"opening","diff":"该阶段两条的具体差异"}；没有该阶段就说明哪边缺失',
-        "3. learnings：2-4 条可复用的共性打法，要落到报告里具体的段落、字段或台词，不写空话",
+        "2. differences：数组，按段落块对照差异，每项 "
+        '{"aBlockId":"a-1 或 null","bBlockId":"b-1 或 null","diff":"该组块的具体差异"}；'
+        "aBlockId / bBlockId 只能使用 payload 里给出的块 id（a-1、b-1…），没有对应块的一侧填 null，"
+        "不要编造块 id 或 payload 里没有的内容；至少给 1 项",
+        "3. learnings：2-4 条可复用的共性打法，要落到具体的段落块、字段或台词，不写空话",
         "4. suggestions：2-4 条可执行的借鉴建议（说明 A 可借鉴 B 什么、B 可借鉴 A 什么，"
-        "并说明对应哪个阶段或字段）；某阶段缺失就直说哪边缺失，不编造",
+        "并写明对应哪个段落块或阶段）；某侧缺失就直说，不编造",
         "输出形状：{{output_shape}}",
     )
 )
@@ -411,7 +414,7 @@ FEATURES: tuple[FeatureSpec, ...] = (
         key="compare",
         label="拆片对比",
         group="拆片对比",
-        description="对比两份拆解报告，生成阶段差异、可借鉴点与建议",
+        description="对比两份拆解报告，按段落块对照差异，并生成可借鉴点与建议",
         requires_image=False,
         default_system_prompt=(
             "你是短视频拆解对比助手。只根据给定的两条拆解报告做对照分析，不补充报告里没有的"
@@ -422,12 +425,12 @@ FEATURES: tuple[FeatureSpec, ...] = (
         placeholder_docs=(
             (
                 "payload_json",
-                "JSON 对象：A/B 两份报告摘要（段落、整条字段、视频标签、逐镜头台词/卖点/标签，"
-                "最多 20 镜）与 stageSummaries 阶段摘要",
+                "JSON 对象：A/B 两份报告摘要（整条字段、视频标签）与按段落块整理的"
+                "blocks（镜头列表、台词/卖点/画面文字/功能标签）及程序统计 stats",
             ),
             (
                 "output_shape",
-                "期望输出 JSON 示例（summary / stageDiffs / learnings / suggestions）",
+                "期望输出 JSON 示例（summary / differences / learnings / suggestions）",
             ),
         ),
         default_max_tokens=5000,

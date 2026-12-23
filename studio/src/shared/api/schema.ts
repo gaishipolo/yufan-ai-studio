@@ -277,21 +277,68 @@ export interface ClassificationIn {
   competitorId?: string | null;
 }
 
+/** ComparisonBlockDiffOut */
+export interface ComparisonBlockDiffOut {
+  aBlockId?: string | null;
+  bBlockId?: string | null;
+  diff?: string;
+}
+
+/** ComparisonBlockOut */
+export interface ComparisonBlockOut {
+  id: string;
+  segmentIndex?: number;
+  label?: string;
+  stage?: "opening" | "middle" | "ending" | "unmarked";
+  functionTags?: string[];
+  startSec?: number;
+  endSec?: number;
+  durationSec?: number;
+  coveredSec?: number;
+  shots?: ComparisonBlockShotOut[];
+}
+
+/** ComparisonBlockShotOut */
+export interface ComparisonBlockShotOut {
+  index?: number;
+  startSec?: number;
+  endSec?: number;
+  transcript?: string;
+  provenSellingPoints?: string;
+  functionTags?: string[];
+  onScreenText?: string[];
+}
+
 /** ComparisonConclusionOut */
 export interface ComparisonConclusionOut {
   summary?: string;
-  stageDiffs?: ComparisonStageDiffOut[];
+  blocksA?: ComparisonBlockOut[];
+  blocksB?: ComparisonBlockOut[];
+  statsA?: ComparisonStatsOut;
+  statsB?: ComparisonStatsOut;
+  differences?: ComparisonBlockDiffOut[];
   learnings?: string[];
   suggestions?: string[];
 }
 
-/** ComparisonStageDiffOut */
-export interface ComparisonStageDiffOut {
+/** ComparisonStageStatOut */
+export interface ComparisonStageStatOut {
   stage: "opening" | "middle" | "ending" | "unmarked";
-  stageLabel?: string;
-  aSummary?: string;
-  bSummary?: string;
-  diff?: string;
+  label?: string;
+  durationSec?: number;
+  ratio?: number;
+  blockCount?: number;
+}
+
+/** ComparisonStatsOut */
+export interface ComparisonStatsOut {
+  totalDurationSec?: number;
+  shotCount?: number;
+  blockCount?: number;
+  coveredSec?: number;
+  coverageRatio?: number;
+  avgBlockDurationSec?: number;
+  stageStats?: ComparisonStageStatOut[];
 }
 
 /** 哪几张素材拿到了哪个编号 —— 只给前端画角标，不参与提交。 */
@@ -3717,6 +3764,7 @@ export interface TeardownComparisonOut {
   status: "running" | "succeeded" | "failed";
   conclusion?: ComparisonConclusionOut | null;
   model?: string;
+  sourceUpdated?: boolean;
   createdAt: string;
   finishedAt?: string | null;
 }

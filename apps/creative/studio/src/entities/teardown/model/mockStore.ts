@@ -2,8 +2,11 @@
  * 仅用于 Phase A 前端演示；刷新页面恢复种子。
  */
 import type {
+  ComparisonBlock,
+  ComparisonBlockDiff,
   ComparisonConclusion,
-  ComparisonStageDiff,
+  ComparisonStage,
+  ComparisonStats,
   ComparisonView,
   Competitor,
   CreativeItemView,
@@ -1424,26 +1427,112 @@ function syncWarnings(res: ReportResult): void {
 
 /* ---------------- 拆片对比 ---------------- */
 
-const STAGE_LABEL: Record<string, string> = { opening: '开头', middle: '中段', ending: '结尾', unmarked: '未标阶段' };
+const STAGE_LABELS: Record<ComparisonStage, string> = { opening: '开头', middle: '中段', ending: '结尾', unmarked: '未标阶段' };
 
-function stageTexts(report: ReportRecord) {
-  const res = report.result!;
-  const byStage: Record<string, StructureSegment[]> = { opening: [], middle: [], ending: [], unmarked: [] };
-  res.structureSegments.forEach((seg) => {
-    const key = seg.stage ?? 'unmarked';
-    (byStage[key] ??= []).push(seg);
-  });
-  return byStage;
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
 }
 
-function summarizeStage(report: ReportRecord, stage: 'opening' | 'middle' | 'ending' | 'unmarked'): string {
+/** 与后端 compare.build_blocks 同口径：相邻镜头 + 同结构段落 + 同功能标签集合合并成段落块。 */
+function buildBlocks(report: ReportRecord, prefix: string): { blocks: ComparisonBlock[]; stats: ComparisonStats } {
   const res = report.result;
-  if (!res) return '';
-  const segs = stageTexts(report)[stage] ?? [];
-  const shots = res.shots.filter((sh) => segs.some((sg) => sg.index === sh.segmentIndex));
-  const segNames = segs.map((s) => (s.label || '未命名') + '(' + s.startSec.toFixed(1) + '-' + s.endSec.toFixed(1) + 's)').join('、');
-  const lines = shots.slice(0, 2).map((s) => s.transcriptZh || s.transcriptOriginal).join(' / ');
-  return (segNames || '无') + (lines ? '：' + lines : '');
+  if (!res) {
+    return {
+      blocks: [],
+      stats: {
+        totalDurationSec: 0,
+        shotCount: 0,
+        blockCount: 0,
+        coveredSec: 0,
+        coverageRatio: 0,
+        avgBlockDurationSec: 0,
+        stageStats: [],
+      },
+    };
+  }
+  const segments = new Map(res.structureSegments.map((seg) => [seg.index, seg]));
+  const shots = [...res.shots]
+    .filter((s) => s.endSec > s.startSec)
+    .sort((a, b) => a.startSec - b.startSec || a.index - b.index);
+  const drafts: { segmentIndex: number; tagKey: string; endRaw: number; block: ComparisonBlock }[] = [];
+  for (const shot of shots) {
+    const seg = segments.get(shot.segmentIndex);
+    const stage: ComparisonStage = seg?.stage ?? 'unmarked';
+    const tagNames: string[] = [];
+    const tagIds: string[] = [];
+    shot.functionTags.forEach((t) => {
+      const name = (t.name || '').trim();
+      const tid = (t.tagId || name).trim();
+      if (name && !tagNames.includes(name)) tagNames.push(name);
+      if (tid && !tagIds.includes(tid)) tagIds.push(tid);
+    });
+    const tagKey = tagIds.sort().join('|');
+    const entry = {
+      index: shot.index,
+      startSec: round2(shot.startSec),
+      endSec: round2(shot.endSec),
+      transcript: (shot.transcriptZh || shot.transcriptOriginal || '').slice(0, 240),
+      provenSellingPoints: (shot.provenSellingPoints || '').slice(0, 240),
+      functionTags: tagNames,
+      onScreenText: shot.onScreenText.filter((t) => t.trim()).slice(0, 8),
+    };
+    const prev = drafts[drafts.length - 1];
+    if (prev && prev.segmentIndex === shot.segmentIndex && prev.tagKey === tagKey && Math.abs(prev.endRaw - shot.startSec) <= 0.05) {
+      prev.block.shots.push(entry);
+      prev.endRaw = Math.max(prev.endRaw, shot.endSec);
+      prev.block.endSec = round2(Math.max(prev.block.endSec, shot.endSec));
+      prev.block.durationSec = round2(Math.max(0, prev.block.endSec - prev.block.startSec));
+      prev.block.coveredSec = round2(prev.block.coveredSec + Math.max(0, shot.endSec - shot.startSec));
+      tagNames.forEach((name) => {
+        if (!prev.block.functionTags.includes(name)) prev.block.functionTags.push(name);
+      });
+    } else {
+      drafts.push({
+        segmentIndex: shot.segmentIndex,
+        tagKey,
+        endRaw: shot.endSec,
+        block: {
+          id: prefix + '-' + (drafts.length + 1),
+          segmentIndex: shot.segmentIndex,
+          label: seg?.label || '未命名',
+          stage,
+          functionTags: [...tagNames],
+          startSec: round2(shot.startSec),
+          endSec: round2(shot.endSec),
+          durationSec: round2(shot.endSec - shot.startSec),
+          coveredSec: round2(shot.endSec - shot.startSec),
+          shots: [entry],
+        },
+      });
+    }
+  }
+  const blocks = drafts.map((d) => d.block);
+  const totalDuration = Math.max(0, ...res.shots.map((s) => s.endSec), ...res.structureSegments.map((s) => s.endSec), 0);
+  const covered = round2(blocks.reduce((n, b) => n + b.coveredSec, 0));
+  const stageStats = (['opening', 'middle', 'ending', 'unmarked'] as const).map((stage) => {
+    const inStage = blocks.filter((b) => b.stage === stage);
+    const duration = round2(inStage.reduce((n, b) => n + b.coveredSec, 0));
+    return {
+      stage,
+      label: STAGE_LABELS[stage],
+      durationSec: duration,
+      ratio: totalDuration > 0 ? Math.round((duration / totalDuration) * 10000) / 10000 : 0,
+      blockCount: inStage.length,
+    };
+  });
+  return {
+    blocks,
+    stats: {
+      totalDurationSec: round2(totalDuration),
+      shotCount: res.shots.length,
+      blockCount: blocks.length,
+      coveredSec: covered,
+      coverageRatio: totalDuration > 0 ? Math.min(1, Math.round((covered / totalDuration) * 10000) / 10000) : 0,
+      avgBlockDurationSec:
+        blocks.length > 0 ? round2(blocks.reduce((n, b) => n + b.durationSec, 0) / blocks.length) : 0,
+      stageStats,
+    },
+  };
 }
 
 function buildConclusion(left: ReportRecord, right: ReportRecord, s: StoreState): ComparisonConclusion {
@@ -1455,19 +1544,27 @@ function buildConclusion(left: ReportRecord, right: ReportRecord, s: StoreState)
     const v = fields.find((f) => f.key === key)?.value;
     return Array.isArray(v) ? v.join('、') : v ?? '';
   };
-  const stageDiffs: ComparisonStageDiff[] = (['opening', 'middle', 'ending', 'unmarked'] as const).map((stage) => ({
-    stage,
-    stageLabel: STAGE_LABEL[stage],
-    aSummary: summarizeStage(left, stage),
-    bSummary: summarizeStage(right, stage),
-    diff:
-      summarizeStage(left, stage) === summarizeStage(right, stage)
-        ? '两条在该阶段的段落与台词组织接近，可重点比较镜头执行。'
-        : '两条在该阶段的段落切分与台词节奏不同，可对照各自的钩子/卖点承接方式。',
+  const leftBuilt = buildBlocks(left, 'a');
+  const rightBuilt = buildBlocks(right, 'b');
+  const differences: ComparisonBlockDiff[] = leftBuilt.blocks.slice(0, 3).map((block, i) => ({
+    aBlockId: block.id,
+    bBlockId: rightBuilt.blocks[i]?.id ?? null,
+    diff: '两条在这一段的段落切分与台词节奏不同，可对照各自的钩子/卖点承接方式。',
   }));
+  if (differences.length === 0 && rightBuilt.blocks.length > 0) {
+    differences.push({
+      aBlockId: null,
+      bBlockId: rightBuilt.blocks[0].id,
+      diff: 'B 有可对照的镜头块，A 暂无镜头块。',
+    });
+  }
   return {
     summary: '《' + (li?.title ?? '视频 A') + '》与《' + (ri?.title ?? '视频 B') + '》在结构上都采用「开头钩子 → 中段实测卖点 → 结尾价格/直播间引导」的链路。A 的 5 秒钩子：' + (pick(lf, 'hook_5s') || '未填写') + '；B 的 5 秒钩子：' + (pick(rf, 'hook_5s') || '未填写') + '。AI 对照仅供参考（mock）。',
-    stageDiffs,
+    blocksA: leftBuilt.blocks,
+    blocksB: rightBuilt.blocks,
+    statsA: leftBuilt.stats,
+    statsB: rightBuilt.stats,
+    differences,
     learnings: [
       '开头都用强对比/反差场景抛结论，先让目标人群停下来。',
       '中段卖点按「轻便 → 亮度 → 档位 → 防水」逐条举证，配合实拍切换。',
@@ -1495,6 +1592,7 @@ function serializeComparison(rec: ComparisonRecord): ComparisonView {
     status: rec.status,
     conclusion: rec.conclusion,
     model: rec.model,
+    sourceUpdated: false,
     createdAt: new Date(rec.createdAtMs).toISOString(),
     finishedAt: rec.finishedAtMs ? new Date(rec.finishedAtMs).toISOString() : null,
   };

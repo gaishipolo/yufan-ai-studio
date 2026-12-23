@@ -128,6 +128,13 @@ class TeardownComparison(Base, UUIDMixin, TimestampMixin):
 
     left_report_id: Mapped[str] = mapped_column(String(32), nullable=False)
     right_report_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 生成对比时的两侧报告生效结果快照 hash（sha256），用于提示源报告已修订
+    left_snapshot_hash: Mapped[str] = mapped_column(
+        String(64), default="", server_default="", nullable=False
+    )
+    right_snapshot_hash: Mapped[str] = mapped_column(
+        String(64), default="", server_default="", nullable=False
+    )
     status: Mapped[str] = mapped_column(String(16), default="running", nullable=False)
     conclusion: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     model: Mapped[str] = mapped_column(String(120), default="", nullable=False)

@@ -3594,6 +3594,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `status` | `"running" \| "succeeded" \| "failed"` | 是 |  |
 | `conclusion` | `ComparisonConclusionOut \| null` | 否 |  |
 | `model` | `string` | 否 |  |
+| `sourceUpdated` | `boolean` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `finishedAt` | `string \| null` | 否 |  |
 
@@ -3616,6 +3617,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `status` | `"running" \| "succeeded" \| "failed"` | 是 |  |
 | `conclusion` | `ComparisonConclusionOut \| null` | 否 |  |
 | `model` | `string` | 否 |  |
+| `sourceUpdated` | `boolean` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `finishedAt` | `string \| null` | 否 |  |
 
@@ -3637,6 +3639,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `status` | `"running" \| "succeeded" \| "failed"` | 是 |  |
 | `conclusion` | `ComparisonConclusionOut \| null` | 否 |  |
 | `model` | `string` | 否 |  |
+| `sourceUpdated` | `boolean` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `finishedAt` | `string \| null` | 否 |  |
 
@@ -3658,6 +3661,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `status` | `"running" \| "succeeded" \| "failed"` | 是 |  |
 | `conclusion` | `ComparisonConclusionOut \| null` | 否 |  |
 | `model` | `string` | 否 |  |
+| `sourceUpdated` | `boolean` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `finishedAt` | `string \| null` | 否 |  |
 
@@ -8877,24 +8881,75 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `ownershipKind` | `string` | 否 |  |
 | `competitorId` | `string \| null` | 否 |  |
 
+### `ComparisonBlockDiffOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `aBlockId` | `string \| null` | 否 |  |
+| `bBlockId` | `string \| null` | 否 |  |
+| `diff` | `string` | 否 |  |
+
+### `ComparisonBlockOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `segmentIndex` | `number` | 否 |  |
+| `label` | `string` | 否 |  |
+| `stage` | `"opening" \| "middle" \| "ending" \| "unmarked"` | 否 |  |
+| `functionTags` | `string[]` | 否 |  |
+| `startSec` | `number` | 否 |  |
+| `endSec` | `number` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `coveredSec` | `number` | 否 |  |
+| `shots` | `ComparisonBlockShotOut[]` | 否 |  |
+
+### `ComparisonBlockShotOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `index` | `number` | 否 |  |
+| `startSec` | `number` | 否 |  |
+| `endSec` | `number` | 否 |  |
+| `transcript` | `string` | 否 |  |
+| `provenSellingPoints` | `string` | 否 |  |
+| `functionTags` | `string[]` | 否 |  |
+| `onScreenText` | `string[]` | 否 |  |
+
 ### `ComparisonConclusionOut`
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `summary` | `string` | 否 |  |
-| `stageDiffs` | `ComparisonStageDiffOut[]` | 否 |  |
+| `blocksA` | `ComparisonBlockOut[]` | 否 |  |
+| `blocksB` | `ComparisonBlockOut[]` | 否 |  |
+| `statsA` | `ComparisonStatsOut` | 否 |  |
+| `statsB` | `ComparisonStatsOut` | 否 |  |
+| `differences` | `ComparisonBlockDiffOut[]` | 否 |  |
 | `learnings` | `string[]` | 否 |  |
 | `suggestions` | `string[]` | 否 |  |
 
-### `ComparisonStageDiffOut`
+### `ComparisonStageStatOut`
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `stage` | `"opening" \| "middle" \| "ending" \| "unmarked"` | 是 |  |
-| `stageLabel` | `string` | 否 |  |
-| `aSummary` | `string` | 否 |  |
-| `bSummary` | `string` | 否 |  |
-| `diff` | `string` | 否 |  |
+| `label` | `string` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `ratio` | `number` | 否 |  |
+| `blockCount` | `number` | 否 |  |
+
+### `ComparisonStatsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `totalDurationSec` | `number` | 否 |  |
+| `shotCount` | `number` | 否 |  |
+| `blockCount` | `number` | 否 |  |
+| `coveredSec` | `number` | 否 |  |
+| `coverageRatio` | `number` | 否 |  |
+| `avgBlockDurationSec` | `number` | 否 |  |
+| `stageStats` | `ComparisonStageStatOut[]` | 否 |  |
 
 ### `CompiledSlotOut`
 
@@ -12588,6 +12643,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `status` | `"running" \| "succeeded" \| "failed"` | 是 |  |
 | `conclusion` | `ComparisonConclusionOut \| null` | 否 |  |
 | `model` | `string` | 否 |  |
+| `sourceUpdated` | `boolean` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `finishedAt` | `string \| null` | 否 |  |
 

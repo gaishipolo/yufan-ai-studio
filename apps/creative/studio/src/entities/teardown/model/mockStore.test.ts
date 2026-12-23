@@ -227,7 +227,10 @@ describe('创意拆解 mock 数据仓', () => {
     vi.setSystemTime(new Date('2026-12-15T10:00:03.000Z'));
     const done = getComparison(created.id);
     expect(done.status).toBe('succeeded');
-    expect(done.conclusion?.stageDiffs.map((d) => d.stage)).toEqual(['opening', 'middle', 'ending', 'unmarked']);
+    expect(done.sourceUpdated).toBe(false);
+    expect(done.conclusion?.blocksA.length).toBeGreaterThan(0);
+    expect(done.conclusion?.differences.length).toBeGreaterThan(0);
+    expect(done.conclusion?.statsA.blockCount).toBe(done.conclusion?.blocksA.length);
     expect(done.conclusion?.learnings.length).toBeGreaterThan(0);
 
     const refreshed = refreshComparison(created.id);

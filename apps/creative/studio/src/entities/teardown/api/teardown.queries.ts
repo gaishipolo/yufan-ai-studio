@@ -34,7 +34,9 @@ export const teardownKeys = {
   reportFeedback: (id: string) => ['teardown', 'report-feedback', id] as const,
   feedbackAdminRoot: ['teardown', 'feedback-admin'] as const,
   feedbackAdmin: (status: string) => ['teardown', 'feedback-admin', status] as const,
+  compareRoot: ['teardown', 'compare'] as const,
   compare: (id: string) => ['teardown', 'compare', id] as const,
+  compareLatestRoot: ['teardown', 'compare-latest'] as const,
   compareHistoryRoot: ['teardown', 'compare-history'] as const,
   compareHistory: ['teardown', 'compare-history'] as const,
   compareLatest: (left: string, right: string) => ['teardown', 'compare-latest', left, right] as const,
@@ -396,6 +398,8 @@ export function useUpdateReportTags() {
       void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.insightRoot });
+      void qc.invalidateQueries({ queryKey: teardownKeys.compareRoot });
+      void qc.invalidateQueries({ queryKey: teardownKeys.compareLatestRoot });
     },
   });
 }
@@ -477,6 +481,8 @@ export function useReviseReport() {
       void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.items });
       void qc.invalidateQueries({ queryKey: teardownKeys.insightRoot });
+      void qc.invalidateQueries({ queryKey: teardownKeys.compareRoot });
+      void qc.invalidateQueries({ queryKey: teardownKeys.compareLatestRoot });
     },
   });
 }
@@ -502,6 +508,8 @@ export function useRestoreReport() {
       void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.items });
       void qc.invalidateQueries({ queryKey: teardownKeys.insightRoot });
+      void qc.invalidateQueries({ queryKey: teardownKeys.compareRoot });
+      void qc.invalidateQueries({ queryKey: teardownKeys.compareLatestRoot });
     },
   });
 }

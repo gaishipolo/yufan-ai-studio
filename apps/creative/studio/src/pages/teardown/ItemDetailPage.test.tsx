@@ -36,6 +36,7 @@ const spies = vi.hoisted(() => ({
   restoreReportMutateAsync: vi.fn(),
   originalsState: { value: null as unknown },
   playbackStatusState: { value: undefined as unknown },
+  videoUrlState: { value: undefined as string | undefined },
 }));
 
 vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
@@ -58,6 +59,12 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
         data = {
           ...(data as Record<string, unknown>),
           playbackStatus: spies.playbackStatusState.value,
+        };
+      }
+      if (data && typeof data === 'object' && spies.videoUrlState.value !== undefined) {
+        data = {
+          ...(data as Record<string, unknown>),
+          videoUrl: spies.videoUrlState.value,
         };
       }
       return { data, isLoading: false, isError: false, refetch: vi.fn() };
@@ -105,12 +112,12 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
   };
 });
 
-function renderDetail(itemId: string, permissions: string[] = ['*']) {
+function renderDetail(itemId: string, permissions: string[] = ['*'], search = '') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <AccessProvider subject={{ ...GUEST_SUBJECT, permissions }}>
-        <MemoryRouter initialEntries={['/teardown/items/' + itemId]}>
+        <MemoryRouter initialEntries={['/teardown/items/' + itemId + search]}>
           <Routes>
             <Route path="/teardown/items/:itemId" element={<ItemDetailPage />} />
           </Routes>
@@ -131,6 +138,7 @@ describe('视频详情与拆解报告（mock）', () => {
     spies.restoreReportMutateAsync.mockReset();
     spies.originalsState.value = null;
     spies.playbackStatusState.value = undefined;
+    spies.videoUrlState.value = undefined;
     spies.updateReportTagsMutate.mockImplementation((vars: { reportId: string; update: Parameters<typeof store.updateReportTags>[1] }, opts?: { onSuccess?: (v: unknown) => void; onError?: (e: unknown) => void }) => {
       try {
         opts?.onSuccess?.(store.updateReportTags(vars.reportId, vars.update));
@@ -236,6 +244,31 @@ describe('视频详情与拆解报告（mock）', () => {
         restore: { videoFields: [field.key] },
       }),
     );
+  });
+
+  it('从拆片对比带 ?t= 打开时定位到对应时间点（模拟播放）', () => {
+    renderDetail('it-01', ['*'], '?report=r-it-01-1&t=12');
+    expect(screen.getByText('0:12 / 0:32')).toBeInTheDocument();
+  });
+
+  it('从拆片对比带 ?t= 打开时把真实视频定位到该时间点', () => {
+    spies.videoUrlState.value = 'http://example.com/v.mp4';
+    const view = renderDetail('it-01', ['*'], '?report=r-it-01-1&t=12');
+    const video = view.container.querySelector('video');
+    expect(video).not.toBeNull();
+    let currentTime = 0;
+    Object.defineProperty(video as HTMLVideoElement, 'readyState', { configurable: true, get: () => 1 });
+    Object.defineProperty(video as HTMLVideoElement, 'duration', { configurable: true, get: () => 32 });
+    Object.defineProperty(video as HTMLVideoElement, 'currentTime', {
+      configurable: true,
+      get: () => currentTime,
+      set: (v: number) => {
+        currentTime = v;
+      },
+    });
+    fireEvent.loadedMetadata(video as HTMLVideoElement);
+    expect(currentTime).toBe(12);
+    expect(screen.getByText('0:12 / 0:32')).toBeInTheDocument();
   });
 
   it('视频转码中时在播放器上方显示提示', () => {

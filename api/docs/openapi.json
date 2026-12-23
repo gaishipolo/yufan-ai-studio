@@ -23351,6 +23351,152 @@
         "type": "object",
         "title": "ClassificationIn"
       },
+      "ComparisonBlockDiffOut": {
+        "properties": {
+          "aBlockId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ablockid"
+          },
+          "bBlockId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bblockid"
+          },
+          "diff": {
+            "type": "string",
+            "title": "Diff",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ComparisonBlockDiffOut"
+      },
+      "ComparisonBlockOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "segmentIndex": {
+            "type": "integer",
+            "title": "Segmentindex",
+            "default": 0
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "opening",
+              "middle",
+              "ending",
+              "unmarked"
+            ],
+            "title": "Stage",
+            "default": "unmarked"
+          },
+          "functionTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Functiontags"
+          },
+          "startSec": {
+            "type": "number",
+            "title": "Startsec",
+            "default": 0.0
+          },
+          "endSec": {
+            "type": "number",
+            "title": "Endsec",
+            "default": 0.0
+          },
+          "durationSec": {
+            "type": "number",
+            "title": "Durationsec",
+            "default": 0.0
+          },
+          "coveredSec": {
+            "type": "number",
+            "title": "Coveredsec",
+            "default": 0.0
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/ComparisonBlockShotOut"
+            },
+            "type": "array",
+            "title": "Shots"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "ComparisonBlockOut"
+      },
+      "ComparisonBlockShotOut": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index",
+            "default": 0
+          },
+          "startSec": {
+            "type": "number",
+            "title": "Startsec",
+            "default": 0.0
+          },
+          "endSec": {
+            "type": "number",
+            "title": "Endsec",
+            "default": 0.0
+          },
+          "transcript": {
+            "type": "string",
+            "title": "Transcript",
+            "default": ""
+          },
+          "provenSellingPoints": {
+            "type": "string",
+            "title": "Provensellingpoints",
+            "default": ""
+          },
+          "functionTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Functiontags"
+          },
+          "onScreenText": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Onscreentext"
+          }
+        },
+        "type": "object",
+        "title": "ComparisonBlockShotOut"
+      },
       "ComparisonConclusionOut": {
         "properties": {
           "summary": {
@@ -23358,12 +23504,32 @@
             "title": "Summary",
             "default": ""
           },
-          "stageDiffs": {
+          "blocksA": {
             "items": {
-              "$ref": "#/components/schemas/ComparisonStageDiffOut"
+              "$ref": "#/components/schemas/ComparisonBlockOut"
             },
             "type": "array",
-            "title": "Stagediffs"
+            "title": "Blocksa"
+          },
+          "blocksB": {
+            "items": {
+              "$ref": "#/components/schemas/ComparisonBlockOut"
+            },
+            "type": "array",
+            "title": "Blocksb"
+          },
+          "statsA": {
+            "$ref": "#/components/schemas/ComparisonStatsOut"
+          },
+          "statsB": {
+            "$ref": "#/components/schemas/ComparisonStatsOut"
+          },
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/ComparisonBlockDiffOut"
+            },
+            "type": "array",
+            "title": "Differences"
           },
           "learnings": {
             "items": {
@@ -23383,7 +23549,7 @@
         "type": "object",
         "title": "ComparisonConclusionOut"
       },
-      "ComparisonStageDiffOut": {
+      "ComparisonStageStatOut": {
         "properties": {
           "stage": {
             "type": "string",
@@ -23395,32 +23561,75 @@
             ],
             "title": "Stage"
           },
-          "stageLabel": {
+          "label": {
             "type": "string",
-            "title": "Stagelabel",
+            "title": "Label",
             "default": ""
           },
-          "aSummary": {
-            "type": "string",
-            "title": "Asummary",
-            "default": ""
+          "durationSec": {
+            "type": "number",
+            "title": "Durationsec",
+            "default": 0.0
           },
-          "bSummary": {
-            "type": "string",
-            "title": "Bsummary",
-            "default": ""
+          "ratio": {
+            "type": "number",
+            "title": "Ratio",
+            "default": 0.0
           },
-          "diff": {
-            "type": "string",
-            "title": "Diff",
-            "default": ""
+          "blockCount": {
+            "type": "integer",
+            "title": "Blockcount",
+            "default": 0
           }
         },
         "type": "object",
         "required": [
           "stage"
         ],
-        "title": "ComparisonStageDiffOut"
+        "title": "ComparisonStageStatOut"
+      },
+      "ComparisonStatsOut": {
+        "properties": {
+          "totalDurationSec": {
+            "type": "number",
+            "title": "Totaldurationsec",
+            "default": 0.0
+          },
+          "shotCount": {
+            "type": "integer",
+            "title": "Shotcount",
+            "default": 0
+          },
+          "blockCount": {
+            "type": "integer",
+            "title": "Blockcount",
+            "default": 0
+          },
+          "coveredSec": {
+            "type": "number",
+            "title": "Coveredsec",
+            "default": 0.0
+          },
+          "coverageRatio": {
+            "type": "number",
+            "title": "Coverageratio",
+            "default": 0.0
+          },
+          "avgBlockDurationSec": {
+            "type": "number",
+            "title": "Avgblockdurationsec",
+            "default": 0.0
+          },
+          "stageStats": {
+            "items": {
+              "$ref": "#/components/schemas/ComparisonStageStatOut"
+            },
+            "type": "array",
+            "title": "Stagestats"
+          }
+        },
+        "type": "object",
+        "title": "ComparisonStatsOut"
       },
       "CompiledSlotOut": {
         "properties": {
@@ -37560,6 +37769,11 @@
             "type": "string",
             "title": "Model",
             "default": ""
+          },
+          "sourceUpdated": {
+            "type": "boolean",
+            "title": "Sourceupdated",
+            "default": false
           },
           "createdAt": {
             "type": "string",

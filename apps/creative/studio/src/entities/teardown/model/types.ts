@@ -369,17 +369,62 @@ export interface ReportFeedbackAdminList {
   handledTotal: number;
 }
 
-export interface ComparisonStageDiff {
-  stage: 'opening' | 'middle' | 'ending' | 'unmarked';
-  stageLabel: string;
-  aSummary: string;
-  bSummary: string;
+export type ComparisonStage = 'opening' | 'middle' | 'ending' | 'unmarked';
+
+export interface ComparisonBlockShot {
+  index: number;
+  startSec: number;
+  endSec: number;
+  transcript: string;
+  provenSellingPoints: string;
+  functionTags: string[];
+  onScreenText: string[];
+}
+
+export interface ComparisonBlock {
+  id: string;
+  segmentIndex: number;
+  label: string;
+  stage: ComparisonStage;
+  functionTags: string[];
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  coveredSec: number;
+  shots: ComparisonBlockShot[];
+}
+
+export interface ComparisonStageStat {
+  stage: ComparisonStage;
+  label: string;
+  durationSec: number;
+  ratio: number;
+  blockCount: number;
+}
+
+export interface ComparisonStats {
+  totalDurationSec: number;
+  shotCount: number;
+  blockCount: number;
+  coveredSec: number;
+  coverageRatio: number;
+  avgBlockDurationSec: number;
+  stageStats: ComparisonStageStat[];
+}
+
+export interface ComparisonBlockDiff {
+  aBlockId: string | null;
+  bBlockId: string | null;
   diff: string;
 }
 
 export interface ComparisonConclusion {
   summary: string;
-  stageDiffs: ComparisonStageDiff[];
+  blocksA: ComparisonBlock[];
+  blocksB: ComparisonBlock[];
+  statsA: ComparisonStats;
+  statsB: ComparisonStats;
+  differences: ComparisonBlockDiff[];
   learnings: string[];
   suggestions: string[];
 }
@@ -391,6 +436,8 @@ export interface ComparisonView {
   status: 'running' | 'succeeded' | 'failed';
   conclusion: ComparisonConclusion | null;
   model: string;
+  /** 两侧源报告自生成对比后是否被修订/改标签（快照 hash 不一致） */
+  sourceUpdated: boolean;
   createdAt: string;
   finishedAt: string | null;
 }

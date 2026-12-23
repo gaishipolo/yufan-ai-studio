@@ -248,6 +248,36 @@ export default function ItemDetailPage() {
     setPlaying(true);
   };
 
+  /* 从拆片对比按段落块跳转时，?t=秒 定位到对应时间点 */
+  const pendingSeekRef = useRef<number | null>(null);
+  const applyPendingSeek = () => {
+    const t = pendingSeekRef.current;
+    const video = videoRef.current;
+    if (t === null || !video || video.readyState < 1) return;
+    pendingSeekRef.current = null;
+    const limit = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : duration;
+    const next = Math.max(0, limit > 0 ? Math.min(limit, t) : t);
+    video.currentTime = next;
+    setCurrentTime(next);
+  };
+  useEffect(() => {
+    const raw = Number(searchParams.get('t'));
+    if (!Number.isFinite(raw) || raw <= 0) {
+      pendingSeekRef.current = null;
+      return;
+    }
+    pendingSeekRef.current = raw;
+    if (!hasVideo) {
+      const limit = item?.durationSec ?? 0;
+      const next = Math.max(0, limit > 0 ? Math.min(limit, raw) : raw);
+      setCurrentTime(next);
+      pendingSeekRef.current = null;
+      return;
+    }
+    applyPendingSeek();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemId, hasVideo, item?.durationSec, searchParams]);
+
   /* 弹窗状态 */
   const [analyzeOpen, setAnalyzeOpen] = useState(false);
   const [templateId, setTemplateId] = useState('builtin');
@@ -661,6 +691,7 @@ export default function ItemDetailPage() {
                   playsInline
                   preload="metadata"
                   className="h-full w-full object-contain"
+                  onLoadedMetadata={applyPendingSeek}
                   onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
                   onPlay={() => setPlaying(true)}
                   onPause={() => setPlaying(false)}

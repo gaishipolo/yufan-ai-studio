@@ -962,25 +962,104 @@ def test_media_proxy_urls_serve_cover_and_video(
 
 
 def test_normalize_comparison_and_script_helpers() -> None:
-    from modules.teardown.compare import normalize_conclusion
+    from modules.teardown.compare import (
+        build_blocks,
+        normalize_conclusion,
+        result_fingerprint,
+    )
     from modules.teardown.script_gen import normalize_script, split_points
 
-    sums = {
-        k: {"a_summary": "A-" + k, "b_summary": "B-" + k}
-        for k in ("opening", "middle", "ending", "unmarked")
+    result = {
+        "video": {"duration": 12},
+        "structure_segments": [
+            {"index": 0, "label": "开头段", "stage": "opening"},
+            {"index": 1, "label": "中段段", "stage": "middle"},
+        ],
+        "shots": [
+            {
+                "index": 1,
+                "segment_index": 0,
+                "start_sec": 0,
+                "end_sec": 3,
+                "transcript_zh": "第一句",
+                "function_tags": [{"tag_id": "t-1", "name": "展示"}],
+            },
+            {
+                "index": 2,
+                "segment_index": 0,
+                "start_sec": 3,
+                "end_sec": 5,
+                "function_tags": [{"tag_id": "t-1", "name": "展示"}],
+            },
+            {
+                "index": 3,
+                "segment_index": 0,
+                "start_sec": 5,
+                "end_sec": 7,
+                "function_tags": [{"tag_id": "t-2", "name": "对比"}],
+            },
+            {
+                "index": 4,
+                "segment_index": 1,
+                "start_sec": 7,
+                "end_sec": 12,
+                "function_tags": [{"tag_id": "t-2", "name": "对比"}],
+            },
+        ],
     }
+    blocks_a, stats_a = build_blocks(result, "a")
+    assert [b["id"] for b in blocks_a] == ["a-1", "a-2", "a-3"]
+    assert [s["index"] for s in blocks_a[0]["shots"]] == [1, 2]
+    assert blocks_a[0]["duration_sec"] == 5.0 and blocks_a[0]["covered_sec"] == 5.0
+    assert blocks_a[0]["label"] == "开头段" and blocks_a[0]["stage"] == "opening"
+    assert blocks_a[2]["stage"] == "middle" and blocks_a[2]["function_tags"] == ["对比"]
+    assert stats_a["total_duration_sec"] == 12.0
+    assert stats_a["shot_count"] == 4 and stats_a["block_count"] == 3
+    assert stats_a["covered_sec"] == 12.0 and stats_a["coverage_ratio"] == 1.0
+    assert stats_a["avg_block_duration_sec"] == 4.0
+    stage_stats = {s["stage"]: s for s in stats_a["stage_stats"]}
+    assert stage_stats["opening"]["duration_sec"] == 7.0
+    assert stage_stats["middle"]["duration_sec"] == 5.0
+    assert stage_stats["ending"]["duration_sec"] == 0.0
+    assert stage_stats["opening"]["block_count"] == 2
+
+    blocks_b, stats_b = build_blocks({"shots": [], "structure_segments": []}, "b")
+    assert blocks_b == [] and stats_b["block_count"] == 0 and stats_b["coverage_ratio"] == 0.0
+
     concl = normalize_conclusion(
         {
             "summary": "对比总结",
-            "stageDiffs": [{"stage": "opening", "diff": "开头差异"}],
+            "differences": [
+                {"aBlockId": "a-1", "bBlockId": "b-1", "diff": "开头差异"},
+                {"aBlockId": "a-99", "bBlockId": None, "diff": "无效块丢弃"},
+                {"aBlockId": "a-2", "bBlockId": None, "diff": "  "},
+                "oops",
+            ],
             "learnings": ["共性"],
             "suggestions": ["建议"],
         },
-        sums,
+        blocks_a=blocks_a,
+        blocks_b=blocks_b,
+        stats_a=stats_a,
+        stats_b=stats_b,
     )
-    assert len(concl["stage_diffs"]) == 4
-    assert concl["stage_diffs"][0]["diff"] == "开头差异"
-    assert concl["stage_diffs"][0]["a_summary"] == "A-opening"
+    assert concl["summary"] == "对比总结"
+    assert concl["blocks_a"] == blocks_a and concl["stats_a"] == stats_a
+    assert concl["blocks_b"] == blocks_b and concl["stats_b"] == stats_b
+    assert concl["differences"] == [
+        {"a_block_id": "a-1", "b_block_id": None, "diff": "开头差异"}
+    ]
+    assert concl["learnings"] == ["共性"] and concl["suggestions"] == ["建议"]
+    fallback = normalize_conclusion(
+        {}, blocks_a=blocks_a, blocks_b=blocks_b, stats_a=stats_a, stats_b=stats_b
+    )
+    assert fallback["differences"] == [] and fallback["summary"]
+    assert fallback["learnings"] and fallback["suggestions"]
+
+    assert result_fingerprint(result) == result_fingerprint({**result})
+    assert result_fingerprint(result) != result_fingerprint(
+        {**result, "translated": False}
+    )
 
     body = normalize_script(
         {
@@ -1958,6 +2037,102 @@ def test_compare_history_list_and_filters(client: TestClient, api: str) -> None:
         _cleanup(item_a, report_c)
 
 
+def test_comparison_source_updated_flag_and_blocks_payload(
+    client: TestClient, api: str
+) -> None:
+    from modules.teardown.compare import build_blocks, normalize_conclusion, result_fingerprint
+    from modules.teardown.models import TeardownComparison, TeardownReport
+
+    item_a = "tdtestitem00000000000000000081"
+    item_b = "tdtestitem00000000000000000082"
+    report_a = "tdtestreport000000000000000081"
+    report_b = "tdtestreport000000000000000082"
+    comp_id = "tdtestcomp00000000000000000081"
+    result_a = _report_result()
+    result_b = _report_result()
+    result_b["video"] = {"duration": 10}
+    _add_item(item_a)
+    _add_item(item_b)
+    _add_report(report_a, item_a, status="succeeded", result=result_a)
+    _add_report(report_b, item_b, status="succeeded", result=result_b)
+    blocks_a, stats_a = build_blocks(result_a, "a")
+    blocks_b, stats_b = build_blocks(result_b, "b")
+    conclusion = normalize_conclusion(
+        {
+            "summary": "总结",
+            "differences": [{"aBlockId": "a-1", "bBlockId": "b-1", "diff": "差异"}],
+            "learnings": ["借鉴"],
+            "suggestions": ["建议"],
+        },
+        blocks_a=blocks_a,
+        blocks_b=blocks_b,
+        stats_a=stats_a,
+        stats_b=stats_b,
+    )
+
+    async def seed() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownComparison(
+                    id=comp_id,
+                    left_report_id=report_a,
+                    right_report_id=report_b,
+                    left_snapshot_hash=result_fingerprint(result_a),
+                    right_snapshot_hash=result_fingerprint(result_b),
+                    status="succeeded",
+                    conclusion=conclusion,
+                    model="fake/model",
+                )
+            )
+            await session.commit()
+
+    asyncio.run(seed())
+    try:
+        got = client.get(api + f"/teardown/compare/{comp_id}")
+        assert got.status_code == 200, got.text
+        data = got.json()["data"]
+        assert data["sourceUpdated"] is False
+        assert [b["id"] for b in data["conclusion"]["blocksA"]] == ["a-1"]
+        assert data["conclusion"]["blocksA"][0]["shots"][0]["index"] == 1
+        assert data["conclusion"]["blocksA"][0]["coveredSec"] == 10.0
+        assert data["conclusion"]["statsB"]["totalDurationSec"] == 10.0
+        assert data["conclusion"]["differences"] == [
+            {"aBlockId": "a-1", "bBlockId": "b-1", "diff": "差异"}
+        ]
+
+        async def mutate() -> None:
+            async with get_session_factory()() as session:
+                rep = await session.get(TeardownReport, report_b)
+                assert rep is not None and isinstance(rep.result, dict)
+                changed = dict(rep.result)
+                changed["translated"] = False
+                rep.result = changed
+                await session.commit()
+
+        asyncio.run(mutate())
+        updated = client.get(api + f"/teardown/compare/{comp_id}").json()["data"]
+        assert updated["sourceUpdated"] is True
+        latest = client.get(
+            api + "/teardown/compare/latest",
+            params={"leftReportId": report_a, "rightReportId": report_b},
+        ).json()["data"]
+        assert latest["id"] == comp_id and latest["sourceUpdated"] is True
+    finally:
+
+        async def cleanup() -> None:
+            from sqlalchemy import delete as sa_delete
+
+            async with get_session_factory()() as session:
+                await session.execute(
+                    sa_delete(TeardownComparison).where(TeardownComparison.id == comp_id)
+                )
+                await session.commit()
+
+        asyncio.run(cleanup())
+        _cleanup(item_a, report_a)
+        _cleanup(item_b, report_b)
+
+
 def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     from modules.teardown import script_gen
     from modules.teardown.pipeline import PipelineError
@@ -2582,7 +2757,7 @@ def test_teardown_llm_debug_options_save_and_run(
             (
                 "compare",
                 {"leftReportId": report_id, "rightReportId": report_id},
-                "stageSummaries",
+                "differences",
             ),
             ("insight", {"reportIds": [report_id]}, "patterns"),
             ("script", {"reportId": report_id, "brief": brief}, "sellingPoints"),

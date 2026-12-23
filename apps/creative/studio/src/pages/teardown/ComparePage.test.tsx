@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -116,6 +116,24 @@ function makeReport(id: string, itemId: string): TeardownReportView {
   } as unknown as TeardownReportView;
 }
 
+function makeStats(stage: 'opening' | 'middle' | 'ending' | 'unmarked') {
+  return {
+    totalDurationSec: 5,
+    shotCount: 2,
+    blockCount: 1,
+    coveredSec: 5,
+    coverageRatio: 1,
+    avgBlockDurationSec: 5,
+    stageStats: (['opening', 'middle', 'ending', 'unmarked'] as const).map((key) => ({
+      stage: key,
+      label: { opening: '开头', middle: '中段', ending: '结尾', unmarked: '未标阶段' }[key],
+      durationSec: key === stage ? 5 : 0,
+      ratio: key === stage ? 1 : 0,
+      blockCount: key === stage ? 1 : 0,
+    })),
+  };
+}
+
 function makeComparison(
   id: string,
   leftReportId: string,
@@ -128,17 +146,62 @@ function makeComparison(
     leftReportId,
     rightReportId,
     status,
+    sourceUpdated: false,
     conclusion:
       status === 'succeeded'
         ? {
             summary,
-            stageDiffs: (['opening', 'middle', 'ending', 'unmarked'] as const).map((stage) => ({
-              stage,
-              stageLabel: stage,
-              aSummary: 'A 摘要',
-              bSummary: 'B 摘要',
-              diff: '阶段差异',
-            })),
+            blocksA: [
+              {
+                id: 'a-1',
+                segmentIndex: 0,
+                label: '开头钩子',
+                stage: 'opening',
+                functionTags: ['展示'],
+                startSec: 2.5,
+                endSec: 5,
+                durationSec: 2.5,
+                coveredSec: 2.5,
+                shots: [
+                  {
+                    index: 1,
+                    startSec: 2.5,
+                    endSec: 5,
+                    transcript: 'A 台词',
+                    provenSellingPoints: 'A 卖点',
+                    functionTags: ['展示'],
+                    onScreenText: ['A 字幕'],
+                  },
+                ],
+              },
+            ],
+            blocksB: [
+              {
+                id: 'b-1',
+                segmentIndex: 0,
+                label: '中段测评',
+                stage: 'middle',
+                functionTags: ['对比'],
+                startSec: 0,
+                endSec: 5,
+                durationSec: 5,
+                coveredSec: 5,
+                shots: [
+                  {
+                    index: 3,
+                    startSec: 0,
+                    endSec: 5,
+                    transcript: 'B 台词',
+                    provenSellingPoints: 'B 卖点',
+                    functionTags: ['对比'],
+                    onScreenText: ['B 字幕'],
+                  },
+                ],
+              },
+            ],
+            statsA: makeStats('opening'),
+            statsB: makeStats('middle'),
+            differences: [{ aBlockId: 'a-1', bBlockId: 'b-1', diff: '开头节奏不同' }],
             learnings: ['可借鉴点'],
             suggestions: ['优化建议'],
           }
@@ -174,13 +237,21 @@ const H_OLD: ComparisonHistoryItem = {
   finishedAt: null,
 };
 
+function LocationProbe() {
+  const loc = useLocation();
+  return <div data-testid="location">{loc.pathname + loc.search}</div>;
+}
+
 function renderCompare(url: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <AccessProvider subject={{ ...GUEST_SUBJECT, permissions: ['*'] }}>
         <MemoryRouter initialEntries={[url]}>
-          <ComparePage />
+          <Routes>
+            <Route path="/teardown/compare" element={<ComparePage />} />
+            <Route path="/teardown/items/:itemId" element={<LocationProbe />} />
+          </Routes>
         </MemoryRouter>
       </AccessProvider>
     </QueryClientProvider>,
@@ -236,6 +307,31 @@ describe('拆片对比历史', () => {
     await waitFor(() => expect(screen.getByLabelText('选择第一条视频')).toHaveValue('rA'));
     expect(screen.getByLabelText('选择第二条视频')).toHaveValue('rB');
     expect(await screen.findByText('新结论：A 更稳')).toBeInTheDocument();
+  });
+
+  it('按段落块并排展示 A/B 统计与镜头内容，点击时间回看原片', async () => {
+    renderCompare('/teardown/compare?left=rA&right=rB');
+    expect(await screen.findByText('按段落块对照')).toBeInTheDocument();
+    expect(screen.getByText('开头钩子')).toBeInTheDocument();
+    expect(screen.getByText('中段测评')).toBeInTheDocument();
+    expect(screen.getByText('A 台词')).toBeInTheDocument();
+    expect(screen.getByText('画面文字：B 字幕')).toBeInTheDocument();
+    expect(screen.getByText('卖点：A 卖点')).toBeInTheDocument();
+    expect(screen.getByText('开头节奏不同')).toBeInTheDocument();
+    expect(screen.getAllByText(/开头 5\.0s/).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'A a-1 回看原片 2.5 秒' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/teardown/items/it-a?report=rA&t=2.5'),
+    );
+  });
+
+  it('源拆解报告更新后提示刷新对照', async () => {
+    const updated = { ...spies.comparisons.current['h-new'], sourceUpdated: true };
+    spies.comparisons.current = { ...spies.comparisons.current, 'h-new': updated };
+    spies.latest.current = { data: updated, isSuccess: true };
+    renderCompare('/teardown/compare?left=rA&right=rB');
+    expect(await screen.findByText(/源拆解报告已更新/)).toBeInTheDocument();
   });
 
   it('没有历史对比时下拉禁用并提示暂无', () => {

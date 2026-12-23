@@ -53,11 +53,12 @@ def test_compare_generate_conclusion_and_string_helpers(monkeypatch: pytest.Monk
         return (
             {
                 "summary": "总结",
-                "stageDiffs": [
-                    {"stage": "opening", "diff": "开头更抓人"},
-                    {"stage": "bad", "diff": "x"},
+                "differences": [
+                    {"aBlockId": "a-1", "bBlockId": "b-1", "diff": "开头更抓人"},
+                    {"aBlockId": "a-99", "diff": "无效 id"},
+                    {"aBlockId": "a-2", "bBlockId": None, "diff": "  "},
+                    {"aBlockId": None, "bBlockId": "b-2", "diff": "只有右侧"},
                     "oops",
-                    {"stage": "ending", "diff": "  "},
                 ],
                 "learnings": "保留钩子",
                 "suggestions": ["迁移技法"],
@@ -121,10 +122,15 @@ def test_compare_generate_conclusion_and_string_helpers(monkeypatch: pytest.Monk
     assert model == "tdtest/text" and parsed["summary"] == "总结"
     assert captured["model"] == "tdtest/text"
     assert captured["kwargs"]["max_tokens"] == llm_settings.defaults_for("compare").max_tokens
-    diffs = {d["stage"]: d["diff"] for d in parsed["stage_diffs"]}
-    assert diffs["opening"] == "开头更抓人" and "结合两侧" in diffs["ending"]
+    assert [b["id"] for b in parsed["blocks_a"]] == ["a-1", "a-2"]
+    assert parsed["blocks_b"] == []
+    assert parsed["stats_a"]["block_count"] == 2
+    assert parsed["stats_a"]["total_duration_sec"] == 6.0
+    # B 没有任何块：b-1 无效被清空、仅右侧的 b-2 也因无效被丢弃
+    assert parsed["differences"] == [
+        {"a_block_id": "a-1", "b_block_id": None, "diff": "开头更抓人"}
+    ]
     assert parsed["learnings"] == ["保留钩子"] and parsed["suggestions"] == ["迁移技法"]
-    assert len(parsed["stage_diffs"]) == 4
 
     parsed2, model2 = asyncio.run(
         compare.generate_conclusion(
@@ -135,7 +141,12 @@ def test_compare_generate_conclusion_and_string_helpers(monkeypatch: pytest.Monk
             llm_settings={},
         )
     )
-    assert model2 == "tdtest/text" and parsed2["stage_diffs"]
+    assert model2 == "tdtest/text"
+    assert [b["id"] for b in parsed2["blocks_b"]] == ["b-1", "b-2"]
+    assert parsed2["differences"] == [
+        {"a_block_id": "a-1", "b_block_id": "b-1", "diff": "开头更抓人"},
+        {"a_block_id": None, "b_block_id": "b-2", "diff": "只有右侧"},
+    ]
 
     monkeypatch.setattr(compare, "select_models", lambda **kwargs: SimpleNamespace(text=""))
     with pytest.raises(ValueError, match="拆片对比配置不可用"):
@@ -149,7 +160,9 @@ def test_compare_generate_conclusion_and_string_helpers(monkeypatch: pytest.Monk
     assert compare._strings([" a ", "", "b"]) == ["a", "b"]
     assert compare._strings(" 单条 ") == ["单条"]
     assert compare._strings(123) == []
-    assert compare.summarize_stage({}, "opening") == "无"
+    blocks, stats = compare.build_blocks({"shots": "oops", "structure_segments": "bad"}, "x")
+    assert blocks == [] and stats["total_duration_sec"] == 0.0
+    assert compare._merged_duration([(0, 2), (1, 3), (5, 6)]) == 4.0
 
 
 def test_llm_debug_decode_and_json_helpers(monkeypatch: pytest.MonkeyPatch) -> None:

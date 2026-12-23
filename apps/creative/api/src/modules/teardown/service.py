@@ -27,6 +27,7 @@ from infra.queue.base import Job
 from infra.storage.media_url import browser_media_url
 from modules.teardown import youmi
 from modules.teardown.builtin import G_CUSTOM, G_FORM, G_TECH_END, G_TECH_MID, G_TECH_OPEN
+from modules.teardown.compare import result_fingerprint
 from modules.teardown.insights import (
     aggregate_insights,
     generate_insight,
@@ -1315,13 +1316,25 @@ class TeardownService:
         return TeardownLanAddressOut(url=candidates[0] + clean, candidates=candidates)
 
     # ---------------- 拆片对比 ----------------
-    @staticmethod
-    def _comparison_out(row: TeardownComparison) -> TeardownComparisonOut:
+    async def _comparison_out(self, row: TeardownComparison) -> TeardownComparisonOut:
         conclusion = (
             ComparisonConclusionOut.model_validate(row.conclusion)
             if isinstance(row.conclusion, dict)
             else None
         )
+        source_updated = False
+        if row.status == "succeeded" and isinstance(row.conclusion, dict):
+            for report_id, saved_hash in (
+                (row.left_report_id, row.left_snapshot_hash or ""),
+                (row.right_report_id, row.right_snapshot_hash or ""),
+            ):
+                rep = await self.session.get(TeardownReport, report_id)
+                if rep is None or not isinstance(rep.result, dict):
+                    source_updated = True
+                    break
+                if saved_hash and result_fingerprint(rep.result) != saved_hash:
+                    source_updated = True
+                    break
         return TeardownComparisonOut(
             id=row.id,
             left_report_id=row.left_report_id,
@@ -1329,6 +1342,7 @@ class TeardownService:
             status=row.status,  # type: ignore[arg-type]
             conclusion=conclusion,
             model=row.model,
+            source_updated=source_updated,
             created_at=row.created_at,
             finished_at=row.finished_at,
         )
@@ -1372,11 +1386,13 @@ class TeardownService:
             .limit(1)
         )
         if existing is not None:
-            return self._comparison_out(existing)
+            return await self._comparison_out(existing)
         row = TeardownComparison(
             id=uuid.uuid4().hex,
             left_report_id=left.id,
             right_report_id=right.id,
+            left_snapshot_hash=result_fingerprint(left.result or {}),
+            right_snapshot_hash=result_fingerprint(right.result or {}),
             status="running",
             conclusion=None,
             model="",
@@ -1400,7 +1416,7 @@ class TeardownService:
             row.error_message = f"任务入队失败：{exc}"[:300]
             row.finished_at = utcnow()
             await self.session.commit()
-        return self._comparison_out(row)
+        return await self._comparison_out(row)
 
     async def latest_comparison(
         self, left_report_id: str, right_report_id: str
@@ -1416,7 +1432,7 @@ class TeardownService:
             .order_by(TeardownComparison.created_at.desc(), TeardownComparison.id.desc())
             .limit(1)
         )
-        return self._comparison_out(row) if row is not None else None
+        return await self._comparison_out(row) if row is not None else None
 
     async def list_comparisons(
         self,
@@ -1507,7 +1523,7 @@ class TeardownService:
         row = await self.session.get(TeardownComparison, comparison_id)
         if row is None:
             raise NotFound("对照记录不存在")
-        return self._comparison_out(row)
+        return await self._comparison_out(row)
 
     async def refresh_comparison(self, comparison_id: str) -> TeardownComparisonOut:
         old = await self.session.get(TeardownComparison, comparison_id)
