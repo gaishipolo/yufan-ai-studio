@@ -2,7 +2,7 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 325 条（来自 `schema.ts` 的 `EndpointData`），
+后端端点 346 条（来自 `schema.ts` 的 `EndpointData`），
 已注册 mock 路由 138 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 141 条。
 
@@ -148,6 +148,16 @@
 | POST | `/api/v1/model-driver/tasks/{}/cancel` |
 | POST | `/api/v1/model-driver/tasks/{}/retry` |
 | POST | `/api/v1/tasks/{}/desubtitle` |
+| GET | `/api/v1/teardown/capture/devices` |
+| DELETE | `/api/v1/teardown/capture/devices/{}` |
+| POST | `/api/v1/teardown/capture/devices/requests` |
+| GET | `/api/v1/teardown/capture/devices/requests/{}` |
+| POST | `/api/v1/teardown/capture/devices/requests/{}/approve` |
+| POST | `/api/v1/teardown/capture/devices/requests/{}/reject` |
+| POST | `/api/v1/teardown/capture/items` |
+| POST | `/api/v1/teardown/capture/items/{}/source` |
+| GET | `/api/v1/teardown/capture/me` |
+| GET | `/api/v1/teardown/capture/options` |
 | GET | `/api/v1/teardown/compare` |
 | POST | `/api/v1/teardown/compare` |
 | GET | `/api/v1/teardown/compare/{}` |
@@ -162,6 +172,8 @@
 | DELETE | `/api/v1/teardown/creative/items/{}` |
 | GET | `/api/v1/teardown/creative/items/{}` |
 | PUT | `/api/v1/teardown/creative/items/{}/classification` |
+| POST | `/api/v1/teardown/creative/items/{}/source` |
+| POST | `/api/v1/teardown/creative/links` |
 | POST | `/api/v1/teardown/creative/upload` |
 | POST | `/api/v1/teardown/creative/youmi/import` |
 | POST | `/api/v1/teardown/creative/youmi/preview` |
@@ -171,7 +183,12 @@
 | GET | `/api/v1/teardown/feedback` |
 | PUT | `/api/v1/teardown/feedback/{}/handle` |
 | GET | `/api/v1/teardown/insights` |
+| GET | `/api/v1/teardown/insights/saved` |
 | POST | `/api/v1/teardown/insights/summary` |
+| GET | `/api/v1/teardown/insights/threads` |
+| POST | `/api/v1/teardown/insights/threads` |
+| GET | `/api/v1/teardown/insights/threads/{}` |
+| POST | `/api/v1/teardown/insights/threads/{}/messages` |
 | GET | `/api/v1/teardown/items/{}/reports` |
 | POST | `/api/v1/teardown/items/{}/reports` |
 | GET | `/api/v1/teardown/lan-address` |
@@ -190,7 +207,11 @@
 | DELETE | `/api/v1/teardown/reports/{}/feedback` |
 | GET | `/api/v1/teardown/reports/{}/feedback` |
 | PUT | `/api/v1/teardown/reports/{}/feedback` |
+| GET | `/api/v1/teardown/reports/{}/mixcut-draft` |
+| GET | `/api/v1/teardown/reports/{}/originals` |
+| POST | `/api/v1/teardown/reports/{}/restore` |
 | POST | `/api/v1/teardown/reports/{}/resume` |
+| POST | `/api/v1/teardown/reports/{}/retry-failed-shots` |
 | PUT | `/api/v1/teardown/reports/{}/revision` |
 | GET | `/api/v1/teardown/reports/{}/scripts` |
 | POST | `/api/v1/teardown/reports/{}/scripts` |
@@ -219,4 +240,4 @@
 | GET | `/api/v1/yyt/tasks/report` |
 | GET | `/api/v1/yyt/tasks/states` |
 
-（未命中 184 条；已命中 141 条不在本表重复列出。）
+（未命中 205 条；已命中 141 条不在本表重复列出。）
