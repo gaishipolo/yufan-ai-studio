@@ -68,9 +68,9 @@
     'videoId',
     'material_id',
     'materialId',
-    'video_ref',
-    'video_shop_id',
   ];
+  // 只保留用于白名单展示的来源参数；取视频编号仍只用 ID_KEYS，避免把 video_shop_id 当视频。
+  const KEEP_KEYS = [...ID_KEYS, 'video_ref', 'video_shop_id'];
   function scalar(v, limit) {
     const max = limit || 200;
     if (typeof v === 'string') return v.trim().slice(0, max);
@@ -107,7 +107,7 @@
     try {
       const u = new URL(value);
       if (!platform(value) || u.protocol !== 'https:' || u.username || u.password) return '';
-      for (const k of [...u.searchParams.keys()]) if (!ID_KEYS.includes(k)) u.searchParams.delete(k);
+      for (const k of [...u.searchParams.keys()]) if (!KEEP_KEYS.includes(k)) u.searchParams.delete(k);
       u.hash = '';
       return u.href;
     } catch {

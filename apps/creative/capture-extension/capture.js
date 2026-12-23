@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const CFG = globalThis.CREATIVE_CAPTURE_CONFIG || {};
-  const API = String(CFG.apiOrigin || '').replace(/\/+$/, '');
+  const API = String(CFG.apiOrigin || '').replace(/\/+$/, '') + '/api/v1';
   const WEB = String(CFG.webOrigin || CFG.apiOrigin || '').replace(/\/+$/, '');
   const core = globalThis.CreativeCaptureCore;
   const $ = (id) => document.getElementById(id);
@@ -92,6 +92,7 @@
       error.status = res.status;
       throw error;
     }
+    if (json.data === undefined) throw new Error('服务响应异常（HTTP ' + res.status + '）');
     return json.data;
   }
 

@@ -110,34 +110,13 @@
     } catch {
       return null;
     }
-    const keys =
+    const idKeys =
       def[0] === 'qianchuan' || def[0] === 'compass'
-        ? [
-            'material_id',
-            'materialId',
-            'aweme_id',
-            'awemeId',
-            'video_id',
-            'videoId',
-            'modal_id',
-            'modalId',
-            'video_ref',
-            'video_shop_id',
-          ]
-        : [
-            'modal_id',
-            'modalId',
-            'aweme_id',
-            'awemeId',
-            'video_id',
-            'videoId',
-            'material_id',
-            'materialId',
-            'video_ref',
-            'video_shop_id',
-          ];
+        ? ['material_id', 'materialId', 'aweme_id', 'awemeId', 'video_id', 'videoId', 'modal_id', 'modalId']
+        : ['modal_id', 'modalId', 'aweme_id', 'awemeId', 'video_id', 'videoId', 'material_id', 'materialId'];
+    const keepKeys = [...idKeys, 'video_ref', 'video_shop_id'];
     let id = '';
-    for (const key of keys) {
+    for (const key of idKeys) {
       const value = url.searchParams.get(key);
       if (value && /^[a-zA-Z0-9_-]{1,100}$/.test(value)) {
         id = value;
@@ -153,7 +132,7 @@
     );
     const media = existing?.media_url || (players.length === 1 ? players[0].currentSrc || players[0].src || '' : '');
     if (!media && !existing) return null;
-    for (const key of [...url.searchParams.keys()]) if (!keys.includes(key)) url.searchParams.delete(key);
+    for (const key of [...url.searchParams.keys()]) if (!keepKeys.includes(key)) url.searchParams.delete(key);
     url.hash = '';
     const row = {
       platform: def[0],

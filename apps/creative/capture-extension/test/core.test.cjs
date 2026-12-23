@@ -17,6 +17,12 @@ test('平台识别与页面地址白名单', () => {
   assert.equal(page, 'https://compass.jinritemai.com/detail?material_id=m-1');
   assert.equal(core.pageId('https://www.douyin.com/video/7412345678901234567'), '7412345678901234567');
   assert.equal(core.pageId('https://qianchuan.jinritemai.com/creative?videoId=v-2'), 'v-2');
+  assert.equal(
+    core.pageId(
+      'https://compass.jinritemai.com/shop/chance/rank-video/detail?video_ref=k1.abc&video_shop_id=20063741',
+    ),
+    '',
+  );
 
   const detail = core.pageURL(
     'https://compass.jinritemai.com/shop/chance/rank-video/detail?video_ref=k1.abc-dEF&video_shop_id=20063741&btm_show_id=x',
