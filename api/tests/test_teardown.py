@@ -3498,3 +3498,218 @@ def test_delete_item_cleans_associations_and_gc_orphans(
 
     assert asyncio.run(after_gc()) == []
     assert asyncio.run(get_storage().exists(upload_key)) is False
+
+
+def test_extract_shot_strip_builds_three_frame_jpeg(tmp_path: Any) -> None:
+    """真实 ffmpeg 生成竖屏 MP4，三帧拼图应为 3×200px 宽（600px）的 JPEG。"""
+    import subprocess
+
+    import imageio_ffmpeg
+    from PIL import Image
+
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    video = tmp_path / "strip-src.mp4"
+    generated = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=360x640:rate=10",
+            "-t",
+            "3",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:v",
+            "libx264",
+            str(video),
+        ],
+        capture_output=True,
+        timeout=120,
+    )
+    assert generated.returncode == 0 and video.is_file(), generated.stderr
+    target = tmp_path / "strip.jpg"
+    data = pipeline.extract_shot_strip(video, 0.0, 3.0, target)
+    assert data and target.is_file()
+    with Image.open(target) as image:
+        assert image.width == 600  # 每帧 200px 宽 × 3 横向拼接
+        assert 300 <= image.height <= 420
+
+
+def test_builtin_template_v2_has_strip_fields_and_upgrades(
+    client: TestClient, api: str
+) -> None:
+    """内置模板 v2 带 景别/运镜/动作/道具，且旧 revision 的库内行会被 ensure_builtin 升级。"""
+    from modules.teardown import builtin as builtin_module
+    from modules.teardown.models import TeardownTemplate
+    from modules.teardown.seed import ensure_builtin
+
+    keys = [f["key"] for f in builtin_module.builtin_template_spec()["shot_fields"]]
+    assert keys == [
+        "visual",
+        "shot_size",
+        "camera_move",
+        "action",
+        "props",
+        "scene",
+        "character",
+    ]
+    assert builtin_module.TEMPLATES[0]["revision"] == 2
+
+    async def downgrade_then_upgrade() -> Any:
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownTemplate, "builtin")
+            assert row is not None
+            row.revision = 1
+            row.spec = {"shot_fields": [{"key": "visual", "label": "画面"}]}
+            await session.commit()
+        async with get_session_factory()() as session:
+            await ensure_builtin(session)
+            await session.commit()
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownTemplate, "builtin")
+            assert row is not None
+            return row.revision, [
+                f["key"] for f in (row.spec or {}).get("shot_fields", [])
+            ]
+
+    revision, upgraded_keys = asyncio.run(downgrade_then_upgrade())
+    assert revision == 2
+    assert "camera_move" in upgraded_keys and "action" in upgraded_keys
+
+    listed = client.get(api + "/teardown/templates")
+    assert listed.status_code == 200, listed.text
+    builtin = next(t for t in listed.json()["data"] if t["id"] == "builtin")
+    assert builtin["revision"] == 2
+    assert "景别" in [f["label"] for f in builtin["spec"]["shotFields"]]
+
+
+def test_run_pipeline_uses_real_strip_and_strip_fields(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """不 monkeypatch 抽帧：真实 ffmpeg 产出三帧拼图，视觉消息 frame_mode=strip。"""
+    import subprocess
+
+    import imageio_ffmpeg
+    from modules.teardown import llm_settings
+    from modules.teardown.llm_settings import FeatureSettings, FeatureState
+
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    video = tmp_path / "pipeline-strip.mp4"
+    generated = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=360x640:rate=10",
+            "-t",
+            "3",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:v",
+            "libx264",
+            str(video),
+        ],
+        capture_output=True,
+        timeout=120,
+    )
+    assert generated.returncode == 0 and video.is_file(), generated.stderr
+
+    monkeypatch.setattr(
+        llm_settings,
+        "get_resolver",
+        lambda: SimpleNamespace(values=lambda: _llm_test_values()),
+    )
+    monkeypatch.setattr(
+        pipeline, "probe_video", lambda path: pipeline.VideoMeta(2.0, 360, 640, 10.0, False)
+    )
+    monkeypatch.setattr(pipeline, "detect_boundaries", lambda path, dur: [1.0])
+
+    modes: list[Any] = []
+    original_messages = pipeline._visual_messages
+
+    def capture_messages(*args: Any, **kwargs: Any) -> Any:
+        modes.append(kwargs.get("frame_mode"))
+        return original_messages(*args, **kwargs)
+
+    monkeypatch.setattr(pipeline, "_visual_messages", capture_messages)
+
+    async def fake_call(
+        model: str,
+        messages: Any,
+        *,
+        max_tokens: int,
+        deadline: float,
+        retry_hint: Any = None,
+        temperature: float = 0.2,
+        fallback_models: Any = None,
+    ) -> tuple[dict[str, Any], int]:
+        content = messages[1].content
+        if isinstance(content, tuple):
+            text = content[0].text
+            assert "三帧横向拼图" in text
+            return (
+                {
+                    "fields": {
+                        "visual": "画面",
+                        "shot_size": "中景",
+                        "camera_move": "推",
+                        "action": "展示",
+                        "props": "",
+                    },
+                    "provenSellingPoints": "",
+                    "onScreenText": [],
+                    "functionTags": [],
+                },
+                5,
+            )
+        return (
+            {
+                "structureSegments": [{"startSec": 0, "endSec": 2, "tagId": "t-01"}],
+                "videoFields": {"hook_5s": "钩子"},
+                "videoTags": {"g-form": ["t-14"]},
+            },
+            7,
+        )
+
+    monkeypatch.setattr(pipeline, "_call_json_retry", fake_call)
+    spec = _pipeline_test_spec()
+    spec["shot_fields"] = [
+        {"key": "visual", "label": "画面", "type": "text", "instruction": "x"},
+        {"key": "shot_size", "label": "景别", "type": "text", "instruction": "x"},
+        {"key": "camera_move", "label": "运镜", "type": "text", "instruction": "x"},
+        {"key": "action", "label": "动作", "type": "text", "instruction": "x"},
+        {"key": "props", "label": "道具", "type": "text", "instruction": "x"},
+    ]
+    states = {
+        "visual": FeatureState(
+            FeatureSettings(model="tdtest/vision", system_prompt="S", max_tokens=100), True
+        ),
+        "translate": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="TR", max_tokens=100), True
+        ),
+        "macro": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="MA", max_tokens=100), True
+        ),
+    }
+    outcome = asyncio.run(
+        pipeline.run_pipeline(
+            video,
+            template_spec=spec,
+            tag_groups=_pipeline_test_tag_groups(),
+            llm_settings=states,
+        )
+    )
+    assert modes and all(mode == "strip" for mode in modes)
+    shots = outcome.result["shots"]
+    assert len(shots) == 2
+    assert shots[0]["fields"]["shot_size"] == "中景"
+    assert shots[0]["fields"]["camera_move"] == "推"
+    assert shots[0]["fields"]["action"] == "展示"

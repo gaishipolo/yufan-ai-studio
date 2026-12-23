@@ -151,7 +151,31 @@ def builtin_template_spec() -> dict[str, Any]:
                 "key": "visual",
                 "label": "画面",
                 "type": "text",
-                "instruction": "画面内容、动作、表情、运镜",
+                "instruction": "画面里拍了什么、人物在做什么（按给定画面如实描述）",
+            },
+            {
+                "key": "shot_size",
+                "label": "景别",
+                "type": "text",
+                "instruction": "特写/近景/中景/全景/远景 选一个；看不清写「无法判断」",
+            },
+            {
+                "key": "camera_move",
+                "label": "运镜",
+                "type": "text",
+                "instruction": "固定/推/拉/摇/移/跟/手持晃动 选一个；看三帧之间的变化判断，单帧无法判断写「无法判断」",
+            },
+            {
+                "key": "action",
+                "label": "动作",
+                "type": "text",
+                "instruction": "主要动作（如打开开关、对比照射、展示螺纹接口）；看不清写「未显示」",
+            },
+            {
+                "key": "props",
+                "label": "道具",
+                "type": "text",
+                "instruction": "产品以外出镜的东西（如鞭炮、对比手电筒、鱼竿）；没有留空",
             },
             {
                 "key": "scene",
@@ -228,6 +252,6 @@ TEMPLATES: tuple[dict[str, Any], ...] = (
         "description": "拆镜头、结构、标签与整条打法",
         "spec": builtin_template_spec(),
         "built_in": True,
-        "revision": 1,
+        "revision": 2,
     },
 )

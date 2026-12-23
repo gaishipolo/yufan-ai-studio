@@ -64,6 +64,12 @@ LLM_BUDGET_SEC = 17 * 60
 MAX_JSON_RETRIES = 3
 #: 因截断重试时自动放大 max_tokens 的上限（推理模型的思考 token 也计入该预算）。
 JSON_MAX_TOKENS_CEILING = 8192
+#: 视觉输入：镜头前/中/后三帧横向拼图（每帧 200px 宽，约 600px 宽），与 getref 同参数。
+STRIP_FRAME_WIDTH = 200
+STRIP_FRAME_POSITIONS = (0.15, 0.5, 0.85)
+#: 单个镜头视觉分析失败（重试后仍失败）时，允许降级为占位镜头的最大失败比例；
+#: 全部失败或超过该比例仍判整份报告失败。
+MAX_VISION_FAILURE_RATIO = 0.5
 
 _SCD_TIME = re.compile(r"lavfi\.scd\.time=([0-9]+(?:\.[0-9]+)?)")
 
@@ -257,6 +263,41 @@ def extract_keyframe(video: Path, time_sec: float, target: Path) -> bytes:
         return extract_frame(video, time_sec, target, max_edge=720)
     except MediaProbeError as exc:
         raise PipelineError(str(exc)[:300]) from exc
+
+
+def extract_shot_strip(video: Path, start_sec: float, end_sec: float, target: Path) -> bytes:
+    """镜头前/中/后三帧横向拼图（每帧 STRIP_FRAME_WIDTH 宽），作为视觉模型输入。"""
+    span = max(0.0, end_sec - start_sec)
+    times = [
+        max(0.0, min(end_sec - 0.05, start_sec + span * pos))
+        for pos in STRIP_FRAME_POSITIONS
+    ]
+    command = [imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y"]
+    for t in times:
+        command.extend(["-ss", f"{t:.3f}", "-i", str(video)])
+    filters = ";".join(f"[{i}:v]scale={STRIP_FRAME_WIDTH}:-2[s{i}]" for i in range(len(times)))
+    command.extend(
+        [
+            "-filter_complex",
+            filters + ";[s0][s1][s2]hstack=inputs=3[out]",
+            "-map",
+            "[out]",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "4",
+            str(target),
+        ]
+    )
+    try:
+        result = subprocess.run(command, capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise PipelineError(f"三帧拼图失败：{exc}") from exc
+    if result.returncode != 0 or not target.is_file() or target.stat().st_size == 0:
+        stderr = result.stderr.decode("utf-8", errors="replace") if result.stderr else ""
+        tail = stderr.strip().splitlines()[-1:] or ["未知错误"]
+        raise PipelineError(f"三帧拼图失败：{tail[0][:200]}")
+    return target.read_bytes()
 
 
 # --------------------------------------------------------------------------- #
@@ -486,6 +527,7 @@ def _visual_messages(
     system_prompt: str = "",
     user_prompt_template: str = "",
     image_media_type: str = "image/jpeg",
+    frame_mode: str = "single",
 ) -> list[LlmMessage]:
     tag_rows = "、".join(f"{t['id']}={t['name']}" for t in function_tags)
     defaults = defaults_for("visual")
@@ -505,6 +547,12 @@ def _visual_messages(
             "output_shape": VISUAL_OUTPUT_SHAPE,
         },
     )
+    frame_note = (
+        "输入图像：该镜头前/中/后三帧横向拼图（从左到右）。"
+        if frame_mode == "strip"
+        else "输入图像：该镜头的一张关键帧。"
+    )
+    user_text = f"{user_text}\n\n{frame_note}"
     return [
         LlmMessage(role="system", content=system),
         LlmMessage(
@@ -1046,17 +1094,29 @@ async def run_pipeline(
         async def analyze_shot(span: ShotSpan, root: Path) -> tuple[int, dict[str, Any], int]:
             async with sem:
                 frame = root / f"shot-{span.index}.jpg"
-                image = await asyncio.to_thread(
+                frame_image = await asyncio.to_thread(
                     extract_keyframe, video_path, (span.start_sec + span.end_sec) / 2, frame
                 )
+                try:
+                    strip = await asyncio.to_thread(
+                        extract_shot_strip,
+                        video_path,
+                        span.start_sec,
+                        span.end_sec,
+                        root / f"shot-{span.index}-strip.jpg",
+                    )
+                except Exception as exc:  # noqa: BLE001 - 拼图失败回退单帧，不阻断拆解
+                    logger.warning("镜头三帧拼图失败，回退单帧 shot=%s: %s", span.index, exc)
+                    strip = b""
                 messages = _visual_messages(
                     shot=span,
-                    image=image,
+                    image=strip or frame_image,
                     transcript=transcript_for(span),
                     spec=template_spec,
                     function_tags=function_tags,
                     system_prompt=visual_cfg.system_prompt,
                     user_prompt_template=visual_cfg.user_prompt_template,
+                    frame_mode="strip" if strip else "single",
                 )
                 try:
                     parsed, tokens = await _call_json_retry(
@@ -1101,11 +1161,11 @@ async def run_pipeline(
                     "keyframe_seed": f"{coverage_id}-s{span.index}",
                 }
                 if store_keyframe is not None:
-                    key = await store_keyframe(span.index, image)
+                    key = await store_keyframe(span.index, frame_image)
                     if key:
                         shot["keyframe_key"] = key
                 else:
-                    keyframes[span.index] = image
+                    keyframes[span.index] = frame_image
                 return span.index, shot, tokens
 
         with tempfile.TemporaryDirectory(prefix="teardown-frames-") as folder:
