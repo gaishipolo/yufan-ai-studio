@@ -1,6 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { YytInvestmentOverview, YytPlatform } from '@app/entities/yyt/model/types';
+import type {
+  YytInvestmentOverview,
+  YytMaterialsPage,
+  YytOrgOptions,
+  YytPlatform,
+  YytTagGroup,
+} from '@app/entities/yyt/model/types';
 import ReportsPage from './ReportsPage';
 
 const spies = vi.hoisted(() => ({
@@ -8,6 +14,10 @@ const spies = vi.hoisted(() => ({
   accounts: { current: { items: [] as { id: string; name: string }[], total: 0 } },
   overview: { current: null as YytInvestmentOverview | null },
   investmentEnabled: { current: false },
+  org: { current: { teams: [], groups: [], users: [] } as YytOrgOptions },
+  tags: { current: [] as YytTagGroup[] },
+  materials: { current: null as YytMaterialsPage | null },
+  lastMaterialsParams: { current: null as Record<string, unknown> | null },
 }));
 
 vi.mock('@app/entities/yyt/api/yyt.queries', () => ({
@@ -41,6 +51,31 @@ vi.mock('@app/entities/yyt/api/yyt.queries', () => ({
       refetch: vi.fn(),
     };
   },
+  useYytOrgOptions: () => ({
+    data: spies.org.current,
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useYytTags: () => ({
+    data: spies.tags.current,
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useYytMaterials: (params: Record<string, unknown>) => {
+    spies.lastMaterialsParams.current = params;
+    return {
+      data: spies.materials.current,
+      isPending: false,
+      isError: false,
+      error: null,
+      isFetching: false,
+      refetch: vi.fn(),
+    };
+  },
 }));
 
 const OVERVIEW: YytInvestmentOverview = {
@@ -64,8 +99,77 @@ const OVERVIEW: YytInvestmentOverview = {
   hasData: true,
 };
 
+const MATERIALS: YytMaterialsPage = {
+  startDate: '2026-12-15',
+  endDate: '2026-12-21',
+  authorType: 1,
+  authorId: '67',
+  sort: 'stat_cost',
+  page: 1,
+  pageSize: 20,
+  total: 1,
+  totalPages: 1,
+  hasData: true,
+  rows: [
+    {
+      videoId: '20694797',
+      fileName: '1212测试成片',
+      coverPath: '',
+      videoPath: 'public/2026/12/12/703bed_transcode.mp4',
+      linkUrl: 'https://yufan.douyoyo.com/videoDetails?key=20694797',
+      category: '成片 / 官方号 / 新品',
+      tags: ['新品'],
+      teamName: '内容团队',
+      groupName: 'D官方号',
+      authorName: '谢燕霞',
+      materialIds: ['7718441395066372147'],
+      statCost: 6234.84,
+      payOrderAmount: 42529,
+      payOrderCount: 391,
+      roi: 6.82,
+      showCount: 161238,
+      clickCount: 5420,
+      clickRate: 3.36,
+      convertCount: 391,
+      convertRate: 7.21,
+      convertCost: 15.95,
+      payOrderCost: 108.77,
+      totalPlay: 153549,
+      playOverRate: 0.12,
+      likeCount: 294,
+      commentCount: 9,
+      launchStatus: 1,
+      launchStatusText: '投放中',
+      auditReason: '',
+      createTime: '2026-12-12 16:38:46',
+    },
+  ],
+};
+
 describe('ReportsPage', () => {
   beforeEach(() => {
+    try {
+      window.localStorage.clear();
+    } catch {
+      /* 测试环境无存储时忽略 */
+    }
+    spies.org.current = {
+      teams: [{ id: '67', name: '管理组' }],
+      groups: [{ id: '177', name: '管理组' }],
+      users: [],
+    };
+    spies.tags.current = [
+      {
+        id: '1496',
+        name: '展款',
+        tags: [
+          { id: '2142', name: '新品' },
+          { id: '145168', name: '原创' },
+        ],
+      },
+    ];
+    spies.materials.current = MATERIALS;
+    spies.lastMaterialsParams.current = null;
     spies.platforms.current = [
       { id: 'qianchuan', label: '巨量千川', accountCount: 197, reportSupported: true, ok: true },
       { id: 'kuaishou', label: '快手磁力金牛', accountCount: 3, reportSupported: false, ok: true },
@@ -105,5 +209,47 @@ describe('ReportsPage', () => {
     spies.platforms.current = [];
     render(<ReportsPage />);
     expect(screen.getByText('暂无可用平台')).toBeInTheDocument();
+  });
+
+  it('素材明细按团队下钻展示列表，点击详情弹出完整指标', () => {
+    render(<ReportsPage />);
+    expect(screen.getByText('素材明细')).toBeInTheDocument();
+    expect(screen.getByText(/共 1 条素材/)).toBeInTheDocument();
+    expect(screen.getByText('1212测试成片')).toBeInTheDocument();
+    expect(screen.getByText('6,234.84')).toBeInTheDocument();
+    expect(screen.getByText('投放中')).toBeInTheDocument();
+    expect(spies.lastMaterialsParams.current).toMatchObject({
+      authorType: 1,
+      authorId: '67',
+    });
+    expect(typeof spies.lastMaterialsParams.current?.startDate).toBe('string');
+
+    fireEvent.click(screen.getByRole('button', { name: /查看 1212测试成片 详情/ }));
+    expect(screen.getByText(/千川素材 ID：7718441395066372147/)).toBeInTheDocument();
+    expect(screen.getAllByText('成片 / 官方号 / 新品').length).toBeGreaterThan(0);
+    expect(screen.getByText('点击率')).toBeInTheDocument();
+    expect(screen.getByText('完播率')).toBeInTheDocument();
+    expect(screen.getByText(/在柚柚兔查看/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '播放视频' })).toBeInTheDocument();
+  });
+
+  it('切换素材下钻维度为小组后按小组筛选', () => {
+    render(<ReportsPage />);
+    fireEvent.click(screen.getByRole('radio', { name: '小组' }));
+    expect(spies.lastMaterialsParams.current).toMatchObject({
+      authorType: 2,
+      authorId: '177',
+    });
+  });
+
+  it('选择标签组后可按公共标签多选筛选素材', () => {
+    render(<ReportsPage />);
+    expect(spies.lastMaterialsParams.current?.publicTag).toBeUndefined();
+    fireEvent.change(screen.getByLabelText('标签组'), { target: { value: '1496' } });
+    fireEvent.click(screen.getByRole('button', { name: '标签筛选' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '新品' }));
+    expect(spies.lastMaterialsParams.current).toMatchObject({ publicTag: '2142' });
+    fireEvent.click(screen.getByRole('checkbox', { name: '原创' }));
+    expect(spies.lastMaterialsParams.current).toMatchObject({ publicTag: '2142,145168' });
   });
 });

@@ -8,11 +8,14 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 import time
 from datetime import date
 from pathlib import Path
 from typing import Any
+
+import httpx
 
 from core.exceptions import BadRequest
 from modules.yyt.errors import (
@@ -26,7 +29,13 @@ from modules.yyt.schema import (
     AccountsOut,
     InvestmentMetricOut,
     InvestmentOverviewOut,
+    MaterialRowOut,
+    MaterialsOut,
+    OrgOptionOut,
+    OrgOptionsOut,
     PlatformOut,
+    TagGroupOut,
+    TagOptionOut,
     TaskReportOut,
     TaskRowOut,
     TaskStateOut,
@@ -632,3 +641,284 @@ async def get_task_states(
             )
         )
     return TaskStatesOut(items=items)
+
+
+_MATERIAL_DIMENSIONS: tuple[int, ...] = (1, 2, 3)
+_MATERIAL_SORT_FIELDS: tuple[str, ...] = (
+    "stat_cost",
+    "pay_order_amount",
+    "roi",
+    "pay_order_count",
+)
+_STATIC_PREFIX_TTL_SEC = 3600.0
+_STATIC_PREFIX: dict[str, tuple[float, str]] = {}
+
+
+async def get_org_options() -> OrgOptionsOut:
+    """团队 / 小组 / 成员筛选项（素材下钻用）。"""
+    data = await _query("/home/Videos/getTeamGroupUsers", "POST", body={}) or {}
+
+    def options(key: str) -> list[OrgOptionOut]:
+        out: list[OrgOptionOut] = []
+        for item in data.get(key) or []:
+            if not isinstance(item, dict) or item.get("id") is None:
+                continue
+            if key == "user" and item.get("is_del") == 1:
+                continue
+            name = str(item.get("name") or "").strip() or str(item.get("id"))
+            out.append(OrgOptionOut(id=str(item.get("id")), name=name))
+        return out
+
+    return OrgOptionsOut(teams=options("team"), groups=options("group"), users=options("user"))
+
+
+async def _asset_prefix(sample_path: str) -> str | None:
+    """用第一条相对资源路径换取静态资源前缀；失败不影响列表返回。"""
+    cached = _STATIC_PREFIX.get("default")
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    try:
+        result = await _run_cli(["resolve-static-url", "--stdin"], {"filePath": sample_path})
+    except (YytCliUnavailable, YytAuthExpired, YytQueryFailed, YytQueryTimeout):
+        return None
+    url = str(result.get("url") or "")
+    if url.endswith(sample_path):
+        prefix = url[: -len(sample_path)]
+    elif url.endswith("/"):
+        prefix = url
+    else:
+        return None
+    _STATIC_PREFIX["default"] = (time.monotonic() + _STATIC_PREFIX_TTL_SEC, prefix)
+    return prefix
+
+
+def _material_row(item: dict[str, Any]) -> MaterialRowOut | None:
+    info = item.get("video_info")
+    if not isinstance(info, dict):
+        info = {}
+    video_id = item.get("video_id") or info.get("id")
+    if video_id is None:
+        return None
+    cate_keys = ("cate_1_name", "cate_2_name", "cate_3_name")
+    category = " / ".join(
+        text for text in (str(info.get(key) or "").strip() for key in cate_keys) if text
+    )
+    tags = [
+        str(tag.get("tag_title")).strip()
+        for tag in (info.get("public_labels") or [])
+        if isinstance(tag, dict) and str(tag.get("tag_title") or "").strip()
+    ]
+    audit_raw = info.get("latest_audit_reason")
+    if isinstance(audit_raw, list):
+        audit_reason = "；".join(str(part) for part in audit_raw if part)
+    else:
+        audit_reason = str(audit_raw or "").strip()
+    status_raw = info.get("latest_launch_status")
+    launch_status = _to_int(status_raw) if status_raw is not None else None
+    material_ids = [
+        part.strip() for part in str(item.get("material_ids") or "").split(",") if part.strip()
+    ]
+    cover_path = str(info.get("cover_url") or "")
+    relative_cover = (
+        cover_path if cover_path and not cover_path.startswith(("http://", "https://")) else ""
+    )
+    video_raw = str(info.get("trans_file_url") or info.get("file_url") or "")
+    relative_video = (
+        video_raw if video_raw and not video_raw.startswith(("http://", "https://")) else ""
+    )
+    return MaterialRowOut(
+        video_id=str(video_id),
+        file_name=str(info.get("file_name") or f"素材 {video_id}"),
+        cover_path=relative_cover,
+        video_path=relative_video,
+        link_url=str(info.get("link_url") or "") or None,
+        category=category,
+        tags=tags,
+        team_name=str(item.get("team_name") or ""),
+        group_name=str(item.get("group_name") or ""),
+        author_name=str(item.get("real_name") or ""),
+        material_ids=material_ids,
+        stat_cost=_to_float(item.get("stat_cost")) or 0.0,
+        pay_order_amount=_to_float(item.get("pay_order_amount")) or 0.0,
+        pay_order_count=_to_int(item.get("pay_order_count")),
+        roi=_to_float(item.get("roi")),
+        show_count=_to_int(item.get("show_cnt")),
+        click_count=_to_int(item.get("click_cnt")),
+        click_rate=_to_float(item.get("click_rate")),
+        convert_count=_to_int(item.get("convert_cnt")),
+        convert_rate=_to_float(item.get("convert_rate")),
+        convert_cost=_to_float(item.get("convert_cost")),
+        pay_order_cost=_to_float(item.get("pay_order_cost")),
+        total_play=_to_int(item.get("total_play")),
+        play_over_rate=_to_float(item.get("play_over_rate")),
+        like_count=_to_int(item.get("dy_like")),
+        comment_count=_to_int(item.get("dy_comment")),
+        launch_status=launch_status,
+        launch_status_text=str(info.get("latest_launch_status_text") or ""),
+        audit_reason=audit_reason,
+        create_time=str(info.get("create_time") or ""),
+    )
+
+
+async def get_material_tags(refresh: bool = False) -> list[TagGroupOut]:
+    """公共标签组及标签（素材明细筛选用）。"""
+    data = await _query("/p/l/user/tagCommon/getPubTagList", "GET", refresh=refresh) or []
+    groups: list[TagGroupOut] = []
+    for item in data if isinstance(data, list) else []:
+        if not isinstance(item, dict) or item.get("id") is None:
+            continue
+        tags = [
+            TagOptionOut(
+                id=str(child.get("id")),
+                name=str(child.get("name") or child.get("id")),
+            )
+            for child in (item.get("child") or [])
+            if isinstance(child, dict) and child.get("id") is not None
+        ]
+        groups.append(
+            TagGroupOut(
+                id=str(item.get("id")),
+                name=str(item.get("name") or item.get("id")),
+                tags=tags,
+            )
+        )
+    return groups
+
+
+async def get_materials(
+    *,
+    author_type: int,
+    author_id: str,
+    start_date: str,
+    end_date: str,
+    sort: str = "stat_cost",
+    public_tag: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+    refresh: bool = False,
+) -> MaterialsOut:
+    """按团队 / 小组 / 成员下钻到每个投放素材的期间表现（分页）。"""
+    if author_type not in _MATERIAL_DIMENSIONS:
+        raise BadRequest("统计维度只能是 1（团队）、2（小组）或 3（成员）")
+    _validate_range(start_date, end_date)
+    if sort not in _MATERIAL_SORT_FIELDS:
+        raise BadRequest("排序字段不支持")
+    if page < 1 or page_size < 1 or page_size > 100:
+        raise BadRequest("分页参数不合法")
+    try:
+        dim_int = int(author_id)
+    except ValueError as exc:
+        raise BadRequest("维度 ID 不合法") from exc
+    tag_ids: list[int] = []
+    if public_tag:
+        try:
+            tag_ids = [int(part) for part in public_tag.split(",") if part.strip()]
+        except ValueError as exc:
+            raise BadRequest("标签 ID 不合法") from exc
+    body: dict[str, Any] = {
+        "dataType": 1,
+        "authorType": author_type,
+        "authorIds": [dim_int],
+        "startStatDate": start_date,
+        "endStatDate": end_date,
+        "page": page,
+        "pageSize": page_size,
+        "orderByField": sort,
+        "sort": "desc",
+    }
+    if tag_ids:
+        body["publicTags"] = tag_ids
+    data = (
+        await _query("/p/l/user/qcProduce/getProduceVideo", "POST", body=body, refresh=refresh)
+        or {}
+    )
+    raw_rows = [row for row in (data.get("list") or []) if isinstance(row, dict)]
+    rows: list[MaterialRowOut] = []
+    for row in raw_rows:
+        mapped = _material_row(row)
+        if mapped is not None:
+            rows.append(mapped)
+    total = _to_int(data.get("total"))
+    total_pages = (total + page_size - 1) // page_size if total > 0 else 0
+    return MaterialsOut(
+        start_date=start_date,
+        end_date=end_date,
+        author_type=author_type,
+        author_id=str(author_id),
+        sort=sort,
+        page=page,
+        page_size=page_size,
+        total=total,
+        total_pages=total_pages,
+        rows=rows,
+        has_data=total > 0 or bool(rows),
+    )
+
+
+_ASSET_PATH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_./-]*$")
+_COVER_MEDIA_TYPES: dict[str, str] = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+_VIDEO_MEDIA_TYPES: dict[str, str] = {
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+}
+_COVER_MAX_BYTES = 8 * 1024 * 1024
+
+
+def _clean_asset_path(path: str, media_types: dict[str, str]) -> tuple[str, str]:
+    clean = path.strip().lstrip("/")
+    suffix = Path(clean).suffix.lower()
+    if (
+        not clean
+        or ".." in clean.split("/")
+        or not _ASSET_PATH_RE.match(clean)
+        or suffix not in media_types
+    ):
+        raise BadRequest("资源路径不合法")
+    return clean, media_types[suffix]
+
+
+async def fetch_material_cover(path: str) -> tuple[bytes, str]:
+    """服务端代取素材封面字节：浏览器只需访问本服务，不直连柚柚兔静态域名。"""
+    clean, media_type = _clean_asset_path(path, _COVER_MEDIA_TYPES)
+    prefix = await _asset_prefix(clean)
+    if not prefix:
+        raise YytQueryFailed("封面地址暂不可用")
+    try:
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+            resp = await client.get(prefix + clean)
+    except httpx.HTTPError as exc:
+        raise YytQueryFailed("封面加载失败") from exc
+    body = resp.content
+    if resp.status_code != 200 or not body or len(body) > _COVER_MAX_BYTES:
+        raise YytQueryFailed("封面加载失败")
+    return body, media_type
+
+
+async def open_material_video(
+    path: str, range_header: str | None
+) -> tuple[httpx.AsyncClient, httpx.Response]:
+    """打开素材视频的上游流（Range 透传），由路由层转成 StreamingResponse。"""
+    clean, _ = _clean_asset_path(path, _VIDEO_MEDIA_TYPES)
+    prefix = await _asset_prefix(clean)
+    if not prefix:
+        raise YytQueryFailed("视频地址暂不可用")
+    client = httpx.AsyncClient(timeout=httpx.Timeout(15.0, read=120.0), follow_redirects=True)
+    headers = {"Range": range_header} if range_header else {}
+    try:
+        request = client.build_request("GET", prefix + clean, headers=headers)
+        resp = await client.send(request, stream=True)
+    except httpx.HTTPError as exc:
+        await client.aclose()
+        raise YytQueryFailed("视频加载失败") from exc
+    if resp.status_code not in (200, 206):
+        await resp.aclose()
+        await client.aclose()
+        raise YytQueryFailed("视频加载失败")
+    return client, resp

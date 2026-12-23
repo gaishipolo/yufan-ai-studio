@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import StreamingResponse
 
 from api.deps import require
 from core.context import CurrentUser
@@ -13,7 +15,10 @@ from modules.yyt import service
 from modules.yyt.schema import (
     AccountsOut,
     InvestmentOverviewOut,
+    MaterialsOut,
+    OrgOptionsOut,
     PlatformOut,
+    TagGroupOut,
     TaskReportOut,
     TaskStatesOut,
 )
@@ -112,4 +117,103 @@ async def task_states(
             end_date=end_date,
             dimension_id=dimension_id,
         )
+    )
+
+
+@router.get("/org/options", summary="素材下钻的团队 / 小组 / 成员选项")
+async def org_options(_: YytReadDep) -> ApiResponse[OrgOptionsOut]:
+    return ApiResponse.ok(await service.get_org_options())
+
+
+@router.get("/tags", summary="公共标签组与标签（素材明细筛选用）")
+async def material_tags(
+    _: YytReadDep,
+    refresh: Annotated[bool, Query(description="忽略缓存重新查询")] = False,
+) -> ApiResponse[list[TagGroupOut]]:
+    return ApiResponse.ok(await service.get_material_tags(refresh=refresh))
+
+
+@router.get("/materials", summary="按团队 / 小组 / 成员查看每个素材的投放表现（分页）")
+async def materials(
+    _: YytReadDep,
+    author_id: Annotated[str, Query(alias="authorId", description="团队 / 小组 / 成员 ID")],
+    start_date: Annotated[str, Query(alias="startDate", description="统计开始日期 YYYY-MM-DD")],
+    end_date: Annotated[str, Query(alias="endDate", description="统计结束日期 YYYY-MM-DD")],
+    author_type: Annotated[
+        int, Query(alias="authorType", ge=1, le=3, description="1 团队，2 小组，3 成员")
+    ] = 1,
+    sort: Annotated[
+        str,
+        Query(description="排序字段：stat_cost / pay_order_amount / roi / pay_order_count"),
+    ] = "stat_cost",
+    public_tag: Annotated[
+        str | None,
+        Query(alias="publicTag", description="公共标签 ID，多个用英文逗号分隔，任一命中"),
+    ] = None,
+    page: Annotated[int, Query(ge=1, description="页码，从 1 开始")] = 1,
+    page_size: Annotated[int, Query(alias="pageSize", ge=1, le=100, description="每页数量")] = 20,
+    refresh: Annotated[bool, Query(description="忽略缓存重新查询")] = False,
+) -> ApiResponse[MaterialsOut]:
+    return ApiResponse.ok(
+        await service.get_materials(
+            author_type=author_type,
+            author_id=author_id,
+            start_date=start_date,
+            end_date=end_date,
+            sort=sort,
+            public_tag=public_tag,
+            page=page,
+            page_size=page_size,
+            refresh=refresh,
+        )
+    )
+
+
+@router.get(
+    "/materials/cover",
+    summary="素材封面图片（服务端代理，需登录）",
+    response_class=Response,
+)
+async def material_cover(
+    _: YytReadDep,
+    path: Annotated[str, Query(description="封面相对路径，来自素材明细的 coverPath")],
+) -> Response:
+    content, media_type = await service.fetch_material_cover(path)
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
+@router.get(
+    "/materials/video",
+    summary="素材视频播放（服务端代理，支持 Range，需登录）",
+    response_class=StreamingResponse,
+)
+async def material_video(
+    _: YytReadDep,
+    request: Request,
+    path: Annotated[str, Query(description="视频相对路径，来自素材明细的 videoPath")],
+) -> StreamingResponse:
+    client, upstream = await service.open_material_video(path, request.headers.get("range"))
+    headers = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600"}
+    for key in ("content-range", "content-length"):
+        value = upstream.headers.get(key)
+        if value:
+            headers[key] = value
+
+    async def body() -> AsyncIterator[bytes]:
+        try:
+            async for chunk in upstream.aiter_bytes(64 * 1024):
+                yield chunk
+        finally:
+            await upstream.aclose()
+            await client.aclose()
+
+    return StreamingResponse(
+        body(),
+        status_code=upstream.status_code,
+        media_type=upstream.headers.get("content-type") or "video/mp4",
+        headers=headers,
     )

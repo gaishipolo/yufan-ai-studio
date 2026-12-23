@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **320** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **325** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -362,7 +362,7 @@ Authorization: Bearer <accessToken>
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
 | 创意拆解 | 60 | 见下方 `4.8` |
-| 柚柚兔数据 | 5 | 见下方 `4.9` |
+| 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
 | 资产库 | 49 | 见下方 `4.12` |
@@ -5004,13 +5004,18 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `builtIn` | `boolean` | 否 |  |
 | `revision` | `number` | 否 |  |
 
-### 4.9 柚柚兔数据（5 个）
+### 4.9 柚柚兔数据（10 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
 | `GET` | `/api/v1/yyt/accounts` | 平台下已授权账户（支持关键词搜索） | 🔒 |
+| `GET` | `/api/v1/yyt/materials` | 按团队 / 小组 / 成员查看每个素材的投放表现（分页） | 🔒 |
+| `GET` | `/api/v1/yyt/materials/cover` | 素材封面图片（服务端代理，需登录） | 🔒 |
+| `GET` | `/api/v1/yyt/materials/video` | 素材视频播放（服务端代理，支持 Range，需登录） | 🔒 |
+| `GET` | `/api/v1/yyt/org/options` | 素材下钻的团队 / 小组 / 成员选项 | 🔒 |
 | `GET` | `/api/v1/yyt/platforms` | 当前账号可用的平台与授权账户数 | 🔒 |
 | `GET` | `/api/v1/yyt/reports/investment` | 投放报表大盘与分日趋势（巨量千川） | 🔒 |
+| `GET` | `/api/v1/yyt/tags` | 公共标签组与标签（素材明细筛选用） | 🔒 |
 | `GET` | `/api/v1/yyt/tasks/report` | 任务报表汇总与分日趋势 | 🔒 |
 | `GET` | `/api/v1/yyt/tasks/states` | 指定维度的任务视频审核状态分布 | 🔒 |
 
@@ -5033,6 +5038,70 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `total` | `number` | 否 |  |
 | `page` | `number` | 否 |  |
 | `pageSize` | `number` | 否 |  |
+
+#### `GET /api/v1/yyt/materials`
+
+**按团队 / 小组 / 成员查看每个素材的投放表现（分页）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `authorId` | query | `string` | 是 | 团队 / 小组 / 成员 ID |
+| `startDate` | query | `string` | 是 | 统计开始日期 YYYY-MM-DD |
+| `endDate` | query | `string` | 是 | 统计结束日期 YYYY-MM-DD |
+| `authorType` | query | `number` | 否 | 1 团队，2 小组，3 成员 |
+| `sort` | query | `string` | 否 | 排序字段：stat_cost / pay_order_amount / roi / pay_order_count |
+| `publicTag` | query | `string | null` | 否 | 公共标签 ID，多个用英文逗号分隔，任一命中 |
+| `page` | query | `number` | 否 | 页码，从 1 开始 |
+| `pageSize` | query | `number` | 否 | 每页数量 |
+| `refresh` | query | `boolean` | 否 | 忽略缓存重新查询 |
+
+**响应** `ApiResponse<MaterialsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `authorType` | `number` | 是 |  |
+| `authorId` | `string` | 是 |  |
+| `sort` | `string` | 是 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `total` | `number` | 否 |  |
+| `totalPages` | `number` | 否 |  |
+| `rows` | `MaterialRowOut[]` | 否 |  |
+| `hasData` | `boolean` | 否 |  |
+
+#### `GET /api/v1/yyt/materials/cover`
+
+**素材封面图片（服务端代理，需登录）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `path` | query | `string` | 是 | 封面相对路径，来自素材明细的 coverPath |
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
+
+#### `GET /api/v1/yyt/materials/video`
+
+**素材视频播放（服务端代理，支持 Range，需登录）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `path` | query | `string` | 是 | 视频相对路径，来自素材明细的 videoPath |
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
+
+#### `GET /api/v1/yyt/org/options`
+
+**素材下钻的团队 / 小组 / 成员选项**
+
+**响应** `ApiResponse<OrgOptionsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `teams` | `OrgOptionOut[]` | 否 |  |
+| `groups` | `OrgOptionOut[]` | 否 |  |
+| `users` | `OrgOptionOut[]` | 否 |  |
 
 #### `GET /api/v1/yyt/platforms`
 
@@ -5075,6 +5144,22 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `trend` | `TrendPointOut[]` | 否 |  |
 | `latestTime` | `string \| null` | 否 |  |
 | `hasData` | `boolean` | 否 |  |
+
+#### `GET /api/v1/yyt/tags`
+
+**公共标签组与标签（素材明细筛选用）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `refresh` | query | `boolean` | 否 | 忽略缓存重新查询 |
+
+**响应** `ApiResponse<TagGroupOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].name` | `string` | 是 |  |
+| `[].tags` | `TagOptionOut[]` | 否 |  |
 
 #### `GET /api/v1/yyt/tasks/report`
 
@@ -9847,6 +9932,57 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `username` | `string` | 是 | 用户名 |
 | `password` | `string` | 是 | 密码 |
 
+### `MaterialRowOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoId` | `string` | 是 |  |
+| `fileName` | `string` | 是 |  |
+| `coverPath` | `string` | 否 |  |
+| `videoPath` | `string` | 否 |  |
+| `linkUrl` | `string \| null` | 否 |  |
+| `category` | `string` | 否 |  |
+| `tags` | `string[]` | 否 |  |
+| `teamName` | `string` | 否 |  |
+| `groupName` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `materialIds` | `string[]` | 否 |  |
+| `statCost` | `number` | 否 |  |
+| `payOrderAmount` | `number` | 否 |  |
+| `payOrderCount` | `number` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
+| `showCount` | `number` | 否 |  |
+| `clickCount` | `number` | 否 |  |
+| `clickRate` | `number \| null` | 否 |  |
+| `convertCount` | `number` | 否 |  |
+| `convertRate` | `number \| null` | 否 |  |
+| `convertCost` | `number \| null` | 否 |  |
+| `payOrderCost` | `number \| null` | 否 |  |
+| `totalPlay` | `number` | 否 |  |
+| `playOverRate` | `number \| null` | 否 |  |
+| `likeCount` | `number` | 否 |  |
+| `commentCount` | `number` | 否 |  |
+| `launchStatus` | `number \| null` | 否 |  |
+| `launchStatusText` | `string` | 否 |  |
+| `auditReason` | `string` | 否 |  |
+| `createTime` | `string` | 否 |  |
+
+### `MaterialsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `authorType` | `number` | 是 |  |
+| `authorId` | `string` | 是 |  |
+| `sort` | `string` | 是 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `total` | `number` | 否 |  |
+| `totalPages` | `number` | 否 |  |
+| `rows` | `MaterialRowOut[]` | 否 |  |
+| `hasData` | `boolean` | 否 |  |
+
 ### `MeOut`
 
 `GET /identity/me`：前端靠 `permissions` 渲染菜单与按钮。
@@ -11006,6 +11142,21 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `ok` | `boolean` | 否 |  |
 
+### `OrgOptionOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+
+### `OrgOptionsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `teams` | `OrgOptionOut[]` | 否 |  |
+| `groups` | `OrgOptionOut[]` | 否 |  |
+| `users` | `OrgOptionOut[]` | 否 |  |
+
 ### `PackIn`
 
 建封装：一次挑一组素材（同产品同颜色的多个视角）。
@@ -12029,6 +12180,14 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `source` | `string` | 否 | 配置来源 |
 | `editable` | `boolean` | 否 | 是否可以在页面上改 |
 
+### `TagGroupOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `tags` | `TagOptionOut[]` | 否 |  |
+
 ### `TagGroupWithTagsOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -12040,6 +12199,13 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `aiSelectable` | `boolean` | 否 |  |
 | `sortOrder` | `number` | 否 |  |
 | `tags` | `TeardownTagOut[]` | 否 |  |
+
+### `TagOptionOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
 
 ### `TagOut`
 

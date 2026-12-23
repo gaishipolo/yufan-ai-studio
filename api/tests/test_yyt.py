@@ -15,7 +15,13 @@ from modules.yyt.schema import (
     AccountsOut,
     InvestmentMetricOut,
     InvestmentOverviewOut,
+    MaterialRowOut,
+    MaterialsOut,
+    OrgOptionOut,
+    OrgOptionsOut,
     PlatformOut,
+    TagGroupOut,
+    TagOptionOut,
     TaskReportOut,
     TaskRowOut,
     TaskTotalsOut,
@@ -283,7 +289,12 @@ def test_unwrap_and_cli_error_mapping() -> None:
 
     with pytest.raises(YytQueryFailed) as business:
         service._unwrap(
-            {"status": 200, "businessError": True, "msg": "时间区域最多为90天", "requestId": "rid-1"}
+            {
+                "status": 200,
+                "businessError": True,
+                "msg": "时间区域最多为90天",
+                "requestId": "rid-1",
+            }
         )
     assert business.value.details == {"requestId": "rid-1"}
 
@@ -396,3 +407,332 @@ def test_routes_return_read_only_data(
     tr = report.json()["data"]
     assert tr["totals"]["taskNum"] == 1 and tr["rows"][0]["name"] == "王志伟"
     assert tr["trend"][0]["date"] == "2026-12-01"
+
+async def test_org_options_and_materials(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: list[dict[str, Any]] = []
+
+    async def fake_query(
+        path: str,
+        method: str,
+        *,
+        query: dict[str, Any] | None = None,
+        body: dict[str, Any] | None = None,
+        refresh: bool = False,
+    ) -> Any:
+        del query, refresh
+        if path == "/p/l/user/tagCommon/getPubTagList":
+            assert method == "GET"
+            return [
+                {
+                    "id": 1496,
+                    "name": "展款",
+                    "child": [
+                        {"id": 2142, "name": "新品"},
+                        {"id": 145168, "name": "原创"},
+                    ],
+                },
+                {"id": 1512, "name": "空组", "child": []},
+                {"name": "缺少 ID"},
+            ]
+        assert method == "POST"
+        if path == "/home/Videos/getTeamGroupUsers":
+            return {
+                "team": [{"id": 63, "name": "内容团队"}],
+                "group": [{"id": 2582, "name": "D官方号"}],
+                "user": [
+                    {"id": 28245, "name": "谢燕霞", "is_del": 0},
+                    {"id": 1, "name": "已离职", "is_del": 1},
+                ],
+            }
+        assert path == "/p/l/user/qcProduce/getProduceVideo"
+        assert body is not None
+        captured.append(body)
+        return {
+            "total": 394,
+            "list": [
+                {
+                    "video_id": 20694797,
+                    "material_ids": "7718441395066372147, 7718441395066372148",
+                    "stat_cost": "6234.84",
+                    "pay_order_amount": "42529.00",
+                    "pay_order_count": "391",
+                    "roi": "6.82",
+                    "show_cnt": "161238",
+                    "click_cnt": "5420",
+                    "click_rate": "3.36",
+                    "convert_cnt": "391",
+                    "convert_rate": "7.21",
+                    "convert_cost": "15.95",
+                    "pay_order_cost": "108.77",
+                    "total_play": "153549",
+                    "play_over_rate": "0.12",
+                    "dy_like": "294",
+                    "dy_comment": "9",
+                    "team_name": "内容团队",
+                    "group_name": "D官方号",
+                    "real_name": "谢燕霞",
+                    "video_info": {
+                        "id": 20694797,
+                        "file_name": "1212测试成片",
+                        "file_url": "public/2026/12/12/703bed.mp4",
+                        "trans_file_url": "public/2026/12/12/703bed_transcode.mp4",
+                        "cover_url": "public/2026/12/12/703bed.jpg",
+                        "link_url": "https://yufan.douyoyo.com/videoDetails?key=20694797",
+                        "cate_1_name": "成片",
+                        "cate_2_name": "官方号",
+                        "cate_3_name": "新品",
+                        "latest_launch_status": 1,
+                        "latest_launch_status_text": "投放中",
+                        "latest_audit_reason": None,
+                        "public_labels": [{"id": 2142, "tag_title": "新品"}],
+                        "create_time": "2026-12-12 16:38:46",
+                    },
+                },
+                {"video_info": {}},
+            ],
+        }
+
+    async def fail_prefix(sample_path: str) -> str:
+        raise AssertionError(f"素材列表不应再解析封面外链: {sample_path}")
+
+    monkeypatch.setattr(service, "_query", fake_query)
+    monkeypatch.setattr(service, "_asset_prefix", fail_prefix)
+
+    org = await service.get_org_options()
+    assert [t.name for t in org.teams] == ["内容团队"]
+    assert org.groups[0].id == "2582"
+    assert [u.id for u in org.users] == ["28245"]
+
+    tag_groups = await service.get_material_tags()
+    assert [g.name for g in tag_groups] == ["展款", "空组"]
+    assert [t.id for t in tag_groups[0].tags] == ["2142", "145168"]
+    assert tag_groups[1].tags == []
+
+    out = await service.get_materials(
+        author_type=2,
+        author_id="2582",
+        start_date="2026-12-15",
+        end_date="2026-12-21",
+        sort="stat_cost",
+        page=2,
+        page_size=20,
+    )
+    assert captured[0]["dataType"] == 1
+    assert captured[0]["authorType"] == 2 and captured[0]["authorIds"] == [2582]
+    assert captured[0]["orderByField"] == "stat_cost" and captured[0]["sort"] == "desc"
+    assert captured[0]["page"] == 2 and captured[0]["pageSize"] == 20
+    assert "publicTags" not in captured[0]
+    assert out.total == 394 and out.total_pages == 20
+    assert len(out.rows) == 1
+    row = out.rows[0]
+    assert row.video_id == "20694797" and row.file_name == "1212测试成片"
+    assert row.cover_path == "public/2026/12/12/703bed.jpg"
+    assert row.video_path == "public/2026/12/12/703bed_transcode.mp4"
+    assert row.category == "成片 / 官方号 / 新品"
+    assert row.tags == ["新品"]
+    assert row.material_ids == ["7718441395066372147", "7718441395066372148"]
+    assert row.stat_cost == 6234.84 and row.pay_order_count == 391 and row.roi == 6.82
+    assert row.show_count == 161238 and row.total_play == 153549
+    assert row.launch_status == 1 and row.launch_status_text == "投放中"
+    assert out.has_data is True
+
+    with pytest.raises(BadRequest):
+        await service.get_materials(
+            author_type=9, author_id="1", start_date="2026-12-15", end_date="2026-12-21"
+        )
+    with pytest.raises(BadRequest):
+        await service.get_materials(
+            author_type=1, author_id="abc", start_date="2026-12-15", end_date="2026-12-21"
+        )
+    with pytest.raises(BadRequest):
+        await service.get_materials(
+            author_type=1,
+            author_id="63",
+            start_date="2026-12-15",
+            end_date="2026-12-21",
+            sort="bad",
+        )
+    with pytest.raises(BadRequest):
+        await service.get_materials(
+            author_type=1,
+            author_id="63",
+            start_date="2026-12-15",
+            end_date="2026-12-21",
+            public_tag="2142,abc",
+        )
+
+    tagged = await service.get_materials(
+        author_type=1,
+        author_id="63",
+        start_date="2026-12-15",
+        end_date="2026-12-21",
+        public_tag="2142, 145168",
+        page=1,
+        page_size=20,
+    )
+    assert captured[-1]["publicTags"] == [2142, 145168]
+    assert tagged.total == 394
+
+
+def test_routes_org_options_and_materials(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fake_org() -> OrgOptionsOut:
+        return OrgOptionsOut(teams=[OrgOptionOut(id="63", name="内容团队")], groups=[], users=[])
+
+    async def fake_tags(refresh: bool = False) -> list[TagGroupOut]:
+        assert refresh is False
+        return [
+            TagGroupOut(id="1496", name="展款", tags=[TagOptionOut(id="2142", name="新品")])
+        ]
+
+    async def fake_materials(**kwargs: Any) -> MaterialsOut:
+        assert kwargs["author_type"] == 1 and kwargs["author_id"] == "63"
+        assert kwargs["start_date"] == "2026-12-15" and kwargs["end_date"] == "2026-12-21"
+        assert kwargs["sort"] == "pay_order_amount"
+        assert kwargs["public_tag"] == "2142,145168"
+        assert kwargs["page"] == 2 and kwargs["page_size"] == 10
+        return MaterialsOut(
+            start_date="2026-12-15",
+            end_date="2026-12-21",
+            author_type=1,
+            author_id="63",
+            sort="pay_order_amount",
+            page=2,
+            page_size=10,
+            total=1,
+            total_pages=1,
+            rows=[
+                MaterialRowOut(
+                    video_id="1", file_name="成片A", stat_cost=10.0, pay_order_amount=20.0
+                )
+            ],
+            has_data=True,
+        )
+
+    monkeypatch.setattr(service, "get_org_options", fake_org)
+    monkeypatch.setattr(service, "get_material_tags", fake_tags)
+    monkeypatch.setattr(service, "get_materials", fake_materials)
+
+    org = client.get(api + "/yyt/org/options")
+    assert org.status_code == 200, org.text
+    assert org.json()["data"]["teams"][0]["name"] == "内容团队"
+
+    tags = client.get(api + "/yyt/tags")
+    assert tags.status_code == 200, tags.text
+    assert tags.json()["data"][0]["name"] == "展款"
+    assert tags.json()["data"][0]["tags"][0]["id"] == "2142"
+
+    mats = client.get(
+        api + "/yyt/materials",
+        params={
+            "authorType": 1,
+            "authorId": "63",
+            "startDate": "2026-12-15",
+            "endDate": "2026-12-21",
+            "sort": "pay_order_amount",
+            "publicTag": "2142,145168",
+            "page": 2,
+            "pageSize": 10,
+            "refresh": "true",
+        },
+    )
+    assert mats.status_code == 200, mats.text
+    data = mats.json()["data"]
+    assert data["rows"][0]["videoId"] == "1" and data["rows"][0]["payOrderAmount"] == 20.0
+    assert data["totalPages"] == 1
+
+async def test_fetch_material_cover(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeResponse:
+        status_code = 200
+        content = b"image-bytes"
+
+    class FakeClient:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            del args, kwargs
+
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *args: Any) -> bool:
+            del args
+            return False
+
+        async def get(self, url: str) -> FakeResponse:
+            assert url == "https://static.example/sucai/video/public/a/b.jpg"
+            return FakeResponse()
+
+    async def fake_prefix(sample_path: str) -> str:
+        assert sample_path == "public/a/b.jpg"
+        return "https://static.example/sucai/video/"
+
+    monkeypatch.setattr(service.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(service, "_asset_prefix", fake_prefix)
+    body, media_type = await service.fetch_material_cover("public/a/b.jpg")
+    assert body == b"image-bytes" and media_type == "image/jpeg"
+
+    for bad in ("", "../secret.jpg", "public/a.exe", "https://evil.example/a.jpg"):
+        with pytest.raises(BadRequest):
+            await service.fetch_material_cover(bad)
+
+
+def test_route_material_cover(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fake_cover(path: str) -> tuple[bytes, str]:
+        assert path == "public/a/b.jpg"
+        return b"image-bytes", "image/jpeg"
+
+    monkeypatch.setattr(service, "fetch_material_cover", fake_cover)
+    resp = client.get(api + "/yyt/materials/cover", params={"path": "public/a/b.jpg"})
+    assert resp.status_code == 200, resp.text
+    assert resp.content == b"image-bytes"
+    assert resp.headers["content-type"].startswith("image/jpeg")
+
+async def test_open_material_video_and_route(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FakeResp:
+        status_code = 206
+        headers = {
+            "content-type": "video/mp4",
+            "content-range": "bytes 0-3/100",
+            "content-length": "4",
+        }
+
+        async def aiter_bytes(self, chunk_size: int = 65536) -> Any:
+            del chunk_size
+            yield b"data"
+
+        async def aclose(self) -> None:
+            return None
+
+    class FakeClient:
+        async def aclose(self) -> None:
+            return None
+
+    async def fake_open(
+        path: str, range_header: str | None
+    ) -> tuple[FakeClient, FakeResp]:
+        assert path == "public/a/b.mp4"
+        assert range_header == "bytes=0-3"
+        return FakeClient(), FakeResp()
+
+    with pytest.raises(BadRequest):
+        await service.open_material_video("../secret.mp4", None)
+    with pytest.raises(BadRequest):
+        await service.open_material_video("public/a/b.jpg", None)
+
+    monkeypatch.setattr(service, "open_material_video", fake_open)
+    resp = client.get(
+        api + "/yyt/materials/video",
+        params={"path": "public/a/b.mp4"},
+        headers={"Range": "bytes=0-3"},
+    )
+    assert resp.status_code == 206, resp.text
+    assert resp.content == b"data"
+    assert resp.headers["content-range"] == "bytes 0-3/100"
+    assert resp.headers["content-type"].startswith("video/mp4")
+
+
+

@@ -2,7 +2,10 @@ import { api } from '@/shared/api/http';
 import type {
   YytAccountPage,
   YytInvestmentOverview,
+  YytMaterialsPage,
+  YytOrgOptions,
   YytPlatform,
+  YytTagGroup,
   YytTaskReport,
   YytTaskStates,
 } from '../model/types';
@@ -35,6 +38,19 @@ export interface YytTaskReportParams {
 
 export interface YytTaskStatesParams extends YytTaskReportParams {
   dimensionId: string;
+}
+
+export interface YytMaterialsParams {
+  authorType: number;
+  authorId: string;
+  startDate: string;
+  endDate: string;
+  sort?: string;
+  /** 公共标签 ID，多个用英文逗号分隔，任一命中 */
+  publicTag?: string;
+  page?: number;
+  pageSize?: number;
+  refresh?: boolean;
 }
 
 export const yytApi = {
@@ -71,5 +87,22 @@ export const yytApi = {
       startDate: params.startDate,
       endDate: params.endDate,
       dimensionId: params.dimensionId,
+    }),
+  orgOptions: () => api.get<YytOrgOptions>('/yyt/org/options'),
+  tags: () => api.get<YytTagGroup[]>('/yyt/tags'),
+  /** 素材视频字节（带登录态；<video src> 发不出 Authorization 头，所以取回 blob 再播）。 */
+  materialVideo: (path: string) =>
+    api.get<Blob>('/yyt/materials/video', { path }, { responseType: 'blob', timeout: 120_000 }),
+  materials: (params: YytMaterialsParams) =>
+    api.get<YytMaterialsPage>('/yyt/materials', {
+      authorType: params.authorType,
+      authorId: params.authorId,
+      startDate: params.startDate,
+      endDate: params.endDate,
+      sort: params.sort ?? 'stat_cost',
+      publicTag: params.publicTag,
+      page: params.page ?? 1,
+      pageSize: params.pageSize ?? 20,
+      refresh: params.refresh ?? false,
     }),
 };

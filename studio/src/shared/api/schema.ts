@@ -1364,6 +1364,55 @@ export interface LoginIn {
   password: string;
 }
 
+/** MaterialRowOut */
+export interface MaterialRowOut {
+  videoId: string;
+  fileName: string;
+  coverPath?: string;
+  videoPath?: string;
+  linkUrl?: string | null;
+  category?: string;
+  tags?: string[];
+  teamName?: string;
+  groupName?: string;
+  authorName?: string;
+  materialIds?: string[];
+  statCost?: number;
+  payOrderAmount?: number;
+  payOrderCount?: number;
+  roi?: number | null;
+  showCount?: number;
+  clickCount?: number;
+  clickRate?: number | null;
+  convertCount?: number;
+  convertRate?: number | null;
+  convertCost?: number | null;
+  payOrderCost?: number | null;
+  totalPlay?: number;
+  playOverRate?: number | null;
+  likeCount?: number;
+  commentCount?: number;
+  launchStatus?: number | null;
+  launchStatusText?: string;
+  auditReason?: string;
+  createTime?: string;
+}
+
+/** MaterialsOut */
+export interface MaterialsOut {
+  startDate: string;
+  endDate: string;
+  authorType: number;
+  authorId: string;
+  sort: string;
+  page?: number;
+  pageSize?: number;
+  total?: number;
+  totalPages?: number;
+  rows?: MaterialRowOut[];
+  hasData?: boolean;
+}
+
 /** `GET /identity/me`：前端靠 `permissions` 渲染菜单与按钮。 */
 export interface MeOut {
   /** 用户 ID */
@@ -2408,6 +2457,19 @@ export interface OkOut {
   ok?: boolean;
 }
 
+/** OrgOptionOut */
+export interface OrgOptionOut {
+  id: string;
+  name: string;
+}
+
+/** OrgOptionsOut */
+export interface OrgOptionsOut {
+  teams?: OrgOptionOut[];
+  groups?: OrgOptionOut[];
+  users?: OrgOptionOut[];
+}
+
 /** 建封装：一次挑一组素材（同产品同颜色的多个视角）。 */
 export interface PackIn {
   name?: string;
@@ -3333,6 +3395,13 @@ export interface TagDimensionsOut {
   editable?: boolean;
 }
 
+/** TagGroupOut */
+export interface TagGroupOut {
+  id: string;
+  name: string;
+  tags?: TagOptionOut[];
+}
+
 /** TagGroupWithTagsOut */
 export interface TagGroupWithTagsOut {
   id: string;
@@ -3342,6 +3411,12 @@ export interface TagGroupWithTagsOut {
   aiSelectable?: boolean;
   sortOrder?: number;
   tags?: TeardownTagOut[];
+}
+
+/** TagOptionOut */
+export interface TagOptionOut {
+  id: string;
+  name: string;
 }
 
 /** 词表里的一条模板标签（平铺，两级：`parentId` 空 = 一级维度）。 */
@@ -5553,10 +5628,20 @@ export interface EndpointData {
   "GET /api/v1/usage/records": Page<UsageRecordOut>;
   /** 平台下已授权账户（支持关键词搜索） */
   "GET /api/v1/yyt/accounts": AccountsOut;
+  /** 按团队 / 小组 / 成员查看每个素材的投放表现（分页） */
+  "GET /api/v1/yyt/materials": MaterialsOut;
+  /** 素材封面图片（服务端代理，需登录） */
+  "GET /api/v1/yyt/materials/cover": unknown;
+  /** 素材视频播放（服务端代理，支持 Range，需登录） */
+  "GET /api/v1/yyt/materials/video": unknown;
+  /** 素材下钻的团队 / 小组 / 成员选项 */
+  "GET /api/v1/yyt/org/options": OrgOptionsOut;
   /** 当前账号可用的平台与授权账户数 */
   "GET /api/v1/yyt/platforms": PlatformOut[];
   /** 投放报表大盘与分日趋势（巨量千川） */
   "GET /api/v1/yyt/reports/investment": InvestmentOverviewOut;
+  /** 公共标签组与标签（素材明细筛选用） */
+  "GET /api/v1/yyt/tags": TagGroupOut[];
   /** 任务报表汇总与分日趋势 */
   "GET /api/v1/yyt/tasks/report": TaskReportOut;
   /** 指定维度的任务视频审核状态分布 */

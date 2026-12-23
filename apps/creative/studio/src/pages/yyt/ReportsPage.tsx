@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BarChart3, RefreshCw } from 'lucide-react';
+import { BarChart3, Loader2, RefreshCw } from 'lucide-react';
 import {
   Button,
   EmptyState,
@@ -21,6 +21,7 @@ import {
 import { formatYytNumber } from '@app/entities/yyt/model/format';
 import type { YytMetric } from '@app/entities/yyt/model/types';
 import { TrendBars } from '@app/features/yyt/ui/TrendBars';
+import { MaterialsPanel } from '@app/features/yyt/ui/MaterialsPanel';
 
 const DATE_INPUT_CLASS =
   'h-8 rounded-lg border border-line bg-panel px-2 text-xs text-ink-soft transition-colors duration-150 hover:border-gold-line hover:text-ink focus:border-gold focus:outline-none focus:ring-2 focus:ring-primary/70';
@@ -127,6 +128,10 @@ export default function ReportsPage() {
     setAdvertiserName('');
     setAccountKeyword('');
   };
+
+  /* 平台列表还在加载时也先挂素材明细：它的筛选项 / 素材和平台、大盘并行请求，不串行等。 */
+  const showMaterials =
+    !platformsQ.isError && (platformsQ.isPending || (platforms.length > 0 && reportSupported));
 
   return (
     <div className="flex flex-col gap-5">
@@ -276,7 +281,10 @@ export default function ReportsPage() {
 
           {reportSupported ? (
             investmentQ.isPending && !dateError ? (
-              <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-4" role="status" aria-live="polite">
+                <p className="flex items-center gap-1.5 text-meta text-ink-mute">
+                  <Loader2 size={13} className="animate-spin" /> 正在加载投放报表…
+                </p>
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                   {[0, 1, 2, 3].map((i) => (
                     <Skeleton key={i} className="h-24 w-full rounded-card" />
@@ -306,7 +314,8 @@ export default function ReportsPage() {
                       data.startDate +
                       ' ~ ' +
                       data.endDate +
-                      (data.latestTime ? ' · 数据更新 ' + data.latestTime : '')
+                      (data.latestTime ? ' · 数据更新 ' + data.latestTime : '') +
+                      (investmentQ.isFetching ? ' · 更新中…' : '')
                     }
                   />
                   {data.trend.length === 0 ? (
@@ -380,6 +389,15 @@ export default function ReportsPage() {
           ) : null}
         </>
       )}
+
+      {showMaterials ? (
+        <MaterialsPanel
+          startDate={startDate}
+          endDate={endDate}
+          enabled={!dateError && !!startDate && !!endDate}
+          refreshNonce={refreshNonce}
+        />
+      ) : null}
     </div>
   );
 }
