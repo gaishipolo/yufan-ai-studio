@@ -120,45 +120,48 @@ def upload_image(
     return response.json()["data"]
 
 
-_MIXCUT_VIDEO: tuple[str, int] | None = None
+_MIXCUT_VIDEO_BYTES: bytes | None = None
 
 
 def _mixcut_test_video() -> tuple[str, int]:
-    """一份共享的极小 mp4：只给真正走渲染的混剪用例当输入，生成一次。"""
-    global _MIXCUT_VIDEO
-    if _MIXCUT_VIDEO is not None:
-        return _MIXCUT_VIDEO
-    import subprocess
-    import tempfile
-    from pathlib import Path
+    """一份共享的极小 mp4：只给真正走渲染的混剪用例当输入，字节只生成一次。
 
-    import imageio_ffmpeg
+    每次调用都重新把对象写回存储：同一 worker 里排在前面的用例（如孤儿 blob 清理）
+    可能把这份无引用样本删掉，只缓存 key 会让后续渲染用例读到「对象不存在」。
+    """
+    global _MIXCUT_VIDEO_BYTES
+    if _MIXCUT_VIDEO_BYTES is None:
+        import subprocess
+        import tempfile
+        from pathlib import Path
 
-    with tempfile.TemporaryDirectory(prefix="mixcut-fixture-") as folder:
-        path = Path(folder) / "clip.mp4"
-        subprocess.run(
-            [
-                imageio_ffmpeg.get_ffmpeg_exe(),
-                "-y",
-                "-loglevel",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "testsrc2=size=64x64:rate=10:duration=1",
-                "-c:v",
-                "libx264",
-                "-pix_fmt",
-                "yuv420p",
-                str(path),
-            ],
-            check=True,
-            capture_output=True,
-        )
-        data = path.read_bytes()
+        import imageio_ffmpeg
+
+        with tempfile.TemporaryDirectory(prefix="mixcut-fixture-") as folder:
+            path = Path(folder) / "clip.mp4"
+            subprocess.run(
+                [
+                    imageio_ffmpeg.get_ffmpeg_exe(),
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=64x64:rate=10:duration=1",
+                    "-c:v",
+                    "libx264",
+                    "-pix_fmt",
+                    "yuv420p",
+                    str(path),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            _MIXCUT_VIDEO_BYTES = path.read_bytes()
+    data = _MIXCUT_VIDEO_BYTES
     key = put_blob("mixcut-tests/sample.mp4", data, "video/mp4")
-    _MIXCUT_VIDEO = (key, len(data))
-    return _MIXCUT_VIDEO
+    return key, len(data)
 
 
 def upload_mixcut_video(

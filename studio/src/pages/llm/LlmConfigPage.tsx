@@ -433,7 +433,7 @@ function ProviderEditor({
               />
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-1">
                 <span className="text-micro text-ink-mute">每百万 token 单价</span>
-                <label className="flex items-center gap-1 text-micro text-ink-soft">
+                <span className="flex items-center gap-1 text-micro text-ink-soft">
                   输入
                   <TextInput
                     type="number"
@@ -447,8 +447,8 @@ function ProviderEditor({
                     aria-label={`模型 ${index + 1} 输入单价（每百万 token）`}
                     className="w-24"
                   />
-                </label>
-                <label className="flex items-center gap-1 text-micro text-ink-soft">
+                </span>
+                <span className="flex items-center gap-1 text-micro text-ink-soft">
                   输出
                   <TextInput
                     type="number"
@@ -462,7 +462,7 @@ function ProviderEditor({
                     aria-label={`模型 ${index + 1} 输出单价（每百万 token）`}
                     className="w-24"
                   />
-                </label>
+                </span>
                 <span className="text-micro text-ink-mute">不填表示未配置，只记 token 不算费用</span>
               </div>
             </div>
