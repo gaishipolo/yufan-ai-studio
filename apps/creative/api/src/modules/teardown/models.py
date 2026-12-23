@@ -175,6 +175,64 @@ class TeardownInsight(Base, UUIDMixin, TimestampMixin):
     model: Mapped[str] = mapped_column(String(120), default="", nullable=False)
 
 
+class TeardownAgentThread(Base, UUIDMixin, TimestampMixin):
+    """AI 洞察 Agent 对话线程：记录创建时固定的筛选范围与标题（所有人可见）。"""
+
+    __tablename__ = "teardown_agent_threads"
+    __table_args__ = (Index("ix_teardown_agent_threads_updated", "updated_at"),)
+
+    title: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    scope_product_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    scope_competitor_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    scope_ownership_kind: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+
+
+class TeardownAgentMessage(Base, UUIDMixin, TimestampMixin):
+    """Agent 对话的一轮：用户问题 + 助手回答/引用卡片/工具步骤/用量。"""
+
+    __tablename__ = "teardown_agent_messages"
+    __table_args__ = (
+        UniqueConstraint("thread_id", "turn_index", name="uq_teardown_agent_messages_turn"),
+        Index("ix_teardown_agent_messages_thread", "thread_id"),
+    )
+
+    thread_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    turn_index: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    question: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    answer: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    #: running | succeeded | failed
+    status: Mapped[str] = mapped_column(String(16), default="running", nullable=False)
+    error_message: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    model: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    cards: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    bad_cites: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    warnings: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    steps: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    llm_calls: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TeardownAgentInsight(Base, UUIDMixin, TimestampMixin):
+    """从 Agent 对话存下来的洞察（与缓存表 teardown_insights 分开）。"""
+
+    __tablename__ = "teardown_agent_insights"
+    __table_args__ = (Index("ix_teardown_agent_insights_thread", "thread_id"),)
+
+    thread_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    message_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    title: Mapped[str] = mapped_column(String(60), nullable=False)
+    content: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    cards: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    scope_product_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    scope_competitor_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    scope_ownership_kind: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    model: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+
+
 class TeardownRemakeItem(Base, TimestampMixin):
     """翻拍片单：只记录被收藏的创意视频，标题/封面等读取时从创意上取。"""
 

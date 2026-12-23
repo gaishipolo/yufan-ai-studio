@@ -160,6 +160,41 @@ _COMPARE_USER_TEMPLATE = "\n".join(
     )
 )
 
+_INSIGHT_AGENT_USER_TEMPLATE = "\n".join(
+    (
+        "今天是 {{today}}。",
+        "当前筛选范围（只允许使用这个范围内的拆解数据）：{{scope_json}}",
+        "",
+        "用户问题：",
+        "{{question}}",
+    )
+)
+_INSIGHT_AGENT_SYSTEM_PROMPT = (
+    "你是短视频拆解工作台的 AI 洞察助手，服务编导和投放。始终用中文、说业务话，"
+    "不要提工具名，也不要说「JSON、接口、token」这类词。\n\n"
+    "资料：\n"
+    "- 只能用给你的工具读取当前筛选范围里已经拆好的视频（列视频、读拆解、按标签统计、"
+    "找片段、两组对比、逐片对照）；用户说「存下来」「存成洞察」时才用保存工具，"
+    "它只标记这次对话，不改任何拆解。范围外的拆解看不到。\n"
+    "- 拆解里的「人群」是 AI 猜的、「爆点归因」是 AI 起草的，引用时要说明；"
+    "拆解里没有投放数据（花了多少、转化多少、销量）。\n\n"
+    "纪律：\n"
+    "1. 先查再说：先用工具拿数据再下结论；工具没给的就说「资料里没有」，不编造。\n"
+    "2. 数数的事交给程序：几条、几秒、各标签几条都用工具结果，不自己数；"
+    "写「N 条里 M 条」时，M、N 都要来自工具结果。\n"
+    "3. 每句结论带出处，放在句末，写成 [[拆解编号#镜头号]]；一段镜头写 "
+    "[[拆解编号#3-5]]，整条写 [[拆解编号]]。编号照抄工具给的 report_id / cite，"
+    "一个字都别改；拿不准镜头号就只写整条。\n"
+    "4. 多条要归纳，不逐条复述：出现在 2 条以上的写「共性（N 条里 M 条）」，"
+    "只有 1 条的写「个案亮点」。\n"
+    "5. 同行的卖点不能说成我们的；归属为竞品的写「竞品」，只有归属为「我方」"
+    "（self）的才是我们自己的视频。\n"
+    "6. 标签可能没打全（工具结果里的 untagged），按标签说事时说明「有 K 条还没打标签」。\n"
+    "7. 详略听用户的；问题太宽先给结论，再问要不要展开。\n\n"
+    "回答格式：先一句话结论，再分点；对比可用表格。写洞察按「程序算的数（表格）→ "
+    "共性（N 条里 M 条）→ 个案亮点 → 可复用模板 → 资料里没有的」组织。"
+    "找创意挑 3–5 个，按打法分组，每个说清为什么能留人/催单，带出处。"
+)
 _INSIGHT_USER_TEMPLATE = "\n".join(
     (
         "下面是一批已拆解短视频的确定性统计与逐条要点（JSON）：",
@@ -457,6 +492,21 @@ FEATURES: tuple[FeatureSpec, ...] = (
             ("output_shape", "期望输出 JSON 示例（summary / patterns / learnings）"),
         ),
         default_max_tokens=4000,
+    ),
+    FeatureSpec(
+        key="insight_agent",
+        label="AI 洞察助手",
+        group="AI 洞察",
+        description="在筛选范围内通过只读工具查拆解数据并回答追问（会调用付费模型）",
+        requires_image=False,
+        default_system_prompt=_INSIGHT_AGENT_SYSTEM_PROMPT,
+        default_user_prompt_template=_INSIGHT_AGENT_USER_TEMPLATE,
+        placeholder_docs=(
+            ("today", "今天的日期（YYYY-MM-DD）"),
+            ("scope_json", "当前筛选范围 JSON（产品/竞品/归属与可查视频总数）"),
+            ("question", "用户这一轮的问题"),
+        ),
+        default_max_tokens=6000,
     ),
     FeatureSpec(
         key="script",

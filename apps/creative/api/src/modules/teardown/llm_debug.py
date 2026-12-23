@@ -13,6 +13,7 @@ import base64
 import binascii
 import json
 import time
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -30,8 +31,10 @@ from modules.teardown.insights import aggregate_insights, build_insight_messages
 from modules.teardown.llm_settings import (
     FEATURES,
     FeatureState,
+    defaults_for,
     feature_spec,
     read_all_feature_states,
+    render_user_prompt,
     save_feature_state,
     validate_model_for_feature,
     validate_user_prompt_template,
@@ -631,12 +634,32 @@ async def _prompt_debug_messages(
     )
 
 
+async def _insight_agent_debug_messages(
+    session: AsyncSession, payload: TeardownLlmDebugIn
+) -> list[LlmMessage]:
+    """调试台只跑单轮无工具调用；真实生产走 run_agent_turn（带只读工具回路）。"""
+    defaults = defaults_for("insight_agent")
+    template = payload.user_prompt_template or defaults.user_prompt_template
+    system = payload.system_prompt or defaults.system_prompt
+    user = render_user_prompt(
+        "insight_agent",
+        template,
+        {
+            "today": datetime.now(UTC).date().isoformat(),
+            "scope_json": payload.stats_json.strip() or "{}",
+            "question": payload.transcript.strip() or "请概括当前范围内的共性打法",
+        },
+    )
+    return [LlmMessage(role="system", content=system), LlmMessage(role="user", content=user)]
+
+
 _BUILDERS = {
     "translate": _translate_debug_messages,
     "visual": _visual_debug_messages,
     "macro": _macro_debug_messages,
     "compare": _compare_debug_messages,
     "insight": _insight_debug_messages,
+    "insight_agent": _insight_agent_debug_messages,
     "script": _script_debug_messages,
     "prompt": _prompt_debug_messages,
 }

@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **327** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **332** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -361,7 +361,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 62 | 见下方 `4.8` |
+| 创意拆解 | 67 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3481,7 +3481,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（62 个）
+### 4.8 创意拆解（67 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3508,7 +3508,12 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/feedback` | 运维：拆解结果反馈队列（点踩，按处理状态筛选） | 🔒 |
 | `PUT` | `/api/v1/teardown/feedback/{feedback_id}/handle` | 运维：标记/撤销点踩反馈的处理状态（可带处理备注） | 🔒 |
 | `GET` | `/api/v1/teardown/insights` | AI 洞察统计与已缓存结论 | 🔒 |
+| `GET` | `/api/v1/teardown/insights/saved` | 已存成洞察的 AI 洞察 Agent 结论 | 🔒 |
 | `POST` | `/api/v1/teardown/insights/summary` | 生成 AI 洞察归纳（按筛选范围与数据指纹缓存） | 🔒 |
+| `GET` | `/api/v1/teardown/insights/threads` | AI 洞察 Agent 对话列表 | 🔒 |
+| `POST` | `/api/v1/teardown/insights/threads` | 新建 AI 洞察 Agent 对话（可选带第一句问题） | 🔒 |
+| `GET` | `/api/v1/teardown/insights/threads/{thread_id}` | AI 洞察 Agent 对话详情 | 🔒 |
+| `POST` | `/api/v1/teardown/insights/threads/{thread_id}/messages` | 继续追问（入队生成回答） | 🔒 |
 | `POST` | `/api/v1/teardown/items/{item_id}/reports` | 发起拆解 | 🔒 |
 | `GET` | `/api/v1/teardown/items/{item_id}/reports` | 某条创意视频的报告列表 | 🔒 |
 | `GET` | `/api/v1/teardown/lan-address` | 手机看片局域网地址 | 🔒 |
@@ -4139,6 +4144,30 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `summary` | `TeardownInsightSummaryOut \| null` | 否 |  |
 | `fingerprint` | `string` | 否 |  |
 
+#### `GET /api/v1/teardown/insights/saved`
+
+**已存成洞察的 AI 洞察 Agent 结论**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `limit` | query | `number` | 否 |  |
+
+**响应** `ApiResponse<TeardownAgentInsightOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].threadId` | `string` | 否 |  |
+| `[].messageId` | `string` | 否 |  |
+| `[].title` | `string` | 否 |  |
+| `[].content` | `string` | 否 |  |
+| `[].cards` | `TeardownAgentCiteCardOut[]` | 否 |  |
+| `[].scopeProductId` | `string` | 否 |  |
+| `[].scopeCompetitorId` | `string` | 否 |  |
+| `[].scopeOwnershipKind` | `string` | 否 |  |
+| `[].model` | `string` | 否 |  |
+| `[].createdAt` | `string` | 是 |  |
+
 #### `POST /api/v1/teardown/insights/summary`
 
 **生成 AI 洞察归纳（按筛选范围与数据指纹缓存）**
@@ -4158,6 +4187,111 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `learnings` | `string[]` | 否 |  |
 | `model` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+
+#### `GET /api/v1/teardown/insights/threads`
+
+**AI 洞察 Agent 对话列表**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `limit` | query | `number` | 否 |  |
+
+**响应** `ApiResponse<TeardownAgentThreadSummaryOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].title` | `string` | 否 |  |
+| `[].scopeProductId` | `string` | 否 |  |
+| `[].scopeCompetitorId` | `string` | 否 |  |
+| `[].scopeOwnershipKind` | `string` | 否 |  |
+| `[].turnCount` | `number` | 否 |  |
+| `[].running` | `boolean` | 否 |  |
+| `[].createdAt` | `string` | 是 |  |
+| `[].updatedAt` | `string` | 是 |  |
+
+#### `POST /api/v1/teardown/insights/threads`
+
+**新建 AI 洞察 Agent 对话（可选带第一句问题）**
+
+**请求体** `TeardownAgentThreadCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productId` | `string` | 否 |  |
+| `competitorId` | `string` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `question` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownAgentThreadOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `scopeProductId` | `string` | 否 |  |
+| `scopeCompetitorId` | `string` | 否 |  |
+| `scopeOwnershipKind` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `messages` | `TeardownAgentMessageOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/insights/threads/{thread_id}`
+
+**AI 洞察 Agent 对话详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `thread_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownAgentThreadOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `scopeProductId` | `string` | 否 |  |
+| `scopeCompetitorId` | `string` | 否 |  |
+| `scopeOwnershipKind` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `messages` | `TeardownAgentMessageOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/insights/threads/{thread_id}/messages`
+
+**继续追问（入队生成回答）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `thread_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownAgentAskIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `question` | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownAgentMessageOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `threadId` | `string` | 是 |  |
+| `turnIndex` | `number` | 否 |  |
+| `question` | `string` | 否 |  |
+| `answer` | `string` | 否 |  |
+| `status` | `"running" \| "succeeded" \| "failed"` | 否 |  |
+| `errorMessage` | `string` | 否 |  |
+| `model` | `string` | 否 |  |
+| `cards` | `TeardownAgentCiteCardOut[]` | 否 |  |
+| `badCites` | `string[]` | 否 |  |
+| `warnings` | `string[]` | 否 |  |
+| `steps` | `TeardownAgentStepOut[]` | 否 |  |
+| `llmCalls` | `number` | 否 |  |
+| `usage` | `TeardownAgentUsageOut` | 否 |  |
+| `durationMs` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
 
 #### `POST /api/v1/teardown/items/{item_id}/reports`
 
@@ -12582,6 +12716,122 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `progress` | `number` | 否 | 生成进度 0-100 |
 | `outputUrl` | `string \| null` | 否 | 去字幕成片地址；未完成时为 null |
 | `errorMessage` | `string \| null` | 否 | 失败原因，成功时为 null |
+
+### `TeardownAgentAskIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `question` | `string` | 是 |  |
+
+### `TeardownAgentCiteCardOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 否 |  |
+| `marker` | `string` | 否 |  |
+| `reportId` | `string` | 否 |  |
+| `itemId` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `fromShot` | `number \| null` | 否 |  |
+| `toShot` | `number \| null` | 否 |  |
+| `startSec` | `number` | 否 |  |
+| `endSec` | `number` | 否 |  |
+| `transcript` | `string` | 否 |  |
+| `provenSellingPoints` | `string` | 否 |  |
+| `onScreenText` | `string` | 否 |  |
+| `reason` | `string` | 否 |  |
+
+### `TeardownAgentInsightOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `threadId` | `string` | 否 |  |
+| `messageId` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `content` | `string` | 否 |  |
+| `cards` | `TeardownAgentCiteCardOut[]` | 否 |  |
+| `scopeProductId` | `string` | 否 |  |
+| `scopeCompetitorId` | `string` | 否 |  |
+| `scopeOwnershipKind` | `string` | 否 |  |
+| `model` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
+### `TeardownAgentMessageOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `threadId` | `string` | 是 |  |
+| `turnIndex` | `number` | 否 |  |
+| `question` | `string` | 否 |  |
+| `answer` | `string` | 否 |  |
+| `status` | `"running" \| "succeeded" \| "failed"` | 否 |  |
+| `errorMessage` | `string` | 否 |  |
+| `model` | `string` | 否 |  |
+| `cards` | `TeardownAgentCiteCardOut[]` | 否 |  |
+| `badCites` | `string[]` | 否 |  |
+| `warnings` | `string[]` | 否 |  |
+| `steps` | `TeardownAgentStepOut[]` | 否 |  |
+| `llmCalls` | `number` | 否 |  |
+| `usage` | `TeardownAgentUsageOut` | 否 |  |
+| `durationMs` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+
+### `TeardownAgentStepOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 否 |  |
+| `label` | `string` | 否 |  |
+| `argsBrief` | `string` | 否 |  |
+| `state` | `string` | 否 |  |
+
+### `TeardownAgentThreadCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productId` | `string` | 否 |  |
+| `competitorId` | `string` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `question` | `string` | 否 |  |
+
+### `TeardownAgentThreadOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `scopeProductId` | `string` | 否 |  |
+| `scopeCompetitorId` | `string` | 否 |  |
+| `scopeOwnershipKind` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `messages` | `TeardownAgentMessageOut[]` | 否 |  |
+
+### `TeardownAgentThreadSummaryOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `scopeProductId` | `string` | 否 |  |
+| `scopeCompetitorId` | `string` | 否 |  |
+| `scopeOwnershipKind` | `string` | 否 |  |
+| `turnCount` | `number` | 否 |  |
+| `running` | `boolean` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+### `TeardownAgentUsageOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `promptTokens` | `number` | 否 |  |
+| `completionTokens` | `number` | 否 |  |
+| `totalTokens` | `number` | 否 |  |
 
 ### `TeardownBatchReportIn`
 

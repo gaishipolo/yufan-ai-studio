@@ -100,6 +100,12 @@ module = ModuleSpec(
     bootstrap=bootstrap,
     startup=recover_interrupted,
     seed=seed_defaults,
-    jobs=("teardown.analyze", "teardown.compare", "teardown.script", "teardown.transcode"),
+    jobs=(
+        "teardown.analyze",
+        "teardown.compare",
+        "teardown.script",
+        "teardown.transcode",
+        "teardown.insight_agent",
+    ),
     periodic=("teardown.gc",),
 )

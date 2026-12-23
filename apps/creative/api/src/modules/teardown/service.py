@@ -33,6 +33,11 @@ from modules.teardown.insights import (
     generate_insight,
     insight_fingerprint,
 )
+from modules.teardown.insights_agent import (
+    AGENT_QUESTION_MAX_CHARS,
+    AGENT_RUNNING_LIMIT,
+    load_agent_scope,
+)
 from modules.teardown.lan import list_lan_ips
 from modules.teardown.llm_settings import read_all_feature_states
 from modules.teardown.maintenance import (
@@ -40,6 +45,9 @@ from modules.teardown.maintenance import (
     remember_orphan_objects,
 )
 from modules.teardown.models import (
+    TeardownAgentInsight,
+    TeardownAgentMessage,
+    TeardownAgentThread,
     TeardownComparison,
     TeardownCompetitor,
     TeardownInsight,
@@ -81,6 +89,15 @@ from modules.teardown.schema import (
     ScriptBriefIn,
     TagGroupWithTagsOut,
     TagRefOut,
+    TeardownAgentAskIn,
+    TeardownAgentCiteCardOut,
+    TeardownAgentInsightOut,
+    TeardownAgentMessageOut,
+    TeardownAgentStepOut,
+    TeardownAgentThreadCreateIn,
+    TeardownAgentThreadOut,
+    TeardownAgentThreadSummaryOut,
+    TeardownAgentUsageOut,
     TeardownBatchReportIn,
     TeardownBatchReportOut,
     TeardownBatchSkippedOut,
@@ -2800,64 +2817,24 @@ class TeardownService:
         ownership_kind: str = "",
     ) -> tuple[dict[str, Any], str, list[dict[str, Any]], dict[str, Any]]:
         """按产品/竞品/归属筛选，每条创意取最新成功报告，结合当前词表聚合并算数据指纹。"""
-        if ownership_kind not in ("", "self", "competitor"):
-            raise BadRequest("归属筛选不合法")
-        item_stmt = select(TeardownItem)
-        if product_id:
-            item_stmt = item_stmt.where(TeardownItem.product_id == product_id)
-        if competitor_id:
-            item_stmt = item_stmt.where(TeardownItem.competitor_id == competitor_id)
-        if ownership_kind:
-            item_stmt = item_stmt.where(TeardownItem.ownership_kind == ownership_kind)
-        item_rows = list(await self.session.scalars(item_stmt))
-        items: dict[str, TeardownItem] = {item.id: item for item in item_rows}
-        picked: list[TeardownReport] = []
-        if items:
-            rows = list(
-                await self.session.scalars(
-                    select(TeardownReport)
-                    .where(
-                        TeardownReport.status == "succeeded",
-                        TeardownReport.item_id.in_(list(items.keys())),
-                    )
-                    .order_by(TeardownReport.created_at.desc(), TeardownReport.id.desc())
-                )
+        scope = await load_agent_scope(
+            self.session,
+            product_id=product_id,
+            competitor_id=competitor_id,
+            ownership_kind=ownership_kind,
+        )
+        videos = scope.videos
+        vocab = scope.vocab
+        vocab_tags: dict[str, dict[str, Any]] = vocab["tags"]
+        vocab_groups: dict[str, str] = vocab["groups"]
+        entries = [
+            (
+                str(video["report_id"]),
+                str(video.get("updated_at") or ""),
+                video["result"],
             )
-            latest: dict[str, TeardownReport] = {}
-            for row in rows:
-                if row.item_id in latest or not isinstance(row.result, dict):
-                    continue
-                latest[row.item_id] = row
-            picked = list(latest.values())
-        videos: list[dict[str, Any]] = []
-        entries: list[tuple[str, str, dict[str, Any]]] = []
-        for row in picked:
-            item = items.get(row.item_id)
-            result = row.result or {}
-            videos.append(
-                {
-                    "item_id": row.item_id,
-                    "report_id": row.id,
-                    "title": item.title if item is not None else "未命名视频",
-                    "duration_sec": item.duration_sec if item is not None else 0.0,
-                    "result": result,
-                }
-            )
-            updated = row.updated_at.isoformat() if row.updated_at is not None else ""
-            entries.append((row.id, updated, result))
-
-        groups = await self.list_tag_groups()
-        vocab_tags: dict[str, dict[str, Any]] = {}
-        vocab_groups: dict[str, str] = {}
-        for group in groups:
-            vocab_groups[group.id] = group.name
-            for tag in group.tags:
-                vocab_tags[tag.id] = {
-                    "name": tag.name,
-                    "stage": tag.stage,
-                    "group_id": group.id,
-                }
-        vocab: dict[str, Any] = {"tags": vocab_tags, "groups": vocab_groups}
+            for video in videos
+        ]
         vocab_digest = sorted(
             [
                 {"id": group_id, "kind": "group", "name": name}
@@ -2876,14 +2853,14 @@ class TeardownService:
             key=lambda item: (item["kind"], item["id"]),
         )
         stats = aggregate_insights(videos, vocab)
-        scope: dict[str, Any] | None = None
+        scope_digest: dict[str, Any] | None = None
         if product_id or competitor_id or ownership_kind:
-            scope = {
+            scope_digest = {
                 "productId": product_id,
                 "competitorId": competitor_id,
                 "ownershipKind": ownership_kind,
             }
-        fingerprint = insight_fingerprint(entries, vocab_digest, scope)
+        fingerprint = insight_fingerprint(entries, vocab_digest, scope_digest)
         return stats, fingerprint, videos, vocab
 
     @staticmethod
@@ -2963,3 +2940,273 @@ class TeardownService:
         await self.session.commit()
         await self.session.refresh(row)
         return self._insight_summary_out(row)
+
+    # ---------------- AI 洞察 Agent ----------------
+    @staticmethod
+    def _validate_agent_question(question: str) -> str:
+        text = (question or "").strip()
+        if not text:
+            raise BadRequest("问点什么")
+        if len(text) > AGENT_QUESTION_MAX_CHARS:
+            raise BadRequest(f"太长了（{len(text)} 字），{AGENT_QUESTION_MAX_CHARS} 字以内")
+        return text
+
+    async def _running_agent_count(self) -> int:
+        count = await self.session.scalar(
+            select(func.count())
+            .select_from(TeardownAgentMessage)
+            .where(TeardownAgentMessage.status == "running")
+        )
+        return int(count or 0)
+
+    @staticmethod
+    def _agent_message_out(row: TeardownAgentMessage) -> TeardownAgentMessageOut:
+        return TeardownAgentMessageOut(
+            id=row.id,
+            thread_id=row.thread_id,
+            turn_index=row.turn_index,
+            question=row.question,
+            answer=row.answer,
+            status=row.status,  # type: ignore[arg-type]
+            error_message=row.error_message,
+            model=row.model,
+            cards=[
+                TeardownAgentCiteCardOut.model_validate(card)
+                for card in (row.cards or [])
+                if isinstance(card, dict)
+            ],
+            bad_cites=[str(x) for x in (row.bad_cites or []) if str(x).strip()],
+            warnings=[str(x) for x in (row.warnings or []) if str(x).strip()],
+            steps=[
+                TeardownAgentStepOut.model_validate(step)
+                for step in (row.steps or [])
+                if isinstance(step, dict)
+            ],
+            llm_calls=row.llm_calls,
+            usage=TeardownAgentUsageOut(
+                prompt_tokens=row.prompt_tokens,
+                completion_tokens=row.completion_tokens,
+                total_tokens=row.total_tokens,
+            ),
+            duration_ms=row.duration_ms,
+            created_at=row.created_at,
+            finished_at=row.finished_at,
+        )
+
+    @staticmethod
+    def _agent_thread_out(
+        row: TeardownAgentThread, messages: Sequence[TeardownAgentMessage]
+    ) -> TeardownAgentThreadOut:
+        return TeardownAgentThreadOut(
+            id=row.id,
+            title=row.title,
+            scope_product_id=row.scope_product_id,
+            scope_competitor_id=row.scope_competitor_id,
+            scope_ownership_kind=row.scope_ownership_kind,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+            messages=[TeardownService._agent_message_out(m) for m in messages],
+        )
+
+    async def _enqueue_agent_message(
+        self, thread: TeardownAgentThread, question: str
+    ) -> TeardownAgentMessage:
+        max_turn = await self.session.scalar(
+            select(func.max(TeardownAgentMessage.turn_index)).where(
+                TeardownAgentMessage.thread_id == thread.id
+            )
+        )
+        msg = TeardownAgentMessage(
+            id=uuid.uuid4().hex,
+            thread_id=thread.id,
+            turn_index=int(max_turn or 0) + 1,
+            question=question,
+            answer="",
+            status="running",
+            error_message="",
+            model="",
+            cards=[],
+            bad_cites=[],
+            warnings=[],
+            steps=[],
+            llm_calls=0,
+            prompt_tokens=0,
+            completion_tokens=0,
+            total_tokens=0,
+            duration_ms=0,
+        )
+        self.session.add(msg)
+        if not thread.title:
+            thread.title = question[:40]
+        thread.updated_at = utcnow()
+        await self.session.commit()
+        await self.session.refresh(msg)
+        try:
+            await get_queue().enqueue(
+                Job(
+                    name="teardown.insight_agent",
+                    payload={"messageId": msg.id},
+                    idempotency_key=f"teardown.insight_agent:{msg.id}",
+                    max_attempts=1,
+                    timeout_sec=420,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 入队失败要让轮次可见地失败
+            logger.warning("AI 洞察问答入队失败 message=%s: %s", msg.id, exc)
+            msg.status = "failed"
+            msg.error_message = f"任务入队失败：{exc}"[:300]
+            msg.finished_at = utcnow()
+            await self.session.commit()
+        return msg
+
+    async def list_agent_threads(self, *, limit: int = 30) -> list[TeardownAgentThreadSummaryOut]:
+        size = max(1, min(100, limit))
+        rows = list(
+            await self.session.scalars(
+                select(TeardownAgentThread)
+                .order_by(TeardownAgentThread.updated_at.desc(), TeardownAgentThread.id.desc())
+                .limit(size)
+            )
+        )
+        if not rows:
+            return []
+        status_rows = (
+            await self.session.execute(
+                select(TeardownAgentMessage.thread_id, TeardownAgentMessage.status).where(
+                    TeardownAgentMessage.thread_id.in_([row.id for row in rows])
+                )
+            )
+        ).all()
+        counts: dict[str, int] = {}
+        running: set[str] = set()
+        for thread_id, status in status_rows:
+            counts[str(thread_id)] = counts.get(str(thread_id), 0) + 1
+            if status == "running":
+                running.add(str(thread_id))
+        return [
+            TeardownAgentThreadSummaryOut(
+                id=row.id,
+                title=row.title,
+                scope_product_id=row.scope_product_id,
+                scope_competitor_id=row.scope_competitor_id,
+                scope_ownership_kind=row.scope_ownership_kind,
+                turn_count=counts.get(row.id, 0),
+                running=row.id in running,
+                created_at=row.created_at,
+                updated_at=row.updated_at,
+            )
+            for row in rows
+        ]
+
+    async def get_agent_thread(self, thread_id: str) -> TeardownAgentThreadOut:
+        thread = await self.session.get(TeardownAgentThread, thread_id)
+        if thread is None:
+            raise NotFound("对话不存在")
+        rows = list(
+            await self.session.scalars(
+                select(TeardownAgentMessage)
+                .where(TeardownAgentMessage.thread_id == thread_id)
+                .order_by(TeardownAgentMessage.turn_index, TeardownAgentMessage.created_at)
+            )
+        )
+        return self._agent_thread_out(thread, rows)
+
+    async def create_agent_thread(
+        self, payload: TeardownAgentThreadCreateIn
+    ) -> TeardownAgentThreadOut:
+        product_id = payload.product_id.strip()
+        competitor_id = payload.competitor_id.strip()
+        ownership_kind = payload.ownership_kind.strip()
+        scope = await load_agent_scope(
+            self.session,
+            product_id=product_id,
+            competitor_id=competitor_id,
+            ownership_kind=ownership_kind,
+        )
+        if not scope.videos:
+            raise BadRequest("当前筛选范围内没有已拆解视频")
+        question = payload.question.strip()
+        if question:
+            question = self._validate_agent_question(question)
+            if await self._running_agent_count() >= AGENT_RUNNING_LIMIT:
+                raise BadRequest(
+                    f"AI 这会儿同时在答 {AGENT_RUNNING_LIMIT} 个问题，等一下再问"
+                )
+        thread = TeardownAgentThread(
+            id=uuid.uuid4().hex,
+            title=question[:40] if question else "",
+            scope_product_id=product_id,
+            scope_competitor_id=competitor_id,
+            scope_ownership_kind=ownership_kind,
+        )
+        self.session.add(thread)
+        messages: list[TeardownAgentMessage] = []
+        if question:
+            msg = await self._enqueue_agent_message(thread, question)
+            messages.append(msg)
+        else:
+            await self.session.commit()
+            await self.session.refresh(thread)
+        return self._agent_thread_out(thread, messages)
+
+    async def ask_agent_thread(
+        self, thread_id: str, payload: TeardownAgentAskIn
+    ) -> TeardownAgentMessageOut:
+        thread = await self.session.get(TeardownAgentThread, thread_id)
+        if thread is None:
+            raise NotFound("对话不存在")
+        question = self._validate_agent_question(payload.question)
+        running_for_thread = await self.session.scalar(
+            select(func.count())
+            .select_from(TeardownAgentMessage)
+            .where(
+                TeardownAgentMessage.thread_id == thread.id,
+                TeardownAgentMessage.status == "running",
+            )
+        )
+        if int(running_for_thread or 0) > 0:
+            raise BadRequest("上一个问题还没答完")
+        if await self._running_agent_count() >= AGENT_RUNNING_LIMIT:
+            raise BadRequest(f"AI 这会儿同时在答 {AGENT_RUNNING_LIMIT} 个问题，等一下再问")
+        scope = await load_agent_scope(
+            self.session,
+            product_id=thread.scope_product_id,
+            competitor_id=thread.scope_competitor_id,
+            ownership_kind=thread.scope_ownership_kind,
+        )
+        if not scope.videos:
+            raise BadRequest("当前筛选范围内没有已拆解视频")
+        msg = await self._enqueue_agent_message(thread, question)
+        return self._agent_message_out(msg)
+
+    async def list_agent_insights(
+        self, *, limit: int = 30
+    ) -> list[TeardownAgentInsightOut]:
+        size = max(1, min(50, limit))
+        rows = list(
+            await self.session.scalars(
+                select(TeardownAgentInsight)
+                .order_by(TeardownAgentInsight.created_at.desc(), TeardownAgentInsight.id.desc())
+                .limit(size)
+            )
+        )
+        return [
+            TeardownAgentInsightOut(
+                id=row.id,
+                thread_id=row.thread_id,
+                message_id=row.message_id,
+                title=row.title,
+                content=row.content,
+                cards=[
+                    TeardownAgentCiteCardOut.model_validate(card)
+                    for card in (row.cards or [])
+                    if isinstance(card, dict)
+                ],
+                scope_product_id=row.scope_product_id,
+                scope_competitor_id=row.scope_competitor_id,
+                scope_ownership_kind=row.scope_ownership_kind,
+                model=row.model,
+                created_at=row.created_at,
+            )
+            for row in rows
+        ]

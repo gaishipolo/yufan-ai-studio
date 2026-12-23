@@ -2,6 +2,10 @@ import { api } from '@/shared/api/http';
 import { USE_MOCK } from '@/shared/api/mock-adapter-loader';
 import { teardownPaths as p } from './teardown.paths';
 import type {
+  AgentInsight,
+  AgentMessage,
+  AgentThread,
+  AgentThreadSummary,
   BatchReportResult,
   Competitor,
   ComparisonHistoryItem,
@@ -195,6 +199,19 @@ export const teardownApi = {
         params: insightParams(filter),
         timeout: 180_000,
       }),
+  },
+  insightAgent: {
+    threads: () => api.get<AgentThreadSummary[]>(p.insightAgent.threads),
+    createThread: (body: {
+      productId?: string;
+      competitorId?: string;
+      ownershipKind?: string;
+      question?: string;
+    }) => api.post<AgentThread>(p.insightAgent.threads, body),
+    getThread: (id: string) => api.get<AgentThread>(p.insightAgent.thread(id)),
+    ask: (id: string, question: string) =>
+      api.post<AgentMessage>(p.insightAgent.messages(id), { question }),
+    saved: () => api.get<AgentInsight[]>(p.insightAgent.saved),
   },
 };
 

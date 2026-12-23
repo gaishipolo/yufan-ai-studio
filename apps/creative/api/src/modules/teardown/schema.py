@@ -729,6 +729,107 @@ class TeardownInsightOverviewOut(CamelModel):
     fingerprint: str = ""
 
 
+# ---------------- AI 洞察 Agent ----------------
+
+class TeardownAgentThreadCreateIn(CamelModel):
+    product_id: str = Field(default="", max_length=32)
+    competitor_id: str = Field(default="", max_length=32)
+    ownership_kind: str = Field(default="", max_length=16)
+    #: 可选：创建对话时直接问第一句
+    question: str = Field(default="", max_length=2000)
+
+
+class TeardownAgentAskIn(CamelModel):
+    question: str = Field(min_length=1, max_length=2000)
+
+
+class TeardownAgentCiteCardOut(CamelModel):
+    key: str = ""
+    marker: str = ""
+    report_id: str = ""
+    item_id: str = ""
+    title: str = ""
+    ownership_kind: str = ""
+    from_shot: int | None = None
+    to_shot: int | None = None
+    start_sec: float = 0.0
+    end_sec: float = 0.0
+    transcript: str = ""
+    proven_selling_points: str = ""
+    on_screen_text: str = ""
+    reason: str = ""
+
+
+class TeardownAgentStepOut(CamelModel):
+    name: str = ""
+    label: str = ""
+    args_brief: str = ""
+    state: str = "done"
+
+
+class TeardownAgentUsageOut(CamelModel):
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+
+
+class TeardownAgentMessageOut(CamelModel):
+    id: str
+    thread_id: str
+    turn_index: int = 0
+    question: str = ""
+    answer: str = ""
+    status: Literal["running", "succeeded", "failed"] = "running"
+    error_message: str = ""
+    model: str = ""
+    cards: list[TeardownAgentCiteCardOut] = Field(default_factory=list)
+    bad_cites: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    steps: list[TeardownAgentStepOut] = Field(default_factory=list)
+    llm_calls: int = 0
+    usage: TeardownAgentUsageOut = Field(default_factory=TeardownAgentUsageOut)
+    duration_ms: int = 0
+    created_at: UtcDateTime
+    finished_at: UtcDateTime | None = None
+
+
+class TeardownAgentThreadSummaryOut(CamelModel):
+    id: str
+    title: str = ""
+    scope_product_id: str = ""
+    scope_competitor_id: str = ""
+    scope_ownership_kind: str = ""
+    turn_count: int = 0
+    running: bool = False
+    created_at: UtcDateTime
+    updated_at: UtcDateTime
+
+
+class TeardownAgentThreadOut(CamelModel):
+    id: str
+    title: str = ""
+    scope_product_id: str = ""
+    scope_competitor_id: str = ""
+    scope_ownership_kind: str = ""
+    created_at: UtcDateTime
+    updated_at: UtcDateTime
+    messages: list[TeardownAgentMessageOut] = Field(default_factory=list)
+
+
+class TeardownAgentInsightOut(CamelModel):
+    id: str
+    thread_id: str = ""
+    message_id: str = ""
+    title: str = ""
+    content: str = ""
+    cards: list[TeardownAgentCiteCardOut] = Field(default_factory=list)
+    scope_product_id: str = ""
+    scope_competitor_id: str = ""
+    scope_ownership_kind: str = ""
+    model: str = ""
+    created_at: UtcDateTime
+
+
 # ---------------- 报告人工修订 ----------------
 
 

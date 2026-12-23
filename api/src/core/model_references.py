@@ -23,6 +23,7 @@ TEARDOWN_LLM_META_KEYS: tuple[str, ...] = (
     "teardown.llm.macro",
     "teardown.llm.compare",
     "teardown.llm.insight",
+    "teardown.llm.insight_agent",
     "teardown.llm.script",
     "teardown.llm.prompt",
 )

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Film, Layers, ListOrdered, Sparkles, Tags, Wand2 } from 'lucide-react';
+import { Film, Layers, ListOrdered, Send, Sparkles, Tags, Wand2 } from 'lucide-react';
 import {
   Button,
   Chip,
@@ -16,14 +16,32 @@ import {
 import { useCan } from '@/shared/access';
 import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
+import { useQueryClient } from '@tanstack/react-query';
 import {
+  teardownKeys,
+  useAgentSavedInsights,
+  useAgentThread,
+  useAgentThreads,
+  useAskAgentThread,
   useCompetitors,
+  useCreateAgentThread,
   useGenerateInsight,
   useInsightOverview,
   useProducts,
 } from '@app/entities/teardown/api/teardown.queries';
-import { formatClock, formatDateTime, stageBlockClass } from '@app/entities/teardown/model/format';
-import type { InsightFilter, InsightStats, InsightSummary } from '@app/entities/teardown/model/types';
+import {
+  formatClock,
+  formatDateTime,
+  formatRange,
+  stageBlockClass,
+} from '@app/entities/teardown/model/format';
+import type {
+  AgentCiteCard,
+  AgentMessage,
+  InsightFilter,
+  InsightStats,
+  InsightSummary,
+} from '@app/entities/teardown/model/types';
 import { ScriptModal } from '@app/features/teardown/ui/ScriptModal';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
 
@@ -290,6 +308,144 @@ function SummaryBody({
   );
 }
 
+function CiteCardButton({
+  card,
+  onOpen,
+}: {
+  card: AgentCiteCard;
+  onOpen: (card: AgentCiteCard) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(card)}
+      className="w-full rounded-lg border border-line-soft bg-panel-soft/40 p-2.5 text-left transition hover:border-primary-line hover:bg-primary-soft/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Film size={12} className="shrink-0 text-ink-mute" />
+        <span className="text-xs font-medium text-ink">{card.title || '未命名视频'}</span>
+        <span className="font-mono text-meta tabular-nums text-ink-mute">
+          {card.fromShot
+            ? '#' + card.fromShot + (card.toShot && card.toShot !== card.fromShot ? '–' + card.toShot : '')
+            : '整条'}
+        </span>
+        <span className="ml-auto font-mono text-meta tabular-nums text-primary-deep">
+          {formatRange(card.startSec, card.endSec)}
+        </span>
+      </div>
+      {card.reason && <p className="mt-1 text-meta leading-relaxed text-ink-soft">{card.reason}</p>}
+      {card.transcript && (
+        <p className="mt-1 line-clamp-2 text-meta leading-relaxed text-ink-mute">
+          台词：{card.transcript}
+        </p>
+      )}
+      {card.provenSellingPoints && (
+        <p className="mt-0.5 line-clamp-1 text-meta text-gold-deep">
+          卖点：{card.provenSellingPoints}
+        </p>
+      )}
+      {card.onScreenText && (
+        <p className="mt-0.5 line-clamp-1 text-meta text-ink-mute">
+          画面文字：{card.onScreenText}
+        </p>
+      )}
+    </button>
+  );
+}
+
+function AnswerBody({
+  text,
+  cards,
+  onOpen,
+}: {
+  text: string;
+  cards: AgentCiteCard[];
+  onOpen: (card: AgentCiteCard) => void;
+}) {
+  const parts = text.split(/(\[\[[^\[\]\n]{0,80}\]\])/g);
+  const byMarker = new Map(cards.map((c) => [c.marker, c]));
+  return (
+    <div className="whitespace-pre-wrap break-words text-xs leading-relaxed text-ink-soft">
+      {parts.map((part, i) => {
+        const card = byMarker.get(part);
+        if (!card) return <span key={i}>{part}</span>;
+        const index = cards.indexOf(card) + 1;
+        return (
+          <button
+            key={i}
+            type="button"
+            onClick={() => onOpen(card)}
+            aria-label={'出处 ' + index + '：' + card.title}
+            className="mx-0.5 inline-flex items-center rounded-xs border border-primary-line bg-primary-soft px-1 font-mono text-meta tabular-nums text-primary-deep hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+          >
+            {index}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function AgentTurn({
+  message,
+  onOpen,
+}: {
+  message: AgentMessage;
+  onOpen: (card: AgentCiteCard) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-line-soft bg-panel-soft/30 p-3">
+      <div className="flex items-start gap-2">
+        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary text-meta font-semibold text-white">
+          问
+        </span>
+        <p className="min-w-0 whitespace-pre-wrap break-words text-xs leading-relaxed text-ink">
+          {message.question}
+        </p>
+      </div>
+      <div className="flex items-start gap-2">
+        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-line bg-panel text-meta font-semibold text-ink-soft">
+          答
+        </span>
+        <div className="min-w-0 flex-1">
+          {message.status === 'running' ? (
+            <div className="flex flex-col gap-1.5">
+              <p className="text-meta text-ink-mute">正在查当前范围内的拆解…</p>
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-3/4" />
+            </div>
+          ) : message.status === 'failed' ? (
+            <p className="text-meta leading-relaxed text-danger-deep">
+              {message.errorMessage || '回答失败，请重新提问'}
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <AnswerBody text={message.answer} cards={message.cards} onOpen={onOpen} />
+              {message.cards.length > 0 && (
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {message.cards.map((card) => (
+                    <CiteCardButton key={card.key} card={card} onOpen={onOpen} />
+                  ))}
+                </div>
+              )}
+              {message.warnings.length > 0 && (
+                <p className="text-meta leading-relaxed text-warn-deep">
+                  {message.warnings.join('；')}
+                </p>
+              )}
+              {message.steps.length > 0 && (
+                <p className="text-meta text-ink-mute">
+                  查了：{message.steps.map((s) => s.label || s.name).join(' → ')}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function InsightPage() {
   const navigate = useNavigate();
   const canAnalyze = useCan('teardown:analyze');
@@ -303,6 +459,76 @@ export default function InsightPage() {
   const generate = useGenerateInsight(filter);
   const productsQ = useProducts();
   const competitorsQ = useCompetitors();
+  const qc = useQueryClient();
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const [question, setQuestion] = useState('');
+  const [agentError, setAgentError] = useState('');
+  const threadsQ = useAgentThreads();
+  const savedInsightsQ = useAgentSavedInsights();
+  const agentThreadQ = useAgentThread(threadId ?? undefined);
+  const createAgentThread = useCreateAgentThread();
+  const askAgent = useAskAgentThread();
+  const agentThread = agentThreadQ.data ?? null;
+  const threads = threadsQ.data ?? [];
+  const savedInsights = savedInsightsQ.data ?? [];
+  const lastAgentMessage = agentThread?.messages[agentThread.messages.length - 1];
+  const lastAgentState = lastAgentMessage ? lastAgentMessage.id + ':' + lastAgentMessage.status : '';
+  const agentBusy =
+    createAgentThread.isPending ||
+    askAgent.isPending ||
+    Boolean(agentThread?.messages.some((m) => m.status === 'running'));
+  const scopeMatches =
+    agentThread !== null &&
+    agentThread.scopeProductId === (filter.productId ?? '') &&
+    agentThread.scopeCompetitorId === (filter.competitorId ?? '') &&
+    agentThread.scopeOwnershipKind === (filter.ownershipKind ?? '');
+
+  useEffect(() => {
+    if (!lastAgentState || lastAgentState.endsWith(':running')) return;
+    void qc.invalidateQueries({ queryKey: teardownKeys.insightAgentSaved });
+    void qc.invalidateQueries({ queryKey: teardownKeys.insightAgentThreads });
+  }, [lastAgentState, qc]);
+
+  const openCiteCard = (card: AgentCiteCard) => {
+    const query = new URLSearchParams({ report: card.reportId, t: String(card.startSec) });
+    navigate(`/teardown/items/${card.itemId}?${query.toString()}`);
+  };
+
+  const submitQuestion = () => {
+    const text = question.trim();
+    if (!text || agentBusy || !canAnalyze) return;
+    setAgentError('');
+    const onError = (err: unknown) => {
+      const message = err instanceof Error && err.message ? err.message : '提问失败，请稍后重试';
+      setAgentError(message);
+      toast(message, 'error');
+    };
+    if (agentThread && scopeMatches) {
+      askAgent.mutate(
+        { threadId: agentThread.id, question: text },
+        {
+          onSuccess: () => setQuestion(''),
+          onError,
+        },
+      );
+      return;
+    }
+    createAgentThread.mutate(
+      {
+        productId: filter.productId,
+        competitorId: filter.competitorId,
+        ownershipKind: filter.ownershipKind,
+        question: text,
+      },
+      {
+        onSuccess: (thread) => {
+          setThreadId(thread.id);
+          setQuestion('');
+        },
+        onError,
+      },
+    );
+  };
 
   const stats = overviewQ.data?.stats;
   const summary = overviewQ.data?.summary ?? null;
@@ -550,6 +776,133 @@ export default function InsightPage() {
                 基于这 {stats.totalVideos} 条已拆解视频归纳常见打法与可提炼建议，结论会标出出处视频。
               </p>
             )}
+          </Panel>
+
+          <Panel>
+            <PanelHeader
+              title={
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles size={15} className="text-gold-deep" />
+                  问 AI 洞察助手
+                </span>
+              }
+              actions={
+                canAnalyze ? (
+                  <Button size="sm" variant="ghost" onClick={() => setThreadId(null)}>
+                    新对话
+                  </Button>
+                ) : undefined
+              }
+            />
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-[220px_minmax(0,1fr)]">
+              <aside className="flex min-w-0 flex-col gap-3 lg:border-r lg:border-line-soft lg:pr-3">
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold text-ink-soft">历史对话</p>
+                  {threads.length === 0 ? (
+                    <p className="text-meta text-ink-mute">还没有对话</p>
+                  ) : (
+                    <div className="flex max-h-48 flex-col gap-1 overflow-y-auto">
+                      {threads.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            setThreadId(t.id);
+                            setAgentError('');
+                          }}
+                          className={cn(
+                            'flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-meta transition',
+                            t.id === agentThread?.id
+                              ? 'border-primary-line bg-primary-soft/30 text-ink'
+                              : 'border-transparent text-ink-soft hover:bg-panel-soft',
+                          )}
+                        >
+                          <span className="min-w-0 flex-1 truncate">{t.title || '新对话'}</span>
+                          {t.running && <span className="shrink-0 text-primary-deep">回答中</span>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold text-ink-soft">已存洞察</p>
+                  {savedInsights.length === 0 ? (
+                    <p className="text-meta text-ink-mute">对话里说「存成洞察」后保存到这里</p>
+                  ) : (
+                    <div className="flex max-h-48 flex-col gap-1 overflow-y-auto">
+                      {savedInsights.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => setThreadId(s.threadId)}
+                          className="rounded-md border border-line-soft bg-panel-soft/40 px-2 py-1.5 text-left transition hover:border-primary-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                        >
+                          <span className="block truncate text-meta text-ink">{s.title}</span>
+                          <span className="block font-mono text-meta tabular-nums text-ink-mute">
+                            {formatDateTime(s.createdAt)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </aside>
+
+              <div className="flex min-w-0 flex-col gap-2.5">
+                {agentThreadQ.isLoading ? (
+                  <Skeleton className="h-28 w-full" />
+                ) : agentThread && agentThread.messages.length > 0 ? (
+                  <div className="flex flex-col gap-2">
+                    {agentThread.messages.map((m) => (
+                      <AgentTurn key={m.id} message={m} onOpen={openCiteCard} />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="rounded-lg border border-line-soft bg-panel-soft/30 px-3 py-5 text-center text-meta text-ink-mute">
+                    输入问题，助手会先查当前范围内的拆解，再回答并给出处。
+                  </p>
+                )}
+                {agentError && <Notice tone="warning">{agentError}</Notice>}
+                {!canAnalyze ? (
+                  <Notice tone="info">
+                    当前账号仅可查看已有对话与已存洞察，需要拆解权限才能提问。
+                  </Notice>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    <textarea
+                      aria-label="向 AI 洞察助手提问"
+                      value={question}
+                      rows={2}
+                      maxLength={2000}
+                      disabled={agentBusy}
+                      placeholder="按当前筛选范围提问，例如：这批视频开头有什么共性？"
+                      onChange={(e) => setQuestion(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') submitQuestion();
+                      }}
+                      className="min-h-[64px] w-full resize-y rounded-lg border border-line bg-panel px-3 py-2 text-xs leading-relaxed text-ink outline-none placeholder:text-ink-mute focus:border-primary-line focus:ring-2 focus:ring-primary/70 disabled:opacity-60"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        icon={<Send size={13} />}
+                        loading={agentBusy}
+                        disabled={!question.trim() || agentBusy}
+                        onClick={submitQuestion}
+                      >
+                        {agentBusy ? '正在回答…' : '提问'}
+                      </Button>
+                      {agentThread && !scopeMatches && (
+                        <span className="text-meta text-ink-mute">
+                          筛选范围已变化，发送会开启新对话
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           </Panel>
 
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">

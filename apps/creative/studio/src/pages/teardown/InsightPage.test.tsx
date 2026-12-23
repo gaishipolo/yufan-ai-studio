@@ -1,8 +1,17 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { InsightOverview, InsightStats } from '@app/entities/teardown/model/types';
+import type {
+  AgentCiteCard,
+  AgentInsight,
+  AgentMessage,
+  AgentThread,
+  AgentThreadSummary,
+  InsightOverview,
+  InsightStats,
+} from '@app/entities/teardown/model/types';
 import InsightPage from './InsightPage';
 
 const spies = vi.hoisted(() => ({
@@ -11,6 +20,13 @@ const spies = vi.hoisted(() => ({
   overview: { current: null as InsightOverview | null },
   isPending: { current: false },
   filter: { current: null as unknown },
+  agentThreads: { current: [] as AgentThreadSummary[] },
+  agentSaved: { current: [] as AgentInsight[] },
+  agentThreadMap: { current: {} as Record<string, AgentThread> },
+  createAgentMutate: vi.fn(),
+  askAgentMutate: vi.fn(),
+  createAgentPending: { current: false },
+  askAgentPending: { current: false },
 }));
 
 vi.mock('@/entities/model/api/model.queries', () => ({
@@ -29,6 +45,24 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
     };
   },
   useGenerateInsight: () => ({ mutate: spies.mutate, isPending: spies.isPending.current }),
+  teardownKeys: {
+    insightAgentSaved: ['teardown', 'insight-agent', 'saved'],
+    insightAgentThreads: ['teardown', 'insight-agent', 'threads'],
+  },
+  useAgentThreads: () => ({ data: spies.agentThreads.current }),
+  useAgentSavedInsights: () => ({ data: spies.agentSaved.current }),
+  useAgentThread: (id?: string) => ({
+    data: id ? spies.agentThreadMap.current[id] ?? null : null,
+    isLoading: false,
+  }),
+  useCreateAgentThread: () => ({
+    mutate: spies.createAgentMutate,
+    isPending: spies.createAgentPending.current,
+  }),
+  useAskAgentThread: () => ({
+    mutate: spies.askAgentMutate,
+    isPending: spies.askAgentPending.current,
+  }),
   useProducts: () => ({ data: [{ id: 'p-1', name: '夜钓灯', note: '' }] }),
   useCompetitors: () => ({ data: [{ id: 'c-1', name: '竞品甲', status: 'active' }] }),
   useReportScripts: () => ({ data: [], isLoading: false, isError: false }),
@@ -81,21 +115,113 @@ function setOverview(summary: InsightOverview['summary'] = null, stats: InsightS
   spies.overview.current = { stats, summary, fingerprint: 'fp-1' };
 }
 
+function LocationProbe() {
+  const loc = useLocation();
+  return <div data-testid="location">{loc.pathname + loc.search}</div>;
+}
+
 function renderPage(permissions: string[] = ['*']) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <AccessProvider subject={{ ...GUEST_SUBJECT, permissions }}>
-      <MemoryRouter>
-        <InsightPage />
-      </MemoryRouter>
-    </AccessProvider>,
+    <QueryClientProvider client={client}>
+      <AccessProvider subject={{ ...GUEST_SUBJECT, permissions }}>
+        <MemoryRouter initialEntries={['/teardown/ai-insight']}>
+          <Routes>
+            <Route path="/teardown/ai-insight" element={<InsightPage />} />
+            <Route path="/teardown/items/:itemId" element={<LocationProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </AccessProvider>
+    </QueryClientProvider>,
   );
 }
+
+const AGENT_CARD: AgentCiteCard = {
+  key: '[[r-1#1]]',
+  marker: '[[r-1#1]]',
+  reportId: 'r-1',
+  itemId: 'it-1',
+  title: '夜钓实测',
+  ownershipKind: 'self',
+  fromShot: 1,
+  toShot: 1,
+  startSec: 0,
+  endSec: 3,
+  transcript: '开头台词',
+  provenSellingPoints: '夜钓看得清',
+  onScreenText: '限时',
+  reason: '开头先抛痛点',
+};
+
+const AGENT_MESSAGE: AgentMessage = {
+  id: 'm-1',
+  threadId: 't-1',
+  turnIndex: 1,
+  question: '这批视频有什么共性？',
+  answer: '共性：开头先抛痛点 [[r-1#1]]。',
+  status: 'succeeded',
+  errorMessage: '',
+  model: 'fake/model',
+  cards: [AGENT_CARD],
+  badCites: ['[[bad#9]]'],
+  warnings: ['已剔除无效引用：[[bad#9]]'],
+  steps: [{ name: 'list_videos', label: '列视频', argsBrief: '', state: 'done' }],
+  llmCalls: 2,
+  usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 },
+  durationMs: 12,
+  createdAt: '2026-12-16T09:00:00Z',
+  finishedAt: '2026-12-16T09:01:00Z',
+};
+
+const AGENT_THREAD: AgentThread = {
+  id: 't-1',
+  title: '夜钓开场问题',
+  scopeProductId: '',
+  scopeCompetitorId: '',
+  scopeOwnershipKind: '',
+  createdAt: '2026-12-16T09:00:00Z',
+  updatedAt: '2026-12-16T09:01:00Z',
+  messages: [AGENT_MESSAGE],
+};
+
+const AGENT_THREAD_SUMMARY: AgentThreadSummary = {
+  id: 't-1',
+  title: '夜钓开场问题',
+  scopeProductId: '',
+  scopeCompetitorId: '',
+  scopeOwnershipKind: '',
+  turnCount: 1,
+  running: false,
+  createdAt: '2026-12-16T09:00:00Z',
+  updatedAt: '2026-12-16T09:01:00Z',
+};
+
+const AGENT_SAVED: AgentInsight = {
+  id: 's-1',
+  threadId: 't-1',
+  messageId: 'm-1',
+  title: '夜钓共性',
+  content: AGENT_MESSAGE.answer,
+  cards: [AGENT_CARD],
+  scopeProductId: '',
+  scopeCompetitorId: '',
+  scopeOwnershipKind: '',
+  model: 'fake/model',
+  createdAt: '2026-12-16T09:02:00Z',
+};
 
 describe('AI 洞察页面', () => {
   beforeEach(() => {
     spies.mutate.mockReset();
     spies.refetch.mockReset();
     spies.isPending.current = false;
+    spies.agentThreads.current = [];
+    spies.agentSaved.current = [];
+    spies.agentThreadMap.current = {};
+    spies.createAgentMutate.mockReset();
+    spies.askAgentMutate.mockReset();
+    spies.createAgentPending.current = false;
+    spies.askAgentPending.current = false;
     setOverview();
   });
 
@@ -224,5 +350,113 @@ describe('AI 洞察页面', () => {
     expect(screen.getByText('这批视频普遍用痛点开场，再给实测证据。')).toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('button', { name: /生成同款脚本/ })).toBeNull();
+  });
+
+  it('打开历史对话展示回答与出处，点正文引用回到原片镜头', async () => {
+    spies.agentThreads.current = [AGENT_THREAD_SUMMARY];
+    spies.agentThreadMap.current = { 't-1': AGENT_THREAD };
+    spies.agentSaved.current = [AGENT_SAVED];
+    renderPage();
+    expect(screen.getByText('问 AI 洞察助手')).toBeInTheDocument();
+    expect(screen.getByText('夜钓共性')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /夜钓开场问题/ }));
+    expect(await screen.findByText(/共性：开头先抛痛点/)).toBeInTheDocument();
+    expect(screen.getByText('台词：开头台词')).toBeInTheDocument();
+    expect(screen.getByText('卖点：夜钓看得清')).toBeInTheDocument();
+    expect(screen.getByText('查了：列视频')).toBeInTheDocument();
+    expect(screen.getByText('已剔除无效引用：[[bad#9]]')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '出处 1：夜钓实测' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe(
+        '/teardown/items/it-1?report=r-1&t=0',
+      ),
+    );
+  });
+
+  it('点出处卡片也能回到对应镜头时间', async () => {
+    spies.agentThreads.current = [AGENT_THREAD_SUMMARY];
+    spies.agentThreadMap.current = { 't-1': AGENT_THREAD };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /夜钓开场问题/ }));
+    expect(await screen.findByText('台词：开头台词')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('台词：开头台词'));
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe(
+        '/teardown/items/it-1?report=r-1&t=0',
+      ),
+    );
+  });
+
+  it('提问按当前筛选开启新对话；同范围已有对话则追加；范围变化开新对话', () => {
+    renderPage();
+    fireEvent.change(screen.getByLabelText('按产品筛选'), { target: { value: 'p-1' } });
+    const input = screen.getByLabelText('向 AI 洞察助手提问');
+    fireEvent.change(input, { target: { value: '这批视频有什么共性？' } });
+    fireEvent.click(screen.getByRole('button', { name: '提问' }));
+    expect(spies.askAgentMutate).not.toHaveBeenCalled();
+    expect(spies.createAgentMutate).toHaveBeenCalledTimes(1);
+    expect(spies.createAgentMutate.mock.calls[0][0]).toEqual({
+      productId: 'p-1',
+      competitorId: undefined,
+      ownershipKind: undefined,
+      question: '这批视频有什么共性？',
+    });
+  });
+
+  it('同范围已有对话时直接追问；范围不一致时提示并新建', () => {
+    const matching: AgentThread = { ...AGENT_THREAD, scopeProductId: 'p-1' };
+    spies.agentThreads.current = [{ ...AGENT_THREAD_SUMMARY, scopeProductId: 'p-1' }];
+    spies.agentThreadMap.current = { 't-1': matching };
+    const view = renderPage();
+    fireEvent.change(screen.getByLabelText('按产品筛选'), { target: { value: 'p-1' } });
+    fireEvent.click(screen.getByRole('button', { name: /夜钓开场问题/ }));
+    fireEvent.change(screen.getByLabelText('向 AI 洞察助手提问'), { target: { value: '继续问' } });
+    fireEvent.click(screen.getByRole('button', { name: '提问' }));
+    expect(spies.askAgentMutate).toHaveBeenCalledWith(
+      { threadId: 't-1', question: '继续问' },
+      expect.any(Object),
+    );
+    expect(spies.createAgentMutate).not.toHaveBeenCalled();
+    view.unmount();
+
+    spies.createAgentMutate.mockReset();
+    spies.askAgentMutate.mockReset();
+    const mismatched: AgentThread = { ...AGENT_THREAD, id: 't-2', scopeProductId: 'p-other' };
+    spies.agentThreads.current = [
+      { ...AGENT_THREAD_SUMMARY, id: 't-2', title: '其他范围对话', scopeProductId: 'p-other' },
+    ];
+    spies.agentThreadMap.current = { 't-2': mismatched };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /其他范围对话/ }));
+    expect(screen.getByText('筛选范围已变化，发送会开启新对话')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('向 AI 洞察助手提问'), { target: { value: '新问题' } });
+    fireEvent.click(screen.getByRole('button', { name: '提问' }));
+    expect(spies.createAgentMutate).toHaveBeenCalledTimes(1);
+    expect(spies.askAgentMutate).not.toHaveBeenCalled();
+  });
+
+  it('回答中禁用输入并展示查询中状态', () => {
+    const running: AgentMessage = { ...AGENT_MESSAGE, status: 'running', answer: '', cards: [] };
+    spies.agentThreads.current = [{ ...AGENT_THREAD_SUMMARY, running: true }];
+    spies.agentThreadMap.current = {
+      't-1': { ...AGENT_THREAD, messages: [running] },
+    };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /夜钓开场问题/ }));
+    expect(screen.getByText('正在查当前范围内的拆解…')).toBeInTheDocument();
+    expect(screen.getByLabelText('向 AI 洞察助手提问')).toBeDisabled();
+    expect(screen.getByRole('button', { name: /正在回答…/ })).toBeDisabled();
+  });
+
+  it('只读账号可看已有对话与已存洞察，但不能提问', () => {
+    spies.agentThreads.current = [AGENT_THREAD_SUMMARY];
+    spies.agentThreadMap.current = { 't-1': AGENT_THREAD };
+    spies.agentSaved.current = [AGENT_SAVED];
+    renderPage(['teardown:read']);
+    fireEvent.click(screen.getByRole('button', { name: /夜钓开场问题/ }));
+    expect(screen.getByText(/共性：开头先抛痛点/)).toBeInTheDocument();
+    expect(screen.getByText('夜钓共性')).toBeInTheDocument();
+    expect(screen.queryByLabelText('向 AI 洞察助手提问')).toBeNull();
+    expect(screen.getByText(/需要拆解权限才能提问/)).toBeInTheDocument();
   });
 });

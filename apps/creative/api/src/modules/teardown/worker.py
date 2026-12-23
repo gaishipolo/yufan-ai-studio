@@ -10,6 +10,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import tempfile
+import time
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -22,11 +24,20 @@ from db.app_meta import get_json, set_json
 from db.base import utcnow
 from db.session import get_session_factory
 from infra import get_storage
+from infra.llm import ToolLoopLimitError
 from infra.queue.base import Job
 from modules.teardown.compare import generate_conclusion
+from modules.teardown.insights_agent import (
+    limit_error_message,
+    load_agent_scope,
+    run_agent_turn,
+)
 from modules.teardown.llm_settings import read_all_feature_states
 from modules.teardown.maintenance import delete_report_checkpoints
 from modules.teardown.models import (
+    TeardownAgentInsight,
+    TeardownAgentMessage,
+    TeardownAgentThread,
     TeardownComparison,
     TeardownItem,
     TeardownReport,
@@ -530,6 +541,153 @@ async def generate_script_draft(job: Job) -> None:
         await session.commit()
 
 
+async def _fail_agent_message(
+    message_id: str,
+    error: str,
+    *,
+    duration_ms: int = 0,
+    llm_calls: int = 0,
+    usage: Any = None,
+) -> None:
+    async with get_session_factory()() as session:
+        row = await session.get(TeardownAgentMessage, message_id)
+        if row is None or row.status != "running":
+            return
+        row.status = "failed"
+        row.error_message = (error or "回答失败，请重新提问")[:300]
+        row.duration_ms = duration_ms
+        row.llm_calls = llm_calls
+        if usage is not None:
+            row.prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+            row.completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+            row.total_tokens = int(getattr(usage, "total_tokens", 0) or 0)
+        row.finished_at = utcnow()
+        row.updated_at = utcnow()
+        await session.commit()
+
+
+@register_handler("teardown.insight_agent")
+async def insight_agent_turn(job: Job) -> None:
+    """执行一轮 AI 洞察问答：范围快照 → 工具回路 → 校验引用 → 回写消息与已存洞察。"""
+    message_id = str(job.payload.get("messageId") or "").strip()
+    if not message_id:
+        return
+    started = time.monotonic()
+    async with get_session_factory()() as session:
+        msg = await session.get(TeardownAgentMessage, message_id)
+        if msg is None or msg.status != "running":
+            return
+        thread = await session.get(TeardownAgentThread, msg.thread_id)
+        if thread is None:
+            scope = None
+            question = ""
+            history: list[tuple[str, str]] = []
+            llm_settings: dict[str, Any] = {}
+        else:
+            question = msg.question
+            history_rows = list(
+                await session.scalars(
+                    select(TeardownAgentMessage)
+                    .where(
+                        TeardownAgentMessage.thread_id == msg.thread_id,
+                        TeardownAgentMessage.status == "succeeded",
+                        TeardownAgentMessage.turn_index < msg.turn_index,
+                    )
+                    .order_by(TeardownAgentMessage.turn_index)
+                )
+            )
+            history = [(r.question, r.answer) for r in history_rows if r.answer.strip()]
+            scope = await load_agent_scope(
+                session,
+                product_id=thread.scope_product_id,
+                competitor_id=thread.scope_competitor_id,
+                ownership_kind=thread.scope_ownership_kind,
+            )
+            llm_settings = await read_all_feature_states(session)
+    if scope is None:
+        await _fail_agent_message(message_id, "对话不存在")
+        return
+    if not scope.videos:
+        await _fail_agent_message(message_id, "当前筛选范围内没有已拆解视频")
+        return
+    try:
+        result = await run_agent_turn(
+            scope=scope,
+            history=history,
+            question=question,
+            llm_settings=llm_settings,
+        )
+    except asyncio.CancelledError:
+        await asyncio.shield(
+            _fail_agent_message(
+                message_id,
+                "回答被中断，请重新提问",
+                duration_ms=int((time.monotonic() - started) * 1000),
+            )
+        )
+        raise
+    except ToolLoopLimitError as exc:
+        await _fail_agent_message(
+            message_id,
+            limit_error_message(exc),
+            duration_ms=int((time.monotonic() - started) * 1000),
+            llm_calls=exc.rounds,
+            usage=exc.usage,
+        )
+        return
+    except Exception as exc:  # noqa: BLE001 - 失败落 failed 让前端可见
+        logger.warning("AI 洞察问答失败 message=%s: %s", message_id, exc)
+        message = str(exc).strip() or "AI 洞察回答失败，请稍后重试"
+        await _fail_agent_message(
+            message_id,
+            message,
+            duration_ms=int((time.monotonic() - started) * 1000),
+        )
+        return
+
+    async with get_session_factory()() as session:
+        row = await session.get(TeardownAgentMessage, message_id)
+        if row is None or row.status != "running":
+            return
+        now = utcnow()
+        row.answer = result.answer
+        row.cards = result.cards
+        row.bad_cites = result.bad_cites
+        row.warnings = result.warnings
+        row.steps = result.steps
+        row.model = result.model[:120]
+        row.llm_calls = result.llm_calls
+        row.prompt_tokens = result.usage.prompt_tokens
+        row.completion_tokens = result.usage.completion_tokens
+        row.total_tokens = result.usage.total_tokens
+        row.duration_ms = result.duration_ms
+        row.status = "succeeded"
+        row.error_message = ""
+        row.finished_at = now
+        row.updated_at = now
+        thread_row = await session.get(TeardownAgentThread, row.thread_id)
+        if thread_row is not None:
+            if not thread_row.title:
+                thread_row.title = row.question[:40]
+            thread_row.updated_at = now
+            if result.saved_title and result.answer.strip():
+                session.add(
+                    TeardownAgentInsight(
+                        id=uuid.uuid4().hex,
+                        thread_id=thread_row.id,
+                        message_id=row.id,
+                        title=result.saved_title[:60],
+                        content=result.answer,
+                        cards=result.cards,
+                        scope_product_id=thread_row.scope_product_id,
+                        scope_competitor_id=thread_row.scope_competitor_id,
+                        scope_ownership_kind=thread_row.scope_ownership_kind,
+                        model=result.model[:120],
+                    )
+                )
+        await session.commit()
+
+
 async def recover_interrupted() -> None:
     """进程重启时把中断的报告判失败，避免永远「拆解中」。
 
@@ -582,6 +740,17 @@ async def recover_interrupted() -> None:
             update(TeardownItem)
             .where(TeardownItem.playback_status.in_(stuck_playback))
             .values(playback_status="failed", updated_at=utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        await session.execute(
+            update(TeardownAgentMessage)
+            .where(TeardownAgentMessage.status == "running")
+            .values(
+                status="failed",
+                error_message="回答被中断，请重新提问",
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
             .execution_options(synchronize_session=False)
         )
         await session.commit()

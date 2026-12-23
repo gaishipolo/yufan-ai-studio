@@ -639,3 +639,90 @@ export interface InsightFilter {
   competitorId?: string;
   ownershipKind?: OwnershipKind;
 }
+
+export interface AgentCiteCard {
+  key: string;
+  marker: string;
+  reportId: string;
+  itemId: string;
+  title: string;
+  ownershipKind: string;
+  fromShot: number | null;
+  toShot: number | null;
+  startSec: number;
+  endSec: number;
+  transcript: string;
+  provenSellingPoints: string;
+  onScreenText: string;
+  reason: string;
+}
+
+export interface AgentStep {
+  name: string;
+  label: string;
+  argsBrief: string;
+  state: string;
+}
+
+export interface AgentUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+}
+
+export interface AgentMessage {
+  id: string;
+  threadId: string;
+  turnIndex: number;
+  question: string;
+  answer: string;
+  status: 'running' | 'succeeded' | 'failed';
+  errorMessage: string;
+  model: string;
+  cards: AgentCiteCard[];
+  badCites: string[];
+  warnings: string[];
+  steps: AgentStep[];
+  llmCalls: number;
+  usage: AgentUsage;
+  durationMs: number;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface AgentThreadSummary {
+  id: string;
+  title: string;
+  scopeProductId: string;
+  scopeCompetitorId: string;
+  scopeOwnershipKind: string;
+  turnCount: number;
+  running: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentThread {
+  id: string;
+  title: string;
+  scopeProductId: string;
+  scopeCompetitorId: string;
+  scopeOwnershipKind: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: AgentMessage[];
+}
+
+export interface AgentInsight {
+  id: string;
+  threadId: string;
+  messageId: string;
+  title: string;
+  content: string;
+  cards: AgentCiteCard[];
+  scopeProductId: string;
+  scopeCompetitorId: string;
+  scopeOwnershipKind: string;
+  model: string;
+  createdAt: string;
+}

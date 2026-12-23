@@ -77,4 +77,10 @@ export const teardownPaths = {
     overview: P + '/insights',
     summarize: P + '/insights/summary',
   },
+  insightAgent: {
+    threads: P + '/insights/threads',
+    thread: (id: string) => P + '/insights/threads/' + enc(id),
+    messages: (id: string) => P + '/insights/threads/' + enc(id) + '/messages',
+    saved: P + '/insights/saved',
+  },
 };

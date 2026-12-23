@@ -29,6 +29,12 @@ from modules.teardown.schema import (
     ReportTagUpdateIn,
     ScriptBriefIn,
     TagGroupWithTagsOut,
+    TeardownAgentAskIn,
+    TeardownAgentInsightOut,
+    TeardownAgentMessageOut,
+    TeardownAgentThreadCreateIn,
+    TeardownAgentThreadOut,
+    TeardownAgentThreadSummaryOut,
     TeardownBatchReportIn,
     TeardownBatchReportOut,
     TeardownCollectIn,
@@ -827,6 +833,61 @@ async def create_insight_summary(
             ownership_kind=ownership_kind,
         )
     )
+
+
+# ---------------- AI 洞察 Agent ----------------
+@router.get("/insights/threads", summary="AI 洞察 Agent 对话列表")
+async def list_insight_threads(
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+) -> ApiResponse[list[TeardownAgentThreadSummaryOut]]:
+    return ApiResponse.ok(await service.list_agent_threads(limit=limit))
+
+
+@router.post(
+    "/insights/threads",
+    summary="新建 AI 洞察 Agent 对话（可选带第一句问题）",
+    dependencies=[Depends(rate_limit("teardown.insight.agent", limit=10))],
+)
+async def create_insight_thread(
+    payload: TeardownAgentThreadCreateIn,
+    service: TeardownServiceDep,
+    actor: TeardownAnalyzeDep,
+) -> ApiResponse[TeardownAgentThreadOut]:
+    return ApiResponse.ok(await service.create_agent_thread(payload))
+
+
+@router.get("/insights/threads/{thread_id}", summary="AI 洞察 Agent 对话详情")
+async def get_insight_thread(
+    thread_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+) -> ApiResponse[TeardownAgentThreadOut]:
+    return ApiResponse.ok(await service.get_agent_thread(thread_id))
+
+
+@router.post(
+    "/insights/threads/{thread_id}/messages",
+    summary="继续追问（入队生成回答）",
+    dependencies=[Depends(rate_limit("teardown.insight.agent", limit=10))],
+)
+async def ask_insight_thread(
+    thread_id: str,
+    payload: TeardownAgentAskIn,
+    service: TeardownServiceDep,
+    actor: TeardownAnalyzeDep,
+) -> ApiResponse[TeardownAgentMessageOut]:
+    return ApiResponse.ok(await service.ask_agent_thread(thread_id, payload))
+
+
+@router.get("/insights/saved", summary="已存成洞察的 AI 洞察 Agent 结论")
+async def list_saved_insights(
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+    limit: Annotated[int, Query(ge=1, le=50)] = 30,
+) -> ApiResponse[list[TeardownAgentInsightOut]]:
+    return ApiResponse.ok(await service.list_agent_insights(limit=limit))
 
 
 # ---------------- LLM 配置与调试 ----------------

@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { teardownApi } from './teardown.api';
 import type {
+  AgentMessage,
+  AgentThread,
   ComparisonView,
   CreativeItemView,
   InsightFilter,
@@ -45,6 +47,9 @@ export const teardownKeys = {
   scriptsByReport: (reportId: string) => ['teardown', 'scripts', reportId] as const,
   lan: (path: string) => ['teardown', 'lan', path] as const,
   insightRoot: ['teardown', 'insight'] as const,
+  insightAgentThreads: ['teardown', 'insight-agent', 'threads'] as const,
+  insightAgentThread: (id: string) => ['teardown', 'insight-agent', 'thread', id] as const,
+  insightAgentSaved: ['teardown', 'insight-agent', 'saved'] as const,
   insight: (filter?: InsightFilter) =>
     [
       'teardown',
@@ -655,6 +660,62 @@ export function useGenerateInsight(filter?: InsightFilter) {
         old ? { ...old, summary } : old,
       );
       void qc.invalidateQueries({ queryKey: teardownKeys.insight(filter) });
+    },
+  });
+}
+
+export function useAgentThreads() {
+  return useQuery({
+    queryKey: teardownKeys.insightAgentThreads,
+    queryFn: () => teardownApi.insightAgent.threads(),
+    refetchInterval: (query) =>
+      (query.state.data ?? []).some((t) => t.running) ? 1500 : false,
+  });
+}
+
+export function useAgentThread(id: string | undefined) {
+  return useQuery({
+    queryKey: teardownKeys.insightAgentThread(id ?? ''),
+    queryFn: () => teardownApi.insightAgent.getThread(id as string),
+    enabled: Boolean(id),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      return data && data.messages.some((m) => m.status === 'running') ? 1200 : false;
+    },
+  });
+}
+
+export function useAgentSavedInsights() {
+  return useQuery({
+    queryKey: teardownKeys.insightAgentSaved,
+    queryFn: () => teardownApi.insightAgent.saved(),
+  });
+}
+
+export function useCreateAgentThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: {
+      productId?: string;
+      competitorId?: string;
+      ownershipKind?: string;
+      question?: string;
+    }) => teardownApi.insightAgent.createThread(body),
+    onSuccess: (data: AgentThread) => {
+      qc.setQueryData(teardownKeys.insightAgentThread(data.id), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.insightAgentThreads });
+    },
+  });
+}
+
+export function useAskAgentThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { threadId: string; question: string }) =>
+      teardownApi.insightAgent.ask(vars.threadId, vars.question),
+    onSuccess: (data: AgentMessage) => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.insightAgentThread(data.threadId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.insightAgentThreads });
     },
   });
 }

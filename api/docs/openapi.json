@@ -6580,6 +6580,254 @@
         }
       }
     },
+    "/api/v1/teardown/insights/threads": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "AI 洞察 Agent 对话列表",
+        "operationId": "list_insight_threads_api_v1_teardown_insights_threads_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 30,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_TeardownAgentThreadSummaryOut__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "新建 AI 洞察 Agent 对话（可选带第一句问题）",
+        "operationId": "create_insight_thread_api_v1_teardown_insights_threads_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownAgentThreadCreateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownAgentThreadOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/insights/threads/{thread_id}": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "AI 洞察 Agent 对话详情",
+        "operationId": "get_insight_thread_api_v1_teardown_insights_threads__thread_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Thread Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownAgentThreadOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/insights/threads/{thread_id}/messages": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "继续追问（入队生成回答）",
+        "operationId": "ask_insight_thread_api_v1_teardown_insights_threads__thread_id__messages_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Thread Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownAgentAskIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownAgentMessageOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/insights/saved": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "已存成洞察的 AI 洞察 Agent 结论",
+        "operationId": "list_saved_insights_api_v1_teardown_insights_saved_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 30,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_TeardownAgentInsightOut__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/llm-debug/options": {
       "get": {
         "tags": [
@@ -20815,6 +21063,60 @@
         "type": "object",
         "title": "ApiResponse[TaskTagOptionsOut]"
       },
+      "ApiResponse_TeardownAgentMessageOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownAgentMessageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownAgentMessageOut]"
+      },
+      "ApiResponse_TeardownAgentThreadOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownAgentThreadOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownAgentThreadOut]"
+      },
       "ApiResponse_TeardownBatchReportOut_": {
         "properties": {
           "code": {
@@ -22418,6 +22720,68 @@
         },
         "type": "object",
         "title": "ApiResponse[list[TagOut]]"
+      },
+      "ApiResponse_list_TeardownAgentInsightOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TeardownAgentInsightOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[TeardownAgentInsightOut]]"
+      },
+      "ApiResponse_list_TeardownAgentThreadSummaryOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TeardownAgentThreadSummaryOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[TeardownAgentThreadSummaryOut]]"
       },
       "ApiResponse_list_TeardownComparisonHistoryOut__": {
         "properties": {
@@ -37568,6 +37932,471 @@
         ],
         "title": "TaskVariantOut",
         "description": "一条派生任务（目前只有「去字幕版」）。"
+      },
+      "TeardownAgentAskIn": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Question"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question"
+        ],
+        "title": "TeardownAgentAskIn"
+      },
+      "TeardownAgentCiteCardOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "default": ""
+          },
+          "marker": {
+            "type": "string",
+            "title": "Marker",
+            "default": ""
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid",
+            "default": ""
+          },
+          "itemId": {
+            "type": "string",
+            "title": "Itemid",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "ownershipKind": {
+            "type": "string",
+            "title": "Ownershipkind",
+            "default": ""
+          },
+          "fromShot": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fromshot"
+          },
+          "toShot": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Toshot"
+          },
+          "startSec": {
+            "type": "number",
+            "title": "Startsec",
+            "default": 0.0
+          },
+          "endSec": {
+            "type": "number",
+            "title": "Endsec",
+            "default": 0.0
+          },
+          "transcript": {
+            "type": "string",
+            "title": "Transcript",
+            "default": ""
+          },
+          "provenSellingPoints": {
+            "type": "string",
+            "title": "Provensellingpoints",
+            "default": ""
+          },
+          "onScreenText": {
+            "type": "string",
+            "title": "Onscreentext",
+            "default": ""
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "TeardownAgentCiteCardOut"
+      },
+      "TeardownAgentInsightOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "threadId": {
+            "type": "string",
+            "title": "Threadid",
+            "default": ""
+          },
+          "messageId": {
+            "type": "string",
+            "title": "Messageid",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "content": {
+            "type": "string",
+            "title": "Content",
+            "default": ""
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownAgentCiteCardOut"
+            },
+            "type": "array",
+            "title": "Cards"
+          },
+          "scopeProductId": {
+            "type": "string",
+            "title": "Scopeproductid",
+            "default": ""
+          },
+          "scopeCompetitorId": {
+            "type": "string",
+            "title": "Scopecompetitorid",
+            "default": ""
+          },
+          "scopeOwnershipKind": {
+            "type": "string",
+            "title": "Scopeownershipkind",
+            "default": ""
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt"
+        ],
+        "title": "TeardownAgentInsightOut"
+      },
+      "TeardownAgentMessageOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "threadId": {
+            "type": "string",
+            "title": "Threadid"
+          },
+          "turnIndex": {
+            "type": "integer",
+            "title": "Turnindex",
+            "default": 0
+          },
+          "question": {
+            "type": "string",
+            "title": "Question",
+            "default": ""
+          },
+          "answer": {
+            "type": "string",
+            "title": "Answer",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "default": "running"
+          },
+          "errorMessage": {
+            "type": "string",
+            "title": "Errormessage",
+            "default": ""
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownAgentCiteCardOut"
+            },
+            "type": "array",
+            "title": "Cards"
+          },
+          "badCites": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Badcites"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownAgentStepOut"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "llmCalls": {
+            "type": "integer",
+            "title": "Llmcalls",
+            "default": 0
+          },
+          "usage": {
+            "$ref": "#/components/schemas/TeardownAgentUsageOut"
+          },
+          "durationMs": {
+            "type": "integer",
+            "title": "Durationms",
+            "default": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "threadId",
+          "createdAt"
+        ],
+        "title": "TeardownAgentMessageOut"
+      },
+      "TeardownAgentStepOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "argsBrief": {
+            "type": "string",
+            "title": "Argsbrief",
+            "default": ""
+          },
+          "state": {
+            "type": "string",
+            "title": "State",
+            "default": "done"
+          }
+        },
+        "type": "object",
+        "title": "TeardownAgentStepOut"
+      },
+      "TeardownAgentThreadCreateIn": {
+        "properties": {
+          "productId": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Productid",
+            "default": ""
+          },
+          "competitorId": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Competitorid",
+            "default": ""
+          },
+          "ownershipKind": {
+            "type": "string",
+            "maxLength": 16,
+            "title": "Ownershipkind",
+            "default": ""
+          },
+          "question": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Question",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "TeardownAgentThreadCreateIn"
+      },
+      "TeardownAgentThreadOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "scopeProductId": {
+            "type": "string",
+            "title": "Scopeproductid",
+            "default": ""
+          },
+          "scopeCompetitorId": {
+            "type": "string",
+            "title": "Scopecompetitorid",
+            "default": ""
+          },
+          "scopeOwnershipKind": {
+            "type": "string",
+            "title": "Scopeownershipkind",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownAgentMessageOut"
+            },
+            "type": "array",
+            "title": "Messages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "TeardownAgentThreadOut"
+      },
+      "TeardownAgentThreadSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "scopeProductId": {
+            "type": "string",
+            "title": "Scopeproductid",
+            "default": ""
+          },
+          "scopeCompetitorId": {
+            "type": "string",
+            "title": "Scopecompetitorid",
+            "default": ""
+          },
+          "scopeOwnershipKind": {
+            "type": "string",
+            "title": "Scopeownershipkind",
+            "default": ""
+          },
+          "turnCount": {
+            "type": "integer",
+            "title": "Turncount",
+            "default": 0
+          },
+          "running": {
+            "type": "boolean",
+            "title": "Running",
+            "default": false
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "TeardownAgentThreadSummaryOut"
+      },
+      "TeardownAgentUsageOut": {
+        "properties": {
+          "promptTokens": {
+            "type": "integer",
+            "title": "Prompttokens",
+            "default": 0
+          },
+          "completionTokens": {
+            "type": "integer",
+            "title": "Completiontokens",
+            "default": 0
+          },
+          "totalTokens": {
+            "type": "integer",
+            "title": "Totaltokens",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TeardownAgentUsageOut"
       },
       "TeardownBatchReportIn": {
         "properties": {

@@ -3712,6 +3712,113 @@ export interface TaskVariantOut {
   errorMessage?: string | null;
 }
 
+/** TeardownAgentAskIn */
+export interface TeardownAgentAskIn {
+  question: string;
+}
+
+/** TeardownAgentCiteCardOut */
+export interface TeardownAgentCiteCardOut {
+  key?: string;
+  marker?: string;
+  reportId?: string;
+  itemId?: string;
+  title?: string;
+  ownershipKind?: string;
+  fromShot?: number | null;
+  toShot?: number | null;
+  startSec?: number;
+  endSec?: number;
+  transcript?: string;
+  provenSellingPoints?: string;
+  onScreenText?: string;
+  reason?: string;
+}
+
+/** TeardownAgentInsightOut */
+export interface TeardownAgentInsightOut {
+  id: string;
+  threadId?: string;
+  messageId?: string;
+  title?: string;
+  content?: string;
+  cards?: TeardownAgentCiteCardOut[];
+  scopeProductId?: string;
+  scopeCompetitorId?: string;
+  scopeOwnershipKind?: string;
+  model?: string;
+  createdAt: string;
+}
+
+/** TeardownAgentMessageOut */
+export interface TeardownAgentMessageOut {
+  id: string;
+  threadId: string;
+  turnIndex?: number;
+  question?: string;
+  answer?: string;
+  status?: "running" | "succeeded" | "failed";
+  errorMessage?: string;
+  model?: string;
+  cards?: TeardownAgentCiteCardOut[];
+  badCites?: string[];
+  warnings?: string[];
+  steps?: TeardownAgentStepOut[];
+  llmCalls?: number;
+  usage?: TeardownAgentUsageOut;
+  durationMs?: number;
+  createdAt: string;
+  finishedAt?: string | null;
+}
+
+/** TeardownAgentStepOut */
+export interface TeardownAgentStepOut {
+  name?: string;
+  label?: string;
+  argsBrief?: string;
+  state?: string;
+}
+
+/** TeardownAgentThreadCreateIn */
+export interface TeardownAgentThreadCreateIn {
+  productId?: string;
+  competitorId?: string;
+  ownershipKind?: string;
+  question?: string;
+}
+
+/** TeardownAgentThreadOut */
+export interface TeardownAgentThreadOut {
+  id: string;
+  title?: string;
+  scopeProductId?: string;
+  scopeCompetitorId?: string;
+  scopeOwnershipKind?: string;
+  createdAt: string;
+  updatedAt: string;
+  messages?: TeardownAgentMessageOut[];
+}
+
+/** TeardownAgentThreadSummaryOut */
+export interface TeardownAgentThreadSummaryOut {
+  id: string;
+  title?: string;
+  scopeProductId?: string;
+  scopeCompetitorId?: string;
+  scopeOwnershipKind?: string;
+  turnCount?: number;
+  running?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** TeardownAgentUsageOut */
+export interface TeardownAgentUsageOut {
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+}
+
 /** TeardownBatchReportIn */
 export interface TeardownBatchReportIn {
   itemIds?: string[];
@@ -5561,8 +5668,18 @@ export interface EndpointData {
   "PUT /api/v1/teardown/feedback/{feedback_id}/handle": ReportFeedbackAdminItemOut;
   /** AI 洞察统计与已缓存结论 */
   "GET /api/v1/teardown/insights": TeardownInsightOverviewOut;
+  /** 已存成洞察的 AI 洞察 Agent 结论 */
+  "GET /api/v1/teardown/insights/saved": TeardownAgentInsightOut[];
   /** 生成 AI 洞察归纳（按筛选范围与数据指纹缓存） */
   "POST /api/v1/teardown/insights/summary": TeardownInsightSummaryOut;
+  /** AI 洞察 Agent 对话列表 */
+  "GET /api/v1/teardown/insights/threads": TeardownAgentThreadSummaryOut[];
+  /** 新建 AI 洞察 Agent 对话（可选带第一句问题） */
+  "POST /api/v1/teardown/insights/threads": TeardownAgentThreadOut;
+  /** AI 洞察 Agent 对话详情 */
+  "GET /api/v1/teardown/insights/threads/{thread_id}": TeardownAgentThreadOut;
+  /** 继续追问（入队生成回答） */
+  "POST /api/v1/teardown/insights/threads/{thread_id}/messages": TeardownAgentMessageOut;
   /** 某条创意视频的报告列表 */
   "GET /api/v1/teardown/items/{item_id}/reports": ReportOut[];
   /** 发起拆解 */

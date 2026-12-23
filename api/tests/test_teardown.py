@@ -2458,6 +2458,7 @@ def test_teardown_llm_settings_defaults_save_and_runtime(
                     "macro",
                     "compare",
                     "insight",
+                    "insight_agent",
                     "script",
                     "prompt",
                 ]
@@ -2611,6 +2612,7 @@ def test_teardown_llm_debug_options_save_and_run(
             "macro",
             "compare",
             "insight",
+            "insight_agent",
             "script",
             "prompt",
         ]
