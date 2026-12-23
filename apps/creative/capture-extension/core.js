@@ -68,6 +68,8 @@
     'videoId',
     'material_id',
     'materialId',
+    'video_ref',
+    'video_shop_id',
   ];
   function scalar(v, limit) {
     const max = limit || 200;

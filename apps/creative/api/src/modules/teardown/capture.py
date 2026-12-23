@@ -64,6 +64,9 @@ PAGE_ID_KEYS = (
     "videoId",
     "material_id",
     "materialId",
+    # 罗盘短视频详情页需要 video_ref / video_shop_id 才能回到同一条视频
+    "video_ref",
+    "video_shop_id",
 )
 
 

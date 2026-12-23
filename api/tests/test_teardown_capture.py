@@ -82,6 +82,21 @@ def test_normalize_capture_payload_whitelists_fields() -> None:
         assert "track=1" not in payload.page_url and "token=secret" not in payload.page_url
         assert kept in payload.page_url
 
+    compass_detail = normalize_capture_payload(
+        {
+            "platform": "compass",
+            "video_id": "7700822380159077668",
+            "page_url": (
+                "https://compass.jinritemai.com/shop/chance/rank-video/detail"
+                "?video_ref=k1.abc-dEF&video_shop_id=20063741&btm_show_id=x"
+            ),
+        }
+    )
+    assert compass_detail.page_url == (
+        "https://compass.jinritemai.com/shop/chance/rank-video/detail"
+        "?video_ref=k1.abc-dEF&video_shop_id=20063741"
+    )
+
     douyin = normalize_capture_payload(
         {
             "platform": "douyin",

@@ -58,6 +58,49 @@
     'douyin.com': ['douyin', '抖音视频'],
     'www.douyin.com': ['douyin', '抖音视频'],
   };
+  function domText(selectors) {
+    for (const sel of selectors) {
+      const el = document.querySelector(sel);
+      const value = el && el.textContent ? el.textContent.replace(/\s+/g, ' ').trim() : '';
+      if (value) return value.slice(0, 120);
+    }
+    return '';
+  }
+  function domMetrics() {
+    const bodyText = document.body ? document.body.innerText || '' : '';
+    const pick = (label) => {
+      const match = bodyText.match(new RegExp(label + '\\s*\\n\\s*([^\\n]+)'));
+      return match ? match[1].trim().slice(0, 40) : '';
+    };
+    const out = {};
+    const views = pick('观看次数');
+    if (views) out.views = views;
+    const likes = pick('点赞数');
+    if (likes) out.likes = likes;
+    const comments = pick('评论数');
+    if (comments) out.comments = comments;
+    const shares = pick('转发数');
+    if (shares) out.shares = shares;
+    const pay = pick('用户支付金额').replace(/[¥￥]/g, '');
+    if (pay) out.pay_amount = pay;
+    const clickRate = pick('商品点击率');
+    if (clickRate) out.click_rate = clickRate;
+    return out;
+  }
+  function performanceVideoId() {
+    try {
+      const entries = performance.getEntriesByType('resource') || [];
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const u = new URL(entries[i].name);
+        if (u.hostname.toLowerCase() !== location.hostname.toLowerCase()) continue;
+        for (const key of ['video_id', 'material_id', 'aweme_id']) {
+          const value = u.searchParams.get(key) || '';
+          if (/^[a-zA-Z0-9_-]{1,100}$/.test(value)) return value;
+        }
+      }
+    } catch {}
+    return '';
+  }
   function fallbackCandidate() {
     const def = HOSTS[location.hostname.toLowerCase()];
     if (!def) return null;
@@ -69,8 +112,30 @@
     }
     const keys =
       def[0] === 'qianchuan' || def[0] === 'compass'
-        ? ['material_id', 'materialId', 'aweme_id', 'awemeId', 'video_id', 'videoId', 'modal_id', 'modalId']
-        : ['modal_id', 'modalId', 'aweme_id', 'awemeId', 'video_id', 'videoId', 'material_id', 'materialId'];
+        ? [
+            'material_id',
+            'materialId',
+            'aweme_id',
+            'awemeId',
+            'video_id',
+            'videoId',
+            'modal_id',
+            'modalId',
+            'video_ref',
+            'video_shop_id',
+          ]
+        : [
+            'modal_id',
+            'modalId',
+            'aweme_id',
+            'awemeId',
+            'video_id',
+            'videoId',
+            'material_id',
+            'materialId',
+            'video_ref',
+            'video_shop_id',
+          ];
     let id = '';
     for (const key of keys) {
       const value = url.searchParams.get(key);
@@ -80,6 +145,7 @@
       }
     }
     if (!id) id = (url.pathname.match(/\/video\/(\d+)/) || [])[1] || '';
+    if (!id) id = performanceVideoId();
     if (!id) return null;
     const existing = rows.get(id);
     const players = [...document.querySelectorAll('video')].filter(
@@ -95,9 +161,11 @@
       video_id: id,
       aweme_id: def[0] === 'douyin' ? id : null,
       page_url: url.href,
-      title: (document.title || '').slice(0, 120),
-      author: '',
-      metrics: {},
+      title:
+        domText(['.video-info-title', '[class*="videoName"]', 'h1']) ||
+        (document.title || '').replace(/\s*[-_|]\s*抖音.*$/, '').trim().slice(0, 120),
+      author: domText(['[class*="userName"]', '[class*="authorName"]']),
+      metrics: def[0] === 'compass' ? domMetrics() : {},
       media_url: media.slice(0, 2000),
       found_by: '播放器',
       ...(existing || {}),
@@ -107,7 +175,18 @@
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id || message?.type !== 'CREATIVE_CAPTURE_GET') return;
     const fallback = fallbackCandidate();
-    if (fallback) rows.set(fallback.video_id, fallback);
+    if (fallback) {
+      const existing = rows.get(fallback.video_id) || {};
+      const merged = { ...existing, ...fallback };
+      merged.title = fallback.title || existing.title || '';
+      merged.author = fallback.author || existing.author || '';
+      merged.media_url = fallback.media_url || existing.media_url || '';
+      merged.metrics =
+        fallback.metrics && Object.keys(fallback.metrics).length
+          ? fallback.metrics
+          : existing.metrics || {};
+      rows.set(fallback.video_id, merged);
+    }
     reply({ rows: [...rows.values()], page: location.href });
   });
   window.postMessage({ type: 'CREATIVE_CAPTURE_REPLAY_V1' }, location.origin);
