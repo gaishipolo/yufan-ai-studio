@@ -2,13 +2,14 @@
 
 # 前端路由清单
 
-共 16 条路由，来自 5 个模块。
+共 19 条路由，来自 7 个模块。
 
 > 路由由产品应用的 `src/registry.ts` 自动发现；
 > 新增模块只需写 `module.ts`，本文件由 `npm run gen:routes` 重新生成。
 
 | 路径 | 模块 | 外壳 | 权限 | 侧栏 |
 | --- | --- | --- | --- | --- |
+| `/asr` | asr | shell | `page:asr` | 运维 / 语音识别配置 |
 | `/llm` | llm | shell | `page:llm` | 运维 / LLM 配置 |
 | `/login` | auth | bare | — | — |
 | `/mixcut/assets` | mixcut | shell | `page:mixcut-assets` | 混剪 / 镜头库 |
@@ -25,12 +26,15 @@
 | `/teardown/products` | teardown | shell | `page:teardown-products` | 创意拆解 / 产品 |
 | `/teardown/remake` | teardown | shell | `page:teardown-remake` | — |
 | `/teardown/templates` | teardown | shell | `page:teardown-templates` | — |
+| `/yyt/reports` | yyt | shell | `page:yyt-reports` | 柚柚兔数据 / 投放报表 |
+| `/yyt/tasks` | yyt | shell | `page:yyt-tasks` | 柚柚兔数据 / 任务与审核 |
 
 ## 导航分组
 
 - **运维**（order 10）
   - 运维面板 → `/ops`
   - LLM 配置 → `/llm`
+  - 语音识别配置 → `/asr`
 - **混剪**（order 10）
   - 镜头库 → `/mixcut/assets`
   - 成片库 → `/mixcut/library`
@@ -43,13 +47,18 @@
   - 竞品 → `/teardown/competitors`
   - 拆片对比 → `/teardown/compare`
   - AI 洞察 → `/teardown/ai-insight`
+- **柚柚兔数据**（order 20）
+  - 投放报表 → `/yyt/reports`
+  - 任务与审核 → `/yyt/tasks`
 
 ## 模块清单
 
 | 模块 | 路由 | 导航 | 插槽 |
 | --- | --- | --- | --- |
+| asr | 1 | 1 | 0 |
 | auth | 1 | 0 | 1 |
 | llm | 1 | 1 | 0 |
 | mixcut | 5 | 5 | 1 |
 | ops | 1 | 1 | 0 |
 | teardown | 8 | 5 | 1 |
+| yyt | 2 | 2 | 0 |

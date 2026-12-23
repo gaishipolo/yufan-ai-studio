@@ -2,7 +2,7 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 311 条（来自 `schema.ts` 的 `EndpointData`），
+后端端点 325 条（来自 `schema.ts` 的 `EndpointData`），
 已注册 mock 路由 138 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 141 条。
 
@@ -34,6 +34,10 @@
 
 | 方法 | 路径 |
 | --- | --- |
+| PUT | `/api/v1/asr-config/chain` |
+| GET | `/api/v1/asr-config/providers` |
+| PUT | `/api/v1/asr-config/providers` |
+| DELETE | `/api/v1/asr-config/providers/{}` |
 | GET | `/api/v1/exports` |
 | POST | `/api/v1/exports` |
 | DELETE | `/api/v1/exports/{}` |
@@ -204,5 +208,15 @@
 | GET | `/api/v1/teardown/templates/{}` |
 | PUT | `/api/v1/teardown/templates/{}` |
 | POST | `/api/v1/teardown/templates/{}/duplicate` |
+| GET | `/api/v1/yyt/accounts` |
+| GET | `/api/v1/yyt/materials` |
+| GET | `/api/v1/yyt/materials/cover` |
+| GET | `/api/v1/yyt/materials/video` |
+| GET | `/api/v1/yyt/org/options` |
+| GET | `/api/v1/yyt/platforms` |
+| GET | `/api/v1/yyt/reports/investment` |
+| GET | `/api/v1/yyt/tags` |
+| GET | `/api/v1/yyt/tasks/report` |
+| GET | `/api/v1/yyt/tasks/states` |
 
-（未命中 170 条；已命中 141 条不在本表重复列出。）
+（未命中 184 条；已命中 141 条不在本表重复列出。）
