@@ -362,7 +362,7 @@ function AnswerBody({
   cards: AgentCiteCard[];
   onOpen: (card: AgentCiteCard) => void;
 }) {
-  const parts = text.split(/(\[\[[^\[\]\n]{0,80}\]\])/g);
+  const parts = text.split(/(\[\[[^[\]\n]{0,80}\]\])/g);
   const byMarker = new Map(cards.map((c) => [c.marker, c]));
   return (
     <div className="whitespace-pre-wrap break-words text-xs leading-relaxed text-ink-soft">
