@@ -163,7 +163,10 @@ def builtin_template_spec() -> dict[str, Any]:
                 "key": "camera_move",
                 "label": "运镜",
                 "type": "text",
-                "instruction": "固定/推/拉/摇/移/跟/手持晃动 选一个；看三帧之间的变化判断，单帧无法判断写「无法判断」",
+                "instruction": (
+                    "固定/推/拉/摇/移/跟/手持晃动 选一个；看三帧之间的变化判断，"
+                    "单帧无法判断写「无法判断」"
+                ),
             },
             {
                 "key": "action",
