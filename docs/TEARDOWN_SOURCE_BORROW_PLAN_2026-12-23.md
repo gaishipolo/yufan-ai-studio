@@ -3,7 +3,7 @@
 - 日期：2026-12-23
 - 依据：`docs/TEARDOWN_SOURCE_BORROW_ASSESSMENT_2026-12-23.md`（不搬 / 可搬 / 必搬的判定与证据）
 - 目标仓库：当前仓库（`apps/creative` 的 teardown 模块为主）
-- 当前状态：**Phase 0–4 已全部落地；C4、C8、TD-B2 按用户追加实施。C4 已部署到局域网创意服务与公网 HTTPS 入口；C8 与 TD-B2 已本地提交（迁移到 `f3a7c2b9e6d1`），尚未部署（见「执行结果总览」与第九节）**
+- 当前状态：**Phase 0–4 已全部落地；C4、C8、TD-B2 按用户追加实施。C4、C8、TD-B2 均已部署到局域网创意服务（C4 同时已上公网 HTTPS 入口；C8/TD-B2 迁移到 `f3a7c2b9e6d1` 并已部署，见「执行结果总览」与第九节）**
 
 ## 一、目标与范围
 
@@ -46,7 +46,7 @@
 
 ## 执行结果总览（2026-12-23）
 
-**结论**：Phase 0–4 共 14 个任务全部落地到本地 `main`，C4、C8、TD-B2 按用户追加决策实施；迁移到 `f3a7c2b9e6d1 (head)`。C4 已部署到局域网创意服务与公网 HTTPS 入口；C8/TD-B2 尚未部署（见第九节）。
+**结论**：Phase 0–4 共 14 个任务全部落地到本地 `main`，C4、C8、TD-B2 按用户追加决策实施；迁移到 `f3a7c2b9e6d1 (head)`。C4 已部署到局域网创意服务与公网 HTTPS 入口；C8/TD-B2 已部署到局域网创意服务（见第九节）。
 
 | 阶段 | 状态 | 提交 / 迁移 | 实际结果与偏差 |
 | --- | --- | --- | --- |
@@ -56,11 +56,13 @@
 | Phase 3 | 已完成 | `a12938b2`、`62343493`、`67d2e367`；迁移 `f4c2a8e6d1b9`、`d8a6f1c3e5b2` | C1 块对齐/程序统计/快照提示/回看；C3 先补 infra/llm 工具回路，Agent 6 只读+1 写工具、引用校验、会话界面 |
 | Phase 4 | 已完成 | `697a1cf7`、`ed8f7fe8` | T4.1 按用户选 C 改为「复制提示词」并登记 `TD-B3`；T4.2 链接解析登记+补片上传；T4.3 草稿+有限扩展（JSON 列，无需迁移） |
 | C4 追加 | 已完成 | `8ba35aa6`、`c959af6a`、`7751ca06`、`98f75cd1`、`c17962fb`；迁移 `e6f1a9c3d7b2` | 四平台浏览器扩展 + 设备配对；抖音视频页、巨量千川、罗盘已真实登录页实测通过（巨量创意未单独实测） |
-| C8 + TD-B2 追加 | 已完成（未部署） | `93805e3f`；迁移 `f3a7c2b9e6d1` | C8：模型单价 + 报告分阶段用量/费用 + 拆解 8 项功能/混剪素材分类/AI 工作台随机改写备用模型；TD-B2：`POST /teardown/reports/{id}/retry-failed-shots` + 详情页「补跑失败镜头」按钮，只重跑失败镜头并重算综合、保留人工修订与用量轮次 |
+| C8 + TD-B2 追加 | 已完成（已部署） | `93805e3f`；迁移 `f3a7c2b9e6d1` | C8：模型单价 + 报告分阶段用量/费用 + 拆解 8 项功能/混剪素材分类/AI 工作台随机改写备用模型；TD-B2：`POST /teardown/reports/{id}/retry-failed-shots` + 详情页「补跑失败镜头」按钮，只重跑失败镜头并重算综合、保留人工修订与用量轮次 |
 
 **验证记录**：C4 初次落地后后端全量 `4204 passed, 19 skipped`；罗盘详情页修复后后端采集定向测试 3 passed、扩展解析单测 5 passed；前端拆解+混剪 72 个文件 702 passed、`npm run typecheck` 通过；ruff、公共后端 mypy（283 文件）+ creative mypy（62 文件）、OpenAPI `--check` 通过。
 
 C8/TD-B2 追加后：后端全量 `4225 passed, 19 skipped`；ruff（公共 + creative + workbench 源码）通过；公共 mypy（283 文件）+ creative mypy（64 文件）通过（workbench mypy 有 2 条存量报错：`rewrite_debug.py:118` `_base_fields` 与 `task/feed_schema.py:24`，均不在本次改动行）；OpenAPI `--check` 通过；创意前端 `npm run typecheck`、拆解相关测试通过；共享前端 `tsc -b` 与 LLM 配置/随机改写面板测试通过。
+
+CI 收尾（至 `87c803b0` 全绿，run `51359339071`）：补充 `studio/src/pages/asr/AsrConfigPage.test.tsx`（13 条用例），共享 studio 覆盖率 78.22% 语句 / 81.63% 分支，重新生成 `docs/MOCK_COVERAGE.md`；四个 CI 任务全部通过。
 
 ---
 
@@ -337,4 +339,4 @@ C8/TD-B2 追加后：后端全量 `4225 passed, 19 skipped`；ruff（公共 + cr
 - **创意服务（局域网 `192.168.77.47:8080`，`/home/yufan_studio/yufan/app`）**：已更新 main 代码与 `apps/creative/studio/dist`，执行 `alembic upgrade head` 到 `e6f1a9c3d7b2`，重启 `yufan-creative.service` 并确认 `/api/v1/health` 200、`/api/v1/teardown/capture/me` 返回 401（接口存在）。部署前备份：`/home/yufan_studio/yufan/backups/pre-c4-20261223-101052.tar.gz`、`pre-c4-db-20261223-101052.dump`。
 - **公网入口**：`https://8.148.228.101`（ECS 443 nginx；同时 HTTP 80 也可用）。ECS 443 原整站转发给唐老师拆片工作台（`127.0.0.1:18397`），已在 nginx 443 站点为创意路径（`/teardown`、`/mixcut`、`/yyt`、`/ops`、`/llm`、`/asr`、`/login`、`/api/v1/`、`/assets/`、`/fonts/`、`/favicon.svg`、`/login-silk.jpg`）增加转发到 frps 创意入口 `127.0.0.1:6080`，其余路径保持原样；`nginx -t` 通过并 reload，备份 `/root/tang-studio.conf.bak-20261223-185116`。
 - **扩展**：当前分发包已按 `https://8.148.228.101` 构建；旧版本（指向 `http://192.168.77.47:8080` 或旧 HTTP 公网地址）需重新加载最新 `dist/capture-extension`。HTTPS 与 HTTP 为不同站点来源，首次在 HTTPS 入口需重新登录创意库。
-- **C8 / TD-B2（2026-12-23）**：仅本地提交 `93805e3f`（迁移 `f3a7c2b9e6d1`），**尚未部署**到局域网创意服务；部署时需同步执行 `alembic upgrade head`、更新前端 `apps/creative/studio/dist`（及共享前端）并重启服务。
+- **C8 / TD-B2（2026-12-23 22:54）**：已部署到局域网创意服务（`/home/yufan_studio/yufan/app`，代码至 `87c803b0`），迁移 `alembic upgrade head` 从 `e6f1a9c3d7b2` 推进到 `f3a7c2b9e6d1 (head)`；更新 `apps/creative/studio/dist` 并重启 `yufan-creative.service`；验证 `/api/v1/health` 200、`/api/v1/teardown/capture/me` 401、`POST /api/v1/teardown/reports/nope/retry-failed-shots` 401，新前端产物含「补跑失败镜头」（`ItemDetailPage-w-RMEBva.js`）。服务器无 workbench 目录，未部署工作台前端。部署前备份：`/home/yufan_studio/yufan/backups/pre-c8-20261223-225428.tar.gz`、`pre-c8-db-20261223-225428.dump`（另有 22:53 一次同内容备份 `pre-c8-20261223-225346` / `pre-c8-db-20261223-225346`）。
