@@ -18,8 +18,8 @@
 # 本机开发默认地址
 node build.mjs
 
-# 公网入口（经 frp 转发到局域网创意服务，端口 80）
-node build.mjs --api-origin http://8.148.228.101 --web-origin http://8.148.228.101
+# 公网入口（HTTPS，经 frp 转发到局域网创意服务）
+node build.mjs --api-origin https://8.148.228.101 --web-origin https://8.148.228.101
 
 # 局域网直连（仅内网测试用）
 node build.mjs --api-origin http://192.168.77.47:8080 --web-origin http://192.168.77.47:8080
