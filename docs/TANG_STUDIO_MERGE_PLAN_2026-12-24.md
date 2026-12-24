@@ -3,6 +3,7 @@
 > 对象：`unzipped/tang-studio/`（源：192.168.77.47 `/home/tang-studio/app`，唐老师拆解工作台的雨范实例，2026-12-23 同版，64 个文件）。
 > 基线：当前仓库 main（含未提交文档改动）。本方案不含「不搬」项；「已有不用搬」只作对照，不进入计划。
 > 用途：后续新对话问混剪 / 拆解待办时先读 `docs/TODO.md`，再读本文；转成 TODO 行时引用本文编号（MB-* / P1-* / P2-* / G-* / H-*）。
+> 2026-12-24 晚补充：按「先看 tang 前端、再回后端验证」补做了拆解板块深度调研，见 §11（报告页 TFR-* / 其他页面 TFP-*）。
 
 ## 0. 结论速览
 
@@ -464,3 +465,70 @@
 | H-1 | 外部调用护栏：超时 / 退避重试 / 错误脱敏截断 / 下载大小与时长校验 / 来源白名单；规则与词表启动校验、规则就绪 | `test_teardown_phase6.py`、`selfcheck.py`、`test_config_guard.py` |
 | H-2 | 数据契约版本化：`contracts.py`（`2026-12-24.1`），报告 / 批次 / 快照 `contract_digest`；档案-报告-素材 sha 绑定；复核 / 归类乐观锁 | `test_teardown_phase6.py`、`test_teardown_performance.py` |
 | H-3 | Alembic 单 head 迁移与 `test_migrations.py` 守卫；接口变更后重导 OpenAPI 契约；新页面在 `modules/teardown/__init__.py` 注册权限并在 creative studio 注册导航 | `test_migrations.py` 22 passed（head `b6e2f4a8c1d3`）；`test_openapi_contract.py` 全过；本地抽查 200/401 |
+
+---
+
+## 11. 深度调研补充：tang 前端功能对照（拆解板块，尤其报告页 · 2026-12-24 晚）
+
+> **起因**：Phase 0–7 落地后，用户要求「别光看后端，看看前端更能看到 tang 有哪些功能，再结合后端验证，特别是拆解报告页面」。上一轮证据主要取自 tang 后端职责；本轮改为「先读 tang 前端页面骨架与渲染逻辑 → 列出用户看得到的每个入口 → 到当前 React 前端与 FastAPI 后端逐项实证」。
+> **对象**：从 `192.168.77.47:/home/tang-studio/app` 重新拉取的 tang-studio 同版（2026-12-24，65 个文件，解包到本地 `.scratch/tang-src` 核对，不入库；行号与上文 `unzipped/tang-studio/` 一致）。
+> **当前基线**：本地 `main`（`c46ce067` → 工作区含 `d45ffc06`，2026-12-24 晚）。
+> **范围**：只调研、只补文档，不改代码。编号 `TFR-*` = 拆解报告页；`TFP-*` = 拆解板块其他页面/流程。
+
+### 11.1 结论速览
+
+- 本轮共核实 **13 项**（报告页 9 项 `TFR-1…9`、其他拆解页面 4 项 `TFP-1…4`）：其中 **10 项真实缺口**（此前 §2–§10 未列，或只记了后端、没发现前端未露出）、2 项体验增强（TFR-7/8）、1 项入口/说明类小缺口（TFR-9）；另在 11.4 列出「已有等价/更优」不重复搬。
+- **影响正确性/口径的两项（优先）**：
+  1. **TFR-1 段落归属不能按镜头改**：tang 逐镜头表可直接把某个镜头改到另一个段落并重算结构公式；当前只能改段落名/阶段和镜头功能标签，前后端都没有「镜头改归段落」的接口。
+  2. **TFP-2 按商品默认规则前端未接**：后端 `rules_router.py` 的 `/rule-bindings` 已存在，但全前端没有任何调用；拆解 / 批量拆解弹窗都把模板硬默认成 `builtin` 并显式提交，绕过了后端「本次显式 → 商品默认 → 公司默认」的解析。
+- **报告页最值得先补的三项**：TFR-1（段落归属，前后端）、TFR-2（「画面上的字」展示，纯前端）、TFR-4（投放指标 / 统计区间进报告页，后端接口已就绪、纯前端接入）。
+
+### 11.2 拆解报告页缺口（TFR）
+
+| 编号 | tang 有什么（前端入口 / 交互） | tang 证据 | 当前核实（前端 + 后端） | 性质 / 建议 |
+| --- | --- | --- | --- | --- |
+| TFR-1 | 逐镜头表「段落」「功能标签」两列都是下拉框，改完即保存，结构积木 / 公式 / 汇总随之重算 | `index.html:220`；`studio.js:950-966`（selectCell）、`1026-1047`（changeShot → `POST /studio/item/<id>/shot`）；`library.py:237`（save_shot） | 报告页段落列是只读 chip（`ItemDetailPage.tsx:1421-1425`），仅功能标签有行内铅笔编辑（`1426-1497`）；修订入参 `TeardownReportRevisionShotIn`（`schema.py:1138-1147`）无 segment 字段；`PUT /reports/{id}/tags` 的 `segment_tags` 只改已有段落的 tag（`service.py:3357-3404`）；`TagEditModal.tsx:392` 只改段名/阶段 | **前后端都缺**；P1。需新接口（改 `shot.segment_index` 并按新段重算 `structure_segments` / 结构公式 / 汇总）+ 行内下拉 |
+| TFR-2 | 逐镜头独立列「画面上的字」（OCR 字幕） | `index.html:220`；`studio.js:984` 取 `s.picture['画面上的字']` | 后端有 `ReportShotOut.on_screen_text`（`schema.py:123`），可修订（`schema.py:1142`；`ReportReviseModal.tsx:324-345` 可编辑 + 恢复原值）；但 `ItemDetailPage.tsx` 全文 0 处引用 `onScreenText`，页面任何位置都不展示；测试还断言「画面上的字也不再单独成列」（`ItemDetailPage.test.tsx:209-211`） | **纯前端展示缺口**；P1/P2。数据已在库，目前「只能改不能看」；若属刻意去掉需产品确认，否则恢复列或并入台词列 |
+| TFR-3 | 折叠区「原始档案（来源快照、原表记录、本次拆片规则）」，懒加载完整 JSON | `index.html:228-231`；`studio.js:1060-1068`（loadRaw → `GET /studio/item/<id>/raw`）；`studio.py:579-580`、`321-326`（返回 evidence / observations / capture） | 后端路由清单无 raw 等价接口；前端无原始档案区；仅四表 xlsx 含「原表与出处 / 规则与解读」（Phase 5.5） | **前后端都缺**；P2（排障 / 追溯）。可新增只读 `GET /reports/{id}/raw` 或复用批次 JSONL |
+| TFR-4 | 标题下方的「来源 / 数据」区：来源 + 批次名、作者/类目、采集时间；主指标（整体消耗、整体支付ROI、整体点击率、净成交ROI，缺省 `pickMetrics` 4 项）+「全部指标 · N 项」折叠 + 统计区间 + 指标来源 + 无数据提示 | `studio.js:652-690`（drawSource）、`313-317`（pickMetrics）；`studio.py:224-251`（metric_list / period / metric_source） | 后端已有素材级接口 `GET /teardown/creative/items/{item_id}/metrics`（`metrics_router.py:158-165`）与手动关联 `POST/DELETE .../metric-link`（`167-185`）；`CreativeItemOut` 也带 `period / yytVideoId / matchStatus / cost / roi`（`schema.py:384-398`）。但前端 `teardown.paths.ts` 只有 `performance/metrics/*` 批量接口（`119-123`），无单条指标路径；`ItemDetailPage.tsx` 检索 `metrics / 投放 / 消耗 / ROI / period` 零命中 | **后端已就绪、报告页未接**；P1。报告页加投放数据区 + 匹配状态/手动关联入口 |
+| TFR-5 | 详情页基本信息：归属、对应产品、竞品（品牌/款式）、原始商品、账号（author）、采集时间、时长、镜头、字数、节奏；来源区还有 profile 等 | `studio.js:652-717`（drawSource / drawFacts）；`studio.py:206-251` | 当前页头（`ItemDetailPage.tsx:789-848`）只展示 sourceLabel、导入时间（createdAt）、来源链接、产品、归属（competitorName）、归属用户、时长、镜头、字数、节奏、用量。后端 `CreativeItemOut` 已有 `authorName / platform / keyword / sourceMeta`（含 metrics / ranking / capturedAt，`schema.py:353-354` 与 `types.ts:386-395`），页面未使用 | **纯前端信息展示缺口**；P2。补齐作者、平台/关键词、来源榜单数据、采集时间等 |
+| TFR-6 | 折叠「全片卖点 · N 条（AI）」：把所有镜头 `selling_point` 去重（含旧档案 summary 汇总），每条附可点击时间点跳播放 | `studio.js:853-881`（drawPoints） | 当前只有逐镜头「证明的卖点」列（`ItemDetailPage.tsx:1501-1520`），无全片汇总 / 按点跳转；模板里的「中部卖点」是模型单独输出（`builtin.py:206-212`），不是逐镜头卖点汇总 | **纯前端缺口**；P2（数据已有 `provenSellingPoints`） |
+| TFR-7 | 播放到某镜头时，结构积木底部「证据」面板实时显示该镜头关键帧 + 镜头号/功能标签 + 卖点/口播/画面 +「从此镜播放」 | `studio.js:812-851`（followEvidence） | 当前有播放同步高亮（口播行、逐镜头行、色带块 ring），但没有跟随证据面板 | **前端体验增强**；P3 |
+| TFR-8 | 逐镜头表按段落插组头（段落名 · 时间范围 · N 个镜头）；结构积木按「段落 + 功能标签」合并成编号块（带人工改过 sup 标记、宽度按时长） | `studio.js:992-1015`（drawShots）、`739-810`（structureOf / drawBlocks） | 当前表逐行重复段落 chip（`ItemDetailPage.tsx:1329、1421-1425`）；「整条怎么搭的」按段落分组色带 + 每镜头小块、可点跳、有图例（`1107-1180`），但无功能合块 / 编号 / 改过标记 | 部分等价；P3 排版增强（组头 + 合块） |
+| TFR-9 | 无画面解读时说明原因（人工标 / 位置暂记）；页脚说明模型、按位置补段落数、重拆保留；详情页「复制链接」「交给 AI 洞察」；镜头级深链 `#/a/<id>/s/<shot>` 直达并定位高亮 | `studio.js:883-890`（dNoModel）、`1049-1058`（drawFoot）、`1828-1835`（copyLink）、`154-166`（route）；`index.html:168-169` | 当前只有 warnings + ASR 状态（`ItemDetailPage.tsx:933-942、1222-1226`），无上述说明；详情页头无「复制链接」「交给 AI 洞察」（分享弹窗在创意库 `ShareLinksModal`，AI 洞察已支持 items 范围）；深链只支持 `?t=秒`（`302`），不支持 `?shot=` | 小缺口；P3（能力已有，缺入口 / 深链 / 文案） |
+
+### 11.3 拆解板块其他页面 / 流程缺口（TFP）
+
+| 编号 | tang 有什么 | tang 证据 | 当前核实（前端 + 后端） | 性质 / 建议 |
+| --- | --- | --- | --- | --- |
+| TFP-1 | 拆解任务页是**批次视角**：左侧「全部批次」（可搜批次名/编号）；右侧批次概要（商品 / 统计区间 / 规则 / 创建与最近进度、完成率、7 态计数：待解析、解析中、服务器排队、下载校验、拆片中、已完成、失败、异常提示与插件指引）+ 逐条进度（表行 / 视频 / 当前状态 / 进度与原因，可按状态筛选、搜索）；每 5 秒刷新；创意库顶部还有任务横幅 | `index.html:128-155`；`studio.js:2008-2220`、`2179-2185`（jobBanner） | `JobsPage.tsx:65-198` 是拆解报告与下载校验的平铺列表 + 4 个计数 + 状态筛选；`jobs.py:1-120` 只聚合 `TeardownReport` 与 batch 下载状态。用户端没有批次列表/汇总/逐条进度接口（`batch_router.py` 只有 POST 操作 + `GET /jobs/{report_id}`；`GET /batches` 在 `capture_batch_router.py`，是设备密钥给扩展用的）；扩展侧已有「我的批次」页（Phase 4） | **Web 端前后端都缺批次视角**；P2（扩展页有部分兜底） |
+| TFP-2 | 「新建拆解」弹窗一次填：商品（匹配产品自动用其规则）、统计区间、拆片规则（仅 ready 的规则）、本地多文件（可改每个文件标题、逐文件上传进度），开始后进拆片队列 | `index.html:338-380`；`studio.js:1593-1723`（addFiles / paintFiles / startNew）、`293-297`（usable 规则） | `NewBreakdownModal.tsx` 有有米云搜索/导入、链接登记、本地多文件上传（仅总进度 + 汇总，`471-519`），无商品 / 统计区间 / 规则字段，无逐文件标题编辑；`POST /creative/upload` 只收 `title`（`router.py:161-182`）。后端 `rules_router.py:27-52` 的 `GET/PUT/DELETE /rule-bindings` 全前端零调用；拆解模板弹窗默认 `'builtin'` 且显式提交（`ItemDetailPage.tsx:1757-1767`；`BatchAnalyzeModal.tsx:23、44`），绕开后端默认规则解析 | **真实缺口**；P1。前端补 rule-bindings hook + 弹窗「默认（按商品/公司）」选项；新建拆解补统计区间 / 规则 / 商品与逐文件标题 |
+| TFP-3 | 创意库内嵌「进行中队列」折叠块 + 顶部任务横幅；分页（上一页 / 页码 / 下一页）；标签栏内搜索；行内展示 `metric_list` 选出的 4 项指标 + 指标来源；状态列标「人工改过 / 没做画面解读 / 存云端中」；行内分类标签可点改、行内「重拆」 | `index.html:72-116`；`studio.js:510-550`（renderQueue）、`576-599`（tick）、`313-403`（pickMetrics / libraryRow）、`278-312`（标签内查找） | `LibraryPage.tsx` 已有搜索、已人工修改、排序、来源 / 归属 / 手法 / 创意形式 / 自定义筛选、产品与竞品对比、批量归类 / 拆解 / 交给 AI 洞察、分享、单条采集、采集设备（`369-524`）；但无库内队列 / 顶部横幅（要去 JobsPage）、无分页（一次前端筛选全量）、无标签内查找；有「消耗 / ROI」排序（`55-59`）但表格不展示消耗 / ROI 数值（列见 `568-576`、来源列 `640-650`）；行内缺「没做画面解读」标记与「重拆」 | 小缺口；P2/P3。优先补消耗/ROI 列与状态标记，再评估队列 / 分页 |
+| TFP-4 | AI 洞察右侧「找到的创意」卡片夹（可收起 / 展开，tab「这次对话 / 全部拆解」），卡片可定位回原拆解镜头；等待回答时可点「停」；可删除一个对话 | `index.html:281-295`；`studio.js:1340-1440`（cards / cardNode / locate）、`1195、1496-1529、1930`（aiStop）、`1817-1826`（deleteThread） | `InsightPage.tsx` 有筛选 / 范围条（`730-755`，含「改用筛选范围」）、历史对话 / 已存洞察（`760-817`）、Agent 问答与引用卡片（`819-876`），但没有右侧找到的创意卡片夹、停止等待、删除对话；后端路由清单也没有 `DELETE /insights/threads/{id}`（只有 GET/POST threads、GET thread、POST messages、GET saved） | 真实缺口；P2（删除需前后端；卡片夹 / 停止可纯前端） |
+
+### 11.4 已有等价 / 更优（不用搬，本轮复核）
+
+| tang 能力 | 当前等价实现（证据） | 结论 |
+| --- | --- | --- |
+| 逐镜头改功能标签 / 改整条标签 / 段落名与阶段 | `ItemDetailPage.tsx:1426-1497`（行内改功能标签）、`TagEditModal.tsx`（改标签 + 结构段落名与阶段 `392`）；后端 `PUT /reports/{id}/tags`（`router.py:488-499`） | 已覆盖；且当前多一层 AI 原值 + 恢复（`TagEditModal.tsx:363-376`） |
+| 结构段落色带 / 结构公式 / 点积木回看原片 | `ItemDetailPage.tsx:1107-1180`（段落链 + 色带 + 时间轴 + 色带图例 + 点跳） | 等价（块内按镜头而非按功能合块，见 TFR-8） |
+| 口播原文逐句点击跳转 | `ItemDetailPage.tsx:946-990`（口播原文 / 中文对照、按句跳转、当前句高亮） | 当前更全（多译文对照） |
+| 整条字段（前5秒 / 末镜 / 价格机制 / 人群 / 爆点） | 模板 `video_fields`（`builtin.py:196-245`：5秒钩子、中部卖点、尾部引导、价格机制、视频人群、爆点归因）+ `ItemDetailPage.tsx:1182-1221` | 等价（字段可配；无「末镜内容 / 平均镜长」独立行） |
+| 导出表格 | 四表 xlsx + xls + csv（`ItemDetailPage.tsx:668-729`），Phase 5.5 后端导出 | 当前更全 |
+| 改标签后 AI 原标签、原值恢复 | 后端 originals / restore（`schema.py:1167-1191`）；`TagEditModal.tsx:363-376` 按组显示 AI 原值 + 恢复 | 已覆盖（详情页不内联，入口在弹窗） |
+| 批量归类（保留归属/产品、乐观锁）、对比面板、已人工修改筛选、任意范围 AI 洞察、模板/词表、表现分析、投放数据底座、任务/进度（报告级） | 见 §10 覆盖对账清单与 Phase 0–7 记录 | 已覆盖（批次级任务页见 TFP-1） |
+
+### 11.5 建议处理顺序（如后续要补）
+
+1. **TFR-1**（段落归属行内编辑：后端补「改镜头段落 + 重算」接口与修订字段，前端段落列改下拉）——唯一影响结构数据正确性的缺口。
+2. **TFP-2**（前端接 `/rule-bindings`、拆解弹窗加「默认规则」、新建拆解补商品 / 统计区间 / 规则 / 逐文件标题）——让「按商品默认规则」真正生效。
+3. **TFR-2 + TFR-4 + TFR-5**（报告页「画面上的字」、投放指标 / 统计区间 / 匹配状态、作者 / 平台 / 来源数据等基本信息）——后端数据基本都已就绪，以纯前端接入为主。
+4. **TFP-1**（Web 端批次任务页：批次列表 / 汇总 / 逐条进度 / 筛选）与 **TFR-3**（原始档案只读接口 + 折叠查看）。
+5. **TFR-6 / TFP-4**（全片卖点汇总；AI 洞察找到的创意卡片夹、停止、删除对话），其余 P3 排版与入口按需。
+
+### 11.6 复核方法说明
+
+- tang 侧：`workbench/index.html` 全部页面骨架逐块核对；`workbench/studio.js` 按函数清单核对（详情页 `drawDetail / drawSource / drawFacts / drawTranscript / drawStructure / drawBlocks / followEvidence / drawPoints / drawTags / drawShots / changeShot / loadRaw` 等）；`studio.py` 的 `detail()`、`info()`、`item/<id>/raw`、`item/<id>/shot`；`library.py` 的 `build / summarize / save_shot / save_tags`。
+- 当前侧：先看 React 前端（`ItemDetailPage.tsx`、`LibraryPage.tsx`、`NewBreakdownModal.tsx`、`JobsPage.tsx`、`InsightPage.tsx`、`ReportReviseModal.tsx`、`TagEditModal.tsx`、`teardown.paths.ts`），再用后端 schema / service / 路由逐项确认（`schema.py`、`service.py`、`router.py`、`metrics_router.py`、`rules_router.py`、`jobs.py`、`batch_router.py`）。
+- 局限：本轮为静态代码与路由核实，未在浏览器逐项点测；`unzipped/` 已空，tang 源码系从 `192.168.77.47:/home/tang-studio/app` 重新拉取（65 个文件，2026-12-24 同版）核对后解在 `.scratch/tang-src`（不入库）。
+
