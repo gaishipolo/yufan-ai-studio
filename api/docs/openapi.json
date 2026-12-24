@@ -51142,6 +51142,11 @@
             "title": "Itemtitle",
             "default": ""
           },
+          "videoUrl": {
+            "type": "string",
+            "title": "Videourl",
+            "default": ""
+          },
           "brief": {
             "$ref": "#/components/schemas/ScriptBriefIn"
           },

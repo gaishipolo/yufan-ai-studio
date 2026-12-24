@@ -1812,7 +1812,7 @@ function scriptTaskOf(draft: ScriptDraft): ScriptTask {
       },
     ];
   });
-  return { ...draft, itemTitle: item?.title ?? '', shots };
+  return { ...draft, itemTitle: item?.title ?? '', videoUrl: '', shots };
 }
 
 export function listScriptTasks(): ScriptTask[] {

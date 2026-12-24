@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Film, Pencil, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Film, Pencil, RefreshCw } from 'lucide-react';
 import {
   Button,
   EmptyState,
@@ -9,14 +10,21 @@ import {
   Panel,
   Skeleton,
 } from '@/shared/ui';
+import { HoverPreview } from '@/shared/ui/HoverPreview';
+import { useHoverPreviewArmed } from '@/shared/ui/useHoverPreview';
+import { cn } from '@/shared/lib/cn';
 import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
 import {
   useRetryScript,
   useScriptTasks,
 } from '@app/entities/teardown/api/teardown.queries';
-import { buildStudioPrompt, formatDateTime } from '@app/entities/teardown/model/format';
-import type { ScriptStatus, ScriptTask } from '@app/entities/teardown/model/types';
+import {
+  buildStudioPrompt,
+  formatDateTime,
+  formatRange,
+} from '@app/entities/teardown/model/format';
+import type { ScriptStatus, ScriptTask, ScriptTaskShot } from '@app/entities/teardown/model/types';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
 import { ScriptTaskEditModal } from '@app/features/teardown/ui/ScriptTaskEditModal';
 
@@ -58,60 +66,59 @@ function TaskCard({
   const status = STATUS_META[task.status] ?? STATUS_META.succeeded;
   const shotCount = task.shots.length || (task.brief.shotIndices?.length ?? 0);
   const totalSec = task.shots.reduce((sum, shot) => sum + shot.durationSec, 0);
-  return (
-    <article className="flex flex-col gap-3 border-b border-line-soft p-3.5 last:border-b-0">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={onOpenReport}
-            className="line-clamp-1 text-left text-xs font-medium text-ink hover:underline"
-          >
-            {task.itemTitle || '参考视频'}
-          </button>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-ink-mute">
-            <span className={`inline-flex items-center rounded-xs border px-1.5 py-px ${status.cls}`}>
-              {status.label}
-            </span>
-            <span>
-              复刻 {shotRangeLabel(task)} · {shotCount} 个镜头
-              {totalSec > 0 ? ` · 合计 ${Math.round(totalSec * 100) / 100} 秒` : ''}
-            </span>
-            <span>更新 {formatDateTime(task.updatedAt)}</span>
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {task.status === 'succeeded' && canManage && (
-            <Button size="sm" icon={<Pencil size={13} />} onClick={onEdit}>
-              编辑
-            </Button>
-          )}
-          {(task.status === 'failed' || task.status === 'succeeded') && canAnalyze && (
-            <Button
-              size="sm"
-              variant={task.status === 'succeeded' ? 'ghost' : undefined}
-              icon={<RefreshCw size={13} />}
-              loading={retrying}
-              onClick={onRetry}
-            >
-              重试
-            </Button>
-          )}
-        </div>
-      </div>
+  const [promptOpen, setPromptOpen] = useState(false);
+  const [shotPreview, setShotPreview] = useState<{
+    shot: ScriptTaskShot;
+    pointer: { x: number; y: number };
+    width: number | null;
+    height: number | null;
+  } | null>(null);
+  const previewArmed = useHoverPreviewArmed(
+    shotPreview ? `${task.id}:${shotPreview.shot.index}` : null,
+  );
 
+  const startShotPreview =
+    (shot: ScriptTaskShot) => (e: ReactMouseEvent<HTMLImageElement>) => {
+      if (!shot.keyframeUrl) return;
+      setShotPreview({
+        shot,
+        pointer: { x: e.clientX, y: e.clientY },
+        width: e.currentTarget.naturalWidth || null,
+        height: e.currentTarget.naturalHeight || null,
+      });
+    };
+  const moveShotPreview =
+    (shot: ScriptTaskShot) => (e: ReactMouseEvent<HTMLImageElement>) => {
+      setShotPreview((prev) =>
+        prev && prev.shot.index === shot.index
+          ? { ...prev, pointer: { x: e.clientX, y: e.clientY } }
+          : prev,
+      );
+    };
+  const endShotPreview = (shot: ScriptTaskShot) => () => {
+    setShotPreview((prev) => (prev?.shot.index === shot.index ? null : prev));
+  };
+
+  return (
+    <article className="flex items-start gap-4 border-b border-line-soft p-3.5 last:border-b-0">
       {task.shots.length > 0 && (
-        <div className="flex flex-wrap gap-2" aria-label={`复刻镜头 ${shotRangeLabel(task)}`}>
+        <div
+          className="flex max-w-44 shrink-0 flex-wrap gap-x-2 gap-y-2.5"
+          aria-label={`复刻镜头 ${shotRangeLabel(task)}`}
+        >
           {task.shots.map((shot) => (
             <div key={shot.index} className="w-20 shrink-0">
               {shot.keyframeUrl ? (
                 <img
                   src={shot.keyframeUrl}
                   alt={`复刻镜头 ${shot.index}`}
-                  className="h-16 w-12 rounded-md border border-line-soft object-cover"
+                  className="h-20 w-14 cursor-zoom-in rounded-md border border-line-soft object-cover"
+                  onMouseEnter={startShotPreview(shot)}
+                  onMouseMove={moveShotPreview(shot)}
+                  onMouseLeave={endShotPreview(shot)}
                 />
               ) : (
-                <div className="flex h-16 w-12 items-center justify-center rounded-md border border-line-soft bg-panel-soft text-ink-mute">
+                <div className="flex h-20 w-14 items-center justify-center rounded-md border border-line-soft bg-panel-soft text-ink-mute">
                   <Film size={16} />
                 </div>
               )}
@@ -128,21 +135,96 @@ function TaskCard({
         </div>
       )}
 
-      {task.status === 'succeeded' ? (
-        <div>
-          <p className="mb-1 text-meta text-ink-mute">生成的提示词</p>
-          <pre className="max-h-44 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line-soft bg-panel-soft/40 p-2.5 font-sans text-meta leading-relaxed text-ink-soft">
-            {taskPrompt(task) || '（空）'}
-          </pre>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={onOpenReport}
+              className="line-clamp-1 rounded-xs text-left text-xs font-medium text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            >
+              {task.itemTitle || '参考视频'}
+            </button>
+            <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-ink-mute">
+              <span className={`inline-flex items-center rounded-xs border px-1.5 py-px ${status.cls}`}>
+                {status.label}
+              </span>
+              <span>
+                复刻 {shotRangeLabel(task)} · {shotCount} 个镜头
+                {totalSec > 0 ? ` · 合计 ${Math.round(totalSec * 100) / 100} 秒` : ''}
+              </span>
+              <span>更新 {formatDateTime(task.updatedAt)}</span>
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {task.status === 'succeeded' && canManage && (
+              <Button size="sm" icon={<Pencil size={13} />} onClick={onEdit}>
+                编辑
+              </Button>
+            )}
+            {(task.status === 'failed' || task.status === 'succeeded') && canAnalyze && (
+              <Button
+                size="sm"
+                variant={task.status === 'succeeded' ? 'ghost' : undefined}
+                icon={<RefreshCw size={13} />}
+                loading={retrying}
+                onClick={onRetry}
+              >
+                重试
+              </Button>
+            )}
+          </div>
         </div>
-      ) : task.status === 'failed' ? (
-        <p className="rounded-lg border border-danger bg-danger-soft px-3 py-2 text-meta text-danger-deep">
-          {task.errorMessage || '生成失败，请重试'}
-        </p>
-      ) : (
-        <p className="rounded-lg border border-line-soft bg-panel-soft/40 px-3 py-2 text-meta text-ink-mute">
-          正在生成脚本与详细提示词（约 1 分钟），可稍后回到本页查看。
-        </p>
+
+        {task.status === 'succeeded' ? (
+          <div>
+            <button
+              type="button"
+              aria-expanded={promptOpen}
+              onClick={() => setPromptOpen((open) => !open)}
+              className="inline-flex items-center gap-1 rounded-xs text-meta text-ink-mute transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            >
+              <ChevronRight
+                size={13}
+                className={cn('transition-transform', promptOpen && 'rotate-90')}
+              />
+              生成的提示词
+            </button>
+            {promptOpen && (
+              <pre className="mt-1.5 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line-soft bg-panel-soft/40 p-2.5 font-sans text-meta leading-relaxed text-ink-soft">
+                {taskPrompt(task) || '（空）'}
+              </pre>
+            )}
+          </div>
+        ) : task.status === 'failed' ? (
+          <p className="rounded-lg border border-danger bg-danger-soft px-3 py-2 text-meta text-danger-deep">
+            {task.errorMessage || '生成失败，请重试'}
+          </p>
+        ) : (
+          <p className="rounded-lg border border-line-soft bg-panel-soft/40 px-3 py-2 text-meta text-ink-mute">
+            正在生成脚本与详细提示词（约 1 分钟），可稍后回到本页查看。
+          </p>
+        )}
+      </div>
+
+      {previewArmed && shotPreview?.shot.keyframeUrl && (
+        <HoverPreview
+          src={shotPreview.shot.keyframeUrl}
+          video={
+            task.videoUrl
+              ? {
+                  src: task.videoUrl,
+                  startSec: shotPreview.shot.startSec,
+                  endSec: shotPreview.shot.endSec,
+                }
+              : null
+          }
+          name={`镜头 ${shotPreview.shot.index} · ${formatRange(shotPreview.shot.startSec, shotPreview.shot.endSec)}`}
+          width={shotPreview.width}
+          height={shotPreview.height}
+          pointer={shotPreview.pointer}
+          boxWidth={360}
+        />
       )}
     </article>
   );

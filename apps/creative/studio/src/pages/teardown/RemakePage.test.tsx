@@ -41,6 +41,7 @@ function makeTask(over: Partial<ScriptTask> = {}): ScriptTask {
     reportId: 'rep-1',
     itemId: 'item-1',
     itemTitle: '参考视频 A',
+    videoUrl: 'https://example.test/ref.mp4',
     brief: {
       productName: '夜灯',
       sellingPoints: '轻便',
@@ -61,8 +62,22 @@ function makeTask(over: Partial<ScriptTask> = {}): ScriptTask {
     errorMessage: '',
     updatedAt: '2026-12-24T10:00:00Z',
     shots: [
-      { index: 2, startSec: 5, endSec: 12, durationSec: 7, transcript: '产品展示', keyframeUrl: '' },
-      { index: 3, startSec: 12, endSec: 18, durationSec: 6, transcript: '结尾引导', keyframeUrl: '' },
+      {
+        index: 2,
+        startSec: 5,
+        endSec: 12,
+        durationSec: 7,
+        transcript: '产品展示',
+        keyframeUrl: 'https://example.test/k2.jpg',
+      },
+      {
+        index: 3,
+        startSec: 12,
+        endSec: 18,
+        durationSec: 6,
+        transcript: '结尾引导',
+        keyframeUrl: 'https://example.test/k3.jpg',
+      },
     ],
     ...over,
   };
@@ -93,17 +108,37 @@ describe('翻拍片单 · 复刻任务列表', () => {
     expect(screen.queryByRole('button', { name: /生成同款脚本/ })).toBeNull();
   });
 
-  it('已完成任务展示复刻镜头与提示词，只提供编辑与重试入口', () => {
+  it('已完成任务左侧展示镜头、右侧展示基本信息，提示词默认收起并可展开', () => {
     spies.tasks.current = [makeTask()];
     renderPage();
     expect(screen.getByText('参考视频 A')).toBeInTheDocument();
     expect(screen.getByText('已完成')).toBeInTheDocument();
     expect(screen.getByLabelText('复刻镜头 镜 2–3')).toBeInTheDocument();
     expect(screen.getByText('产品展示')).toBeInTheDocument();
+    // 提示词默认收起，点击后展开
+    expect(screen.queryByText('【总体描述】已生成的详细提示词')).toBeNull();
+    const toggle = screen.getByRole('button', { name: '生成的提示词' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('【总体描述】已生成的详细提示词')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /删除|移出片单|生成同款脚本/ })).toBeNull();
+  });
+
+  it('悬停复刻镜头缩略图时复用悬停预览播放该镜头片段', async () => {
+    spies.tasks.current = [makeTask()];
+    renderPage();
+    const thumb = screen.getByAltText('复刻镜头 2');
+    fireEvent.mouseEnter(thumb, { clientX: 120, clientY: 160 });
+    await waitFor(() => expect(document.querySelector('video')).not.toBeNull());
+    const video = document.querySelector('video') as HTMLVideoElement;
+    expect(video.getAttribute('src')).toBe('https://example.test/ref.mp4');
+    expect(video.getAttribute('poster')).toBe('https://example.test/k2.jpg');
+    expect(screen.getByText('镜头 2 · 5–12s')).toBeInTheDocument();
+    fireEvent.mouseLeave(thumb);
+    await waitFor(() => expect(document.querySelector('video')).toBeNull());
   });
 
   it('失败任务展示错误并允许重试', () => {

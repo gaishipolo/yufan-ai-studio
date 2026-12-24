@@ -5227,6 +5227,7 @@ export interface TeardownScriptTaskOut {
   reportId: string;
   itemId: string;
   itemTitle?: string;
+  videoUrl?: string;
   brief: ScriptBriefIn;
   script: ScriptBodyIn;
   model?: string;

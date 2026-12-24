@@ -898,6 +898,8 @@ class TeardownScriptTaskOut(CamelModel):
     report_id: str
     item_id: str
     item_title: str = ""
+    #: 参考视频的签名播放地址（悬停镜头缩略图时播放对应片段）
+    video_url: str = ""
     brief: ScriptBriefIn
     script: ScriptBodyIn
     model: str = ""

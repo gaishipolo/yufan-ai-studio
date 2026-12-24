@@ -2270,12 +2270,19 @@ class TeardownService:
         self,
         row: TeardownScript,
         *,
-        item_title: str | None = None,
+        item: TeardownItem | None = None,
         report: TeardownReport | None = None,
+        video_url: str | None = None,
     ) -> TeardownScriptTaskOut:
-        if item_title is None:
+        if item is None:
             item = await self.session.get(TeardownItem, row.item_id)
-            item_title = item.title if item is not None else ""
+        item_title = item.title if item is not None else ""
+        if video_url is None:
+            video_url = (
+                await _presigned(item.playback_key or item.storage_key)
+                if item is not None
+                else ""
+            )
         if report is None:
             report = await self.session.get(TeardownReport, row.report_id)
         brief = ScriptBriefIn.model_validate(row.brief or {})
@@ -2315,6 +2322,7 @@ class TeardownService:
             report_id=row.report_id,
             item_id=row.item_id,
             item_title=item_title,
+            video_url=video_url,
             brief=brief,
             script=ScriptBodyIn.model_validate(row.script or {}),
             model=row.model,
@@ -2443,11 +2451,15 @@ class TeardownService:
             return []
         item_ids = {row.item_id for row in rows}
         report_ids = {row.report_id for row in rows}
-        item_titles = {
-            item.id: item.title
+        items = {
+            item.id: item
             for item in await self.session.scalars(
                 select(TeardownItem).where(TeardownItem.id.in_(item_ids))
             )
+        }
+        video_urls = {
+            item_id: await _presigned(item.playback_key or item.storage_key)
+            for item_id, item in items.items()
         }
         reports = {
             report.id: report
@@ -2460,8 +2472,9 @@ class TeardownService:
             out.append(
                 await self._script_task_out(
                     row,
-                    item_title=item_titles.get(row.item_id, ""),
+                    item=items.get(row.item_id),
                     report=reports.get(row.report_id),
+                    video_url=video_urls.get(row.item_id, ""),
                 )
             )
         return out

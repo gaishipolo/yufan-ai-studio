@@ -2180,6 +2180,7 @@ def test_script_tasks_list_retry_and_legacy_filter(
         assert legacy_id not in by_id
         task = by_id[sid]
         assert task["itemTitle"] == "测试视频"
+        assert task["videoUrl"]
         assert task["brief"]["shotIndices"] == [1]
         assert task["shots"] == [
             {

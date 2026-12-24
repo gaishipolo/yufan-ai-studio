@@ -648,6 +648,8 @@ export interface ScriptTaskShot {
 /** 翻拍任务列表的一行：脚本草稿 + 参考视频标题 + 所选镜头摘要。 */
 export interface ScriptTask extends ScriptDraft {
   itemTitle: string;
+  /** 参考视频的签名播放地址：悬停镜头缩略图时播放对应片段 */
+  videoUrl?: string;
   shots: ScriptTaskShot[];
 }
 

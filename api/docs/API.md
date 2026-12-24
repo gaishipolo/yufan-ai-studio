@@ -6859,6 +6859,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].reportId` | `string` | 是 |  |
 | `[].itemId` | `string` | 是 |  |
 | `[].itemTitle` | `string` | 否 |  |
+| `[].videoUrl` | `string` | 否 |  |
 | `[].brief` | `ScriptBriefIn` | 是 |  |
 | `[].script` | `ScriptBodyIn` | 是 |  |
 | `[].model` | `string` | 否 |  |
@@ -6936,6 +6937,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `reportId` | `string` | 是 |  |
 | `itemId` | `string` | 是 |  |
 | `itemTitle` | `string` | 否 |  |
+| `videoUrl` | `string` | 否 |  |
 | `brief` | `ScriptBriefIn` | 是 |  |
 | `script` | `ScriptBodyIn` | 是 |  |
 | `model` | `string` | 否 |  |
@@ -16816,6 +16818,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `reportId` | `string` | 是 |  |
 | `itemId` | `string` | 是 |  |
 | `itemTitle` | `string` | 否 |  |
+| `videoUrl` | `string` | 否 |  |
 | `brief` | `ScriptBriefIn` | 是 |  |
 | `script` | `ScriptBodyIn` | 是 |  |
 | `model` | `string` | 否 |  |
