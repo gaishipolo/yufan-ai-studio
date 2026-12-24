@@ -317,6 +317,42 @@ def _structure_formula(result: dict[str, Any]) -> str:
     return " → ".join(parts)
 
 
+def _sync_structure_segment_ranges(result: dict[str, Any]) -> None:
+    """按镜头实际归属重算各结构段落的起止时间（成员镜头最早开始 ~ 最晚结束）。
+
+    空段落保留原记录与原起止时间（不删段落、不丢标签原值）。
+    """
+    segments = [seg for seg in (result.get("structure_segments") or []) if isinstance(seg, dict)]
+    if not segments:
+        return
+    bounds: dict[int, list[float]] = {}
+    for shot in result.get("shots") or []:
+        if not isinstance(shot, dict):
+            continue
+        try:
+            index = int(shot.get("segment_index", -1))
+            start = float(shot.get("start_sec") or 0.0)
+            end = float(shot.get("end_sec") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        pair = bounds.get(index)
+        if pair is None:
+            bounds[index] = [start, end]
+        else:
+            pair[0] = min(pair[0], start)
+            pair[1] = max(pair[1], end)
+    for seg in segments:
+        try:
+            index = int(seg.get("index", -1))
+        except (TypeError, ValueError):
+            continue
+        pair = bounds.get(index)
+        if pair is None:
+            continue
+        seg["start_sec"] = pair[0]
+        seg["end_sec"] = pair[1]
+
+
 def _as_utc(value: datetime | None) -> datetime | None:
     if value is None:
         return None
@@ -3418,7 +3454,10 @@ class TeardownService:
     async def revise_report(
         self, report_id: str, payload: TeardownReportRevisionIn, actor: CurrentUser
     ) -> ReportOut:
-        """人工修订报告：整条字段 / 逐镜头字段 / 卖点举证 / 画面文字，并记录人工修订标记。"""
+        """人工修订报告：整条字段 / 逐镜头字段 / 卖点举证 / 画面文字 / 段落归属。
+
+        同时记录人工修订标记与原值。
+        """
         # 同 update_report_tags：锁报告行，串行化整份 result 的读改写。
         row = await self.session.scalar(
             select(TeardownReport)
@@ -3487,6 +3526,15 @@ class TeardownService:
             if isinstance(f, dict) and f.get("key")
         }
         edited_shots: dict[int, dict[str, Any]] = {}
+        segments: dict[int, dict[str, Any]] = {}
+        for raw_segment in result.get("structure_segments") or []:
+            if not isinstance(raw_segment, dict):
+                continue
+            try:
+                segments[int(raw_segment.get("index", -1))] = raw_segment
+            except (TypeError, ValueError):
+                continue
+        segment_changed = False
         for shot_update in payload.shots:
             shot = shots.get(shot_update.shot_index)
             if shot is None:
@@ -3498,6 +3546,7 @@ class TeardownService:
                     "fields": [],
                     "proven_selling_points": False,
                     "on_screen_text": False,
+                    "segment_index": False,
                 },
             )
             if shot_update.fields is not None:
@@ -3546,12 +3595,36 @@ class TeardownService:
                     )
                     shot["on_screen_text"] = new_on_screen
                     entry["on_screen_text"] = True
+            if shot_update.segment_index is not None:
+                target_segment = int(shot_update.segment_index)
+                if target_segment not in segments:
+                    raise BadRequest(f"结构段落不存在：{shot_update.segment_index}")
+                try:
+                    current_segment = int(shot.get("segment_index", 0))
+                except (TypeError, ValueError):
+                    current_segment = 0
+                if target_segment != current_segment:
+                    self._remember_original(
+                        originals,
+                        report_id,
+                        "shot_segment",
+                        str(shot_update.shot_index),
+                        current_segment,
+                    )
+                    shot["segment_index"] = target_segment
+                    entry["segment_index"] = True
+                    segment_changed = True
         has_shot_edit = any(
-            e["fields"] or e["proven_selling_points"] or e["on_screen_text"]
+            e["fields"]
+            or e["proven_selling_points"]
+            or e["on_screen_text"]
+            or e.get("segment_index")
             for e in edited_shots.values()
         )
         if not edited_video_keys and not has_shot_edit:
             raise BadRequest("请至少修订一项内容")
+        if segment_changed:
+            _sync_structure_segment_ranges(result)
 
         manual_edits = result.get("manual_edits")
         previous = manual_edits if isinstance(manual_edits, dict) else {}
@@ -3577,6 +3650,8 @@ class TeardownService:
                     or bool(fresh.get("proven_selling_points")),
                     "on_screen_text": bool(base.get("on_screen_text"))
                     or bool(fresh.get("on_screen_text")),
+                    "segment_index": bool(base.get("segment_index"))
+                    or bool(fresh.get("segment_index")),
                 }
             )
         result["manual_edits"] = {
@@ -3622,6 +3697,11 @@ class TeardownService:
             elif kind == "shot_on_screen":
                 raw = orig.value if isinstance(orig.value, list) else []
                 shots.setdefault(target_key, {})["on_screen_text"] = [str(x) for x in raw]
+            elif kind == "shot_segment":
+                try:
+                    shots.setdefault(target_key, {})["segment_index"] = int(orig.value)
+                except (TypeError, ValueError):
+                    continue
             elif kind == "video_tags":
                 raw = orig.value if isinstance(orig.value, list) else []
                 video_tags[target_key] = [
@@ -3699,6 +3779,7 @@ class TeardownService:
         manual_raw = result.get("manual_edits")
         manual_dict: dict[str, Any] | None = manual_raw if isinstance(manual_raw, dict) else None
         removed: list[TeardownReportOriginal] = []
+        restored_segment = False
 
         for key in dict.fromkeys(payload.video_fields):
             orig = take("video_field", key)
@@ -3765,12 +3846,23 @@ class TeardownService:
                 removed.append(orig)
                 if entry is not None:
                     entry["on_screen_text"] = False
+            if shot_update.segment_index:
+                orig = take("shot_segment", str(idx))
+                try:
+                    shot["segment_index"] = int(orig.value)
+                except (TypeError, ValueError) as exc:
+                    raise BadRequest("AI 原值的段落归属无效") from exc
+                removed.append(orig)
+                restored_segment = True
+                if entry is not None:
+                    entry["segment_index"] = False
             if (
                 manual_dict is not None
                 and entry is not None
                 and not [k for k in entry.get("fields") or [] if str(k)]
                 and not entry.get("proven_selling_points")
                 and not entry.get("on_screen_text")
+                and not entry.get("segment_index")
             ):
                 manual_dict["shots"] = [e for e in manual_dict.get("shots") or [] if e is not entry]
 
@@ -3832,6 +3924,8 @@ class TeardownService:
             seg["stage"] = raw_seg.get("stage")
             removed.append(orig)
 
+        if restored_segment:
+            _sync_structure_segment_ranges(result)
         if manual_dict is not None:
             manual_dict["video_fields"] = [
                 str(k) for k in manual_dict.get("video_fields") or [] if str(k)
@@ -3844,6 +3938,7 @@ class TeardownService:
                     [k for k in e.get("fields") or [] if str(k)]
                     or e.get("proven_selling_points")
                     or e.get("on_screen_text")
+                    or e.get("segment_index")
                 )
             ]
             if manual_dict["video_fields"] or manual_dict["shots"]:

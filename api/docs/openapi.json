@@ -47913,6 +47913,11 @@
             "type": "boolean",
             "title": "Onscreentext",
             "default": false
+          },
+          "segmentIndex": {
+            "type": "boolean",
+            "title": "Segmentindex",
+            "default": false
           }
         },
         "type": "object",
@@ -48554,6 +48559,17 @@
               }
             ],
             "title": "Onscreentext"
+          },
+          "segmentIndex": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segmentindex"
           }
         },
         "type": "object",
@@ -50635,6 +50651,11 @@
             "type": "boolean",
             "title": "Onscreentext",
             "default": false
+          },
+          "segmentIndex": {
+            "type": "boolean",
+            "title": "Segmentindex",
+            "default": false
           }
         },
         "type": "object",
@@ -50707,6 +50728,17 @@
               }
             ],
             "title": "Onscreentext"
+          },
+          "segmentIndex": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segmentindex"
           }
         },
         "type": "object",

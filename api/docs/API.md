@@ -16074,6 +16074,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `fields` | `string[]` | 否 |  |
 | `provenSellingPoints` | `boolean` | 否 |  |
 | `onScreenText` | `boolean` | 否 |  |
+| `segmentIndex` | `boolean` | 否 |  |
 
 ### `TeardownManualEditsOut`
 
@@ -16234,6 +16235,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `fields` | `Record<string, string>` | 否 |  |
 | `provenSellingPoints` | `string \| null` | 否 |  |
 | `onScreenText` | `string[] \| null` | 否 |  |
+| `segmentIndex` | `number \| null` | 否 |  |
 
 ### `TeardownOriginalVideoFieldOut`
 
@@ -16691,6 +16693,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `fields` | `string[]` | 否 |  |
 | `provenSellingPoints` | `boolean` | 否 |  |
 | `onScreenText` | `boolean` | 否 |  |
+| `segmentIndex` | `boolean` | 否 |  |
 
 ### `TeardownReportRevisionIn`
 
@@ -16707,6 +16710,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `fields` | `Record<string, string> \| null` | 否 |  |
 | `provenSellingPoints` | `string \| null` | 否 |  |
 | `onScreenText` | `string[] \| null` | 否 |  |
+| `segmentIndex` | `number \| null` | 否 |  |
 
 ### `TeardownReportRevisionVideoFieldIn`
 

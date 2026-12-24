@@ -44,6 +44,7 @@ const spies = vi.hoisted(() => ({
   updateTagMutateAsync: vi.fn(),
   deleteTagMutateAsync: vi.fn(),
   restoreReportMutateAsync: vi.fn(),
+  reviseReportMutateAsync: vi.fn(),
   originalsState: { value: null as unknown },
   playbackStatusState: { value: undefined as unknown },
   videoUrlState: { value: undefined as string | undefined },
@@ -109,7 +110,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
     useClassifyCreative: () => ({ mutate: spies.classifyMutate, isPending: false }),
     useAddRemake: () => ({ mutate: spies.addRemakeMutate, isPending: false }),
     useUpdateReportTags: () => ({ mutate: spies.updateReportTagsMutate, mutateAsync: vi.fn(), isPending: false }),
-    useReviseReport: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useReviseReport: () => ({ mutateAsync: spies.reviseReportMutateAsync, isPending: false }),
     useRestoreReport: () => ({ mutateAsync: spies.restoreReportMutateAsync, isPending: false }),
     useReportOriginals: () => ({ data: spies.originalsState.value }),
     useMixcutDraft: () => ({
@@ -175,6 +176,7 @@ describe('视频详情与拆解报告（mock）', () => {
     spies.classifyMutate.mockReset();
     spies.addRemakeMutate.mockReset();
     spies.restoreReportMutateAsync.mockReset();
+    spies.reviseReportMutateAsync.mockReset();
     spies.originalsState.value = null;
     spies.playbackStatusState.value = undefined;
     spies.videoUrlState.value = undefined;
@@ -325,6 +327,56 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(within(dialog).getByText('1 个镜头')).toBeInTheDocument();
     expect(within(dialog).getAllByText('镜 1').length).toBeGreaterThan(0);
     expect(within(dialog).queryByText('镜 2')).toBeNull();
+  });
+
+  it('逐镜头段落可在表格里直接改，提交只带目标段落', async () => {
+    const report = store.getReport('r-it-01-1');
+    const first = report.result!.shots[0];
+    const segments = report.result!.structureSegments;
+    const target = segments.find((s) => s.index !== first.segmentIndex) ?? segments[0];
+    spies.reviseReportMutateAsync.mockResolvedValue(report);
+    renderDetail('it-01', ['*']);
+    const select = screen.getByLabelText('镜头 ' + first.index + ' 段落') as HTMLSelectElement;
+    expect(select.value).toBe(String(first.segmentIndex));
+    fireEvent.change(select, { target: { value: String(target.index) } });
+    await waitFor(() =>
+      expect(spies.reviseReportMutateAsync).toHaveBeenCalledWith({
+        reportId: 'r-it-01-1',
+        revision: { shots: [{ shotIndex: first.index, segmentIndex: target.index }] },
+      }),
+    );
+  });
+
+  it('改过段落的镜头展示人工改过与 AI 原值，并可恢复原值', async () => {
+    const report = store.getReport('r-it-01-1');
+    const first = report.result!.shots[0];
+    const segments = report.result!.structureSegments;
+    const originalSeg = segments.find((s) => s.index !== first.segmentIndex) ?? segments[0];
+    spies.originalsState.value = {
+      videoFields: {},
+      shots: { [String(first.index)]: { fields: {}, segmentIndex: originalSeg.index } },
+      videoTags: {},
+      shotFunctionTags: {},
+      segments: {},
+    };
+    spies.restoreReportMutateAsync.mockResolvedValue(report);
+    renderDetail('it-01', ['*']);
+    const select = screen.getByLabelText('镜头 ' + first.index + ' 段落');
+    const cell = select.closest('td')!;
+    expect(within(cell).getByText('人工改过')).toBeInTheDocument();
+    expect(within(cell).getByText('AI 原值：' + (originalSeg.label || '未命名'))).toBeInTheDocument();
+    fireEvent.click(within(cell).getByRole('button', { name: '恢复' }));
+    await waitFor(() =>
+      expect(spies.restoreReportMutateAsync).toHaveBeenCalledWith({
+        reportId: 'r-it-01-1',
+        restore: { shots: [{ shotIndex: first.index, segmentIndex: true }] },
+      }),
+    );
+  });
+
+  it('只读账号看不到逐镜头段落下拉', () => {
+    renderDetail('it-01', ['teardown:read']);
+    expect(screen.queryByLabelText('镜头 1 段落')).toBeNull();
   });
 
   it('只读账号不显示写与拆解操作按钮', () => {

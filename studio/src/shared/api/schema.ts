@@ -4554,6 +4554,7 @@ export interface TeardownManualEditShotOut {
   fields?: string[];
   provenSellingPoints?: boolean;
   onScreenText?: boolean;
+  segmentIndex?: boolean;
 }
 
 /** TeardownManualEditsOut */
@@ -4700,6 +4701,7 @@ export interface TeardownOriginalShotOut {
   fields?: Record<string, string>;
   provenSellingPoints?: string | null;
   onScreenText?: string[] | null;
+  segmentIndex?: number | null;
 }
 
 /** TeardownOriginalVideoFieldOut */
@@ -5118,6 +5120,7 @@ export interface TeardownReportRestoreShotIn {
   fields?: string[];
   provenSellingPoints?: boolean;
   onScreenText?: boolean;
+  segmentIndex?: boolean;
 }
 
 /** TeardownReportRevisionIn */
@@ -5132,6 +5135,7 @@ export interface TeardownReportRevisionShotIn {
   fields?: Record<string, string> | null;
   provenSellingPoints?: string | null;
   onScreenText?: string[] | null;
+  segmentIndex?: number | null;
 }
 
 /** TeardownReportRevisionVideoFieldIn */

@@ -161,6 +161,8 @@ class TeardownManualEditShotOut(CamelModel):
     fields: list[str] = Field(default_factory=list)
     proven_selling_points: bool = False
     on_screen_text: bool = False
+    #: 段落归属是否被人工改过（旧数据无此键按 False 处理）
+    segment_index: bool = False
 
 
 class TeardownManualEditsOut(CamelModel):
@@ -1140,6 +1142,8 @@ class TeardownReportRevisionShotIn(CamelModel):
     fields: dict[str, str] | None = None
     proven_selling_points: str | None = None
     on_screen_text: list[str] | None = None
+    #: 改到报告里已有的另一个结构段落（index）；不传表示不改段落
+    segment_index: int | None = None
 
 
 class TeardownReportRevisionIn(CamelModel):
@@ -1156,6 +1160,8 @@ class TeardownOriginalShotOut(CamelModel):
     fields: dict[str, str] = Field(default_factory=dict)
     proven_selling_points: str | None = None
     on_screen_text: list[str] | None = None
+    #: 人工改归段落前，该镜头原来所属的段落 index
+    segment_index: int | None = None
 
 
 class TeardownOriginalSegmentOut(CamelModel):
@@ -1179,6 +1185,7 @@ class TeardownReportRestoreShotIn(CamelModel):
     fields: list[str] = Field(default_factory=list)
     proven_selling_points: bool = False
     on_screen_text: bool = False
+    segment_index: bool = False
 
 
 class TeardownReportRestoreIn(CamelModel):

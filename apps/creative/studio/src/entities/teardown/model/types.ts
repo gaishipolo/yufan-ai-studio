@@ -154,6 +154,7 @@ export interface ManualEditShot {
   fields: string[];
   provenSellingPoints: boolean;
   onScreenText: boolean;
+  segmentIndex?: boolean;
 }
 
 export interface ManualEdits {
@@ -195,6 +196,8 @@ export interface ReportRevisionShotInput {
   fields?: Record<string, string>;
   provenSellingPoints?: string;
   onScreenText?: string[];
+  /** 改到报告里已有的另一个结构段落（index） */
+  segmentIndex?: number;
 }
 
 export interface ReportRevisionInput {
@@ -211,6 +214,7 @@ export interface OriginalShot {
   fields: Record<string, string>;
   provenSellingPoints?: string | null;
   onScreenText?: string[] | null;
+  segmentIndex?: number | null;
 }
 
 export interface OriginalSegment {
@@ -233,6 +237,7 @@ export interface ReportRestoreShotInput {
   fields?: string[];
   provenSellingPoints?: boolean;
   onScreenText?: boolean;
+  segmentIndex?: boolean;
 }
 
 export interface ReportRestoreInput {

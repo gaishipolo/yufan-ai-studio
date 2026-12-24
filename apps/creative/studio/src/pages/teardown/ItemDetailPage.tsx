@@ -52,6 +52,7 @@ import {
   useReport,
   useReportOriginals,
   useRestoreReport,
+  useReviseReport,
   useTemplates,
   useTagGroups,
   useUpdateReportTags,
@@ -220,6 +221,7 @@ export default function ItemDetailPage() {
   const backfillInputRef = useRef<HTMLInputElement | null>(null);
   const updateTags = useUpdateReportTags();
   const restoreReport = useRestoreReport();
+  const reviseReport = useReviseReport();
 
   const item = itemQ.data;
   const awaitsSource = Boolean(item && awaitsCreativeSource(item));
@@ -347,6 +349,7 @@ export default function ItemDetailPage() {
   const [editingShotTags, setEditingShotTags] = useState<number | null>(null);
   const [shotTagDraft, setShotTagDraft] = useState<string[]>([]);
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
+  const [segmentBusy, setSegmentBusy] = useState<number | null>(null);
 
   const completed = Boolean(activeReport && activeReport.status === 'succeeded' && activeReport.result);
   const originalsQ = useReportOriginals(activeReportId ?? undefined, completed && canManage);
@@ -363,6 +366,18 @@ export default function ItemDetailPage() {
     } finally {
       setRestoringKey(null);
     }
+  };
+  const changeShotSegment = (shot: ReportShot, nextSegmentIndex: number) => {
+    if (!activeReport || nextSegmentIndex === shot.segmentIndex || segmentBusy !== null) return;
+    setSegmentBusy(shot.index);
+    void reviseReport
+      .mutateAsync({
+        reportId: activeReport.id,
+        revision: { shots: [{ shotIndex: shot.index, segmentIndex: nextSegmentIndex }] },
+      })
+      .then(() => toast('段落已更新', 'success'))
+      .catch((e) => toast(e instanceof Error && e.message ? e.message : '修改段落失败', 'error'))
+      .finally(() => setSegmentBusy(null));
   };
   const isAnalyzing = activeReport
     ? activeReport.status === 'queued' || activeReport.status === 'running'
@@ -553,6 +568,9 @@ export default function ItemDetailPage() {
   /* 显示层合并：相邻同名段落合成一段、连续同标签镜头并成色带组；底层镜头与段落数据不变 */
   const displaySegs = mergeAdjacentSegments(reportSegs);
   const shotGroups = res ? groupShotsBySegmentLabel(res.shots, reportSegs) : [];
+  const segmentSelectOptions = [...reportSegs]
+    .sort((a, b) => a.index - b.index)
+    .map((seg) => ({ value: String(seg.index), label: seg.label || '未命名' }));
   const shotFields = activeReport?.templateSnapshot.shotFields ?? [];
   const selectedShotsConsecutive = isConsecutiveShotSelection(selectedShotIndexes);
   const selectedShotsContiguous = isContiguousShotIndexes(selectedShotIndexes);
@@ -1351,6 +1369,19 @@ export default function ItemDetailPage() {
                                 String(shot.index),
                               ),
                           );
+                          const shotOrigSeg = originals?.shots[String(shot.index)]?.segmentIndex;
+                          const shotOrigSegLabel =
+                            typeof shotOrigSeg === 'number'
+                              ? reportSegs.find((s) => s.index === shotOrigSeg)?.label || '未命名'
+                              : '';
+                          const segOptions = segmentSelectOptions.some(
+                            (o) => o.value === String(shot.segmentIndex),
+                          )
+                            ? segmentSelectOptions
+                            : [
+                                ...segmentSelectOptions,
+                                { value: String(shot.segmentIndex), label: seg?.label || '未命名' },
+                              ];
                           return (
                             <tr
                               key={shot.index}
@@ -1421,9 +1452,40 @@ export default function ItemDetailPage() {
                               </td>
                               <td className="whitespace-nowrap px-2 py-3 font-mono text-meta tabular-nums text-ink-soft">{formatRange(shot.startSec, shot.endSec)}</td>
                               <td className="px-2 py-3">
-                                <span className={cn('inline-flex items-center rounded-xs border px-1.5 py-px text-meta', stageBlockClass(seg?.stage ?? null))}>
-                                  {seg?.label || '未命名'}
-                                </span>
+                                <div className="flex min-w-0 flex-col items-start gap-1">
+                                  {canManage ? (
+                                    <>
+                                      <Select
+                                        block
+                                        aria-label={'镜头 ' + shot.index + ' 段落'}
+                                        value={String(shot.segmentIndex)}
+                                        options={segOptions}
+                                        disabled={segmentBusy !== null}
+                                        onClick={(e) => e.stopPropagation()}
+                                        onChange={(e) => changeShotSegment(shot, Number(e.target.value))}
+                                        className="h-7 text-meta"
+                                      />
+                                      {typeof shotOrigSeg === 'number' && (
+                                        <>
+                                          <span className="text-micro leading-none text-warn-deep">人工改过</span>
+                                          <OriginalHint
+                                            text={shotOrigSegLabel}
+                                            busy={restoringKey === 'shotseg:' + shot.index}
+                                            onRestore={() =>
+                                              void doRestore('shotseg:' + shot.index, {
+                                                shots: [{ shotIndex: shot.index, segmentIndex: true }],
+                                              })
+                                            }
+                                          />
+                                        </>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <span className={cn('inline-flex items-center rounded-xs border px-1.5 py-px text-meta', stageBlockClass(seg?.stage ?? null))}>
+                                      {seg?.label || '未命名'}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="px-2 py-3">
                                 {editingShotTags === shot.index ? (
@@ -1554,6 +1616,19 @@ export default function ItemDetailPage() {
                             String(shot.index),
                           ),
                       );
+                      const shotOrigSeg = originals?.shots[String(shot.index)]?.segmentIndex;
+                      const shotOrigSegLabel =
+                        typeof shotOrigSeg === 'number'
+                          ? reportSegs.find((s) => s.index === shotOrigSeg)?.label || '未命名'
+                          : '';
+                      const segOptions = segmentSelectOptions.some(
+                        (o) => o.value === String(shot.segmentIndex),
+                      )
+                        ? segmentSelectOptions
+                        : [
+                            ...segmentSelectOptions,
+                            { value: String(shot.segmentIndex), label: seg?.label || '未命名' },
+                          ];
                       return (
                         <div
                           key={shot.index}
@@ -1597,9 +1672,38 @@ export default function ItemDetailPage() {
                               <p className="font-mono text-meta tabular-nums text-ink-mute">
                                 镜 {shot.index} · {formatRange(shot.startSec, shot.endSec)}
                               </p>
-                              <span className={cn('mt-1 inline-flex items-center rounded-xs border px-1.5 py-px text-meta', stageBlockClass(seg?.stage ?? null))}>
-                                {seg?.label || '未命名'}
-                              </span>
+                              {canManage ? (
+                                <div className="mt-1 flex max-w-40 flex-col items-start gap-0.5">
+                                  <Select
+                                    block
+                                    aria-label={'镜头 ' + shot.index + ' 段落'}
+                                    value={String(shot.segmentIndex)}
+                                    options={segOptions}
+                                    disabled={segmentBusy !== null}
+                                    onClick={(e) => e.stopPropagation()}
+                                    onChange={(e) => changeShotSegment(shot, Number(e.target.value))}
+                                    className="h-7 text-meta"
+                                  />
+                                  {typeof shotOrigSeg === 'number' && (
+                                    <>
+                                      <span className="text-micro leading-none text-warn-deep">人工改过</span>
+                                      <OriginalHint
+                                        text={shotOrigSegLabel}
+                                        busy={restoringKey === 'shotseg:' + shot.index}
+                                        onRestore={() =>
+                                          void doRestore('shotseg:' + shot.index, {
+                                            shots: [{ shotIndex: shot.index, segmentIndex: true }],
+                                          })
+                                        }
+                                      />
+                                    </>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className={cn('mt-1 inline-flex items-center rounded-xs border px-1.5 py-px text-meta', stageBlockClass(seg?.stage ?? null))}>
+                                  {seg?.label || '未命名'}
+                                </span>
+                              )}
                             </div>
                             <div className="flex shrink-0 flex-col items-stretch gap-0.5">
                               <button

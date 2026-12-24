@@ -1562,6 +1562,7 @@ def test_report_manual_revision(client: TestClient, api: str) -> None:
                 "fields": ["visual"],
                 "provenSellingPoints": True,
                 "onScreenText": True,
+                "segmentIndex": False,
             }
         ]
 
@@ -1580,6 +1581,7 @@ def test_report_manual_revision(client: TestClient, api: str) -> None:
                 "fields": ["visual"],
                 "provenSellingPoints": True,
                 "onScreenText": True,
+                "segmentIndex": False,
             }
         ]
 
@@ -1628,6 +1630,123 @@ def test_report_manual_revision(client: TestClient, api: str) -> None:
     finally:
         _cleanup(item_id, report_id)
         _cleanup(item_id, running_report)
+
+
+def test_report_revision_shot_segment_and_restore(client: TestClient, api: str) -> None:
+    """逐镜头改段落：只允许改到已有段落，记录原值、重算段起止，恢复后结构还原。"""
+    item_id = "tdtestitem00000000000000000154"
+    report_id = "tdtestreport000000000000000154"
+    _add_item(item_id)
+    result = _report_result()
+    shot_template = {
+        "transcript_original": "",
+        "transcript_zh": "",
+        "on_screen_text": [],
+        "proven_selling_points": "",
+        "function_tags": [],
+        "fields": {"visual": "画面"},
+    }
+    result["shots"] = [
+        {**shot_template, "index": 1, "start_sec": 0.0, "end_sec": 4.0, "segment_index": 0},
+        {**shot_template, "index": 2, "start_sec": 4.0, "end_sec": 7.0, "segment_index": 0},
+        {**shot_template, "index": 3, "start_sec": 7.0, "end_sec": 10.0, "segment_index": 1},
+    ]
+    result["structure_segments"] = [
+        {
+            "index": 0,
+            "start_sec": 0.0,
+            "end_sec": 7.0,
+            "tag_id": "t-04",
+            "label": "引出产品",
+            "stage": "opening",
+        },
+        {
+            "index": 1,
+            "start_sec": 7.0,
+            "end_sec": 10.0,
+            "tag_id": "t-05",
+            "label": "产品展示",
+            "stage": "middle",
+        },
+    ]
+    _add_report(report_id, item_id, status="succeeded", result=result)
+    try:
+        base = api + f"/teardown/reports/{report_id}"
+
+        # 目标段落不存在 → 400
+        bad = client.put(base + "/revision", json={"shots": [{"shotIndex": 2, "segmentIndex": 99}]})
+        assert bad.status_code == 400 and "结构段落不存在" in bad.text
+
+        # 把镜头 2 从段落 0 改到段落 1，同时改卖点：记录原值、人工修订标记，段起止按成员镜头重算
+        r = client.put(
+            base + "/revision",
+            json={"shots": [{"shotIndex": 2, "segmentIndex": 1, "provenSellingPoints": "轻便"}]},
+        )
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]["result"]
+        moved = next(s for s in data["shots"] if s["index"] == 2)
+        assert moved["segmentIndex"] == 1 and moved["provenSellingPoints"] == "轻便"
+        segs = {s["index"]: s for s in data["structureSegments"]}
+        assert (segs[0]["startSec"], segs[0]["endSec"]) == (0.0, 4.0)
+        assert (segs[1]["startSec"], segs[1]["endSec"]) == (4.0, 10.0)
+        assert data["manualEdits"]["shots"] == [
+            {
+                "index": 2,
+                "fields": [],
+                "provenSellingPoints": True,
+                "onScreenText": False,
+                "segmentIndex": True,
+            }
+        ]
+        originals = client.get(base + "/originals").json()["data"]
+        assert originals["shots"]["2"]["segmentIndex"] == 0
+        assert originals["shots"]["2"]["provenSellingPoints"] == ""
+
+        # 提交与当前相同的段落不算修订
+        same = client.put(base + "/revision", json={"shots": [{"shotIndex": 2, "segmentIndex": 1}]})
+        assert same.status_code == 400
+
+        # 只恢复段落：镜头回到段落 0、段起止还原，卖点修订仍保留
+        r = client.post(base + "/restore", json={"shots": [{"shotIndex": 2, "segmentIndex": True}]})
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]["result"]
+        restored = next(s for s in data["shots"] if s["index"] == 2)
+        assert restored["segmentIndex"] == 0 and restored["provenSellingPoints"] == "轻便"
+        segs = {s["index"]: s for s in data["structureSegments"]}
+        assert (segs[0]["startSec"], segs[0]["endSec"]) == (0.0, 7.0)
+        assert (segs[1]["startSec"], segs[1]["endSec"]) == (7.0, 10.0)
+        assert data["manualEdits"]["shots"] == [
+            {
+                "index": 2,
+                "fields": [],
+                "provenSellingPoints": True,
+                "onScreenText": False,
+                "segmentIndex": False,
+            }
+        ]
+        originals = client.get(base + "/originals").json()["data"]
+        assert originals["shots"]["2"]["segmentIndex"] is None
+
+        # 再恢复卖点：人工修订与原值都清空
+        r = client.post(
+            base + "/restore",
+            json={"shots": [{"shotIndex": 2, "provenSellingPoints": True}]},
+        )
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]["result"]
+        assert data["manualEdits"] is None
+        assert client.get(base + "/originals").json()["data"]["shots"] == {}
+
+        # 段落被挪空也保留原段落记录（不删段落、不丢原值）
+        r = client.put(base + "/revision", json={"shots": [{"shotIndex": 3, "segmentIndex": 0}]})
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]["result"]
+        segs = {s["index"]: s for s in data["structureSegments"]}
+        assert len(segs) == 2
+        assert (segs[0]["startSec"], segs[0]["endSec"]) == (0.0, 10.0)
+        assert (segs[1]["startSec"], segs[1]["endSec"]) == (7.0, 10.0)
+    finally:
+        _cleanup(item_id, report_id)
 
 
 def test_batch_create_reports_skips_unavailable(client: TestClient, api: str) -> None:
