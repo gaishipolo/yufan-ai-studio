@@ -73,7 +73,7 @@
 | T49 | `expected_version = 0` 的双重语义（乐观锁）—— **2026-11-23 已修** | 版本改成 `int \| None = None`（`ge=1`），带 0 一律 422；「不校验」只能靠不传表达；前后端各加一条守卫 | 后端 + 前端（独立事项，见 `docs/FIX_ITEM_P2-2_2026-11-23.md`） |
 | TD-B3 | 创意应用内 `/studio` 跳转断点（2026-12-23 暂改复制提示词，不自动跳工作台） | 点击「复制提示词」仅保存草稿并复制提示词，不再跳到不存在的 `/studio`；待确认工作台访问地址/网关映射后，改跨应用或同源跳转并携带 `teardownPrefill` | apps/creative/studio/src/features/teardown/ui/ScriptModal.tsx、apps/workbench/studio/src/pages/studio/StudioPage.tsx、部署网关 |
 | 来源包未搬候选（混剪/拆解） | 2026-12-24 对照 `unzipped/拆解与剪辑-源码-1.0` 后的未搬能力候选池：拆解 C6/C7/自动下载 worker/TD-B3 残余，以及剪辑侧审片前置、配乐体系、字幕高级处理、TK 翻译配音等 | 后续有需求可能搬，按需拍板 | 清单见 `docs/MIXCUT_TEARDOWN_UNPORTED_2026-12-24.md` |
-| tang-studio 合并方案 | 2026-12-24 对照 `unzipped/tang-studio`（唐老师拆解工作台，雨范实例）：必搬 2 项（表现分析看板、投放数据打通）、可搬 12 项、不搬若干；含关键证据、查漏补缺与分阶段实施计划 | Phase 0–7 已落地（本地提交，未推送；部署待确认） | 方案见 `docs/TANG_STUDIO_MERGE_PLAN_2026-12-24.md` |
+| tang-studio 合并方案 | 2026-12-24 对照 `unzipped/tang-studio`（唐老师拆解工作台，雨范实例）：必搬 2 项（表现分析看板、投放数据打通）、可搬 12 项、不搬若干；含关键证据、查漏补缺与分阶段实施计划 | Phase 0–7 已落地，已部署到局域网创意服务（2026-12-24；本地提交，未推送） | 方案见 `docs/TANG_STUDIO_MERGE_PLAN_2026-12-24.md` |
 
 ---
 

@@ -421,7 +421,16 @@
 - **扩展验证**：`detail.js` 导出 `CreativeDetail`（`METRIC_KEYS / FIELD_NAMES / observations / mediaKind`，无 `chrome.runtime` 时提前返回不改页面行为）；新增 `test/detail.test.cjs`（3 条：15 项指标解析与标题/发布时间、非法值忽略、mediaKind 分类）与 `test/batch.test.cjs`（4 条：vm 模拟 chrome/fetch/tabs/alarms/storage，覆盖 claim→详情解析→提交→清理、needRelay 中转、详情 ID 不一致 fail 回报、onStartup 恢复批次）；`node --test` 四个文件 15 passed；`dist/capture-extension` 与 zip 已重建（公网 origin）；扩展 README 测试命令同步。
 - **本地服务抽查**（127.0.0.1:8099，关闭 worker/调度器、强制登录）：`/api/v1/health` 200、`/health/ready` 200；未登录 `GET /teardown/creative/items` 401；公开分享 `GET /teardown/shared?token=bogus` 404（非 401）；admin 登录 200 后 `creative/items`、`adapters`、`jobs`、`share-links`、`performance/vocab`、`limits` 均 200。临时服务已停止、端口释放。
 - **文档同步**：README 文档导航加入本方案；TODO 条目更新为「Phase 0–7 已落地（本地提交，未推送；部署待确认）」。
-- **边界说明**：部署到局域网实例（192.168.77.47:8080）按确认暂缓，待单独确认；扩展真实页面抽查按确认暂缓；扩展 `dist/` 不入库。
+- **边界说明**：已按确认部署到局域网实例（见下方部署记录）；扩展真实页面抽查按确认暂缓；扩展 `dist/` 不入库。
+
+#### 部署记录（2026-12-24 局域网）
+
+- 目标：局域网创意服务 `192.168.77.47:8080`，`/home/yufan_studio/yufan/app`，systemd `yufan-creative.service`（`APP_ENV=prod`，生产库 `192.168.77.64:5432`）。
+- 部署前备份：`/home/yufan_studio/yufan/backups/pre-phase7-20261224-102326.tar.gz`（源码 + 旧 dist，17M）、`pre-phase7-db-20261224-102326.dump`（数据库，8.3M）。
+- 代码同步：通过 paramiko 上传源代码包（`api/src`、`api/migrations`、`api/pyproject.toml`、`api/docs`、`apps/creative/api/src`、`apps/creative/studio/src`、`studio/src`）与本地构建的 `apps/creative/studio/dist`；旧 dist 保留为 `dist.bak-<时间戳>`。
+- 依赖：服务器 venv 安装 `openpyxl 3.1.5`（本次新增的唯一依赖）；`from app import create_app` 导入通过。
+- 迁移：`alembic upgrade head` 从 `f3a7c2b9e6d1` 连续推进 6 步到 `b6e2f4a8c1d3 (head)`（`alembic current` 与 `heads` 一致）；`alembic check` 仅剩历史遗留的 remove_table / remove_index 差异，无 add/modify（新表与新列与 ORM 元数据一致）。
+- 重启与验证：`systemctl is-active yufan-creative` = active；`/api/v1/health` 200、`/api/v1/health/ready` 200；首页返回 `assets/index-CD-dh3fk.js`（新构建）；未登录 `GET /api/v1/teardown/capture/me` 401、`adapters` 401、`limits` 401；公开分享 `GET /api/v1/teardown/shared?token=bogus` 404（非 401）；启动日志 `拆解启动校验通过（模板 1 个 / 标签 40 个）`，无 Traceback/ERROR；局域网入口 `http://192.168.77.47:8080/` 与 `/api/v1/health` 均 200；前端产物含 `PerformancePage-16rY_dB5.js` / `JobsPage-DMO54thp.js`。
 
 #### 覆盖对账清单（对第 2 节总表逐项核对）
 
