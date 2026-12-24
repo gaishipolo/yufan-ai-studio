@@ -34,6 +34,8 @@ import type {
   TagGroup,
   TagGroupWithTags,
   TagStage,
+  TeardownItemMetricsView,
+  TeardownMetricSnapshotView,
   TeardownReportView,
   TeardownRuleBindings,
   TeardownTemplate,
@@ -94,6 +96,21 @@ interface ItemRecord {
   externalId: string;
   sourceType: 'competitor' | 'track' | 'keyword' | 'upload';
   period?: string;
+  matchStatus?: string;
+  yytVideoId?: string;
+}
+
+interface MetricSnapshotRecord {
+  id: string;
+  source: string;
+  videoId: string;
+  title: string;
+  periodStart: string;
+  periodEnd: string;
+  authorName: string;
+  metrics: Record<string, number | null>;
+  fetchedAtMs: number;
+  createdBy: string;
 }
 
 interface RuleBindingRecord {
@@ -143,6 +160,7 @@ interface StoreState {
   reports: ReportRecord[];
   templates: TeardownTemplate[];
   ruleBindings: RuleBindingRecord[];
+  metricSnapshots: MetricSnapshotRecord[];
   remake: { creativeItemId: string; addedAtMs: number }[];
   scripts: ScriptDraft[];
   comparisons: ComparisonRecord[];
@@ -565,6 +583,61 @@ function seedState(): StoreState {
     sourceType: s.sourceType,
   }));
 
+  const metricBindings: Record<string, { matchStatus: string; yytVideoId: string; period: string }> = {
+    'it-02': { matchStatus: 'matched', yytVideoId: '7200000000000000001', period: '2026-12-01 ~ 2026-12-07' },
+    'it-05': { matchStatus: 'manual', yytVideoId: '7200000000000000002', period: '2026-11-24 ~ 2026-11-30' },
+  };
+  for (const it of items) {
+    const m = metricBindings[it.id];
+    if (m) {
+      it.matchStatus = m.matchStatus;
+      it.yytVideoId = m.yytVideoId;
+      it.period = m.period;
+    }
+  }
+  const metricSnapshots: MetricSnapshotRecord[] = [
+    {
+      id: 'ms-01',
+      source: 'yyt',
+      videoId: '7200000000000000001',
+      title: '夜钓头灯实测：三档亮度对比，一开就亮',
+      periodStart: '2026-12-01',
+      periodEnd: '2026-12-07',
+      authorName: '户外老周',
+      metrics: {
+        cost: 1280.5,
+        pay: 5634.2,
+        orders: 86,
+        roi: 4.4,
+        shows: 215000,
+        clicks: 3560,
+        click_rate: 8.3,
+        converts: 120,
+        convert_rate: 3.4,
+        convert_cost: 10.67,
+        pay_order_cost: 14.89,
+        play: 43000,
+        play_over_rate: 22.5,
+        likes: 8200,
+        comments: 320,
+      },
+      fetchedAtMs: new Date('2026-12-24T09:30:00').getTime(),
+      createdBy: '演示管理员',
+    },
+    {
+      id: 'ms-02',
+      source: 'excel',
+      videoId: '7200000000000000002',
+      title: '车载应急灯痛点实测：后备箱再也不乱了',
+      periodStart: '2026-11-24',
+      periodEnd: '2026-11-30',
+      authorName: '行车日记',
+      metrics: { cost: 800, pay: 1600, roi: 2, clicks: 1200, click_rate: 4.5, play: 20000 },
+      fetchedAtMs: new Date('2026-12-20T14:05:00').getTime(),
+      createdBy: '演示管理员',
+    },
+  ];
+
   const state: StoreState = {
     tagGroups,
     tags,
@@ -574,6 +647,7 @@ function seedState(): StoreState {
     reports: [],
     templates,
     ruleBindings: [],
+    metricSnapshots,
     remake: [
       { creativeItemId: 'it-02', addedAtMs: now - 86400000 * 2 },
       { creativeItemId: 'it-03', addedAtMs: now - 86400000 },
@@ -904,6 +978,81 @@ export function uploadCreativeItem(input: {
   };
   s.items.unshift(item);
   return serializeItem(item);
+}
+
+/* ---------------- 投放数据（单条条目） ---------------- */
+
+function serializeMetricSnapshot(row: MetricSnapshotRecord): TeardownMetricSnapshotView {
+  return {
+    id: row.id,
+    source: row.source,
+    videoId: row.videoId,
+    title: row.title,
+    periodStart: row.periodStart,
+    periodEnd: row.periodEnd,
+    authorName: row.authorName,
+    fields: {},
+    metrics: { ...row.metrics },
+    fetchedAt: new Date(row.fetchedAtMs).toISOString(),
+    createdBy: row.createdBy,
+  };
+}
+
+function latestMetricPeriod(rows: MetricSnapshotRecord[]): string {
+  const latest = [...rows].sort(
+    (a, b) => b.periodStart.localeCompare(a.periodStart) || b.fetchedAtMs - a.fetchedAtMs,
+  )[0];
+  if (!latest) return '';
+  if (latest.periodStart && latest.periodEnd) return latest.periodStart + ' ~ ' + latest.periodEnd;
+  return latest.periodStart || latest.periodEnd || '';
+}
+
+export function getItemMetrics(itemId: string): TeardownItemMetricsView {
+  advanceState();
+  const s = getState();
+  const item = s.items.find((i) => i.id === itemId);
+  if (!item) throw new StoreError('创意视频不存在', 404);
+  const vid = (item.yytVideoId || '').trim();
+  const snapshots = vid
+    ? s.metricSnapshots
+        .filter((row) => row.videoId === vid)
+        .sort(
+          (a, b) =>
+            b.periodStart.localeCompare(a.periodStart) || b.fetchedAtMs - a.fetchedAtMs,
+        )
+    : [];
+  return {
+    itemId: item.id,
+    matchStatus: item.matchStatus || '',
+    yytVideoId: vid,
+    period: item.period || '',
+    snapshots: snapshots.map(serializeMetricSnapshot),
+  };
+}
+
+export function linkItemMetric(itemId: string, videoId: string): TeardownItemMetricsView {
+  advanceState();
+  const s = getState();
+  const item = s.items.find((i) => i.id === itemId);
+  if (!item) throw new StoreError('创意视频不存在', 404);
+  const vid = (videoId || '').trim();
+  const rows = s.metricSnapshots.filter((row) => row.videoId === vid);
+  if (!rows.length) throw new StoreError('投放数据里没有这个视频编号', 404);
+  item.yytVideoId = vid.slice(0, 100);
+  item.matchStatus = 'manual';
+  item.period = latestMetricPeriod(rows).slice(0, 80);
+  return getItemMetrics(itemId);
+}
+
+export function unlinkItemMetric(itemId: string): TeardownItemMetricsView {
+  advanceState();
+  const s = getState();
+  const item = s.items.find((i) => i.id === itemId);
+  if (!item) throw new StoreError('创意视频不存在', 404);
+  item.yytVideoId = '';
+  item.matchStatus = '';
+  item.period = '';
+  return getItemMetrics(itemId);
 }
 
 export function getYoumiStatus(): YoumiStatus {

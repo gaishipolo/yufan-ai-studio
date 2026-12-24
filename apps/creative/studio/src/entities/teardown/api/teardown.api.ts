@@ -63,6 +63,7 @@ import type {
   Tag,
   TagGroupWithTags,
   TagStage,
+  TeardownItemMetricsView,
   TeardownJobList,
   TeardownReportView,
   TeardownRuleBindings,
@@ -128,6 +129,10 @@ export const teardownApi = {
         period: body.period,
       });
     },
+    metrics: (id: string) => api.get<TeardownItemMetricsView>(p.creative.itemMetrics(id)),
+    linkMetric: (id: string, videoId: string) =>
+      api.post<TeardownItemMetricsView>(p.creative.metricLink(id), { videoId }),
+    unlinkMetric: (id: string) => api.delete<TeardownItemMetricsView>(p.creative.metricLink(id)),
     shotClip: (id: string, reportId: string, shots: number[]) =>
       api.get<Blob>(
         p.creative.shotClip(id),

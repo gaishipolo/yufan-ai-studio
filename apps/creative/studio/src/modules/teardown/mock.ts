@@ -20,6 +20,7 @@ import {
   duplicateTemplate,
   getComparison,
   getCreativeItem,
+  getItemMetrics,
   getLanAddress,
   getLatestComparison,
   getReport,
@@ -38,6 +39,7 @@ import {
   listScriptTasks,
   listTagGroups,
   listTemplates,
+  linkItemMetric,
   refreshComparison,
   removeRemakeItem,
   resumeReport,
@@ -55,6 +57,7 @@ import {
   updateScript,
   updateTag,
   updateTemplate,
+  unlinkItemMetric,
   uploadCreativeItem,
 } from '@app/entities/teardown/model/mockStore';
 import type { OwnershipKind, ReportTagUpdateInput, ScriptBody, ScriptBrief, TagStage, TemplateSpec, YoumiSearchMode, YoumiStatus } from '@app/entities/teardown/model/types';
@@ -82,6 +85,8 @@ const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const ITEM_RE = /^\/teardown\/creative\/items\/([^/]+)$/;
 const ITEM_RETRY_RE = /^\/teardown\/creative\/items\/([^/]+)\/retry-import$/;
 const ITEM_CLASSIFY_RE = /^\/teardown\/creative\/items\/([^/]+)\/classification$/;
+const ITEM_METRICS_RE = /^\/teardown\/creative\/items\/([^/]+)\/metrics$/;
+const ITEM_METRIC_LINK_RE = /^\/teardown\/creative\/items\/([^/]+)\/metric-link$/;
 const PRODUCT_RE = /^\/teardown\/products\/([^/]+)$/;
 const PRODUCT_COLLECT_RE = /^\/teardown\/products\/([^/]+)\/collect$/;
 const COMP_RE = /^\/teardown\/competitors\/([^/]+)$/;
@@ -134,6 +139,17 @@ export const routes: MockRoute[] = [
           competitorId: ctx.body.competitorId === null ? null : str(ctx.body.competitorId) || null,
         }),
       ),
+  },
+  { method: 'GET', pattern: ITEM_METRICS_RE, handler: (ctx) => guard(() => getItemMetrics(idFrom(ctx.path, ITEM_METRICS_RE))) },
+  {
+    method: 'POST',
+    pattern: ITEM_METRIC_LINK_RE,
+    handler: (ctx) => guard(() => linkItemMetric(idFrom(ctx.path, ITEM_METRIC_LINK_RE), str(ctx.body.videoId))),
+  },
+  {
+    method: 'DELETE',
+    pattern: ITEM_METRIC_LINK_RE,
+    handler: (ctx) => guard(() => unlinkItemMetric(idFrom(ctx.path, ITEM_METRIC_LINK_RE))),
   },
   { method: 'POST', pattern: ITEM_RETRY_RE, handler: (ctx) => guard(() => retryYoumiImport(idFrom(ctx.path, ITEM_RETRY_RE))) },
   { method: 'GET', pattern: /^\/teardown\/creative\/youmi\/status$/, handler: () => guard(() => ({ status: getYoumiStatus() })) },

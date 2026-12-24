@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   ArrowLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   GitCompareArrows,
@@ -97,6 +98,7 @@ import { MixcutDraftModal } from '@app/features/teardown/ui/MixcutDraftModal';
 import { ScriptModal } from '@app/features/teardown/ui/ScriptModal';
 import { QrAddressModal } from '@app/features/teardown/ui/QrAddressModal';
 import { ReportFeedbackPanel } from '@app/features/teardown/ui/ReportFeedbackPanel';
+import { ReportMetricsPanel } from '@app/features/teardown/ui/ReportMetricsPanel';
 
 const STEP_LABELS = ['分段', '转写', '翻译', '逐镜头', '综合'];
 
@@ -332,8 +334,10 @@ export default function ItemDetailPage() {
   const shotPreviewArmed = useHoverPreviewArmed(shotPreview ? String(shotPreview.shot.index) : null);
   const [selectedShotIndexes, setSelectedShotIndexes] = useState<number[]>([]);
   const [shotClipBusy, setShotClipBusy] = useState('');
+  const [sellingOpen, setSellingOpen] = useState(false);
   useEffect(() => {
     setSelectedShotIndexes([]);
+    setSellingOpen(false);
   }, [activeReportId]);
   const [analyzeError, setAnalyzeError] = useState('');
   const [classifyOpen, setClassifyOpen] = useState(false);
@@ -586,6 +590,23 @@ export default function ItemDetailPage() {
   /* 显示层合并：相邻同名段落合成一段、连续同标签镜头并成色带组；底层镜头与段落数据不变 */
   const displaySegs = mergeAdjacentSegments(reportSegs);
   const shotGroups = res ? groupShotsBySegmentLabel(res.shots, reportSegs) : [];
+  const sellingPoints = (() => {
+    if (!res) return [] as { text: string; shots: { index: number; startSec: number }[] }[];
+    const byText = new Map<string, { text: string; shots: { index: number; startSec: number }[] }>();
+    for (const shot of res.shots) {
+      const text = (shot.provenSellingPoints || '').trim();
+      if (!text) continue;
+      const hit = byText.get(text);
+      if (hit) {
+        if (!hit.shots.some((s) => s.index === shot.index)) {
+          hit.shots.push({ index: shot.index, startSec: shot.startSec });
+        }
+      } else {
+        byText.set(text, { text, shots: [{ index: shot.index, startSec: shot.startSec }] });
+      }
+    }
+    return Array.from(byText.values());
+  })();
   const segmentSelectOptions = [...reportSegs]
     .sort((a, b) => a.index - b.index)
     .map((seg) => ({ value: String(seg.index), label: seg.label || '未命名' }));
@@ -824,6 +845,14 @@ export default function ItemDetailPage() {
 
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-meta text-ink-mute">
           <span>{item.sourceLabel}</span>
+          {item.authorName && <span>· 作者 {item.authorName}</span>}
+          {item.platform && <span>· 平台 {item.platform}</span>}
+          {item.keyword && <span>· 关键词 {item.keyword}</span>}
+          {item.sourceMeta.metrics && <span>· {item.sourceMeta.metrics}</span>}
+          {item.sourceMeta.ranking && <span>· {item.sourceMeta.ranking}</span>}
+          {item.sourceMeta.capturedAt && (
+            <span>· 采集 {formatDateTime(item.sourceMeta.capturedAt)}</span>
+          )}
           <span>· 导入 {formatDateTime(item.createdAt)}</span>
           <span>· 仅作拆解参考</span>
           {item.sourceUrl && (
@@ -1028,6 +1057,7 @@ export default function ItemDetailPage() {
 
         {/* 右栏：状态与报告 */}
         <div className="flex min-w-0 flex-1 flex-col gap-4">
+          <ReportMetricsPanel itemId={item.id} itemPeriod={item.period} canManage={canManage} />
           {reportQ.isLoading && activeReportId ? (
             <Panel className="flex flex-col gap-3 p-4">
               <Skeleton className="h-6 w-40" />
@@ -1255,6 +1285,52 @@ export default function ItemDetailPage() {
                     </div>
                   ))}
                 </div>
+                {sellingPoints.length > 0 && (
+                  <div className="mt-4 border-t border-line-soft pt-3">
+                    <button
+                      type="button"
+                      aria-expanded={sellingOpen}
+                      onClick={() => setSellingOpen((v) => !v)}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:text-primary-deep"
+                    >
+                      <ChevronRight
+                        size={13}
+                        className={sellingOpen ? 'rotate-90 transition-transform' : 'transition-transform'}
+                      />
+                      全片卖点
+                      <span className="font-mono text-meta font-normal tabular-nums text-ink-mute">
+                        · {sellingPoints.length} 条
+                      </span>
+                    </button>
+                    {sellingOpen && (
+                      <ul aria-label="全片卖点列表" className="mt-2 flex flex-col gap-1.5">
+                        {sellingPoints.map((sp) => (
+                          <li
+                            key={sp.text}
+                            className="flex flex-wrap items-start gap-x-2 gap-y-1 rounded-lg border border-line-soft bg-panel-soft/40 px-2.5 py-1.5"
+                          >
+                            <span className="min-w-0 flex-1 text-xs leading-relaxed text-ink-soft">
+                              {sp.text}
+                            </span>
+                            <span className="flex shrink-0 flex-wrap items-center gap-1">
+                              {sp.shots.map((s) => (
+                                <button
+                                  key={s.index}
+                                  type="button"
+                                  onClick={() => seek(s.startSec)}
+                                  aria-label={'全片卖点跳到镜头 ' + s.index}
+                                  className="rounded-xs px-1 font-mono text-meta tabular-nums text-primary-deep hover:underline"
+                                >
+                                  镜{s.index} {formatClock(s.startSec)}
+                                </button>
+                              ))}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
                 {res.warnings.length > 0 && (
                   <Notice tone="warning" className="mt-3">
                     {res.warnings.join('；')}

@@ -45,6 +45,8 @@ const spies = vi.hoisted(() => ({
   deleteTagMutateAsync: vi.fn(),
   restoreReportMutateAsync: vi.fn(),
   reviseReportMutateAsync: vi.fn(),
+  linkMetricMutateAsync: vi.fn(),
+  unlinkMetricMutateAsync: vi.fn(),
   originalsState: { value: null as unknown },
   playbackStatusState: { value: undefined as unknown },
   videoUrlState: { value: undefined as string | undefined },
@@ -101,6 +103,17 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
     },
     useTemplates: () => ({ data: m.listTemplates() }),
     useRuleBindings: () => ({ data: m.getRuleBindings() }),
+    useItemMetrics: (id?: string) => {
+      let data: unknown;
+      try {
+        data = id ? m.getItemMetrics(id) : undefined;
+      } catch {
+        data = undefined;
+      }
+      return { data, isLoading: false, isError: false, error: null, refetch: vi.fn() };
+    },
+    useLinkItemMetric: () => ({ mutateAsync: spies.linkMetricMutateAsync, isPending: false }),
+    useUnlinkItemMetric: () => ({ mutateAsync: spies.unlinkMetricMutateAsync, isPending: false }),
     useTagGroups: () => ({ data: m.listTagGroups(), isLoading: false }),
     useProducts: () => ({ data: m.listProducts() }),
     useCompetitors: () => ({ data: m.listCompetitors() }),
@@ -178,6 +191,14 @@ describe('视频详情与拆解报告（mock）', () => {
     spies.addRemakeMutate.mockReset();
     spies.restoreReportMutateAsync.mockReset();
     spies.reviseReportMutateAsync.mockReset();
+    spies.linkMetricMutateAsync.mockReset();
+    spies.unlinkMetricMutateAsync.mockReset();
+    spies.linkMetricMutateAsync.mockImplementation((vars: { itemId: string; videoId: string }) =>
+      Promise.resolve(store.linkItemMetric(vars.itemId, vars.videoId)),
+    );
+    spies.unlinkMetricMutateAsync.mockImplementation((itemId: string) =>
+      Promise.resolve(store.unlinkItemMetric(itemId)),
+    );
     spies.originalsState.value = null;
     spies.playbackStatusState.value = undefined;
     spies.videoUrlState.value = undefined;
@@ -562,5 +583,123 @@ describe('视频详情与拆解报告（mock）', () => {
     renderDetail('it-01');
     fireEvent.click(screen.getByRole('button', { name: '生成混剪框架' }));
     expect(screen.getByRole('dialog', { name: '生成混剪框架草稿' })).toBeInTheDocument();
+  });
+
+  it('投放数据：已匹配显示统计区间、主指标与全部指标折叠', () => {
+    renderDetail('it-02', ['*']);
+    expect(screen.getByText('投放数据')).toBeInTheDocument();
+    expect(screen.getByText('已匹配')).toBeInTheDocument();
+    expect(screen.getByText('统计区间 2026-12-01 ~ 2026-12-07')).toBeInTheDocument();
+    // 主指标：消耗 / 支付 ROI / 点击率 / 播放量
+    expect(screen.getByText('¥1,280.5')).toBeInTheDocument();
+    expect(screen.getByText('4.4')).toBeInTheDocument();
+    expect(screen.getByText('8.3%')).toBeInTheDocument();
+    expect(screen.getByText('43,000')).toBeInTheDocument();
+    expect(screen.getByText(/来源 柚柚兔素材接口/)).toBeInTheDocument();
+    // 默认折叠：成交金额等非主指标不显示
+    expect(screen.queryByText('成交金额')).toBeNull();
+    const toggle = screen.getByRole('button', { name: /全部指标 · 15 项/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('成交金额')).toBeInTheDocument();
+    expect(screen.getByText('¥5,634.2')).toBeInTheDocument();
+    expect(screen.getByText('展示次数')).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.queryByText('成交金额')).toBeNull();
+  });
+
+  it('投放数据：无匹配时提示没有平台数据，只读用户没有关联按钮', () => {
+    renderDetail('it-01', ['teardown:read']);
+    expect(screen.getByText('这条没有带平台数据')).toBeInTheDocument();
+    expect(screen.getByText('未匹配')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /手动关联/ })).toBeNull();
+  });
+
+  it('投放数据：管理员手动关联编号、错误提示与取消关联', async () => {
+    renderDetail('it-01', ['*']);
+    expect(screen.getByText('这条没有带平台数据')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '手动关联' }));
+    const dialog = screen.getByRole('dialog', { name: '手动关联投放数据' });
+    const input = within(dialog).getByLabelText('柚柚兔素材编号');
+    fireEvent.change(input, { target: { value: '999' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存关联' }));
+    expect(await within(dialog).findByText('投放数据里没有这个视频编号')).toBeInTheDocument();
+    expect(spies.linkMetricMutateAsync).toHaveBeenCalledWith({ itemId: 'it-01', videoId: '999' });
+
+    fireEvent.change(within(dialog).getByLabelText('柚柚兔素材编号'), {
+      target: { value: '7200000000000000001' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存关联' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '手动关联投放数据' })).toBeNull(),
+    );
+    expect(await screen.findByText('¥1,280.5')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '修改关联' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '取消关联' }));
+    await waitFor(() => expect(spies.unlinkMetricMutateAsync).toHaveBeenCalledWith('it-01'));
+    expect(await screen.findByText('这条没有带平台数据')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '手动关联' })).toBeInTheDocument();
+  });
+
+  it('页头补齐作者/平台/关键词、来源数据与采集时间，并区分导入时间', () => {
+    spies.itemOverrideState.value = {
+      sourceMeta: {
+        metrics: '点赞 8.2w · 评论 3200',
+        ranking: '户外照明热榜 #3',
+        capturedAt: '2026-12-11T11:20:00',
+      },
+    };
+    renderDetail('it-02', ['*']);
+    expect(screen.getByText('· 作者 户外老周')).toBeInTheDocument();
+    expect(screen.getByText('· 平台 抖音')).toBeInTheDocument();
+    expect(screen.getByText('· 关键词 夜钓头灯')).toBeInTheDocument();
+    expect(screen.getByText('· 点赞 8.2w · 评论 3200')).toBeInTheDocument();
+    expect(screen.getByText('· 户外照明热榜 #3')).toBeInTheDocument();
+    expect(screen.getByText('· 采集 2026-12-11 11:20')).toBeInTheDocument();
+    expect(screen.getAllByText(/· 导入 \d{4}-\d{2}-\d{2} \d{2}:\d{2}/).length).toBeGreaterThan(0);
+  });
+
+  it('全片卖点：按卖点去重汇总并带镜头时间，点击时间跳转播放', () => {
+    const report = store.getReport('r-it-01-1');
+    const shots = report.result!.shots;
+    spies.reportOverrideState.value = {
+      result: {
+        ...report.result!,
+        shots: shots.map((shot, i) => ({
+          ...shot,
+          provenSellingPoints: i <= 1 ? '强光续航' : i === 2 ? '防水防摔' : '',
+        })),
+      },
+    };
+    renderDetail('it-01', ['*']);
+    expect(screen.queryByLabelText('全片卖点列表')).toBeNull();
+    const toggle = screen.getByRole('button', { name: /全片卖点/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    const list = screen.getByLabelText('全片卖点列表');
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(list).getByText('强光续航')).toBeInTheDocument();
+    expect(within(list).getByText('防水防摔')).toBeInTheDocument();
+    // 重复卖点“强光续航”关联镜头 1、2
+    expect(within(list).getByRole('button', { name: '全片卖点跳到镜头 1' })).toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: '全片卖点跳到镜头 2' })).toBeInTheDocument();
+    fireEvent.click(within(list).getByRole('button', { name: '全片卖点跳到镜头 3' }));
+    expect(
+      screen.getByText(formatClock(shots[2].startSec) + ' / ' + formatClock(32)),
+    ).toBeInTheDocument();
+  });
+
+  it('全片卖点：没有卖点时整块不显示', () => {
+    const report = store.getReport('r-it-01-1');
+    spies.reportOverrideState.value = {
+      result: {
+        ...report.result!,
+        shots: report.result!.shots.map((shot) => ({ ...shot, provenSellingPoints: '' })),
+      },
+    };
+    renderDetail('it-01', ['*']);
+    expect(screen.queryByRole('button', { name: /全片卖点/ })).toBeNull();
   });
 });

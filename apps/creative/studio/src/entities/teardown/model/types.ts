@@ -90,6 +90,29 @@ export interface TemplateSpec {
   shotTagGroupId: string;
 }
 
+export interface TeardownMetricSnapshotView {
+  id: string;
+  source: string;
+  videoId: string;
+  title: string;
+  periodStart: string;
+  periodEnd: string;
+  authorName: string;
+  fields: Record<string, unknown>;
+  metrics: Record<string, unknown>;
+  fetchedAt: string;
+  createdBy: string;
+}
+
+/** 单条创意视频的投放匹配状态与指标快照（GET /teardown/creative/items/{id}/metrics）。 */
+export interface TeardownItemMetricsView {
+  itemId: string;
+  matchStatus: string;
+  yytVideoId: string;
+  period: string;
+  snapshots: TeardownMetricSnapshotView[];
+}
+
 export interface TeardownRuleBindingItem {
   productId?: string;
   productName?: string;

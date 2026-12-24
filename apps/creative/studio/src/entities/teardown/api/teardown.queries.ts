@@ -24,6 +24,7 @@ import type {
   ScriptBrief,
   ShareLinkView,
   TagStage,
+  TeardownItemMetricsView,
   TeardownJobList,
   TeardownReportView,
   TeardownRuleBindings,
@@ -43,6 +44,7 @@ export const teardownKeys = {
   tagGroups: ['teardown', 'tag-groups'] as const,
   templates: ['teardown', 'templates'] as const,
   ruleBindings: ['teardown', 'rule-bindings'] as const,
+  itemMetrics: (id: string) => ['teardown', 'item-metrics', id] as const,
   reports: (itemId: string) => ['teardown', 'reports', itemId] as const,
   report: (id: string) => ['teardown', 'report', id] as const,
   reportOriginals: (id: string) => ['teardown', 'report-originals', id] as const,
@@ -478,6 +480,41 @@ export function useDeleteRuleBinding() {
     mutationFn: (productId: string) => teardownApi.rules.deleteBinding(productId),
     onSuccess: (data: TeardownRuleBindings) => {
       qc.setQueryData(teardownKeys.ruleBindings, data);
+    },
+  });
+}
+
+/* ---------------- 投放数据（单条条目） ---------------- */
+
+export function useItemMetrics(itemId: string | undefined) {
+  return useQuery({
+    queryKey: teardownKeys.itemMetrics(itemId ?? ''),
+    queryFn: () => teardownApi.creative.metrics(itemId as string),
+    enabled: Boolean(itemId),
+  });
+}
+
+export function useLinkItemMetric() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { itemId: string; videoId: string }) =>
+      teardownApi.creative.linkMetric(vars.itemId, vars.videoId),
+    onSuccess: (data: TeardownItemMetricsView, vars) => {
+      qc.setQueryData(teardownKeys.itemMetrics(vars.itemId), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.item(vars.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+
+export function useUnlinkItemMetric() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (itemId: string) => teardownApi.creative.unlinkMetric(itemId),
+    onSuccess: (data: TeardownItemMetricsView, itemId) => {
+      qc.setQueryData(teardownKeys.itemMetrics(itemId), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.item(itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
     },
   });
 }
