@@ -277,6 +277,10 @@ class TeardownReport(Base, UUIDMixin, TimestampMixin):
     template_digest: Mapped[str] = mapped_column(
         String(64), default="", server_default="", nullable=False
     )
+    #: 同条件复用摘要（模板摘要 + 视频 storage_key + 归属；老报告为空串不复用）
+    reuse_digest: Mapped[str] = mapped_column(
+        String(64), default="", server_default="", nullable=False
+    )
     #: 数据契约摘要（Phase 6.4；旧数据为空串仍可读）
     contract_digest: Mapped[str] = mapped_column(
         String(32), default="", server_default="", nullable=False

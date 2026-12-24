@@ -84,7 +84,12 @@ from modules.teardown.pipeline import (
     sync_warnings,
 )
 from modules.teardown.playback import TRANSCODE_JOB_NAME, is_browser_playable
-from modules.teardown.rules import normalize_rule_params, spec_digest, template_ready
+from modules.teardown.rules import (
+    normalize_rule_params,
+    report_reuse_digest,
+    spec_digest,
+    template_ready,
+)
 from modules.teardown.schema import (
     BatchClassificationIn,
     BatchClassificationOut,
@@ -2397,7 +2402,9 @@ class TeardownService:
         return self._script_out(row)
 
     # ---------------- 报告 ----------------
-    async def create_report(self, item_id: str, template_id: str = "") -> ReportOut:
+    async def create_report(
+        self, item_id: str, template_id: str = "", *, allow_reuse: bool = True
+    ) -> ReportOut:
         # 先锁创意行：「查在途再插入」需要串行化，否则并发请求会各建一条付费报告。
         item = await self.session.scalar(
             select(TeardownItem).where(TeardownItem.id == item_id).with_for_update()
@@ -2423,13 +2430,41 @@ class TeardownService:
         template = await self.session.get(TeardownTemplate, resolved_template_id)
         if template is None:
             raise BadRequest("拆解模板不存在")
+        template_digest = spec_digest(template.spec)
+        reuse_digest = report_reuse_digest(
+            template_digest, item.storage_key, item.ownership_kind or ""
+        )
+        # 同条件复用：同一条目、同一视频文件、同一规则摘要与归属已有成功报告 → 直接返回，
+        # 不新建报告也不重新调模型。批次自带复用检查（含商品口径），由它传 allow_reuse=False，
+        # 避免两条口径不一致导致批次条目被标成 queued 却指向一份不会再跑的已完成报告。
+        if allow_reuse:
+            existing = await self.session.scalar(
+                select(TeardownReport)
+                .where(
+                    TeardownReport.item_id == item_id,
+                    TeardownReport.status == "succeeded",
+                    TeardownReport.reuse_digest == reuse_digest,
+                )
+                .order_by(
+                    TeardownReport.finished_at.desc(),
+                    TeardownReport.created_at.desc(),
+                    TeardownReport.id.desc(),
+                )
+                .limit(1)
+            )
+            if existing is not None:
+                logger.info(
+                    "拆解命中同条件复用 item=%s report=%s", item_id, existing.id
+                )
+                return await _report_out(existing)
         row = TeardownReport(
             item_id=item_id,
             template_id=template.id,
             template_revision=template.revision,
             template_name=template.name,
             template_snapshot=copy.deepcopy(template.spec),
-            template_digest=spec_digest(template.spec),
+            template_digest=template_digest,
+            reuse_digest=reuse_digest,
             status="queued",
             stage="preflight",
             progress_pct=0,

@@ -2468,7 +2468,7 @@ def test_teardown_llm_settings_defaults_save_and_runtime(
                 assert states["translate"].settings.system_prompt.startswith("你是翻译助手")
                 assert "{{lines_json}}" in states["translate"].settings.user_prompt_template
                 assert states["macro"].settings.max_tokens == 8000
-                assert states["visual"].settings.concurrency == 4
+                assert states["visual"].settings.concurrency == 6
                 assert states["translate"].settings.concurrency == 1
                 saved = await save_feature_state(
                     session,
@@ -2630,8 +2630,9 @@ def test_teardown_llm_debug_options_save_and_run(
         assert "shots_json" not in vis["placeholders"]
         assert "shot_fields" in vis["placeholders"]
         assert vis["requiresImage"] is True
-        assert vis["defaultConcurrency"] == 4 and vis["concurrency"] == 4
+        assert vis["defaultConcurrency"] == 6 and vis["concurrency"] == 6
         assert tr["defaultConcurrency"] == 1 and tr["concurrency"] == 1
+        assert vis["thinking"] is True and tr["thinking"] is True
         assert any(x["id"] == report_id for x in data["reports"])
         assert len(data["templates"]) >= 1
 
@@ -2686,9 +2687,35 @@ def test_teardown_llm_debug_options_save_and_run(
         assert saved_data["customized"] is True and saved_data["systemPrompt"] == "SYS-SAVED"
         assert saved_data["userPromptTemplate"] == "SAVED-TPL {{lines_json}}"
         assert saved_data["model"] == "tdtest/text" and saved_data["maxTokens"] == 1500
+        assert saved_data["thinking"] is True
         again = client.get(api + "/teardown/llm-debug/options").json()["data"]["features"][0]
         assert again["customized"] is True and again["systemPrompt"] == "SYS-SAVED"
         assert again["userPromptTemplate"] == "SAVED-TPL {{lines_json}}"
+        assert again["thinking"] is True
+
+        # 关闭思考开关：保存后 options / runtime_config 生效
+        off_saved = client.put(
+            api + "/teardown/llm-debug/features/translate",
+            json={
+                "model": "tdtest/text",
+                "systemPrompt": "SYS-SAVED",
+                "userPromptTemplate": "SAVED-TPL {{lines_json}}",
+                "temperature": 0.5,
+                "maxTokens": 1500,
+                "thinking": False,
+            },
+        )
+        assert off_saved.status_code == 200, off_saved.text
+        assert off_saved.json()["data"]["thinking"] is False
+        off_opt = client.get(api + "/teardown/llm-debug/options").json()["data"]["features"][0]
+        assert off_opt["thinking"] is False
+
+        async def _runtime_off() -> Any:
+            async with get_session_factory()() as session:
+                states = await llm_settings.read_all_feature_states(session)
+            return llm_settings.runtime_config("translate", states, auto_model="tdtest/text")
+
+        assert asyncio.run(_runtime_off()).thinking is False
 
         def run(payload: dict[str, Any]) -> dict[str, Any]:
             resp = client.post(api + "/teardown/llm-debug/run", json=payload)
@@ -2729,6 +2756,20 @@ def test_teardown_llm_debug_options_save_and_run(
         assert req.model == "tdtest/text"
         assert req.params == {"temperature": 0.7, "max_tokens": 777}
         assert req.messages[0].role == "system" and req.messages[0].content == "SYS-RUN"
+
+        # 调试调用同样尊重思考开关：关闭时带 enable_thinking=false
+        off_run = run_feature(
+            "translate",
+            {"lines": ["hello"]},
+            userPromptTemplate="TPL {{lines_json}}",
+            thinking=False,
+        )
+        assert off_run["ok"] is True
+        assert captured[-1].params == {
+            "temperature": 0.7,
+            "max_tokens": 777,
+            "enable_thinking": False,
+        }
 
         # 空行被忽略；没有任何行是输入错误 400
         empty = client.post(

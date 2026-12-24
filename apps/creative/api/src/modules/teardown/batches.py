@@ -268,7 +268,9 @@ class TeardownBatchesService:
                 continue
             assert template is not None
             try:
-                report = await service.create_report(it.item_id, template.id)
+                report = await service.create_report(
+                    it.item_id, template.id, allow_reuse=False
+                )
             except Exception as exc:  # noqa: BLE001 - 单条失败不拖垮整批
                 self._fail_item(it, str(exc) or type(exc).__name__, actor.id, "item_failed")
                 continue

@@ -461,6 +461,7 @@ async def run_repair_pipeline(
             max_tokens=macro_cfg.max_tokens,
             deadline=deadline,
             temperature=macro_cfg.temperature,
+            thinking=macro_cfg.thinking,
             retry_hint=(
                 "请精简整条字段与段落描述的文字，只输出一个 JSON 对象并确保完整闭合"
                 "（上次因输出过长被截断）。"

@@ -1266,10 +1266,13 @@ async def run_agent_turn(
         history=history, question=question, scope=scope, cfg=cfg, today=today
     )
     started = time.monotonic()
+    agent_params: dict[str, Any] = {"temperature": cfg.temperature, "max_tokens": cfg.max_tokens}
+    if not cfg.thinking:
+        agent_params["enable_thinking"] = False
     request = LlmRequest(
         model=cfg.model,
         messages=tuple(messages),
-        params={"temperature": cfg.temperature, "max_tokens": cfg.max_tokens},
+        params=agent_params,
     )
     result = await run_tool_loop(
         request,

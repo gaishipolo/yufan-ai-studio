@@ -468,6 +468,7 @@ async def _call_json(
     max_tokens: int,
     deadline: float,
     temperature: float = 0.2,
+    thinking: bool = True,
     fallback_models: Sequence[str] = (),
     stage: str = "",
     shot_index: int | None = None,
@@ -479,7 +480,11 @@ async def _call_json(
     if remaining <= 0:
         raise PipelineError("拆解超过总时长预算")
     params: dict[str, Any] = {"temperature": temperature, "max_tokens": max_tokens}
-    if _messages_have_image(messages):
+    if not thinking:
+        # 功能配置关闭了思考：通义千问 / DashScope 等兼容服务认 enable_thinking=false；
+        # 不再附带 reasoning_effort（两者同时出现可能被部分上游拒绝）。
+        params["enable_thinking"] = False
+    elif _messages_have_image(messages):
         # 视觉分析是带图的结构化提取：推理模型（如 MiniMax-M3.1-Flash）默认最高思考档
         # 会把 max_tokens 全花在思考上（finish_reason=length 且正文为空），压低思考强度。
         params["reasoning_effort"] = "low"
@@ -575,6 +580,7 @@ async def _call_json_retry(
     deadline: float,
     retry_hint: str | None = None,
     temperature: float = 0.2,
+    thinking: bool = True,
     fallback_models: Sequence[str] = (),
     backup_model: str = "",
     stage: str = "",
@@ -622,6 +628,7 @@ async def _call_json_retry(
                     max_tokens=current_max_tokens,
                     deadline=deadline,
                     temperature=temperature,
+                    thinking=thinking,
                     fallback_models=fallback_models,
                     stage=stage,
                     shot_index=shot_index,
@@ -1056,6 +1063,7 @@ async def analyze_visual_shot(
             max_tokens=visual_cfg.max_tokens,
             deadline=deadline,
             temperature=visual_cfg.temperature,
+            thinking=visual_cfg.thinking,
             retry_hint="请精简各字段文字，只输出一个 JSON 对象并确保完整闭合。",
             fallback_models=visual_cfg.fallbacks,
             backup_model=visual_cfg.fallback_model,
@@ -1585,6 +1593,7 @@ async def run_pipeline(
                     max_tokens=translate_cfg.max_tokens,
                     deadline=deadline,
                     temperature=translate_cfg.temperature,
+                    thinking=translate_cfg.thinking,
                     fallback_models=translate_cfg.fallbacks,
                     backup_model=translate_cfg.fallback_model,
                     stage="translate",
@@ -1739,6 +1748,7 @@ async def run_pipeline(
             max_tokens=macro_cfg.max_tokens,
             deadline=deadline,
             temperature=macro_cfg.temperature,
+            thinking=macro_cfg.thinking,
             retry_hint=(
                 "请精简整条字段与段落描述的文字，只输出一个 JSON 对象并确保完整闭合"
                 "（上次因输出过长被截断）。"

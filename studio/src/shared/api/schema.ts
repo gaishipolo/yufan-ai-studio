@@ -4409,6 +4409,7 @@ export interface TeardownLlmCallUsageOut {
 export interface TeardownLlmDebugIn {
   feature: string;
   model?: string;
+  thinking?: boolean;
   systemPrompt: string;
   userPromptTemplate: string;
   temperature?: number;
@@ -4507,6 +4508,7 @@ export interface TeardownLlmFeatureOut {
   defaultConcurrency?: number;
   model?: string;
   fallbackModel?: string;
+  thinking?: boolean;
   systemPrompt: string;
   userPromptTemplate: string;
   temperature: number;
@@ -4530,6 +4532,7 @@ export interface TeardownLlmSettingsIn {
   temperature?: number;
   maxTokens?: number;
   concurrency?: number;
+  thinking?: boolean;
 }
 
 /** TeardownLlmStageUsageOut */

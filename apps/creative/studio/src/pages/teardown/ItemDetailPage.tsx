@@ -461,7 +461,7 @@ export default function ItemDetailPage() {
           setSelectedReportId(data.id);
           setAnalyzeOpen(false);
           setPlaying(false);
-          toast('已开始拆解', 'success');
+          toast(data.status === 'succeeded' ? '已复用同条件的历史拆解结果' : '已开始拆解', 'success');
         },
         onError: (e) => setAnalyzeError(e instanceof Error ? e.message : '发起拆解失败'),
       },

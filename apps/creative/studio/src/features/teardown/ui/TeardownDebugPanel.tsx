@@ -50,6 +50,7 @@ interface FormState {
   temperature: string;
   maxTokens: string;
   concurrency: string;
+  thinking: boolean;
 }
 
 interface BriefForm {
@@ -79,6 +80,7 @@ function formOf(feature: TeardownLlmFeatureOut): FormState {
     temperature: String(feature.temperature),
     maxTokens: String(feature.maxTokens),
     concurrency: String(feature.concurrency ?? feature.defaultConcurrency ?? 1),
+    thinking: feature.thinking ?? true,
   };
 }
 
@@ -211,6 +213,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
     temperature: '0.2',
     maxTokens: '4000',
     concurrency: '1',
+    thinking: true,
   });
   const [brief, setBrief] = useState<BriefForm>(EMPTY_BRIEF);
   const [localError, setLocalError] = useState('');
@@ -381,6 +384,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
     temperature: number;
     maxTokens: number;
     concurrency: number;
+    thinking: boolean;
   } | null => {
     if (!form.systemPrompt.trim()) {
       setLocalError('System prompt 不能为空');
@@ -413,6 +417,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
       temperature,
       maxTokens,
       concurrency,
+      thinking: form.thinking,
     };
   };
 
@@ -445,6 +450,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
       userPromptTemplate: common.userPromptTemplate,
       temperature: common.temperature,
       maxTokens: common.maxTokens,
+      thinking: common.thinking,
     };
     const fail = (message: string): null => {
       setLocalError(message);
@@ -587,6 +593,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
       temperature: String(feature.defaultTemperature),
       maxTokens: String(feature.defaultMaxTokens),
       concurrency: String(feature.defaultConcurrency ?? 1),
+      thinking: true,
     });
     setLocalError('');
     setSaved('');
@@ -719,6 +726,21 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
                 onChange={(event) => patchForm({ maxTokens: event.target.value })}
               />
             </FormField>
+            <FormField label="模型思考" htmlFor="td-llm-thinking">
+              <label
+                className="flex h-9 cursor-pointer items-center gap-2 text-xs text-ink-soft"
+                title="关闭后请求带 enable_thinking=false（适用于通义千问 / DashScope 等支持该参数的服务）"
+              >
+                <input
+                  id="td-llm-thinking"
+                  type="checkbox"
+                  className="h-3.5 w-3.5 accent-cta"
+                  checked={form.thinking}
+                  onChange={(event) => patchForm({ thinking: event.target.checked })}
+                />
+                {form.thinking ? '启用思考' : '关闭思考'}
+              </label>
+            </FormField>
             {feature.key === 'visual' && (
               <FormField label="并发数（1–8）" htmlFor="td-llm-concurrency">
                 <TextInput
@@ -738,7 +760,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
               {feature.description}
               {feature.requiresImage ? '（需要同时标记文本 + 图片能力的模型）' : ''}
               {feature.key === 'visual'
-                ? ' · 并发数控制同时调用视觉模型的镜头数（默认 4，上限 8；越大越快，但更容易触发上游限流）'
+                ? ' · 并发数控制同时调用视觉模型的镜头数（默认 6，上限 8；越大越快，但更容易触发上游限流）'
                 : ''}
             </p>
           )}

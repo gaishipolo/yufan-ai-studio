@@ -1202,6 +1202,8 @@ class TeardownLlmFeatureOut(CamelModel):
     model: str = ""
     #: 备用模型：主模型这一轮失败后再试一轮；空串表示不配置
     fallback_model: str = ""
+    #: 是否允许模型思考；关闭时请求带 enable_thinking=false
+    thinking: bool = True
     system_prompt: str
     user_prompt_template: str
     temperature: float
@@ -1245,11 +1247,15 @@ class TeardownLlmSettingsIn(CamelModel):
     max_tokens: int = Field(default=4000, ge=1, le=128_000)
     #: 并发调用模型的镜头数（目前只有逐镜头视觉分析使用）
     concurrency: int = Field(default=1, ge=1, le=8)
+    #: 是否允许模型思考；关闭时请求带 enable_thinking=false
+    thinking: bool = True
 
 
 class TeardownLlmDebugIn(CamelModel):
     feature: str = Field(min_length=1, max_length=32)
     model: str = Field(default="", max_length=120)
+    #: 是否允许模型思考；关闭时请求带 enable_thinking=false
+    thinking: bool = True
     system_prompt: str = Field(min_length=1, max_length=20_000)
     user_prompt_template: str = Field(min_length=1, max_length=20_000)
     temperature: float = Field(default=0.2, ge=0, le=2)

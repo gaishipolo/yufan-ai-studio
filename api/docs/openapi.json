@@ -47121,6 +47121,11 @@
             "title": "Model",
             "default": ""
           },
+          "thinking": {
+            "type": "boolean",
+            "title": "Thinking",
+            "default": true
+          },
           "systemPrompt": {
             "type": "string",
             "maxLength": 20000,
@@ -47579,6 +47584,11 @@
             "title": "Fallbackmodel",
             "default": ""
           },
+          "thinking": {
+            "type": "boolean",
+            "title": "Thinking",
+            "default": true
+          },
           "systemPrompt": {
             "type": "string",
             "title": "Systemprompt"
@@ -47685,6 +47695,11 @@
             "minimum": 1.0,
             "title": "Concurrency",
             "default": 1
+          },
+          "thinking": {
+            "type": "boolean",
+            "title": "Thinking",
+            "default": true
           }
         },
         "type": "object",

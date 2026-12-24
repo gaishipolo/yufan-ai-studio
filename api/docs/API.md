@@ -5768,6 +5768,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number` | 否 |  |
 | `concurrency` | `number` | 否 |  |
+| `thinking` | `boolean` | 否 |  |
 
 **响应** `ApiResponse<TeardownLlmFeatureOut>`（前端取 `res.data`）
 
@@ -5787,6 +5788,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `defaultConcurrency` | `number` | 否 |  |
 | `model` | `string` | 否 |  |
 | `fallbackModel` | `string` | 否 |  |
+| `thinking` | `boolean` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 是 |  |
@@ -5817,6 +5819,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `feature` | `string` | 是 |  |
 | `model` | `string` | 否 |  |
+| `thinking` | `boolean` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
@@ -15869,6 +15872,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `feature` | `string` | 是 |  |
 | `model` | `string` | 否 |  |
+| `thinking` | `boolean` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
@@ -15974,6 +15978,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `defaultConcurrency` | `number` | 否 |  |
 | `model` | `string` | 否 |  |
 | `fallbackModel` | `string` | 否 |  |
+| `thinking` | `boolean` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 是 |  |
@@ -15999,6 +16004,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number` | 否 |  |
 | `concurrency` | `number` | 否 |  |
+| `thinking` | `boolean` | 否 |  |
 
 ### `TeardownLlmStageUsageOut`
 

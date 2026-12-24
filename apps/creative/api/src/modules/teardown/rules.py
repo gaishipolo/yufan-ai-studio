@@ -195,6 +195,15 @@ def spec_digest(spec: Mapping[str, Any]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def report_reuse_digest(template_digest: str, storage_key: str, ownership_kind: str) -> str:
+    """单条拆解「同条件复用」判据：同一条目 + 同一视频文件 + 同一规则摘要 + 同归属。
+
+    归属会进入视觉 / 综合提示词；视频补片后 storage_key 变化，均不能复用旧报告。
+    """
+    raw = f"{template_digest}\n{storage_key}\n{ownership_kind}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def template_ready(spec: Mapping[str, Any]) -> tuple[bool, str]:
     """模板当前能不能直接跑：视觉 / 文本模型可用；声明要转写时语音转写也可用。
 

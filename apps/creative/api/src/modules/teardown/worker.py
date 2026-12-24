@@ -55,7 +55,7 @@ from modules.teardown.models import (
 from modules.teardown.pipeline import run_pipeline
 from modules.teardown.playback import transcode_for_browser
 from modules.teardown.repair import RepairOutcome, run_repair_pipeline
-from modules.teardown.rules import stored_template_problems
+from modules.teardown.rules import report_reuse_digest, spec_digest, stored_template_problems
 from modules.teardown.script_gen import generate_script, split_points
 from modules.teardown.search import build_search_text
 from modules.teardown.similarity import run_similarity_scan
@@ -275,6 +275,7 @@ async def _succeed(report_id: str, item_id: str, outcome: Any) -> None:
     shots_total = len(result.get("shots") or [])
     async with get_session_factory()() as session:
         item = await session.get(TeardownItem, item_id)
+        report_row = await session.get(TeardownReport, report_id)
         search_text = (
             build_search_text(
                 item_id=item_id,
@@ -286,6 +287,16 @@ async def _succeed(report_id: str, item_id: str, outcome: Any) -> None:
             if item is not None
             else None
         )
+        base_digest = ""
+        if report_row is not None:
+            base_digest = report_row.template_digest or spec_digest(
+                report_row.template_snapshot or {}
+            )
+        reuse_digest = report_reuse_digest(
+            base_digest,
+            item.storage_key if item is not None else "",
+            (item.ownership_kind or "") if item is not None else "",
+        )
         await session.execute(
             update(TeardownReport)
             .where(TeardownReport.id == report_id, TeardownReport.status == "running")
@@ -296,6 +307,7 @@ async def _succeed(report_id: str, item_id: str, outcome: Any) -> None:
                 shots_done=shots_total,
                 shots_total=shots_total,
                 result=result,
+                reuse_digest=reuse_digest,
                 warnings=list(result.get("warnings") or []),
                 models=outcome.models[:255],
                 contract_digest=report_contract_digest(result),
