@@ -242,20 +242,41 @@ def test_llm_debug_render_split_and_resolve_helpers(monkeypatch: pytest.MonkeyPa
 def test_llm_debug_brief_and_macro_shots_helpers() -> None:
     from modules.teardown import llm_debug
 
+    result = {
+        "shots": [
+            {"index": 1, "start_sec": 0, "end_sec": 2},
+            {"index": 2, "start_sec": 2, "end_sec": 5},
+            {"index": 3, "start_sec": 5, "end_sec": 6},
+            {"index": 4, "start_sec": 6, "end_sec": 30},
+        ]
+    }
     brief = llm_debug.ScriptBriefIn(
         product_name="  ",
         selling_points="轻便、防水;耐用",
         audience="",
         duration_sec=5,
+        shot_indices=[1],
         insight_notes=[" 笔记 ", "", "x" * 400],
     )
-    product, points, audience, extra, duration, notes = llm_debug._brief_values(brief)
-    assert product == "我们的产品" and audience == "目标人群" and extra == "" and duration == 10.0
+    product, points, audience, extra, duration, notes, shot_indices = llm_debug._brief_values(
+        brief, result
+    )
+    assert product == "我们的产品" and audience == "目标人群" and extra == "" and duration == 5.0
     assert points == ["轻便", "防水", "耐用"]
     assert notes[0] == "笔记" and len(notes[1]) == 300
-    product2, _, audience2, _, duration2, notes2 = llm_debug._brief_values(None)
-    assert product2 == "我们的产品" and audience2 == "目标人群" and duration2 == 30.0
-    assert notes2 == []
+    assert shot_indices == [1]
+    # 未填目标时长时默认取所选镜头原时长合计
+    default_brief = llm_debug.ScriptBriefIn(shot_indices=[2, 3])
+    _, _, _, _, duration2, notes2, shot_indices2 = llm_debug._brief_values(default_brief, result)
+    assert duration2 == 4.0 and notes2 == [] and shot_indices2 == [2, 3]
+    with pytest.raises(BadRequest, match="请选择要复刻的镜头"):
+        llm_debug._brief_values(None, result)
+    with pytest.raises(BadRequest, match="超过"):
+        llm_debug._brief_values(llm_debug.ScriptBriefIn(shot_indices=[4]), result)
+    with pytest.raises(BadRequest, match="目标时长"):
+        llm_debug._brief_values(
+            llm_debug.ScriptBriefIn(shot_indices=[1], duration_sec=16), result
+        )
 
     shots = llm_debug._macro_shots_from(
         [
@@ -487,15 +508,30 @@ def test_llm_debug_manual_builders_and_errors(monkeypatch: pytest.MonkeyPatch) -
         await build(session, "insight", report_id=report_id)
 
         # 同款脚本（手填 + brief 缺失）
-        brief = ScriptBriefIn(product_name="产品", selling_points="轻便、防水", duration_sec=20)
+        brief = ScriptBriefIn(
+            product_name="产品",
+            selling_points="轻便、防水",
+            duration_sec=10,
+            shot_indices=[1],
+        )
+        script_result = json.dumps(
+            {"shots": [{"index": 1, "start_sec": 0, "end_sec": 2}], "structure_segments": []}
+        )
         with pytest.raises(BadRequest, match="请选择参考拆解报告"):
             await build(session, "script")
-        with pytest.raises(BadRequest, match="核心卖点"):
+        with pytest.raises(BadRequest, match="请选择要复刻的镜头"):
             await build(session, "script", result_json="{}")
+        with pytest.raises(BadRequest, match="核心卖点"):
+            await build(
+                session,
+                "script",
+                report_id=report_id,
+                brief=ScriptBriefIn(shot_indices=[1], duration_sec=3),
+            )
         await build(
             session,
             "script",
-            result_json=empty_result,
+            result_json=script_result,
             brief=brief,
             item_title="我的视频",
         )
@@ -519,7 +555,7 @@ def test_llm_debug_manual_builders_and_errors(monkeypatch: pytest.MonkeyPatch) -
             session,
             "prompt",
             script_json=json.dumps(script_body),
-            result_json=empty_result,
+            result_json=script_result,
             brief=brief,
         )
         await build(

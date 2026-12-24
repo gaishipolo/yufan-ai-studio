@@ -31,12 +31,24 @@ registry.load_all_models()
 target_metadata = Base.metadata
 
 
+#: 只在 PG 且 pg_trgm 可用时按条件创建的表达式索引：没写进 ORM 元数据，
+#: 否则 PG 上的 `alembic check` 会把它当成多余索引要求删除。
+_CONDITIONAL_INDEXES = {"ix_teardown_items_search_trgm"}
+
+
+def _include_object(
+    object_: object, name: str | None, type_: str, reflected: bool, compare_to: object
+) -> bool:
+    return not (type_ == "index" and reflected and name in _CONDITIONAL_INDEXES)
+
+
 def run_migrations_offline() -> None:
     context.configure(
         url=settings.db_url,
         target_metadata=target_metadata,
         literal_binds=True,
         compare_type=True,
+        include_object=_include_object,
         dialect_opts={"paramstyle": "named"},
     )
     with context.begin_transaction():
@@ -48,6 +60,7 @@ def do_run_migrations(connection: Connection) -> None:
         connection=connection,
         target_metadata=target_metadata,
         compare_type=True,
+        include_object=_include_object,
         render_as_batch=settings.is_sqlite,  # sqlite 缺 ALTER TABLE，需批量重建
     )
     with context.begin_transaction():
