@@ -1316,22 +1316,22 @@ export default function ItemDetailPage() {
                   }
                 />
                 {isDesktop ? (
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[1180px] border-collapse text-left">
+                  <div className="overflow-x-auto overscroll-x-contain scroll-thin">
+                    <table className="w-full border-collapse text-left">
                       <thead>
-                        <tr className="border-b border-line bg-panel-soft/60 text-meta text-ink-mute">
-                          <th className="sticky left-0 z-media w-10 bg-panel-soft px-2 py-2 text-center font-medium">#</th>
-                          <th className="w-7 px-1 py-2 text-center font-medium">
+                        <tr className="border-b border-line bg-panel-soft text-meta text-ink-mute">
+                          <th className="sticky left-0 z-media w-11 min-w-11 bg-panel-soft px-2 py-2.5 text-center font-medium">#</th>
+                          <th className="sticky left-11 z-media w-10 min-w-10 border-r border-line-soft bg-panel-soft px-1 py-2.5 text-center font-medium">
                             <span className="sr-only">选择镜头</span>
                           </th>
-                          <th className="w-20 min-w-20 px-2 py-2 font-medium">截图</th>
-                          <th className="w-24 px-2 py-2 font-medium">时间</th>
-                          <th className="w-24 px-2 py-2 font-medium">段落</th>
-                          <th className="w-36 px-2 py-2 font-medium">功能标签</th>
-                          <th className="w-36 px-2 py-2 font-medium">证明的卖点</th>
-                          <th className="min-w-[180px] px-2 py-2 font-medium">台词·原文/中文</th>
+                          <th className="w-32 min-w-32 px-2 py-2.5 font-medium">截图</th>
+                          <th className="min-w-24 px-2 py-2.5 font-medium">时间</th>
+                          <th className="min-w-28 px-2 py-2.5 font-medium">段落</th>
+                          <th className="min-w-40 px-2 py-2.5 font-medium">功能标签</th>
+                          <th className="min-w-52 px-2 py-2.5 font-medium">证明的卖点</th>
+                          <th className="min-w-60 px-2 py-2.5 font-medium">台词·原文/中文</th>
                           {shotFields.map((f) => (
-                            <th key={f.key} className="min-w-[120px] px-2 py-2 font-medium">
+                            <th key={f.key} className="min-w-60 px-2 py-2.5 font-medium">
                               {f.label}
                             </th>
                           ))}
@@ -1360,8 +1360,8 @@ export default function ItemDetailPage() {
                               }}
                               className={cn('cursor-pointer border-b border-line-soft align-top transition-colors last:border-b-0', on ? 'bg-primary-soft/30' : 'hover:bg-panel-soft/40')}
                             >
-                              <td className="sticky left-0 z-media bg-panel px-2 py-2.5 text-center font-mono text-meta tabular-nums text-ink-soft">{shot.index}</td>
-                              <td className="px-1 py-2.5 text-center">
+                              <td className="sticky left-0 z-media w-11 min-w-11 bg-panel px-2 py-3 text-center font-mono text-meta tabular-nums text-ink-soft">{shot.index}</td>
+                              <td className="sticky left-11 z-media w-10 min-w-10 border-r border-line-soft bg-panel px-1 py-3 text-center">
                                 <input
                                   type="checkbox"
                                   aria-label={'选择镜头 ' + shot.index}
@@ -1371,8 +1371,8 @@ export default function ItemDetailPage() {
                                   onChange={(e) => toggleShotSelected(shot.index, e.target.checked)}
                                 />
                               </td>
-                              <td className="w-20 min-w-20 px-2 py-2.5">
-                                <div className="flex w-14 flex-col items-center gap-1">
+                              <td className="w-32 min-w-32 px-2 py-3">
+                                <div className="flex w-full flex-col items-start gap-1.5">
                                   {shot.keyframeUrl ? (
                                     <img
                                       src={shot.keyframeUrl}
@@ -1385,45 +1385,47 @@ export default function ItemDetailPage() {
                                   ) : (
                                     <CoverImage seed={shot.keyframeSeed} className="h-20 w-14 rounded-md" />
                                   )}
-                                  <button
-                                    type="button"
-                                    aria-label={'下载镜头 ' + shot.index}
-                                    title="下载这个镜头"
-                                    disabled={Boolean(shotClipBusy)}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      downloadShotClip([shot.index]);
-                                    }}
-                                    className="inline-flex h-5 items-center gap-0.5 rounded-xs px-1 text-meta text-ink-mute transition-colors hover:bg-panel-soft hover:text-primary disabled:opacity-40"
-                                  >
-                                    <Download size={11} />
-                                    {shotClipBusy === String(shot.index) ? '裁剪中' : '下载'}
-                                  </button>
-                                  {canAnalyze && (
+                                  <div className="flex items-center gap-0.5">
                                     <button
                                       type="button"
-                                      aria-label={'复刻镜头 ' + shot.index}
-                                      title={singleShotRemakeTitle(shot)}
-                                      disabled={shotSeconds(shot) > MAX_SHOT_SECONDS + 0.001}
+                                      aria-label={'下载镜头 ' + shot.index}
+                                      title="下载这个镜头"
+                                      disabled={Boolean(shotClipBusy)}
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        setScriptShotIndices([shot.index]);
+                                        downloadShotClip([shot.index]);
                                       }}
-                                      className="inline-flex h-5 items-center gap-0.5 rounded-xs px-1 text-meta text-ink-mute transition-colors hover:bg-panel-soft hover:text-primary disabled:opacity-40"
+                                      className="inline-flex h-5 items-center gap-0.5 whitespace-nowrap rounded-xs px-1 text-meta text-ink-mute transition-colors hover:bg-panel-soft hover:text-primary disabled:opacity-40"
                                     >
-                                      <Wand2 size={11} />
-                                      复刻
+                                      <Download size={11} />
+                                      {shotClipBusy === String(shot.index) ? '裁剪中' : '下载'}
                                     </button>
-                                  )}
+                                    {canAnalyze && (
+                                      <button
+                                        type="button"
+                                        aria-label={'复刻镜头 ' + shot.index}
+                                        title={singleShotRemakeTitle(shot)}
+                                        disabled={shotSeconds(shot) > MAX_SHOT_SECONDS + 0.001}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setScriptShotIndices([shot.index]);
+                                        }}
+                                        className="inline-flex h-5 items-center gap-0.5 whitespace-nowrap rounded-xs px-1 text-meta text-ink-mute transition-colors hover:bg-panel-soft hover:text-primary disabled:opacity-40"
+                                      >
+                                        <Wand2 size={11} />
+                                        复刻
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
                               </td>
-                              <td className="whitespace-nowrap px-2 py-2.5 font-mono text-meta tabular-nums text-ink-soft">{formatRange(shot.startSec, shot.endSec)}</td>
-                              <td className="px-2 py-2.5">
+                              <td className="whitespace-nowrap px-2 py-3 font-mono text-meta tabular-nums text-ink-soft">{formatRange(shot.startSec, shot.endSec)}</td>
+                              <td className="px-2 py-3">
                                 <span className={cn('inline-flex items-center rounded-xs border px-1.5 py-px text-meta', stageBlockClass(seg?.stage ?? null))}>
                                   {seg?.label || '未命名'}
                                 </span>
                               </td>
-                              <td className="px-2 py-2.5">
+                              <td className="px-2 py-3">
                                 {editingShotTags === shot.index ? (
                                   <div className="flex flex-col gap-1.5">
                                     {functionGroup ? (
@@ -1495,7 +1497,7 @@ export default function ItemDetailPage() {
                                   />
                                 )}
                               </td>
-                              <td className="px-2 py-2.5 text-meta leading-relaxed text-ink-soft">
+                              <td className="break-words px-2 py-3 text-meta leading-relaxed text-ink-soft">
                                 {shot.provenSellingPoints || <span className="text-ink-mute">—</span>}
                                 {canManage && typeof shotOrig?.provenSellingPoints === 'string' && (
                                   <OriginalHint
@@ -1511,12 +1513,12 @@ export default function ItemDetailPage() {
                                   />
                                 )}
                               </td>
-                              <td className="px-2 py-2.5 text-meta leading-relaxed">
+                              <td className="break-words px-2 py-3 text-meta leading-relaxed">
                                 {both && <span className="block text-ink-mute">{shot.transcriptOriginal}</span>}
                                 <span className="block text-ink-soft">{shot.transcriptZh || shot.transcriptOriginal || '—'}</span>
                               </td>
                               {shotFields.map((f) => (
-                                <td key={f.key} className="px-2 py-2.5 text-meta leading-relaxed text-ink-soft">
+                                <td key={f.key} className="break-words px-2 py-3 text-meta leading-relaxed text-ink-soft">
                                   {shot.fields[f.key] || <span className="text-ink-mute">—</span>}
                                   {canManage && shotOrig?.fields?.[f.key] !== undefined && (
                                     <OriginalHint
