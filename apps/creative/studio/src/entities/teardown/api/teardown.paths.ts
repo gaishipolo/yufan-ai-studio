@@ -119,6 +119,10 @@ export const teardownPaths = {
     metricsMatch: P + '/performance/metrics/match',
     metricsMethodology: P + '/performance/metrics/methodology',
   },
+  shareLinks: P + '/share-links',
+  shareLink: (id: string) => P + '/share-links/' + enc(id),
+  shareLinkRevoke: (id: string) => P + '/share-links/' + enc(id) + '/revoke',
+  entryTickets: P + '/entry-tickets',
   jobs: {
     list: P + '/jobs',
     item: (id: string) => P + '/jobs/' + enc(id),

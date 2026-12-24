@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **405** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **418** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -362,7 +362,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 140 | 见下方 `4.8` |
+| 创意拆解 | 153 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3486,10 +3486,14 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（140 个）
+### 4.8 创意拆解（153 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
+| `GET` | `/api/v1/teardown/adapters` | 适配器列表与就绪状态（Phase 6.2） | 🔒 |
+| `POST` | `/api/v1/teardown/adapters/samples` | 安装自带示例适配器（structure / vision，默认不启用） | 🔒 |
+| `PUT` | `/api/v1/teardown/adapters/{name}/enabled` | 启用 / 停用适配器（仅管理员） | 🔒 |
+| `POST` | `/api/v1/teardown/adapters/{name}/run` | 运行适配器（校验摘要 / 超时 / 输出结构） | 🔒 |
 | `GET` | `/api/v1/teardown/batches` | 投放数据导入批次列表 | 🔒 |
 | `GET` | `/api/v1/teardown/batches/{batch_id}` | 投放数据导入批次详情 | 🔒 |
 | `POST` | `/api/v1/teardown/batches/{batch_id}/claim` | 领取一条待取址条目（租约 95 秒） | 🔒 |
@@ -3548,6 +3552,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/creative/youmi/search` | 有米云搜索（按曝光量取前 10 条） | 🔒 |
 | `GET` | `/api/v1/teardown/creative/youmi/status` | 有米云采集状态 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/youmi/status` | 设置有米云采集状态 | 🔒 |
+| `POST` | `/api/v1/teardown/entry-tickets` | 创建一次性入口票据（60 秒有效） | 🔒 |
+| `POST` | `/api/v1/teardown/entry-tickets/exchange` | 兑换一次性入口票据（票据放请求体，仅创建账号或其已配对设备，二次使用失败） | 🔒 |
 | `GET` | `/api/v1/teardown/feedback` | 运维：拆解结果反馈队列（点踩，按处理状态筛选） | 🔒 |
 | `PUT` | `/api/v1/teardown/feedback/{feedback_id}/handle` | 运维：标记/撤销点踩反馈的处理状态（可带处理备注） | 🔒 |
 | `GET` | `/api/v1/teardown/insights` | AI 洞察统计与已缓存结论 | 🔒 |
@@ -3610,6 +3616,13 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `DELETE` | `/api/v1/teardown/rule-bindings` | 取消规则绑定（productId 为空串 = 公司默认） | 🔒 |
 | `GET` | `/api/v1/teardown/scripts/{script_id}` | 同款脚本草稿详情 | 🔒 |
 | `PUT` | `/api/v1/teardown/scripts/{script_id}` | 保存同款脚本草稿 | 🔒 |
+| `GET` | `/api/v1/teardown/share-links` | 分享链接列表 | 🔒 |
+| `POST` | `/api/v1/teardown/share-links` | 创建分享链接（指定素材 1–30 条或全部已拆解；只读/可写） | 🔒 |
+| `GET` | `/api/v1/teardown/share-links/{link_id}` | 分享链接详情与审计流水 | 🔒 |
+| `POST` | `/api/v1/teardown/share-links/{link_id}/revoke` | 撤销分享链接 | 🔒 |
+| `GET` | `/api/v1/teardown/shared` | 分享链接公开访问：按查询参数 token 解析范围返回素材列表 | 🔒 |
+| `GET` | `/api/v1/teardown/shared/items/{item_id}` | 分享链接公开访问：范围内的素材详情（token 走查询参数） | 🔒 |
+| `PUT` | `/api/v1/teardown/shared/items/{item_id}/classification` | 分享链接公开访问：可写链接范围内修改素材归类（token 走查询参数） | 🔒 |
 | `GET` | `/api/v1/teardown/tag-groups` | 拆解标签词表（按组） | 🔒 |
 | `POST` | `/api/v1/teardown/tag-groups/{group_id}/tags` | 新增标签 | 🔒 |
 | `PUT` | `/api/v1/teardown/tags/{tag_id}` | 编辑标签 | 🔒 |
@@ -3630,6 +3643,89 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/youyou/items` | 提交柚柚兔详情解析结果（服务端下载或返回需中转） | 🔒 |
 | `POST` | `/api/v1/teardown/youyou/items/{item_id}/source` | 扩展中转上传柚柚兔原片 | 🔒 |
 | `POST` | `/api/v1/teardown/youyou/links` | 粘贴柚柚兔详情链接建单条批次 | 🔒 |
+
+#### `GET /api/v1/teardown/adapters`
+
+**适配器列表与就绪状态（Phase 6.2）**
+
+**响应** `ApiResponse<TeardownAdapterOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].name` | `string` | 是 |  |
+| `[].version` | `string` | 否 |  |
+| `[].kind` | `string` | 否 |  |
+| `[].description` | `string` | 否 |  |
+| `[].enabled` | `boolean` | 否 |  |
+| `[].ready` | `boolean` | 否 |  |
+| `[].reason` | `string` | 否 |  |
+| `[].sha256` | `string` | 否 |  |
+| `[].adminOnly` | `boolean` | 否 |  |
+| `[].timeoutSec` | `number` | 否 |  |
+| `[].memoryMb` | `number` | 否 |  |
+| `[].maxOutputBytes` | `number` | 否 |  |
+
+#### `POST /api/v1/teardown/adapters/samples`
+
+**安装自带示例适配器（structure / vision，默认不启用）**
+
+**响应** `ApiResponse<Record<string, string[]>>`（前端取 `res.data`）
+
+#### `PUT /api/v1/teardown/adapters/{name}/enabled`
+
+**启用 / 停用适配器（仅管理员）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `name` | path | `string` | 是 |  |
+
+**请求体** `TeardownAdapterToggleIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `enabled` | `boolean` | 否 |  |
+
+**响应** `ApiResponse<TeardownAdapterOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `version` | `string` | 否 |  |
+| `kind` | `string` | 否 |  |
+| `description` | `string` | 否 |  |
+| `enabled` | `boolean` | 否 |  |
+| `ready` | `boolean` | 否 |  |
+| `reason` | `string` | 否 |  |
+| `sha256` | `string` | 否 |  |
+| `adminOnly` | `boolean` | 否 |  |
+| `timeoutSec` | `number` | 否 |  |
+| `memoryMb` | `number` | 否 |  |
+| `maxOutputBytes` | `number` | 否 |  |
+
+#### `POST /api/v1/teardown/adapters/{name}/run`
+
+**运行适配器（校验摘要 / 超时 / 输出结构）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `name` | path | `string` | 是 |  |
+
+**请求体** `TeardownAdapterRunIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `base` | `Record<string, unknown>` | 否 |  |
+| `input` | `Record<string, unknown>` | 否 |  |
+| `expectedDigest` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownAdapterRunOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `kind` | `string` | 是 |  |
+| `sha256` | `string` | 是 |  |
+| `output` | `unknown` | 是 |  |
 
 #### `GET /api/v1/teardown/batches`
 
@@ -3652,6 +3748,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].fileName` | `string` | 否 |  |
 | `[].rawKey` | `string` | 否 |  |
 | `[].sourceSha256` | `string` | 否 |  |
+| `[].contractDigest` | `string` | 否 |  |
 | `[].createdBy` | `string` | 否 |  |
 | `[].createdAt` | `string` | 是 |  |
 
@@ -3680,6 +3777,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `fileName` | `string` | 否 |  |
 | `rawKey` | `string` | 否 |  |
 | `sourceSha256` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
@@ -3800,6 +3898,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `fileName` | `string` | 否 |  |
 | `rawKey` | `string` | 否 |  |
 | `sourceSha256` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
@@ -3844,6 +3943,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `fileName` | `string` | 否 |  |
 | `rawKey` | `string` | 否 |  |
 | `sourceSha256` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
@@ -3876,6 +3976,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `fileName` | `string` | 否 |  |
 | `rawKey` | `string` | 否 |  |
 | `sourceSha256` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
@@ -3908,6 +4009,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `fileName` | `string` | 否 |  |
 | `rawKey` | `string` | 否 |  |
 | `sourceSha256` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
@@ -3936,6 +4038,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].fileName` | `string` | 否 |  |
 | `[].rawKey` | `string` | 否 |  |
 | `[].sourceSha256` | `string` | 否 |  |
+| `[].contractDigest` | `string` | 否 |  |
 | `[].createdBy` | `string` | 否 |  |
 | `[].createdAt` | `string` | 是 |  |
 
@@ -3968,6 +4071,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `fileName` | `string` | 否 |  |
 | `rawKey` | `string` | 否 |  |
 | `sourceSha256` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
@@ -4000,6 +4104,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `fileName` | `string` | 否 |  |
 | `rawKey` | `string` | 否 |  |
 | `sourceSha256` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
@@ -4110,6 +4215,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `fileName` | `string` | 否 |  |
 | `rawKey` | `string` | 否 |  |
 | `sourceSha256` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
@@ -4144,6 +4250,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `fileName` | `string` | 否 |  |
 | `rawKey` | `string` | 否 |  |
 | `sourceSha256` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
@@ -4176,6 +4283,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `fileName` | `string` | 否 |  |
 | `rawKey` | `string` | 否 |  |
 | `sourceSha256` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
@@ -4208,6 +4316,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `fileName` | `string` | 否 |  |
 | `rawKey` | `string` | 否 |  |
 | `sourceSha256` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
@@ -5210,6 +5319,49 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `status` | `string` | 否 |  |
 
+#### `POST /api/v1/teardown/entry-tickets`
+
+**创建一次性入口票据（60 秒有效）**
+
+**请求体** `TeardownEntryTicketIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `scopeType` | `"all" \| "items"` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+| `expiresSec` | `number` | 否 |  |
+
+**响应** `ApiResponse<TeardownEntryTicketOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ticket` | `string` | 是 |  |
+| `expiresAt` | `string` | 是 |  |
+| `scopeType` | `string` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+| `ownerId` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/entry-tickets/exchange`
+
+**兑换一次性入口票据（票据放请求体，仅创建账号或其已配对设备，二次使用失败）**
+
+**请求体** `TeardownEntryTicketExchangeIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ticket` | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownEntryTicketExchangeOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 否 |  |
+| `ownerId` | `string` | 否 |  |
+| `scopeType` | `string` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+| `linkId` | `string` | 否 |  |
+| `redirect` | `string` | 否 |  |
+
 #### `GET /api/v1/teardown/feedback`
 
 **运维：拆解结果反馈队列（点踩，按处理状态筛选）**
@@ -5464,6 +5616,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `finishedAt` | `string \| null` | 否 |  |
 | `models` | `string` | 否 |  |
 | `usage` | `number \| null` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `progressPct` | `number` | 否 |  |
 | `shotsDone` | `number` | 否 |  |
@@ -5496,6 +5649,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].finishedAt` | `string \| null` | 否 |  |
 | `[].models` | `string` | 否 |  |
 | `[].usage` | `number \| null` | 否 |  |
+| `[].contractDigest` | `string` | 否 |  |
 | `[].usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `[].progressPct` | `number` | 否 |  |
 | `[].shotsDone` | `number` | 否 |  |
@@ -5812,6 +5966,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `fileName` | `string` | 否 |  |
 | `rawKey` | `string` | 否 |  |
 | `sourceSha256` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
@@ -6274,6 +6429,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `finishedAt` | `string \| null` | 否 |  |
 | `models` | `string` | 否 |  |
 | `usage` | `number \| null` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `progressPct` | `number` | 否 |  |
 | `shotsDone` | `number` | 否 |  |
@@ -6419,6 +6575,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `finishedAt` | `string \| null` | 否 |  |
 | `models` | `string` | 否 |  |
 | `usage` | `number \| null` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `progressPct` | `number` | 否 |  |
 | `shotsDone` | `number` | 否 |  |
@@ -6451,6 +6608,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `finishedAt` | `string \| null` | 否 |  |
 | `models` | `string` | 否 |  |
 | `usage` | `number \| null` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `progressPct` | `number` | 否 |  |
 | `shotsDone` | `number` | 否 |  |
@@ -6483,6 +6641,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `finishedAt` | `string \| null` | 否 |  |
 | `models` | `string` | 否 |  |
 | `usage` | `number \| null` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `progressPct` | `number` | 否 |  |
 | `shotsDone` | `number` | 否 |  |
@@ -6522,6 +6681,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `finishedAt` | `string \| null` | 否 |  |
 | `models` | `string` | 否 |  |
 | `usage` | `number \| null` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `progressPct` | `number` | 否 |  |
 | `shotsDone` | `number` | 否 |  |
@@ -6619,6 +6779,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `finishedAt` | `string \| null` | 否 |  |
 | `models` | `string` | 否 |  |
 | `usage` | `number \| null` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `progressPct` | `number` | 否 |  |
 | `shotsDone` | `number` | 否 |  |
@@ -6721,6 +6882,213 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `errorMessage` | `string` | 否 |  |
 | `finishedAt` | `string \| null` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
+
+#### `GET /api/v1/teardown/share-links`
+
+**分享链接列表**
+
+**响应** `ApiResponse<TeardownShareLinkOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].label` | `string` | 否 |  |
+| `[].scopeType` | `string` | 否 |  |
+| `[].itemIds` | `string[]` | 否 |  |
+| `[].writable` | `boolean` | 否 |  |
+| `[].expiresAt` | `string \| null` | 否 |  |
+| `[].revokedAt` | `string \| null` | 否 |  |
+| `[].expired` | `boolean` | 否 |  |
+| `[].lastUsedAt` | `string \| null` | 否 |  |
+| `[].useCount` | `number` | 否 |  |
+| `[].createdAt` | `string` | 是 |  |
+| `[].token` | `string` | 否 |  |
+| `[].accessUrl` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/share-links`
+
+**创建分享链接（指定素材 1–30 条或全部已拆解；只读/可写）**
+
+**请求体** `TeardownShareLinkIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `scopeType` | `"all" \| "items"` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+| `writable` | `boolean` | 否 |  |
+| `expiresInHours` | `number \| null` | 否 |  |
+| `label` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownShareLinkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `label` | `string` | 否 |  |
+| `scopeType` | `string` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+| `writable` | `boolean` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+| `revokedAt` | `string \| null` | 否 |  |
+| `expired` | `boolean` | 否 |  |
+| `lastUsedAt` | `string \| null` | 否 |  |
+| `useCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `token` | `string` | 否 |  |
+| `accessUrl` | `string` | 否 |  |
+
+#### `GET /api/v1/teardown/share-links/{link_id}`
+
+**分享链接详情与审计流水**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `link_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownShareLinkDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `label` | `string` | 否 |  |
+| `scopeType` | `string` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+| `writable` | `boolean` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+| `revokedAt` | `string \| null` | 否 |  |
+| `expired` | `boolean` | 否 |  |
+| `lastUsedAt` | `string \| null` | 否 |  |
+| `useCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `token` | `string` | 否 |  |
+| `accessUrl` | `string` | 否 |  |
+| `events` | `TeardownShareEventOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/share-links/{link_id}/revoke`
+
+**撤销分享链接**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `link_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownShareLinkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `label` | `string` | 否 |  |
+| `scopeType` | `string` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+| `writable` | `boolean` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+| `revokedAt` | `string \| null` | 否 |  |
+| `expired` | `boolean` | 否 |  |
+| `lastUsedAt` | `string \| null` | 否 |  |
+| `useCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `token` | `string` | 否 |  |
+| `accessUrl` | `string` | 否 |  |
+
+#### `GET /api/v1/teardown/shared`
+
+**分享链接公开访问：按查询参数 token 解析范围返回素材列表**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `token` | query | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownSharedViewOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `linkId` | `string` | 是 |  |
+| `label` | `string` | 否 |  |
+| `scopeType` | `string` | 否 |  |
+| `writable` | `boolean` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+| `items` | `CreativeItemOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/shared/items/{item_id}`
+
+**分享链接公开访问：范围内的素材详情（token 走查询参数）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `item_id` | path | `string` | 是 |  |
+| `token` | query | `string` | 是 |  |
+
+**响应** `ApiResponse<CreativeItemOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `origin` | `string` | 否 |  |
+| `sourceLabel` | `string` | 否 |  |
+| `sourceUrl` | `string` | 否 |  |
+| `keyword` | `string` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `sourceMeta` | `Record<string, string>` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `shotCount` | `number` | 否 |  |
+| `wordCount` | `number` | 否 |  |
+| `rhythmAvgSec` | `number` | 否 |  |
+| `rhythmLabel` | `string` | 否 |  |
+| `coverSeed` | `string` | 否 |  |
+| `productId` | `string \| null` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string \| null` | 否 |  |
+| `competitorName` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `importStatus` | `string` | 否 |  |
+| `importError` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `videoUrl` | `string` | 否 |  |
+| `playbackStatus` | `string` | 否 |  |
+| `coverUrl` | `string` | 否 |  |
+| `language` | `string` | 否 |  |
+| `translated` | `boolean` | 否 |  |
+| `latestReportId` | `string \| null` | 否 |  |
+| `reportCount` | `number` | 否 |  |
+| `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
+| `tags` | `CreativeTagSummaryOut` | 否 |  |
+| `structureFormula` | `string` | 否 |  |
+| `period` | `string` | 否 |  |
+| `yytVideoId` | `string` | 否 |  |
+| `matchStatus` | `string` | 否 |  |
+| `revision` | `number` | 否 |  |
+| `openingPattern` | `string` | 否 |  |
+| `manualEdited` | `boolean` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
+
+#### `PUT /api/v1/teardown/shared/items/{item_id}/classification`
+
+**分享链接公开访问：可写链接范围内修改素材归类（token 走查询参数）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `item_id` | path | `string` | 是 |  |
+| `token` | query | `string` | 是 |  |
+
+**请求体** `ClassificationIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productId` | `string \| null` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string \| null` | 否 |  |
+| `revision` | `number \| null` | 否 |  |
+
+**响应** `ApiResponse<TeardownShareClassifyOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `item` | `CreativeItemOut` | 是 |  |
 
 #### `GET /api/v1/teardown/tag-groups`
 
@@ -7197,6 +7565,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `fileName` | `string` | 否 |  |
 | `rawKey` | `string` | 否 |  |
 | `sourceSha256` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
@@ -13871,6 +14240,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `finishedAt` | `string \| null` | 否 |  |
 | `models` | `string` | 否 |  |
 | `usage` | `number \| null` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
 | `progressPct` | `number` | 否 |  |
 | `shotsDone` | `number` | 否 |  |
@@ -14772,6 +15142,46 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `outputUrl` | `string \| null` | 否 | 去字幕成片地址；未完成时为 null |
 | `errorMessage` | `string \| null` | 否 | 失败原因，成功时为 null |
 
+### `TeardownAdapterOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `version` | `string` | 否 |  |
+| `kind` | `string` | 否 |  |
+| `description` | `string` | 否 |  |
+| `enabled` | `boolean` | 否 |  |
+| `ready` | `boolean` | 否 |  |
+| `reason` | `string` | 否 |  |
+| `sha256` | `string` | 否 |  |
+| `adminOnly` | `boolean` | 否 |  |
+| `timeoutSec` | `number` | 否 |  |
+| `memoryMb` | `number` | 否 |  |
+| `maxOutputBytes` | `number` | 否 |  |
+
+### `TeardownAdapterRunIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `base` | `Record<string, unknown>` | 否 |  |
+| `input` | `Record<string, unknown>` | 否 |  |
+| `expectedDigest` | `string` | 否 |  |
+
+### `TeardownAdapterRunOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 |  |
+| `kind` | `string` | 是 |  |
+| `sha256` | `string` | 是 |  |
+| `output` | `unknown` | 是 |  |
+
+### `TeardownAdapterToggleIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `enabled` | `boolean` | 否 |  |
+
 ### `TeardownAgentAskIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -14922,6 +15332,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `fileName` | `string` | 否 |  |
 | `rawKey` | `string` | 否 |  |
 | `sourceSha256` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
@@ -14975,6 +15386,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `fileName` | `string` | 否 |  |
 | `rawKey` | `string` | 否 |  |
 | `sourceSha256` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 
@@ -15237,6 +15649,41 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `reason` | `string` | 否 |  |
 | `planned` | `string` | 否 |  |
 | `decidedAt` | `string` | 否 |  |
+
+### `TeardownEntryTicketExchangeIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ticket` | `string` | 是 |  |
+
+### `TeardownEntryTicketExchangeOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 否 |  |
+| `ownerId` | `string` | 否 |  |
+| `scopeType` | `string` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+| `linkId` | `string` | 否 |  |
+| `redirect` | `string` | 否 |  |
+
+### `TeardownEntryTicketIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `scopeType` | `"all" \| "items"` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+| `expiresSec` | `number` | 否 |  |
+
+### `TeardownEntryTicketOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ticket` | `string` | 是 |  |
+| `expiresAt` | `string` | 是 |  |
+| `scopeType` | `string` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+| `ownerId` | `string` | 否 |  |
 
 ### `TeardownInsightOverviewOut`
 
@@ -15671,6 +16118,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `rowNo` | `number` | 否 |  |
 | `sourceSheet` | `string` | 否 |  |
 | `excluded` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
 | `fields` | `Record<string, unknown>` | 否 |  |
 | `metrics` | `Record<string, unknown>` | 否 |  |
 | `fetchedAt` | `string` | 是 |  |
@@ -16264,6 +16712,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `asr` | `boolean` | 否 |  |
 | `language` | `string` | 否 |  |
 | `questions` | `string[]` | 否 |  |
+| `adapter` | `string` | 否 |  |
 
 ### `TeardownScriptOut`
 
@@ -16285,6 +16734,79 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `script` | `ScriptBodyIn` | 是 |  |
+
+### `TeardownShareClassifyOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `item` | `CreativeItemOut` | 是 |  |
+
+### `TeardownShareEventOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `event` | `string` | 是 |  |
+| `detail` | `string` | 否 |  |
+| `clientIp` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
+### `TeardownShareLinkDetailOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `label` | `string` | 否 |  |
+| `scopeType` | `string` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+| `writable` | `boolean` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+| `revokedAt` | `string \| null` | 否 |  |
+| `expired` | `boolean` | 否 |  |
+| `lastUsedAt` | `string \| null` | 否 |  |
+| `useCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `token` | `string` | 否 |  |
+| `accessUrl` | `string` | 否 |  |
+| `events` | `TeardownShareEventOut[]` | 否 |  |
+
+### `TeardownShareLinkIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `scopeType` | `"all" \| "items"` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+| `writable` | `boolean` | 否 |  |
+| `expiresInHours` | `number \| null` | 否 |  |
+| `label` | `string` | 否 |  |
+
+### `TeardownShareLinkOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `label` | `string` | 否 |  |
+| `scopeType` | `string` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+| `writable` | `boolean` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+| `revokedAt` | `string \| null` | 否 |  |
+| `expired` | `boolean` | 否 |  |
+| `lastUsedAt` | `string \| null` | 否 |  |
+| `useCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `token` | `string` | 否 |  |
+| `accessUrl` | `string` | 否 |  |
+
+### `TeardownSharedViewOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `linkId` | `string` | 是 |  |
+| `label` | `string` | 否 |  |
+| `scopeType` | `string` | 否 |  |
+| `writable` | `boolean` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+| `items` | `CreativeItemOut[]` | 否 |  |
 
 ### `TeardownTagIn`
 

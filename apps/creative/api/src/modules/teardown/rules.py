@@ -131,6 +131,10 @@ def normalize_rule_params(raw: Mapping[str, Any] | None) -> dict[str, Any]:
         if len(questions) > MAX_QUESTIONS:
             raise BadRequest(f"关注问题最多 {MAX_QUESTIONS} 条")
 
+    adapter = str(data.get("adapter") or "").strip().lower()
+    if adapter and (len(adapter) > 32 or not all(ch.isalnum() or ch in "-_" for ch in adapter)):
+        raise BadRequest("规则参数「adapter」只能是字母/数字/-/_，且不超过 32 位")
+
     return {
         "scene_threshold": round(scene_threshold, 3),
         "min_seconds": round(min_seconds, 3),
@@ -141,6 +145,7 @@ def normalize_rule_params(raw: Mapping[str, Any] | None) -> dict[str, Any]:
         "asr": asr,
         "language": language,
         "questions": questions,
+        "adapter": adapter,
     }
 
 
@@ -165,9 +170,20 @@ def spec_analysis_guidance(spec: Mapping[str, Any]) -> str:
 
 
 def spec_digest(spec: Mapping[str, Any]) -> str:
-    """规则摘要（行为相关部分）：模板名 / 描述不影响结果，不参与；参数用规范化后的值。"""
+    """规则摘要（行为相关部分）：模板名 / 描述不影响结果，不参与；参数用规范化后的值。
+
+    引用适配器时把入口脚本 sha256 也计入摘要：脚本变化后摘要随之变化（旧批次不复用）。
+    """
+    params = resolve_rule_params(spec)
+    adapter_name = str(params.get("adapter") or "")
+    adapter_sha = ""
+    if adapter_name:
+        from modules.teardown.adapters import adapter_digest
+
+        adapter_sha = adapter_digest(adapter_name)
     rule_view = {
-        "params": resolve_rule_params(spec),
+        "params": params,
+        "adapterDigest": adapter_sha,
         "analysis_guidance": str(spec.get("analysis_guidance") or ""),
         "structure_instruction": str(spec.get("structure_instruction") or ""),
         "shot_fields": list(spec.get("shot_fields") or []),
@@ -202,6 +218,16 @@ def template_ready(spec: Mapping[str, Any]) -> tuple[bool, str]:
                 return False, ("语音转写不可用：" + reason)[:200]
         except Exception as exc:  # noqa: BLE001
             return False, ("语音转写检查失败：" + str(exc))[:200]
+    adapter_name = str(params.get("adapter") or "").strip()
+    if adapter_name:
+        try:
+            from modules.teardown.adapters import adapter_ready
+
+            ok, reason = adapter_ready(adapter_name)
+            if not ok:
+                return False, ("适配器不可用：" + reason)[:200]
+        except Exception as exc:  # noqa: BLE001
+            return False, ("适配器检查失败：" + str(exc))[:200]
     return True, ""
 
 

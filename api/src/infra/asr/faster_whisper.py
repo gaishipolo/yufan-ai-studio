@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from infra.asr.base import Transcript, TranscriptSegment
+from infra.asr.base import Transcript, TranscriptSegment, TranscriptWord
 
 _model_lock = threading.Lock()
 _model: Any = None
@@ -85,24 +85,45 @@ class FasterWhisperTranscriber:
             beam_size=self.beam_size,
             vad_filter=self.vad_filter,
             condition_on_previous_text=False,
-            word_timestamps=False,
+            word_timestamps=True,
         )
-        segments = tuple(
-            TranscriptSegment(
-                start=float(segment.start),
-                end=float(segment.end),
-                text=str(segment.text).strip(),
+        segments: list[TranscriptSegment] = []
+        all_words: list[TranscriptWord] = []
+        for segment in segments_iter:
+            seg_text = str(segment.text).strip()
+            if not seg_text:
+                continue
+            seg_words: list[TranscriptWord] = []
+            for word in getattr(segment, "words", None) or []:
+                word_text = str(getattr(word, "word", "") or "").strip()
+                if not word_text:
+                    continue
+                try:
+                    start = float(word.start)
+                    end = float(word.end)
+                except (TypeError, ValueError):
+                    continue
+                if end < start:
+                    end = start
+                item = TranscriptWord(start=round(start, 3), end=round(end, 3), text=word_text)
+                seg_words.append(item)
+                all_words.append(item)
+            segments.append(
+                TranscriptSegment(
+                    start=float(segment.start),
+                    end=float(segment.end),
+                    text=seg_text,
+                    words=tuple(seg_words),
+                )
             )
-            for segment in segments_iter
-            if str(segment.text).strip()
-        )
         text = "".join(segment.text for segment in segments).strip()
         return Transcript(
             text=text,
-            segments=segments,
+            segments=tuple(segments),
             language=str(getattr(info, "language", "") or language),
             model="faster-whisper",
             model_version=self.model_version,
             provider="local",
             upstream_model=self.model,
+            words=tuple(all_words),
         )

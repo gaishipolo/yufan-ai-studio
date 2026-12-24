@@ -22,8 +22,10 @@ from typing import Any, cast
 import imageio_ffmpeg
 
 from core.logging import get_logger
+from core.redact import redact_text
 from infra.asr import ASR_MODEL_NAME, get_transcriber
 from infra.asr.audio import extract_audio
+from infra.asr.base import record_audio_cleanup
 from infra.llm import LlmImagePart, LlmMessage, LlmRequest, LlmTextPart
 from infra.llm import complete as llm_complete
 from infra.llm.json_fence import strip_json_fence
@@ -70,6 +72,8 @@ def max_duration_limit() -> float:
     from modules.teardown.limits import get_limits
 
     return float(get_limits().max_duration_sec)
+
+
 MAX_SHOTS = 24
 MIN_SHOT_SEC = 0.8
 #: 检测不到切点时，按最长 5 秒把长镜头拆成若干分析段
@@ -281,11 +285,7 @@ def build_shots(
     - max_seconds：检测不到切点、整条只有一段时按它均分（最多 6 段）；
     - anchors：强制切点（秒），与 boundaries 合并参与分段。
     """
-    anchor_set = {
-        round(float(a), 3)
-        for a in anchors
-        if 0.01 < float(a) < duration_sec - 0.01
-    }
+    anchor_set = {round(float(a), 3) for a in anchors if 0.01 < float(a) < duration_sec - 0.01}
     cuts = {round(float(b), 3) for b in boundaries if 0.01 < float(b) < duration_sec - 0.01}
     points = [0.0, *sorted(cuts | anchor_set), duration_sec]
     raw = [(a, b) for a, b in zip(points, points[1:], strict=False) if b - a > 0.02]
@@ -336,10 +336,7 @@ def extract_shot_strip(
     """镜头按 positions 抽帧横向拼图（默认前/中/后三帧，每帧 STRIP_FRAME_WIDTH 宽）。"""
     pos_list = tuple(positions) or STRIP_FRAME_POSITIONS
     span = max(0.0, end_sec - start_sec)
-    times = [
-        max(0.0, min(end_sec - 0.05, start_sec + span * pos))
-        for pos in pos_list
-    ]
+    times = [max(0.0, min(end_sec - 0.05, start_sec + span * pos)) for pos in pos_list]
     command = [imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y"]
     for t in times:
         command.extend(["-ss", f"{t:.3f}", "-i", str(video)])
@@ -437,9 +434,7 @@ def _guess_transcript_language(text: str) -> str:
     return ""
 
 
-def _asr_info(
-    transcript: Any = None, *, status: str, error: str = ""
-) -> dict[str, Any]:
+def _asr_info(transcript: Any = None, *, status: str, error: str = "") -> dict[str, Any]:
     """整理「实际用了哪个 ASR」的信息（写入检查点与报告结果，供详情页展示）。"""
     provider = str(getattr(transcript, "provider", "") or "")
     if not provider:
@@ -452,7 +447,7 @@ def _asr_info(
         "model": str(getattr(transcript, "upstream_model", "") or ""),
         "model_version": str(getattr(transcript, "model_version", "") or ""),
         "degraded": bool(getattr(transcript, "degraded", False)),
-        "error": error,
+        "error": redact_text(error, 300) if error else "",
     }
 
 
@@ -642,9 +637,7 @@ async def _call_json_retry(
                     "finish_reason=length" in str(exc)
                     and current_max_tokens < JSON_MAX_TOKENS_CEILING
                 ):
-                    current_max_tokens = min(
-                        current_max_tokens * 2, JSON_MAX_TOKENS_CEILING
-                    )
+                    current_max_tokens = min(current_max_tokens * 2, JSON_MAX_TOKENS_CEILING)
             except Exception as exc:  # noqa: BLE001 - 供应商错误交给备用模型或原样抛出
                 last_error = exc
                 break
@@ -961,13 +954,10 @@ def _shot_from_parsed(
     valid_ids = [tid for tid in picked_ids if tid in allowed_tags]
     if len(valid_ids) > MAX_VISUAL_FUNCTION_TAGS:
         tag_problems.append(
-            f"功能标签超过 {MAX_VISUAL_FUNCTION_TAGS} 个，"
-            f"只保留前 {MAX_VISUAL_FUNCTION_TAGS} 个"
+            f"功能标签超过 {MAX_VISUAL_FUNCTION_TAGS} 个，只保留前 {MAX_VISUAL_FUNCTION_TAGS} 个"
         )
         valid_ids = valid_ids[:MAX_VISUAL_FUNCTION_TAGS]
-    picked = [
-        {"tag_id": tid, "name": allowed_tags[tid]["name"]} for tid in valid_ids
-    ]
+    picked = [{"tag_id": tid, "name": allowed_tags[tid]["name"]} for tid in valid_ids]
     return {
         "index": span.index,
         "start_sec": span.start_sec,
@@ -997,10 +987,7 @@ def _placeholder_shot(
         "on_screen_text": [],
         "proven_selling_points": "",
         "function_tags": [],
-        "fields": {
-            str(field.get("key")): ""
-            for field in template_spec.get("shot_fields") or []
-        },
+        "fields": {str(field.get("key")): "" for field in template_spec.get("shot_fields") or []},
         "elements": {},
         "keyframe_seed": f"{coverage_id}-s{span.index}",
         "vision_failed": True,
@@ -1123,9 +1110,7 @@ def _apply_macro_parsed(
     """把整条综合的模型输出落成 structure_segments / video_fields / video_tags，并挂回镜头。"""
     groups_by_id = {str(g["id"]): g for g in tag_groups}
     structure_group = next((g for g in tag_groups if g.get("purpose") == "structure"), None)
-    structure_tags = [
-        t for t in (structure_group or {}).get("tags", []) if t.get("active", True)
-    ]
+    structure_tags = [t for t in (structure_group or {}).get("tags", []) if t.get("active", True)]
     video_group_ids = [str(g) for g in (template_spec.get("video_tag_group_ids") or [])]
     segments = _normalize_structure(parsed.get("structureSegments"), duration, structure_tags)
     _assign_segments(shots, segments)
@@ -1170,9 +1155,7 @@ def _apply_macro_parsed(
             unique_ids = list(dict.fromkeys(_as_list(raw_video_tags.get(gid))))
             for tid in unique_ids:
                 if tid not in allowed:
-                    tag_problems.append(
-                        f"整条标签「{tid}」不在组「{group['name']}」词表里，未采用"
-                    )
+                    tag_problems.append(f"整条标签「{tid}」不在组「{group['name']}」词表里，未采用")
             valid_ids = [tid for tid in unique_ids if tid in allowed]
             if group.get("selection_mode") == "single":
                 cap = 1
@@ -1181,13 +1164,9 @@ def _apply_macro_parsed(
             else:
                 cap = MAX_MULTI_VIDEO_TAGS
             if len(valid_ids) > cap:
-                tag_problems.append(
-                    f"组「{group['name']}」最多选 {cap} 个，只保留前 {cap} 个"
-                )
+                tag_problems.append(f"组「{group['name']}」最多选 {cap} 个，只保留前 {cap} 个")
                 valid_ids = valid_ids[:cap]
-            picked_video_tags = [
-                {"tag_id": tid, "name": allowed[tid]["name"]} for tid in valid_ids
-            ]
+            picked_video_tags = [{"tag_id": tid, "name": allowed[tid]["name"]} for tid in valid_ids]
         video_tags.append(
             {
                 "group_id": group["id"],
@@ -1198,6 +1177,71 @@ def _apply_macro_parsed(
             }
         )
     return segments, video_fields, video_tags
+
+
+def _join_transcript_words(words: list[str]) -> str:
+    items = [w for w in words if w]
+    if not items:
+        return ""
+    has_latin = any(ch.isascii() and ch.isalpha() for w in items for ch in w)
+    return " ".join(items) if has_latin else "".join(items)
+
+
+def _assign_transcripts_to_shots(
+    shots: list[dict[str, Any]],
+    raw_segments: list[dict[str, Any]],
+    raw_words: list[dict[str, Any]],
+) -> None:
+    """把转写文本挂到镜头：有词级时间戳时原文按词归属；中文台词只在有对应中文时按词填。
+
+    - 中文转写 / 未翻译场景（segment 的 zh 与 original 相同）或所有段都带了中文译文：
+      原文与中文台词都可按词级时间分配；译文与原文不同时分段中点归属中文，避免错配。
+    - 外文未翻译（zh 缺失）：只按词填 transcript_original，transcript_zh 留空，避免把外文当中文。
+    """
+    zh_all_same = bool(raw_segments) and all(
+        ("zh" in seg) and str(seg.get("zh") or "") == str(seg.get("original") or "")
+        for seg in raw_segments
+    )
+    zh_present_all = bool(raw_segments) and all(
+        str(seg.get("zh") or "").strip() for seg in raw_segments
+    )
+    if raw_words:
+        for shot in shots:
+            start = float(shot.get("start_sec") or 0.0)
+            end = float(shot.get("end_sec") or 0.0)
+            own: list[str] = []
+            for word in raw_words:
+                ws = float(word.get("start_sec") or 0.0)
+                we = float(word.get("end_sec", ws))
+                mid = (ws + we) / 2
+                if start <= mid <= end:
+                    own.append(str(word.get("text") or ""))
+            text = _join_transcript_words(own)
+            shot["transcript_original"] = text
+            if zh_all_same:
+                shot["transcript_zh"] = text
+            elif zh_present_all:
+                shot["transcript_zh"] = " ".join(
+                    seg.get("zh", "")
+                    for seg in raw_segments
+                    if (start <= (seg["start_sec"] + seg["end_sec"]) / 2 <= end)
+                )
+            else:
+                shot["transcript_zh"] = ""
+        return
+    for shot in shots:
+        own_o = [
+            s.get("original", "")
+            for s in raw_segments
+            if (shot["start_sec"] <= (s["start_sec"] + s["end_sec"]) / 2 <= shot["end_sec"])
+        ]
+        own_z = [
+            s.get("zh", "")
+            for s in raw_segments
+            if (shot["start_sec"] <= (s["start_sec"] + s["end_sec"]) / 2 <= shot["end_sec"])
+        ]
+        shot["transcript_original"] = " ".join(x for x in own_o if x)
+        shot["transcript_zh"] = " ".join(x for x in own_z if x)
 
 
 async def run_pipeline(
@@ -1256,6 +1300,7 @@ async def run_pipeline(
     transcript_error = ""
     asr_info: dict[str, Any] = _asr_info(status="")
     raw_segments: list[dict[str, Any]] = []
+    raw_words: list[dict[str, Any]] = []
     translated = False
     try:
         usage = int(saved.get("usage") or 0)
@@ -1292,6 +1337,7 @@ async def run_pipeline(
                 "language": language,
                 "transcript_error": transcript_error,
                 "raw_segments": [dict(seg) for seg in raw_segments],
+                "words": [dict(w) for w in raw_words],
                 "translated": translated,
                 "shots": [shots_by_index[i] for i in sorted(shots_by_index)],
                 "usage": usage,
@@ -1352,6 +1398,26 @@ async def run_pipeline(
             if isinstance(item.get("zh"), str):
                 seg["zh"] = item["zh"]
             out.append(seg)
+        return out
+
+    def saved_words() -> list[dict[str, Any]]:
+        raw = saved.get("words")
+        if not isinstance(raw, list):
+            return []
+        out: list[dict[str, Any]] = []
+        for item in raw:
+            if not isinstance(item, Mapping):
+                continue
+            try:
+                out.append(
+                    {
+                        "start_sec": float(item["start_sec"]),
+                        "end_sec": float(item["end_sec"]),
+                        "text": str(item.get("text") or ""),
+                    }
+                )
+            except (KeyError, TypeError, ValueError):
+                continue
         return out
 
     def saved_shots() -> dict[int, dict[str, Any]]:
@@ -1420,6 +1486,7 @@ async def run_pipeline(
     checkpoint_segments = saved_segments()
     if saved.get("asr_done") is True and checkpoint_segments is not None:
         raw_segments = checkpoint_segments
+        raw_words = saved_words()
         language = str(saved.get("language") or "")
         transcript_error = str(saved.get("transcript_error") or "")
         saved_asr = saved.get("asr")
@@ -1435,23 +1502,39 @@ async def run_pipeline(
         asr_done = True
     else:
         raw_segments = []
+        raw_words = []
         language = ""
         transcript_error = ""
         asr_info = _asr_info(status="skipped")
         if meta.has_audio and rule["asr"]:
             try:
-                with tempfile.TemporaryDirectory(prefix="teardown-asr-") as folder:
-                    audio_path = Path(folder) / "audio.wav"
-                    await asyncio.to_thread(
-                        extract_audio, video_path, audio_path, timeout=120.0
-                    )
+                audio_dir = tempfile.TemporaryDirectory(prefix="teardown-asr-")
+                try:
+                    audio_path = Path(audio_dir.name) / "audio.wav"
+                    await asyncio.to_thread(extract_audio, video_path, audio_path, timeout=120.0)
                     transcriber = get_transcriber()
                     transcript = await asyncio.wait_for(
                         asyncio.to_thread(transcriber.transcribe, audio_path, rule["language"]),
                         timeout=600.0,
                     )
+                finally:
+                    try:
+                        audio_dir.cleanup()
+                    except Exception as cleanup_exc:  # noqa: BLE001 - 清理失败只记账
+                        record_audio_cleanup(False, redact_text(cleanup_exc, 200))
+                    else:
+                        record_audio_cleanup(True)
                 asr_info = _asr_info(transcript, status="ok")
                 detected = str(getattr(transcript, "language", "") or "").strip().lower()
+                raw_words = [
+                    {
+                        "start_sec": round(float(w.start), 2),
+                        "end_sec": round(float(w.end), 2),
+                        "text": str(getattr(w, "text", "") or "").strip(),
+                    }
+                    for w in getattr(transcript, "words", ())
+                    if str(getattr(w, "text", "") or "").strip()
+                ]
                 raw_segments = [
                     {
                         "start_sec": round(float(s.start), 2),
@@ -1471,7 +1554,7 @@ async def run_pipeline(
                 # 纯音乐/无口播时不保留误判的语种（例如把背景音乐识别成 en）
                 language = detected if raw_segments else ""
             except Exception as exc:  # noqa: BLE001 - ASR 失败降级为「无口播文本」
-                transcript_error = f"口播转写失败：{exc}"
+                transcript_error = "口播转写失败：" + redact_text(exc, 200)
                 asr_info = _asr_info(status="failed", error=transcript_error)
         asr_done = True
     await flush()
@@ -1545,9 +1628,7 @@ async def run_pipeline(
         return " ".join(pieces)
 
     valid_indices = {span.index for span in spans}
-    shots_by_index = {
-        idx: shot for idx, shot in saved_shots().items() if idx in valid_indices
-    }
+    shots_by_index = {idx: shot for idx, shot in saved_shots().items() if idx in valid_indices}
     done = len(shots_by_index)
     base_pct = 35
     span_pct = 45
@@ -1567,9 +1648,7 @@ async def run_pipeline(
         sem = asyncio.Semaphore(concurrency)
         allowed_tags = {t["id"]: t for t in function_tags}
 
-        async def analyze_shot(
-            span: ShotSpan, root: Path
-        ) -> tuple[int, dict[str, Any], int, bool]:
+        async def analyze_shot(span: ShotSpan, root: Path) -> tuple[int, dict[str, Any], int, bool]:
             async with sem:
                 shot, ok, frame_image, tokens = await analyze_visual_shot(
                     video_path,
@@ -1600,9 +1679,7 @@ async def run_pipeline(
 
         with tempfile.TemporaryDirectory(prefix="teardown-frames-") as folder:
             root = Path(folder)
-            tasks = [
-                asyncio.create_task(analyze_shot(span, root)) for span in pending_spans
-            ]
+            tasks = [asyncio.create_task(analyze_shot(span, root)) for span in pending_spans]
             try:
                 for future in asyncio.as_completed(tasks):
                     index, shot, tokens, _ok = await future
@@ -1627,27 +1704,13 @@ async def run_pipeline(
         raise PipelineError("逐镜头分析结果不完整，请重试或继续拆解")
     shots = [shots_by_index[i] for i in sorted(shots_by_index)]
 
-    # 把转写段落挂到对应的镜头上（一个转写段跨多个镜头时按中点归属，再回退到重叠）
-    for shot in shots:
-        own_o = [
-            s.get("original", "")
-            for s in raw_segments
-            if (shot["start_sec"] <= (s["start_sec"] + s["end_sec"]) / 2 <= shot["end_sec"])
-        ]
-        own_z = [
-            s.get("zh", "")
-            for s in raw_segments
-            if (shot["start_sec"] <= (s["start_sec"] + s["end_sec"]) / 2 <= shot["end_sec"])
-        ]
-        shot["transcript_original"] = " ".join(x for x in own_o if x)
-        shot["transcript_zh"] = " ".join(x for x in own_z if x)
+    # 把转写文本挂到对应的镜头上（词级时间戳优先；无词级或已翻译时按段中点归属）
+    _assign_transcripts_to_shots(shots, raw_segments, raw_words)
 
     # 5. 整条综合
     await report("macro", 85, total, total, None)
     structure_group = next((g for g in tag_groups if g.get("purpose") == "structure"), None)
-    structure_tags = [
-        t for t in (structure_group or {}).get("tags", []) if t.get("active", True)
-    ]
+    structure_tags = [t for t in (structure_group or {}).get("tags", []) if t.get("active", True)]
     video_group_ids = [str(g) for g in (template_spec.get("video_tag_group_ids") or [])]
     video_groups = [
         {
@@ -1709,9 +1772,7 @@ async def run_pipeline(
         warnings.append("外文台词尚未翻译")
     for shot in shots:
         if shot.get("vision_failed"):
-            warnings.append(
-                f"第 {int(shot.get('index') or 0)} 个镜头视觉分析失败，字段为空"
-            )
+            warnings.append(f"第 {int(shot.get('index') or 0)} 个镜头视觉分析失败，字段为空")
     for problem in dict.fromkeys(tag_problems):
         warnings.append(problem)
 
@@ -1741,6 +1802,41 @@ async def run_pipeline(
         "video_tags": video_tags,
         "warnings": warnings,
     }
+    # Phase 6.2：模板引用适配器时，在只读证据目录里运行并校验输出
+    adapter_name = str(resolve_rule_params(template_spec).get("adapter") or "").strip()
+    if adapter_name:
+        from modules.teardown import adapters as adapters_mod
+
+        adapter_shots = [
+            {
+                "index": shot.get("index"),
+                "start_sec": shot.get("start_sec"),
+                "end_sec": shot.get("end_sec"),
+            }
+            for shot in shots
+        ]
+        adapter_base = {
+            "duration_sec": duration,
+            "template_name": str(template_spec.get("name") or ""),
+            "params": resolve_rule_params(template_spec),
+            "anchors": list(rule.get("anchors") or []),
+            "frames_per_shot": len(rule.get("frame_positions") or []),
+            "shots": adapter_shots,
+        }
+        adapter_input = {
+            "anchors": list(rule.get("anchors") or []),
+            "duration_sec": duration,
+            "frames_per_shot": len(rule.get("frame_positions") or []),
+            "shots": adapter_shots,
+        }
+        try:
+            adapter_result = await adapters_mod.run_adapter(
+                adapter_name, base=adapter_base, input_data=adapter_input
+            )
+        except adapters_mod.AdapterError as exc:
+            raise PipelineError(f"适配器执行失败：{exc}") from exc
+        result["adapter_outputs"] = {adapter_name: adapter_result}
+
     sync_warnings(result)
     await report("done", 100, total, total, None)
     recorded_usage = sum(int(call.get("total_tokens") or 0) for call in usage_calls)

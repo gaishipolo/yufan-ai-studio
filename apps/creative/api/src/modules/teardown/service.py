@@ -252,6 +252,7 @@ async def _report_out(row: TeardownReport) -> ReportOut:
         finished_at=row.finished_at,
         models=row.models,
         usage=row.usage,
+        contract_digest=row.contract_digest or "",
         usage_detail=(
             TeardownReportUsageOut.model_validate(row.usage_detail)
             if isinstance(row.usage_detail, dict)

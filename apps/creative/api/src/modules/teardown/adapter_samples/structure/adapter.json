@@ -1,0 +1,12 @@
+{
+  "name": "structure",
+  "version": "1.0.0",
+  "kind": "segment",
+  "description": "锚点统计等价示例：按 anchors 切分结构段落",
+  "entry": "adapter.py",
+  "timeout_sec": 10,
+  "memory_mb": 256,
+  "max_output_bytes": 262144,
+  "admin_only": true,
+  "enabled": false
+}

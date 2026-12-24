@@ -7570,6 +7570,616 @@
         ]
       }
     },
+    "/api/v1/teardown/share-links": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·分享与入口"
+        ],
+        "summary": "分享链接列表",
+        "operationId": "list_share_links_api_v1_teardown_share_links_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_TeardownShareLinkOut__"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·分享与入口"
+        ],
+        "summary": "创建分享链接（指定素材 1–30 条或全部已拆解；只读/可写）",
+        "operationId": "create_share_link_api_v1_teardown_share_links_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownShareLinkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownShareLinkOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/share-links/{link_id}": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·分享与入口"
+        ],
+        "summary": "分享链接详情与审计流水",
+        "operationId": "get_share_link_api_v1_teardown_share_links__link_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Link Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownShareLinkDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/share-links/{link_id}/revoke": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·分享与入口"
+        ],
+        "summary": "撤销分享链接",
+        "operationId": "revoke_share_link_api_v1_teardown_share_links__link_id__revoke_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Link Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownShareLinkOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/entry-tickets": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·分享与入口"
+        ],
+        "summary": "创建一次性入口票据（60 秒有效）",
+        "operationId": "create_entry_ticket_api_v1_teardown_entry_tickets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownEntryTicketIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownEntryTicketOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/entry-tickets/exchange": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·分享与入口"
+        ],
+        "summary": "兑换一次性入口票据（票据放请求体，仅创建账号或其已配对设备，二次使用失败）",
+        "operationId": "exchange_entry_ticket_api_v1_teardown_entry_tickets_exchange_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownEntryTicketExchangeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownEntryTicketExchangeOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/shared": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·分享与入口"
+        ],
+        "summary": "分享链接公开访问：按查询参数 token 解析范围返回素材列表",
+        "operationId": "shared_view_api_v1_teardown_shared_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownSharedViewOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/shared/items/{item_id}": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·分享与入口"
+        ],
+        "summary": "分享链接公开访问：范围内的素材详情（token 走查询参数）",
+        "operationId": "shared_item_api_v1_teardown_shared_items__item_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreativeItemOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/shared/items/{item_id}/classification": {
+      "put": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·分享与入口"
+        ],
+        "summary": "分享链接公开访问：可写链接范围内修改素材归类（token 走查询参数）",
+        "operationId": "shared_classify_api_v1_teardown_shared_items__item_id__classification_put",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "title": "Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClassificationIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownShareClassifyOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/adapters": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·适配器"
+        ],
+        "summary": "适配器列表与就绪状态（Phase 6.2）",
+        "operationId": "list_adapters_api_v1_teardown_adapters_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_TeardownAdapterOut__"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/adapters/samples": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·适配器"
+        ],
+        "summary": "安装自带示例适配器（structure / vision，默认不启用）",
+        "operationId": "install_sample_adapters_api_v1_teardown_adapters_samples_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_str__list_str___"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/adapters/{name}/enabled": {
+      "put": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·适配器"
+        ],
+        "summary": "启用 / 停用适配器（仅管理员）",
+        "operationId": "set_adapter_enabled_api_v1_teardown_adapters__name__enabled_put",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownAdapterToggleIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownAdapterOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/adapters/{name}/run": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·适配器"
+        ],
+        "summary": "运行适配器（校验摘要 / 超时 / 输出结构）",
+        "operationId": "run_adapter_route_api_v1_teardown_adapters__name__run_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownAdapterRunIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownAdapterRunOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/creative/items": {
       "get": {
         "tags": [
@@ -25370,6 +25980,60 @@
         "type": "object",
         "title": "ApiResponse[TaskTagOptionsOut]"
       },
+      "ApiResponse_TeardownAdapterOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownAdapterOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownAdapterOut]"
+      },
+      "ApiResponse_TeardownAdapterRunOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownAdapterRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownAdapterRunOut]"
+      },
       "ApiResponse_TeardownAgentMessageOut_": {
         "properties": {
           "code": {
@@ -25747,6 +26411,60 @@
         },
         "type": "object",
         "title": "ApiResponse[TeardownCreativeLinksOut]"
+      },
+      "ApiResponse_TeardownEntryTicketExchangeOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownEntryTicketExchangeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownEntryTicketExchangeOut]"
+      },
+      "ApiResponse_TeardownEntryTicketOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownEntryTicketOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownEntryTicketOut]"
       },
       "ApiResponse_TeardownInsightOverviewOut_": {
         "properties": {
@@ -26531,6 +27249,114 @@
         "type": "object",
         "title": "ApiResponse[TeardownScriptOut]"
       },
+      "ApiResponse_TeardownShareClassifyOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownShareClassifyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownShareClassifyOut]"
+      },
+      "ApiResponse_TeardownShareLinkDetailOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownShareLinkDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownShareLinkDetailOut]"
+      },
+      "ApiResponse_TeardownShareLinkOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownShareLinkOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownShareLinkOut]"
+      },
+      "ApiResponse_TeardownSharedViewOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownSharedViewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownSharedViewOut]"
+      },
       "ApiResponse_TeardownTagOut_": {
         "properties": {
           "code": {
@@ -27232,6 +28058,40 @@
         },
         "type": "object",
         "title": "ApiResponse[UserOut]"
+      },
+      "ApiResponse_dict_str__list_str___": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[dict[str, list[str]]]"
       },
       "ApiResponse_list_CreativeItemOut__": {
         "properties": {
@@ -27946,6 +28806,37 @@
         "type": "object",
         "title": "ApiResponse[list[TagOut]]"
       },
+      "ApiResponse_list_TeardownAdapterOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TeardownAdapterOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[TeardownAdapterOut]]"
+      },
       "ApiResponse_list_TeardownAgentInsightOut__": {
         "properties": {
           "code": {
@@ -28224,6 +29115,37 @@
         },
         "type": "object",
         "title": "ApiResponse[list[TeardownScriptOut]]"
+      },
+      "ApiResponse_list_TeardownShareLinkOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TeardownShareLinkOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[TeardownShareLinkOut]]"
       },
       "ApiResponse_list_TemplateOut__": {
         "properties": {
@@ -40233,6 +41155,11 @@
             ],
             "title": "Usage"
           },
+          "contractDigest": {
+            "type": "string",
+            "title": "Contractdigest",
+            "default": ""
+          },
           "usageDetail": {
             "anyOf": [
               {
@@ -43509,6 +44436,134 @@
         "title": "TaskVariantOut",
         "description": "一条派生任务（目前只有「去字幕版」）。"
       },
+      "TeardownAdapterOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "default": ""
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "default": ""
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "ready": {
+            "type": "boolean",
+            "title": "Ready",
+            "default": false
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256",
+            "default": ""
+          },
+          "adminOnly": {
+            "type": "boolean",
+            "title": "Adminonly",
+            "default": true
+          },
+          "timeoutSec": {
+            "type": "integer",
+            "title": "Timeoutsec",
+            "default": 30
+          },
+          "memoryMb": {
+            "type": "integer",
+            "title": "Memorymb",
+            "default": 256
+          },
+          "maxOutputBytes": {
+            "type": "integer",
+            "title": "Maxoutputbytes",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "TeardownAdapterOut"
+      },
+      "TeardownAdapterRunIn": {
+        "properties": {
+          "base": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Base"
+          },
+          "input": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Input"
+          },
+          "expectedDigest": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Expecteddigest",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "TeardownAdapterRunIn"
+      },
+      "TeardownAdapterRunOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "output": {
+            "title": "Output"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "sha256",
+          "output"
+        ],
+        "title": "TeardownAdapterRunOut"
+      },
+      "TeardownAdapterToggleIn": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "TeardownAdapterToggleIn"
+      },
       "TeardownAgentAskIn": {
         "properties": {
           "question": {
@@ -44117,6 +45172,11 @@
             "title": "Sourcesha256",
             "default": ""
           },
+          "contractDigest": {
+            "type": "string",
+            "title": "Contractdigest",
+            "default": ""
+          },
           "createdBy": {
             "type": "string",
             "title": "Createdby",
@@ -44323,6 +45383,11 @@
           "sourceSha256": {
             "type": "string",
             "title": "Sourcesha256",
+            "default": ""
+          },
+          "contractDigest": {
+            "type": "string",
+            "title": "Contractdigest",
             "default": ""
           },
           "createdBy": {
@@ -45274,6 +46339,125 @@
           "label"
         ],
         "title": "TeardownDeferredMetricOut"
+      },
+      "TeardownEntryTicketExchangeIn": {
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Ticket"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticket"
+        ],
+        "title": "TeardownEntryTicketExchangeIn"
+      },
+      "TeardownEntryTicketExchangeOut": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "default": true
+          },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid",
+            "default": ""
+          },
+          "scopeType": {
+            "type": "string",
+            "title": "Scopetype",
+            "default": "all"
+          },
+          "itemIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Itemids"
+          },
+          "linkId": {
+            "type": "string",
+            "title": "Linkid",
+            "default": ""
+          },
+          "redirect": {
+            "type": "string",
+            "title": "Redirect",
+            "default": "/teardown/library"
+          }
+        },
+        "type": "object",
+        "title": "TeardownEntryTicketExchangeOut"
+      },
+      "TeardownEntryTicketIn": {
+        "properties": {
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "all",
+              "items"
+            ],
+            "title": "Scopetype",
+            "default": "all"
+          },
+          "itemIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Itemids"
+          },
+          "expiresSec": {
+            "type": "integer",
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "Expiressec",
+            "default": 60
+          }
+        },
+        "type": "object",
+        "title": "TeardownEntryTicketIn"
+      },
+      "TeardownEntryTicketOut": {
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "title": "Ticket"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expiresat"
+          },
+          "scopeType": {
+            "type": "string",
+            "title": "Scopetype",
+            "default": "all"
+          },
+          "itemIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Itemids"
+          },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticket",
+          "expiresAt"
+        ],
+        "title": "TeardownEntryTicketOut"
       },
       "TeardownInsightOverviewOut": {
         "properties": {
@@ -46929,6 +48113,11 @@
           "excluded": {
             "type": "string",
             "title": "Excluded",
+            "default": ""
+          },
+          "contractDigest": {
+            "type": "string",
+            "title": "Contractdigest",
             "default": ""
           },
           "fields": {
@@ -49620,6 +50809,11 @@
             },
             "type": "array",
             "title": "Questions"
+          },
+          "adapter": {
+            "type": "string",
+            "title": "Adapter",
+            "default": ""
           }
         },
         "type": "object",
@@ -49707,6 +50901,342 @@
           "script"
         ],
         "title": "TeardownScriptUpdateIn"
+      },
+      "TeardownShareClassifyOut": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/CreativeItemOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "item"
+        ],
+        "title": "TeardownShareClassifyOut"
+      },
+      "TeardownShareEventOut": {
+        "properties": {
+          "event": {
+            "type": "string",
+            "title": "Event"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "default": ""
+          },
+          "clientIp": {
+            "type": "string",
+            "title": "Clientip",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event",
+          "createdAt"
+        ],
+        "title": "TeardownShareEventOut"
+      },
+      "TeardownShareLinkDetailOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "scopeType": {
+            "type": "string",
+            "title": "Scopetype",
+            "default": "all"
+          },
+          "itemIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Itemids"
+          },
+          "writable": {
+            "type": "boolean",
+            "title": "Writable",
+            "default": false
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiresat"
+          },
+          "revokedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revokedat"
+          },
+          "expired": {
+            "type": "boolean",
+            "title": "Expired",
+            "default": false
+          },
+          "lastUsedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastusedat"
+          },
+          "useCount": {
+            "type": "integer",
+            "title": "Usecount",
+            "default": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token",
+            "default": ""
+          },
+          "accessUrl": {
+            "type": "string",
+            "title": "Accessurl",
+            "default": ""
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownShareEventOut"
+            },
+            "type": "array",
+            "title": "Events"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt"
+        ],
+        "title": "TeardownShareLinkDetailOut"
+      },
+      "TeardownShareLinkIn": {
+        "properties": {
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "all",
+              "items"
+            ],
+            "title": "Scopetype",
+            "default": "all"
+          },
+          "itemIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Itemids"
+          },
+          "writable": {
+            "type": "boolean",
+            "title": "Writable",
+            "default": false
+          },
+          "expiresInHours": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 720.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiresinhours"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Label",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "TeardownShareLinkIn"
+      },
+      "TeardownShareLinkOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "scopeType": {
+            "type": "string",
+            "title": "Scopetype",
+            "default": "all"
+          },
+          "itemIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Itemids"
+          },
+          "writable": {
+            "type": "boolean",
+            "title": "Writable",
+            "default": false
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiresat"
+          },
+          "revokedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revokedat"
+          },
+          "expired": {
+            "type": "boolean",
+            "title": "Expired",
+            "default": false
+          },
+          "lastUsedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastusedat"
+          },
+          "useCount": {
+            "type": "integer",
+            "title": "Usecount",
+            "default": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token",
+            "default": ""
+          },
+          "accessUrl": {
+            "type": "string",
+            "title": "Accessurl",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt"
+        ],
+        "title": "TeardownShareLinkOut"
+      },
+      "TeardownSharedViewOut": {
+        "properties": {
+          "linkId": {
+            "type": "string",
+            "title": "Linkid"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "scopeType": {
+            "type": "string",
+            "title": "Scopetype",
+            "default": "all"
+          },
+          "writable": {
+            "type": "boolean",
+            "title": "Writable",
+            "default": false
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiresat"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "linkId"
+        ],
+        "title": "TeardownSharedViewOut"
       },
       "TeardownTagIn": {
         "properties": {

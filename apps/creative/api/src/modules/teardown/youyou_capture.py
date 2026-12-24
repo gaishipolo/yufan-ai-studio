@@ -34,11 +34,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.context import CurrentUser
 from core.exceptions import BadRequest, Conflict, NotFound
 from core.logging import get_logger
+from core.redact import redact_text
 from db.base import utcnow
 from infra import get_queue
 from infra.queue.base import Job
 from modules.teardown import performance_math  # noqa: F401  (保持模块导入顺序稳定)
 from modules.teardown.batches import TeardownBatchesService
+from modules.teardown.contracts import batch_contract_digest, snapshot_contract_digest
 from modules.teardown.limits import get_limits
 from modules.teardown.metrics import LINK_HEADER, TeardownMetricsService
 from modules.teardown.models import (
@@ -663,6 +665,7 @@ class TeardownYouyouService:
             existing.title = title[:255]
             existing.fields = cleaned
             existing.metrics = metrics
+            existing.contract_digest = snapshot_contract_digest("page", cleaned, metrics)
             existing.fetched_at = utcnow()
             return
         self.session.add(
@@ -679,6 +682,7 @@ class TeardownYouyouService:
                 row_no=0,
                 source_sheet="详情页",
                 excluded="",
+                contract_digest=snapshot_contract_digest("page", cleaned, metrics),
                 fields=cleaned,
                 metrics=metrics,
                 fetched_at=utcnow(),
@@ -719,6 +723,13 @@ class TeardownYouyouService:
                 "videoId": vid,
                 "productId": payload.product_id or "",
             },
+            contract_digest=batch_contract_digest(
+                {
+                    "detailUrl": detail,
+                    "videoId": vid,
+                    "productId": payload.product_id or "",
+                }
+            ),
             item_count=1,
         )
         self.session.add(batch)
@@ -956,6 +967,13 @@ class TeardownYouyouService:
                     "videoId": vid,
                     "productId": payload.product_id or "",
                 },
+                contract_digest=batch_contract_digest(
+                    {
+                        "detailUrl": detail,
+                        "videoId": vid,
+                        "productId": payload.product_id or "",
+                    }
+                ),
                 item_count=1,
             )
             self.session.add(batch)
@@ -1159,7 +1177,7 @@ class TeardownYouyouService:
     async def _relay_failed(
         self, item: TeardownItem, batch_id: str, video_id: str, error: str, actor_id: str
     ) -> None:
-        item.import_error = error[:300]
+        item.import_error = redact_text(error, 300)
         await self.session.commit()
         if batch_id and (video_id or item.yyt_video_id):
             with contextlib.suppress(NotFound):
@@ -1187,7 +1205,7 @@ async def process_youyou_download(session: AsyncSession, payload: dict[str, Any]
         await batches.mark_downloading(batch_id, video_id)
 
     def fail(message: str) -> None:
-        item.import_error = message[:300]
+        item.import_error = redact_text(message, 300)
 
     try:
         media_is_transcode = unquote(urlsplit(media_url).path).lower().endswith("_transcode.mp4")

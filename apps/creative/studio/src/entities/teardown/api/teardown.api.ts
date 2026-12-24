@@ -56,6 +56,7 @@ import type {
   ReportRevisionInput,
   ReportTagUpdateInput,
   ScriptBody,
+  ShareLinkView,
   ScriptBrief,
   ScriptDraft,
   Tag,
@@ -340,6 +341,17 @@ export const teardownApi = {
     ask: (id: string, question: string) =>
       api.post<AgentMessage>(p.insightAgent.messages(id), { question }),
     saved: () => api.get<AgentInsight[]>(p.insightAgent.saved),
+  },
+  shareLinks: {
+    list: () => api.get<ShareLinkView[]>(p.shareLinks),
+    create: (body: {
+      scopeType: 'all' | 'items';
+      itemIds?: string[];
+      writable?: boolean;
+      expiresInHours?: number | null;
+      label?: string;
+    }) => api.post<ShareLinkView>(p.shareLinks, body),
+    revoke: (id: string) => api.post<ShareLinkView>(p.shareLinkRevoke(id), {}),
   },
   jobs: {
     list: (status?: string) =>

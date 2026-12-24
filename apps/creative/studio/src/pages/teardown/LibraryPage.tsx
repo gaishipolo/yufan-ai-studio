@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Activity, Film, Layers, Link2, ListPlus, Plug, Sparkles, Tags, Trash2, Upload } from 'lucide-react';
+import { Activity, Film, Layers, Link2, ListPlus, Plug, Share2, Sparkles, Tags, Trash2, Upload } from 'lucide-react';
 import {
   Button,
   Chip,
@@ -52,6 +52,7 @@ import { BatchAnalyzeModal } from '@app/features/teardown/ui/BatchAnalyzeModal';
 import { CaptureDevicesModal } from '@app/features/teardown/ui/CaptureDevicesModal';
 import { BatchClassifyModal } from '@app/features/teardown/ui/BatchClassifyModal';
 import { LibraryComparePanel } from '@app/features/teardown/ui/LibraryComparePanel';
+import { ShareLinksModal } from '@app/features/teardown/ui/ShareLinksModal';
 
 const SORT_OPTIONS: { value: LibrarySort; label: string }[] = [
   { value: 'default', label: '默认排序' },
@@ -96,6 +97,7 @@ export default function LibraryPage() {
   const itemsQ = useCreativeItems(debouncedQ ? { q: debouncedQ } : undefined);
   const [sort, setSort] = useState<LibrarySort>('default');
   const [classifyOpen, setClassifyOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const productsQ = useProducts();
   const competitorsQ = useCompetitors();
   const tagGroupsQ = useTagGroups();
@@ -268,6 +270,16 @@ export default function LibraryPage() {
             >
               任务进度
             </Button>
+            {canManage && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Share2 size={13} />}
+                onClick={() => setShareOpen(true)}
+              >
+                分享
+              </Button>
+            )}
             {canManage && (
               <Button
                 size="sm"
@@ -768,6 +780,15 @@ export default function LibraryPage() {
           );
         }}
       />
+
+      {shareOpen && (
+        <ShareLinksModal
+          open
+          onClose={() => setShareOpen(false)}
+          selectedItems={selectedItems}
+          canManage={canManage}
+        />
+      )}
 
       <BatchClassifyModal
         open={classifyOpen}

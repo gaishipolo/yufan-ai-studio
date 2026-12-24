@@ -25,6 +25,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
 from core.exceptions import BadRequest, Conflict, NotFound
+from core.redact import redact_text
+from modules.teardown.contracts import batch_contract_digest
 from modules.teardown.metrics import TeardownMetricsService
 from modules.teardown.models import (
     TeardownBatch,
@@ -126,7 +128,7 @@ class TeardownBatchesService:
         )
 
     def _fail_item(self, item: TeardownBatchItem, message: str, actor_id: str, event: str) -> None:
-        text = _truncate(message) or "处理失败"
+        text = _truncate(redact_text(message, 300)) or "处理失败"
         item.state = "failed"
         item.error = text
         item.last_failure = text
@@ -361,6 +363,7 @@ class TeardownBatchesService:
             source_sha256=source.source_sha256 or "",
             raw_key=source.raw_key or "",
             file_name=source.file_name or "",
+            contract_digest=batch_contract_digest(plan),
         )
         self.session.add(new_batch)
         for it in source_items:
@@ -434,7 +437,7 @@ class TeardownBatchesService:
         item = await self._item(batch_id, video_id)
         now = time.time()
         self._check_lease(item, lease, now)
-        message = _truncate(error) or "解析中断"
+        message = _truncate(redact_text(error, 300)) or "解析中断"
         attempts = item.attempts or 0
         item.error = message
         item.last_failure = message
@@ -513,7 +516,7 @@ class TeardownBatchesService:
             item = await self._item(batch_id, video_id)
         except NotFound:
             return
-        message = _truncate(error) or "原片获取失败"
+        message = _truncate(redact_text(error, 300)) or "原片获取失败"
         item.item_id = ""
         item.state = "failed"
         item.error = message

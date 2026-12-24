@@ -120,17 +120,11 @@ class TeardownItem(Base, UUIDMixin, TimestampMixin):
     language: Mapped[str] = mapped_column(String(16), default="", nullable=False)
     translated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     #: 归类乐观锁版本（每次归类 +1）
-    revision: Mapped[int] = mapped_column(
-        Integer, default=1, server_default="1", nullable=False
-    )
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
     #: 搜索文本（标题 / 编号 / 台词），写时维护
-    search_text: Mapped[str] = mapped_column(
-        Text, default="", server_default="", nullable=False
-    )
+    search_text: Mapped[str] = mapped_column(Text, default="", server_default="", nullable=False)
     #: 投放统计区间（展示文本，随匹配的投放快照带出；空 = 未匹配）
-    period: Mapped[str] = mapped_column(
-        String(80), default="", server_default="", nullable=False
-    )
+    period: Mapped[str] = mapped_column(String(80), default="", server_default="", nullable=False)
     #: 匹配到的柚柚兔素材编号（自动匹配或手动关联）
     yyt_video_id: Mapped[str] = mapped_column(
         String(100), default="", server_default="", nullable=False
@@ -283,6 +277,10 @@ class TeardownReport(Base, UUIDMixin, TimestampMixin):
     template_digest: Mapped[str] = mapped_column(
         String(64), default="", server_default="", nullable=False
     )
+    #: 数据契约摘要（Phase 6.4；旧数据为空串仍可读）
+    contract_digest: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
+    )
     status: Mapped[str] = mapped_column(
         String(16), default="queued", nullable=False
     )  # queued|running|succeeded|failed
@@ -331,9 +329,7 @@ class TeardownReportOriginal(Base, UUIDMixin, TimestampMixin):
     kind: Mapped[str] = mapped_column(String(24), nullable=False)
     target_key: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     value: Mapped[Any] = mapped_column(JSON, nullable=True)
-    badge: Mapped[str] = mapped_column(
-        String(16), default="", server_default="", nullable=False
-    )
+    badge: Mapped[str] = mapped_column(String(16), default="", server_default="", nullable=False)
 
 
 class TeardownReportFeedback(Base, UUIDMixin, TimestampMixin):
@@ -345,9 +341,7 @@ class TeardownReportFeedback(Base, UUIDMixin, TimestampMixin):
 
     __tablename__ = "teardown_report_feedback"
     __table_args__ = (
-        UniqueConstraint(
-            "report_id", "user_id", name="uq_teardown_report_feedback_report_user"
-        ),
+        UniqueConstraint("report_id", "user_id", name="uq_teardown_report_feedback_report_user"),
         Index("ix_teardown_report_feedback_report", "report_id"),
         Index("ix_teardown_report_feedback_item", "item_id"),
         Index("ix_teardown_report_feedback_user", "user_id"),
@@ -367,9 +361,7 @@ class TeardownReportFeedback(Base, UUIDMixin, TimestampMixin):
         Boolean, default=False, server_default="false", nullable=False
     )
     #: 处理备注（选填，标记已处理时填写）
-    handled_note: Mapped[str] = mapped_column(
-        Text, default="", server_default="", nullable=False
-    )
+    handled_note: Mapped[str] = mapped_column(Text, default="", server_default="", nullable=False)
     handled_by: Mapped[str] = mapped_column(
         String(32), default="", server_default="", nullable=False
     )
@@ -396,9 +388,7 @@ class TeardownCaptureDevice(Base, UUIDMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(
         String(16), default="pending", server_default="pending", nullable=False
     )
-    owner_id: Mapped[str] = mapped_column(
-        String(32), default="", server_default="", nullable=False
-    )
+    owner_id: Mapped[str] = mapped_column(String(32), default="", server_default="", nullable=False)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -434,9 +424,7 @@ class TeardownMetricSnapshot(Base, UUIDMixin, TimestampMixin):
     #: yyt | excel | page
     source: Mapped[str] = mapped_column(String(16), nullable=False)
     #: 来源批次（Excel 导入批次；yyt / 页面快照为空串）
-    batch_id: Mapped[str] = mapped_column(
-        String(32), default="", server_default="", nullable=False
-    )
+    batch_id: Mapped[str] = mapped_column(String(32), default="", server_default="", nullable=False)
     video_id: Mapped[str] = mapped_column(String(100), nullable=False)
     title: Mapped[str] = mapped_column(String(255), default="", server_default="", nullable=False)
     period_start: Mapped[str] = mapped_column(
@@ -446,9 +434,7 @@ class TeardownMetricSnapshot(Base, UUIDMixin, TimestampMixin):
         String(10), default="", server_default="", nullable=False
     )
     #: yyt 维度：1 团队 / 2 小组 / 3 成员；Excel / 页面快照为 0
-    author_type: Mapped[int] = mapped_column(
-        Integer, default=0, server_default="0", nullable=False
-    )
+    author_type: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     author_id: Mapped[str] = mapped_column(
         String(64), default="", server_default="", nullable=False
     )
@@ -460,8 +446,10 @@ class TeardownMetricSnapshot(Base, UUIDMixin, TimestampMixin):
         String(80), default="", server_default="", nullable=False
     )
     #: 不参与投放统计的原因：空 = 有效；无正消耗 / 视频 ID 与详情链接不匹配
-    excluded: Mapped[str] = mapped_column(
-        String(40), default="", server_default="", nullable=False
+    excluded: Mapped[str] = mapped_column(String(40), default="", server_default="", nullable=False)
+    #: 数据契约摘要（Phase 6.4；旧数据为空串仍可读）
+    contract_digest: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
     )
     #: 来源原始字段（Excel 原行 / yyt 素材返回 / 页面指标）
     fields: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
@@ -498,24 +486,22 @@ class TeardownBatch(Base, UUIDMixin, TimestampMixin):
     )
     #: 导入计划快照：periodStart / periodEnd / period / includeUnspent / productId 等
     plan: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
-    source_rows: Mapped[int] = mapped_column(
-        Integer, default=0, server_default="0", nullable=False
+    #: 数据契约摘要（Phase 6.4；旧数据为空串仍可读）
+    contract_digest: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
     )
+    source_rows: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     excluded_count: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False
     )
     invalid_count: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False
     )
-    item_count: Mapped[int] = mapped_column(
-        Integer, default=0, server_default="0", nullable=False
-    )
+    item_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     source_sha256: Mapped[str] = mapped_column(
         String(64), default="", server_default="", nullable=False
     )
-    raw_key: Mapped[str] = mapped_column(
-        String(512), default="", server_default="", nullable=False
-    )
+    raw_key: Mapped[str] = mapped_column(String(512), default="", server_default="", nullable=False)
     file_name: Mapped[str] = mapped_column(
         String(255), default="", server_default="", nullable=False
     )
@@ -538,9 +524,7 @@ class TeardownBatchItem(Base, UUIDMixin, TimestampMixin):
         String(16), default="pending", server_default="pending", nullable=False
     )
     #: 关联的创意条目（后续阶段回填）
-    item_id: Mapped[str] = mapped_column(
-        String(32), default="", server_default="", nullable=False
-    )
+    item_id: Mapped[str] = mapped_column(String(32), default="", server_default="", nullable=False)
     #: 关联的拆解报告（排队 / 复用指向的 TeardownReport.id）
     report_id: Mapped[str] = mapped_column(
         String(32), default="", server_default="", nullable=False
@@ -624,7 +608,11 @@ class TeardownSimilarityMatch(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "teardown_similarity_matches"
     __table_args__ = (
         UniqueConstraint(
-            "item_a", "item_b", "shot_a", "shot_b", "scanner_version",
+            "item_a",
+            "item_b",
+            "shot_a",
+            "shot_b",
+            "scanner_version",
             name="uq_teardown_similarity_match",
         ),
         Index("ix_teardown_similarity_item_a", "item_a"),
@@ -653,9 +641,7 @@ class TeardownUploadSession(Base, UUIDMixin, TimestampMixin):
     """分块上传会话（Phase 4.3）：直传 multipart 或服务器中转，支持同名同大小续传与过期清理。"""
 
     __tablename__ = "teardown_upload_sessions"
-    __table_args__ = (
-        Index("ix_teardown_upload_session_owner_state", "owner_id", "state"),
-    )
+    __table_args__ = (Index("ix_teardown_upload_session_owner_state", "owner_id", "state"),)
 
     owner_id: Mapped[str] = mapped_column(String(32), nullable=False)
     filename: Mapped[str] = mapped_column(String(255), default="", nullable=False)
@@ -688,25 +674,18 @@ class TeardownUploadSession(Base, UUIDMixin, TimestampMixin):
     state: Mapped[str] = mapped_column(
         String(16), default="active", server_default="active", nullable=False
     )
-    sha256: Mapped[str] = mapped_column(
-        String(64), default="", server_default="", nullable=False
-    )
-    error: Mapped[str] = mapped_column(
-        String(300), default="", server_default="", nullable=False
-    )
+    sha256: Mapped[str] = mapped_column(String(64), default="", server_default="", nullable=False)
+    error: Mapped[str] = mapped_column(String(300), default="", server_default="", nullable=False)
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
-
 
 
 class TeardownExport(Base, UUIDMixin, TimestampMixin):
     """导出文件登记：四表工作簿 / 批次 JSONL 台账写对象存储后留档。"""
 
     __tablename__ = "teardown_exports"
-    __table_args__ = (
-        Index("ix_teardown_exports_ref", "ref_id", "kind"),
-    )
+    __table_args__ = (Index("ix_teardown_exports_ref", "ref_id", "kind"),)
 
     #: report_xlsx | batch_xlsx | batch_jsonl
     kind: Mapped[str] = mapped_column(String(24), nullable=False)
@@ -718,3 +697,73 @@ class TeardownExport(Base, UUIDMixin, TimestampMixin):
     size_bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     row_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+
+
+class TeardownShareLink(Base, UUIDMixin, TimestampMixin):
+    """分享链接（Phase 6.3）：库内只存 token 哈希、范围、只读/可写、过期与撤销。"""
+
+    __tablename__ = "teardown_share_links"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_teardown_share_links_token"),
+        Index("ix_teardown_share_links_token", "token_hash"),
+    )
+
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    label: Mapped[str] = mapped_column(String(120), default="", server_default="", nullable=False)
+    #: all（全部已拆解素材）| items（指定素材 1–30 条）
+    scope_type: Mapped[str] = mapped_column(
+        String(16), default="all", server_default="all", nullable=False
+    )
+    scope_item_ids: Mapped[list[Any]] = mapped_column(
+        JSON, default=list, server_default="[]", nullable=False
+    )
+    writable: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    use_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    created_by: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
+    )
+
+
+class TeardownShareEvent(Base, UUIDMixin, TimestampMixin):
+    """分享链接审计流水：创建 / 使用 / 写入 / 撤销 / 拒绝。"""
+
+    __tablename__ = "teardown_share_events"
+    __table_args__ = (Index("ix_teardown_share_events_link", "link_id"),)
+
+    link_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    event: Mapped[str] = mapped_column(String(24), nullable=False)
+    detail: Mapped[str] = mapped_column(String(200), default="", server_default="", nullable=False)
+    client_ip: Mapped[str] = mapped_column(
+        String(64), default="", server_default="", nullable=False
+    )
+
+
+class TeardownEntryTicket(Base, UUIDMixin, TimestampMixin):
+    """一次性入口票据（Phase 6.3）：60 秒有效，只能由所属账号/已配对设备兑换一次。"""
+
+    __tablename__ = "teardown_entry_tickets"
+    __table_args__ = (
+        UniqueConstraint("ticket_hash", name="uq_teardown_entry_tickets_hash"),
+        Index("ix_teardown_entry_tickets_hash", "ticket_hash"),
+    )
+
+    ticket_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(32), default="", server_default="", nullable=False)
+    scope_type: Mapped[str] = mapped_column(
+        String(16), default="all", server_default="all", nullable=False
+    )
+    scope_item_ids: Mapped[list[Any]] = mapped_column(
+        JSON, default=list, server_default="[]", nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    used_by: Mapped[str] = mapped_column(String(32), default="", server_default="", nullable=False)
+
+    @property
+    def active(self) -> bool:
+        return self.used_at is None

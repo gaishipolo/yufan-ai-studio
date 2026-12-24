@@ -12,6 +12,7 @@ from core.pages import PageSpec
 from core.permissions import PermissionSpec, register_role_permissions
 from modules.teardown.router import router
 from modules.teardown.seed import bootstrap, seed_defaults
+from modules.teardown.selfcheck import doctor_check as health_check
 from modules.teardown.worker import recover_interrupted
 
 # 副作用导入：注册 teardown.analyze handler 与周期 gc；漏了会启动期核对失败。
@@ -108,6 +109,7 @@ module = ModuleSpec(
     ),
     bootstrap=bootstrap,
     startup=recover_interrupted,
+    doctor=health_check,
     seed=seed_defaults,
     jobs=(
         "teardown.analyze",

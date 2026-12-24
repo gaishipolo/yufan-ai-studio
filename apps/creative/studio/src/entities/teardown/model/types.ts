@@ -902,3 +902,21 @@ export interface TeardownJobList {
   items: TeardownJob[];
   counts: Record<string, number>;
 }
+
+
+export interface ShareLinkView {
+  id: string;
+  label: string;
+  scopeType: 'all' | 'items' | string;
+  itemIds: string[];
+  writable: boolean;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  expired: boolean;
+  lastUsedAt: string | null;
+  useCount: number;
+  createdAt: string;
+  /** 仅创建时返回一次 */
+  token?: string;
+  accessUrl?: string;
+}

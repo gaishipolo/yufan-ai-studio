@@ -33,6 +33,7 @@ from core.context import CurrentUser
 from core.exceptions import BadRequest, NotFound
 from db.base import utcnow
 from infra import get_storage
+from modules.teardown.contracts import batch_contract_digest, snapshot_contract_digest
 from modules.teardown.models import (
     TeardownBatch,
     TeardownBatchEvent,
@@ -105,8 +106,7 @@ METRIC_DEFINITIONS: tuple[dict[str, str], ...] = (
         "label": "成交金额",
         "unit": "元",
         "note": (
-            "支付口径：Excel 可选列「成交金额 / 整体成交金额 / 支付金额」；"
-            "yyt 取 pay_order_amount"
+            "支付口径：Excel 可选列「成交金额 / 整体成交金额 / 支付金额」；yyt 取 pay_order_amount"
         ),
     },
     {"key": "orders", "label": "成交订单数", "unit": "单", "note": "yyt 取 pay_order_count"},
@@ -310,10 +310,7 @@ def parse_excel_workbook(
                     continue
                 if len(rows) >= EXCEL_MAX_ROWS:
                     raise BadRequest("每批最多 12000 行")
-                fields = {
-                    key: _iso(value)
-                    for key, value in zip(headers, values, strict=False)
-                }
+                fields = {key: _iso(value) for key, value in zip(headers, values, strict=False)}
                 raw_vid = fields.get("视频id")
                 if isinstance(raw_vid, float) and raw_vid.is_integer():
                     vid = str(int(raw_vid))
@@ -495,6 +492,7 @@ class TeardownMetricsService:
             row_no=row.row_no or 0,
             source_sheet=row.source_sheet or "",
             excluded=row.excluded or "",
+            contract_digest=row.contract_digest or "",
             fields=dict(row.fields or {}),
             metrics=dict(row.metrics or {}),
             fetched_at=row.fetched_at,
@@ -517,6 +515,7 @@ class TeardownMetricsService:
             file_name=row.file_name or "",
             raw_key=row.raw_key or "",
             source_sha256=row.source_sha256 or "",
+            contract_digest=row.contract_digest or "",
             created_by=row.created_by or "",
             created_at=row.created_at,
         )
@@ -763,6 +762,9 @@ class TeardownMetricsService:
             snapshot.author_name = (material.author_name or author_name)[:80]
             snapshot.fields = material.model_dump(mode="json", by_alias=True)
             snapshot.metrics = yyt_metrics(material)
+            snapshot.contract_digest = snapshot_contract_digest(
+                "yyt", snapshot.fields, snapshot.metrics
+            )
             snapshot.fetched_at = now
         for snapshot in existing:
             if snapshot.video_id not in seen:
@@ -824,9 +826,7 @@ class TeardownMetricsService:
 
         rows, items = parse_excel_workbook(data, include_unspent)
         excluded_count = sum(1 for row in rows if row["excluded"] == "无正消耗")
-        invalid_count = sum(
-            1 for row in rows if row["excluded"] not in ("", "无正消耗")
-        )
+        invalid_count = sum(1 for row in rows if row["excluded"] not in ("", "无正消耗"))
         raw_key = f"teardown/metric-imports/{batch_id}/source.xlsx"
         await get_storage().put(raw_key, data, content_type=EXCEL_CONTENT_TYPE)
         batch = TeardownBatch(
@@ -843,6 +843,7 @@ class TeardownMetricsService:
             source_sha256=source_sha,
             raw_key=raw_key,
             file_name=file_name,
+            contract_digest=batch_contract_digest(plan),
         )
         self.session.add(batch)
         self.session.add(
@@ -860,6 +861,7 @@ class TeardownMetricsService:
             title = str(fields.get("视频名称") or "").strip() or (
                 f"柚柚兔 {row['video_id']}" if row["video_id"] else ""
             )
+            metrics_value = excel_metrics(fields)
             self.session.add(
                 TeardownMetricSnapshot(
                     source="excel",
@@ -874,8 +876,9 @@ class TeardownMetricsService:
                     row_no=int(row["source_row"]),
                     source_sheet=row["source_sheet"],
                     excluded=row["excluded"],
+                    contract_digest=snapshot_contract_digest("excel", fields, metrics_value),
                     fields=fields,
-                    metrics=excel_metrics(fields),
+                    metrics=metrics_value,
                     fetched_at=now,
                     created_by=actor.id,
                 )

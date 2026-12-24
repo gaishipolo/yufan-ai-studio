@@ -23,7 +23,14 @@ from typing import Any
 import httpx
 
 from core.config import Settings
-from infra.asr.base import Transcript, TranscriptSegment
+from core.redact import redact_text
+from infra.asr.base import (
+    AsrRetryableError,
+    Transcript,
+    TranscriptSegment,
+    TranscriptWord,
+    record_audio_cleanup,
+)
 from infra.asr.registry import AsrHttpConfig, config_version
 
 __all__ = ["HttpAsrTranscriber"]
@@ -177,6 +184,7 @@ class HttpAsrTranscriber:
         with _audio_chunks(path, self.cfg) as chunks:
             texts: list[str] = []
             segments: list[TranscriptSegment] = []
+            words: list[TranscriptWord] = []
             detected = ""
             for chunk in chunks:
                 result = await self._transcribe_chunk(chunk, lang)
@@ -188,6 +196,14 @@ class HttpAsrTranscriber:
                             start=round(seg.start + chunk.start, 3),
                             end=round(seg.end + chunk.start, 3),
                             text=seg.text,
+                        )
+                    )
+                for word in result.words:
+                    words.append(
+                        TranscriptWord(
+                            start=round(word.start + chunk.start, 3),
+                            end=round(word.end + chunk.start, 3),
+                            text=word.text,
                         )
                     )
                 if not detected and result.language:
@@ -203,6 +219,7 @@ class HttpAsrTranscriber:
             model_version=config_version(self.cfg),
             provider=self.cfg.name,
             upstream_model=self.cfg.model,
+            words=tuple(words),
         )
 
     async def _transcribe_chunk(self, chunk: _Chunk, language: str) -> Transcript:
@@ -214,8 +231,7 @@ class HttpAsrTranscriber:
             "mime": "audio/wav",
             "format": "wav",
             "audio_base64": base64.b64encode(data).decode("ascii"),
-            "audio_data_uri": "data:audio/wav;base64,"
-            + base64.b64encode(data).decode("ascii"),
+            "audio_data_uri": "data:audio/wav;base64," + base64.b64encode(data).decode("ascii"),
         }
         uploaded_key = ""
         try:
@@ -278,11 +294,18 @@ class HttpAsrTranscriber:
                     data=dict(data) if data is not None else None,
                     files=dict(files) if files is not None else None,
                 )
+        except httpx.TimeoutException as exc:
+            raise AsrRetryableError(f"请求超时：{type(exc).__name__}") from exc
         except httpx.HTTPError as exc:
+            if isinstance(exc, httpx.TransportError):
+                raise AsrRetryableError(f"请求失败：{type(exc).__name__}") from exc
             raise RuntimeError(f"请求失败：{type(exc).__name__}") from exc
         if response.status_code >= 400:
-            body = (response.text or "").strip().replace("\n", " ")[:_MAX_ERROR_BODY]
-            raise RuntimeError(f"HTTP {response.status_code}：{body}")
+            body = redact_text((response.text or "").strip().replace("\n", " "), _MAX_ERROR_BODY)
+            message = f"HTTP {response.status_code}：{body}"
+            if response.status_code == 429 or response.status_code >= 500:
+                raise AsrRetryableError(message)
+            raise RuntimeError(message)
         try:
             return response.json()
         except ValueError as exc:
@@ -355,6 +378,7 @@ class HttpAsrTranscriber:
         cfg = self.cfg
         text = _as_text(get_path(payload, cfg.text_path)) if cfg.text_path else ""
         segments: list[TranscriptSegment] = []
+        words: list[TranscriptWord] = []
         raw_segments = get_path(payload, cfg.segments_path) if cfg.segments_path else None
         if isinstance(raw_segments, Mapping):
             raw_segments = [raw_segments]
@@ -370,20 +394,41 @@ class HttpAsrTranscriber:
                 if cfg.time_unit == "ms":
                     start /= 1000.0
                     end /= 1000.0
+                raw_words = item.get("words")
+                parsed_words: list[TranscriptWord] = []
+                if isinstance(raw_words, list):
+                    for word in raw_words:
+                        if not isinstance(word, Mapping):
+                            continue
+                        word_text = _as_text(word.get("word") or word.get("text"))
+                        if not word_text:
+                            continue
+                        w_start = _as_float(word.get("start", word.get("start_time")), start)
+                        w_end = _as_float(word.get("end", word.get("end_time")), w_start)
+                        if cfg.time_unit == "ms":
+                            w_start /= 1000.0
+                            w_end /= 1000.0
+                        parsed_words.append(
+                            TranscriptWord(
+                                start=round(max(0.0, w_start), 3),
+                                end=round(max(w_start, w_end), 3),
+                                text=word_text,
+                            )
+                        )
+                words.extend(parsed_words)
                 segments.append(
                     TranscriptSegment(
                         start=round(max(0.0, start), 3),
                         end=round(max(start, end), 3),
                         text=seg_text,
+                        words=tuple(parsed_words),
                     )
                 )
         if not text:
             text = "".join(seg.text for seg in segments).strip()
         if text and not segments:
             segments = [TranscriptSegment(0.0, round(max(0.0, duration), 3), text)]
-        detected = (
-            _as_text(get_path(payload, cfg.language_path)) if cfg.language_path else ""
-        )
+        detected = _as_text(get_path(payload, cfg.language_path)) if cfg.language_path else ""
         return Transcript(
             text=text,
             segments=tuple(segments),
@@ -392,6 +437,7 @@ class HttpAsrTranscriber:
             model_version=config_version(cfg),
             provider=cfg.name,
             upstream_model=cfg.model,
+            words=tuple(words),
         )
 
     # ---------- {{audio_url}}：临时上传对象存储并取可访问地址 ----------
@@ -426,4 +472,8 @@ class HttpAsrTranscriber:
         except Exception as exc:  # noqa: BLE001 - 临时文件清理失败不影响转写结果
             from core.logging import get_logger
 
-            get_logger(__name__).warning("临时 ASR 音频清理失败：%s", type(exc).__name__)
+            message = redact_text(f"{type(exc).__name__}: {exc}", 200)
+            record_audio_cleanup(False, message)
+            get_logger(__name__).warning("临时 ASR 音频清理失败：%s", message)
+            return
+        record_audio_cleanup(True)

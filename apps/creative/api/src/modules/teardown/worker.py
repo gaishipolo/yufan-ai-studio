@@ -28,6 +28,7 @@ from infra import get_storage
 from infra.llm import ToolLoopLimitError
 from infra.queue.base import Job
 from modules.teardown.compare import generate_conclusion
+from modules.teardown.contracts import report_contract_digest
 from modules.teardown.insights_agent import (
     limit_error_message,
     load_agent_scope,
@@ -297,6 +298,7 @@ async def _succeed(report_id: str, item_id: str, outcome: Any) -> None:
                 result=result,
                 warnings=list(result.get("warnings") or []),
                 models=outcome.models[:255],
+                contract_digest=report_contract_digest(result),
                 usage=int(outcome.usage),
                 usage_detail=(
                     build_usage_detail([outcome.usage_run])
@@ -401,6 +403,7 @@ async def _succeed_repair(
                 result=result,
                 warnings=list(result.get("warnings") or []),
                 models=outcome.models[:255],
+                contract_digest=report_contract_digest(result),
                 usage=merged_usage,
                 usage_detail=merged_detail,
                 error_message="",
@@ -1049,3 +1052,12 @@ async def recover_interrupted() -> None:
             if problems:
                 logger.warning("模板 %s 规则参数异常：%s", template.id, "；".join(problems))
         await session.commit()
+        # Phase 6.4：启动校验模板参数 / 词表 / 适配器 / yyt 配置，并落日志 + app_meta
+        try:
+            from modules.teardown.adapters import seed_sample_adapters
+            from modules.teardown.selfcheck import run_checks
+
+            seed_sample_adapters()
+            await run_checks(session)
+        except Exception as exc:  # noqa: BLE001 - 启动校验失败不阻断启动
+            logger.warning("拆解启动校验执行失败：%s", type(exc).__name__)

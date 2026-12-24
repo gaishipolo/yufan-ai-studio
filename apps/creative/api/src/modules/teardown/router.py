@@ -13,6 +13,7 @@ from api.deps import SessionDep, rate_limit, require
 from core.context import CurrentUser
 from core.response import ApiResponse
 from modules.teardown import llm_debug
+from modules.teardown.adapters_router import router as adapters_router
 from modules.teardown.batch_router import router as batch_router
 from modules.teardown.capture_batch_router import router as capture_batch_router
 from modules.teardown.capture_router import router as capture_router
@@ -97,6 +98,7 @@ from modules.teardown.schema import (
     TemplateOut,
 )
 from modules.teardown.service import TeardownService
+from modules.teardown.share_router import router as share_router
 from modules.teardown.upload_router import router as upload_router
 from modules.teardown.uploads import save_upload_stream, upload_meta
 from modules.teardown.youyou_router import router as youyou_router
@@ -110,6 +112,8 @@ router.include_router(performance_router)
 router.include_router(capture_batch_router)
 router.include_router(upload_router)
 router.include_router(youyou_router)
+router.include_router(share_router)
+router.include_router(adapters_router)
 
 
 def get_teardown_service(session: SessionDep) -> TeardownService:

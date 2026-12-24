@@ -1,0 +1,12 @@
+{
+  "name": "vision",
+  "version": "1.0.0",
+  "kind": "vision",
+  "description": "6 帧视觉等价示例：按镜头输出结构化占位结果",
+  "entry": "adapter.py",
+  "timeout_sec": 15,
+  "memory_mb": 256,
+  "max_output_bytes": 262144,
+  "admin_only": true,
+  "enabled": false
+}

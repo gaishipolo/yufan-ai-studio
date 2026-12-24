@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, runtime_checkable
+
+
+@dataclass(frozen=True, slots=True)
+class TranscriptWord:
+    """词级 / 字级时间戳（供每镜台词按字归属）。"""
+
+    start: float
+    end: float
+    text: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -12,6 +22,7 @@ class TranscriptSegment:
     start: float
     end: float
     text: str
+    words: tuple[TranscriptWord, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +37,8 @@ class Transcript:
     upstream_model: str = ""
     #: 是否经历过降级（主供应商失败/不可用后切到后续供应商）。
     degraded: bool = False
+    #: 词级 / 字级时间戳（全局时间轴，秒）。
+    words: tuple[TranscriptWord, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +59,28 @@ class AsrUnavailable(RuntimeError):
     """provider 被关闭、不可用，或降级链全部失败。"""
 
 
+class AsrRetryableError(RuntimeError):
+    """限流 / 临时错误 / 超时：调用方可以按退避重试。"""
+
+
 @runtime_checkable
 class Transcriber(Protocol):
     def transcribe(self, path: Path, language: str) -> Transcript: ...
+
+
+_CLEANUP_LOCK = threading.Lock()
+_CLEANUP_STATS: dict[str, int | str] = {"ok": 0, "failed": 0, "last_error": ""}
+
+
+def record_audio_cleanup(ok: bool, error: str = "") -> None:
+    """临时音频清理记账（成功 / 失败次数与最后一次失败原因）。"""
+    with _CLEANUP_LOCK:
+        key = "ok" if ok else "failed"
+        _CLEANUP_STATS[key] = int(_CLEANUP_STATS.get(key, 0)) + 1
+        if not ok:
+            _CLEANUP_STATS["last_error"] = str(error or "")[:200]
+
+
+def audio_cleanup_stats() -> dict[str, int | str]:
+    with _CLEANUP_LOCK:
+        return dict(_CLEANUP_STATS)

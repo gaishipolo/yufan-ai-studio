@@ -22,6 +22,7 @@ import type {
   ScriptBody,
   ScriptDraft,
   ScriptBrief,
+  ShareLinkView,
   TagStage,
   TeardownJobList,
   TeardownReportView,
@@ -61,6 +62,7 @@ export const teardownKeys = {
   insightAgentThreads: ['teardown', 'insight-agent', 'threads'] as const,
   insightAgentThread: (id: string) => ['teardown', 'insight-agent', 'thread', id] as const,
   insightAgentSaved: ['teardown', 'insight-agent', 'saved'] as const,
+  shareLinks: ['teardown', 'share-links'] as const,
   jobsRoot: ['teardown', 'jobs'] as const,
   jobs: (status: string) => ['teardown', 'jobs', status] as const,
   insight: (filter?: InsightFilter) =>
@@ -1033,6 +1035,42 @@ export function useJobs(status = '') {
       return data && data.items.some((j) => j.status === 'queued' || j.status === 'running')
         ? 3000
         : false;
+    },
+  });
+}
+
+/* ---------------- 分享链接（Phase 6.3） ---------------- */
+
+export function useShareLinks(enabled = true) {
+  return useQuery<ShareLinkView[]>({
+    queryKey: teardownKeys.shareLinks,
+    queryFn: () => teardownApi.shareLinks.list(),
+    enabled,
+  });
+}
+
+export function useCreateShareLink() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: {
+      scopeType: 'all' | 'items';
+      itemIds?: string[];
+      writable?: boolean;
+      expiresInHours?: number | null;
+      label?: string;
+    }) => teardownApi.shareLinks.create(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.shareLinks });
+    },
+  });
+}
+
+export function useRevokeShareLink() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => teardownApi.shareLinks.revoke(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.shareLinks });
     },
   });
 }

@@ -70,6 +70,8 @@ class TeardownRuleParamsOut(CamelModel):
     language: str = ""
     #: 补充关注问题（追加进分析指导占位符，最多 10 条）
     questions: list[str] = Field(default_factory=list)
+    #: 适配器名（Phase 6.2；空 = 不使用适配器）
+    adapter: str = ""
 
 
 class TeardownTemplateSpecOut(CamelModel):
@@ -249,6 +251,7 @@ class ReportOut(CamelModel):
     finished_at: UtcDateTime | None = None
     models: str = ""
     usage: int | None = None
+    contract_digest: str = ""
     #: 分阶段用量与费用明细（老报告为空）
     usage_detail: TeardownReportUsageOut | None = None
     progress_pct: int = 0
@@ -417,6 +420,7 @@ class TeardownCreativeLinksOut(CamelModel):
     already: list[TeardownCreativeLinkItemOut] = Field(default_factory=list)
     rejected: list[TeardownCreativeLinkRejectedOut] = Field(default_factory=list)
 
+
 class TeardownCaptureRequestIn(CamelModel):
     """扩展发起设备配对申请（未登录可调）：只提交密钥指纹，不提交密钥明文。"""
 
@@ -499,7 +503,6 @@ class TeardownCaptureOptionsOut(CamelModel):
     products: list[TeardownCaptureOptionOut] = Field(default_factory=list)
     competitors: list[TeardownCaptureOptionOut] = Field(default_factory=list)
     limits: TeardownLimitsOut = Field(default_factory=TeardownLimitsOut)
-
 
 
 class CreateReportIn(CamelModel):
@@ -951,6 +954,7 @@ class TeardownInsightOverviewOut(CamelModel):
 
 # ---------------- AI 洞察 Agent ----------------
 
+
 class TeardownAgentThreadCreateIn(CamelModel):
     product_id: str = Field(default="", max_length=32)
     competitor_id: str = Field(default="", max_length=32)
@@ -1056,6 +1060,7 @@ class TeardownAgentInsightOut(CamelModel):
 
 
 # ---------------- 拆解报告 → 混剪框架草稿 ----------------
+
 
 class MixcutDraftLimitsOut(CamelModel):
     asset_max_uses_per_order: int = 0
@@ -1320,6 +1325,7 @@ class TeardownMetricSnapshotOut(CamelModel):
     row_no: int = 0
     source_sheet: str = ""
     excluded: str = ""
+    contract_digest: str = ""
     fields: dict[str, Any] = Field(default_factory=dict)
     metrics: dict[str, Any] = Field(default_factory=dict)
     fetched_at: UtcDateTime
@@ -1382,6 +1388,7 @@ class TeardownBatchOut(CamelModel):
     file_name: str = ""
     raw_key: str = ""
     source_sha256: str = ""
+    contract_digest: str = ""
     created_by: str = ""
     created_at: UtcDateTime
 
@@ -1941,3 +1948,119 @@ class TeardownCaptureTemplateOut(CamelModel):
 
 class TeardownCaptureTemplatesOut(CamelModel):
     items: list[TeardownCaptureTemplateOut] = Field(default_factory=list)
+
+
+# ---------------- 分享链接与入口票据（Phase 6.3） ----------------
+
+
+class TeardownShareLinkIn(CamelModel):
+    #: all（全部已拆解素材）| items（指定素材 1–30 条）
+    scope_type: Literal["all", "items"] = "all"
+    item_ids: list[str] = Field(default_factory=list, max_length=30)
+    writable: bool = False
+    expires_in_hours: int | None = Field(default=None, ge=1, le=24 * 30)
+    label: str = Field(default="", max_length=120)
+
+
+class TeardownShareLinkOut(CamelModel):
+    id: str
+    label: str = ""
+    scope_type: str = "all"
+    item_ids: list[str] = Field(default_factory=list)
+    writable: bool = False
+    expires_at: UtcDateTime | None = None
+    revoked_at: UtcDateTime | None = None
+    expired: bool = False
+    last_used_at: UtcDateTime | None = None
+    use_count: int = 0
+    created_at: UtcDateTime
+    #: 仅创建时返回一次（明文 token 与访问地址，库里只存哈希）
+    token: str = ""
+    access_url: str = ""
+
+
+class TeardownShareEventOut(CamelModel):
+    event: str
+    detail: str = ""
+    client_ip: str = ""
+    created_at: UtcDateTime
+
+
+class TeardownShareLinkDetailOut(TeardownShareLinkOut):
+    events: list[TeardownShareEventOut] = Field(default_factory=list)
+
+
+class TeardownSharedViewOut(CamelModel):
+    link_id: str
+    label: str = ""
+    scope_type: str = "all"
+    writable: bool = False
+    expires_at: UtcDateTime | None = None
+    items: list[CreativeItemOut] = Field(default_factory=list)
+
+
+class TeardownShareClassifyOut(CamelModel):
+    item: CreativeItemOut
+
+
+class TeardownEntryTicketIn(CamelModel):
+    scope_type: Literal["all", "items"] = "all"
+    item_ids: list[str] = Field(default_factory=list, max_length=30)
+    #: 60 秒有效（允许 1–60 秒，默认 60）
+    expires_sec: int = Field(default=60, ge=1, le=60)
+
+
+class TeardownEntryTicketOut(CamelModel):
+    ticket: str
+    expires_at: UtcDateTime
+    scope_type: str = "all"
+    item_ids: list[str] = Field(default_factory=list)
+    owner_id: str = ""
+
+
+class TeardownEntryTicketExchangeOut(CamelModel):
+    ok: bool = True
+    owner_id: str = ""
+    scope_type: str = "all"
+    item_ids: list[str] = Field(default_factory=list)
+    link_id: str = ""
+    redirect: str = "/teardown/library"
+
+
+# ---------------- 适配器（Phase 6.2） ----------------
+
+
+class TeardownAdapterOut(CamelModel):
+    name: str
+    version: str = ""
+    kind: str = ""
+    description: str = ""
+    enabled: bool = False
+    ready: bool = False
+    reason: str = ""
+    sha256: str = ""
+    admin_only: bool = True
+    timeout_sec: int = 30
+    memory_mb: int = 256
+    max_output_bytes: int = 0
+
+
+class TeardownAdapterToggleIn(CamelModel):
+    enabled: bool = False
+
+
+class TeardownAdapterRunIn(CamelModel):
+    base: dict[str, Any] = Field(default_factory=dict)
+    input: dict[str, Any] = Field(default_factory=dict)
+    expected_digest: str = Field(default="", max_length=64)
+
+
+class TeardownAdapterRunOut(CamelModel):
+    name: str
+    kind: str
+    sha256: str
+    output: Any
+
+
+class TeardownEntryTicketExchangeIn(CamelModel):
+    ticket: str = Field(min_length=1, max_length=256)

@@ -2939,6 +2939,7 @@ export interface ReportOut {
   finishedAt?: string | null;
   models?: string;
   usage?: number | null;
+  contractDigest?: string;
   usageDetail?: TeardownReportUsageOut | null;
   progressPct?: number;
   shotsDone?: number;
@@ -3769,6 +3770,42 @@ export interface TaskVariantOut {
   errorMessage?: string | null;
 }
 
+/** TeardownAdapterOut */
+export interface TeardownAdapterOut {
+  name: string;
+  version?: string;
+  kind?: string;
+  description?: string;
+  enabled?: boolean;
+  ready?: boolean;
+  reason?: string;
+  sha256?: string;
+  adminOnly?: boolean;
+  timeoutSec?: number;
+  memoryMb?: number;
+  maxOutputBytes?: number;
+}
+
+/** TeardownAdapterRunIn */
+export interface TeardownAdapterRunIn {
+  base?: Record<string, unknown>;
+  input?: Record<string, unknown>;
+  expectedDigest?: string;
+}
+
+/** TeardownAdapterRunOut */
+export interface TeardownAdapterRunOut {
+  name: string;
+  kind: string;
+  sha256: string;
+  output: unknown;
+}
+
+/** TeardownAdapterToggleIn */
+export interface TeardownAdapterToggleIn {
+  enabled?: boolean;
+}
+
 /** TeardownAgentAskIn */
 export interface TeardownAgentAskIn {
   question: string;
@@ -3907,6 +3944,7 @@ export interface TeardownBatchDetailOut {
   fileName?: string;
   rawKey?: string;
   sourceSha256?: string;
+  contractDigest?: string;
   createdBy?: string;
   createdAt: string;
   items?: TeardownMetricBatchItemOut[];
@@ -3956,6 +3994,7 @@ export interface TeardownBatchOut {
   fileName?: string;
   rawKey?: string;
   sourceSha256?: string;
+  contractDigest?: string;
   createdBy?: string;
   createdAt: string;
 }
@@ -4184,6 +4223,37 @@ export interface TeardownDeferredMetricOut {
   reason?: string;
   planned?: string;
   decidedAt?: string;
+}
+
+/** TeardownEntryTicketExchangeIn */
+export interface TeardownEntryTicketExchangeIn {
+  ticket: string;
+}
+
+/** TeardownEntryTicketExchangeOut */
+export interface TeardownEntryTicketExchangeOut {
+  ok?: boolean;
+  ownerId?: string;
+  scopeType?: string;
+  itemIds?: string[];
+  linkId?: string;
+  redirect?: string;
+}
+
+/** TeardownEntryTicketIn */
+export interface TeardownEntryTicketIn {
+  scopeType?: "all" | "items";
+  itemIds?: string[];
+  expiresSec?: number;
+}
+
+/** TeardownEntryTicketOut */
+export interface TeardownEntryTicketOut {
+  ticket: string;
+  expiresAt: string;
+  scopeType?: string;
+  itemIds?: string[];
+  ownerId?: string;
 }
 
 /** TeardownInsightOverviewOut */
@@ -4580,6 +4650,7 @@ export interface TeardownMetricSnapshotOut {
   rowNo?: number;
   sourceSheet?: string;
   excluded?: string;
+  contractDigest?: string;
   fields?: Record<string, unknown>;
   metrics?: Record<string, unknown>;
   fetchedAt: string;
@@ -5119,6 +5190,7 @@ export interface TeardownRuleParamsOut {
   asr?: boolean;
   language?: string;
   questions?: string[];
+  adapter?: string;
 }
 
 /** TeardownScriptOut */
@@ -5138,6 +5210,73 @@ export interface TeardownScriptOut {
 /** TeardownScriptUpdateIn */
 export interface TeardownScriptUpdateIn {
   script: ScriptBodyIn;
+}
+
+/** TeardownShareClassifyOut */
+export interface TeardownShareClassifyOut {
+  item: CreativeItemOut;
+}
+
+/** TeardownShareEventOut */
+export interface TeardownShareEventOut {
+  event: string;
+  detail?: string;
+  clientIp?: string;
+  createdAt: string;
+}
+
+/** TeardownShareLinkDetailOut */
+export interface TeardownShareLinkDetailOut {
+  id: string;
+  label?: string;
+  scopeType?: string;
+  itemIds?: string[];
+  writable?: boolean;
+  expiresAt?: string | null;
+  revokedAt?: string | null;
+  expired?: boolean;
+  lastUsedAt?: string | null;
+  useCount?: number;
+  createdAt: string;
+  token?: string;
+  accessUrl?: string;
+  events?: TeardownShareEventOut[];
+}
+
+/** TeardownShareLinkIn */
+export interface TeardownShareLinkIn {
+  scopeType?: "all" | "items";
+  itemIds?: string[];
+  writable?: boolean;
+  expiresInHours?: number | null;
+  label?: string;
+}
+
+/** TeardownShareLinkOut */
+export interface TeardownShareLinkOut {
+  id: string;
+  label?: string;
+  scopeType?: string;
+  itemIds?: string[];
+  writable?: boolean;
+  expiresAt?: string | null;
+  revokedAt?: string | null;
+  expired?: boolean;
+  lastUsedAt?: string | null;
+  useCount?: number;
+  createdAt: string;
+  token?: string;
+  accessUrl?: string;
+}
+
+/** TeardownSharedViewOut */
+export interface TeardownSharedViewOut {
+  linkId: string;
+  label?: string;
+  scopeType?: string;
+  writable?: boolean;
+  expiresAt?: string | null;
+  items?: CreativeItemOut[];
 }
 
 /** TeardownTagIn */
@@ -6600,6 +6739,14 @@ export interface EndpointData {
   "POST /api/v1/tasks/{task_id}/favorite": core__response__ApiResponse_TaskOut___2;
   /** 重试任务 */
   "POST /api/v1/tasks/{task_id}/retry": TaskRetryOut;
+  /** 适配器列表与就绪状态（Phase 6.2） */
+  "GET /api/v1/teardown/adapters": TeardownAdapterOut[];
+  /** 安装自带示例适配器（structure / vision，默认不启用） */
+  "POST /api/v1/teardown/adapters/samples": Record<string, string[]>;
+  /** 启用 / 停用适配器（仅管理员） */
+  "PUT /api/v1/teardown/adapters/{name}/enabled": TeardownAdapterOut;
+  /** 运行适配器（校验摘要 / 超时 / 输出结构） */
+  "POST /api/v1/teardown/adapters/{name}/run": TeardownAdapterRunOut;
   /** 投放数据导入批次列表 */
   "GET /api/v1/teardown/batches": TeardownBatchOut[];
   /** 投放数据导入批次详情 */
@@ -6716,6 +6863,10 @@ export interface EndpointData {
   "GET /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
   /** 设置有米云采集状态 */
   "PUT /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
+  /** 创建一次性入口票据（60 秒有效） */
+  "POST /api/v1/teardown/entry-tickets": TeardownEntryTicketOut;
+  /** 兑换一次性入口票据（票据放请求体，仅创建账号或其已配对设备，二次使用失败） */
+  "POST /api/v1/teardown/entry-tickets/exchange": TeardownEntryTicketExchangeOut;
   /** 运维：拆解结果反馈队列（点踩，按处理状态筛选） */
   "GET /api/v1/teardown/feedback": ReportFeedbackAdminListOut;
   /** 运维：标记/撤销点踩反馈的处理状态（可带处理备注） */
@@ -6840,6 +6991,20 @@ export interface EndpointData {
   "GET /api/v1/teardown/scripts/{script_id}": TeardownScriptOut;
   /** 保存同款脚本草稿 */
   "PUT /api/v1/teardown/scripts/{script_id}": TeardownScriptOut;
+  /** 分享链接列表 */
+  "GET /api/v1/teardown/share-links": TeardownShareLinkOut[];
+  /** 创建分享链接（指定素材 1–30 条或全部已拆解；只读/可写） */
+  "POST /api/v1/teardown/share-links": TeardownShareLinkOut;
+  /** 分享链接详情与审计流水 */
+  "GET /api/v1/teardown/share-links/{link_id}": TeardownShareLinkDetailOut;
+  /** 撤销分享链接 */
+  "POST /api/v1/teardown/share-links/{link_id}/revoke": TeardownShareLinkOut;
+  /** 分享链接公开访问：按查询参数 token 解析范围返回素材列表 */
+  "GET /api/v1/teardown/shared": TeardownSharedViewOut;
+  /** 分享链接公开访问：范围内的素材详情（token 走查询参数） */
+  "GET /api/v1/teardown/shared/items/{item_id}": CreativeItemOut;
+  /** 分享链接公开访问：可写链接范围内修改素材归类（token 走查询参数） */
+  "PUT /api/v1/teardown/shared/items/{item_id}/classification": TeardownShareClassifyOut;
   /** 拆解标签词表（按组） */
   "GET /api/v1/teardown/tag-groups": TagGroupWithTagsOut[];
   /** 新增标签 */

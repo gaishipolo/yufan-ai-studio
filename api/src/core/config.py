@@ -333,6 +333,8 @@ class Settings(BaseSettings):
     #: 柚柚兔内网原片是否允许服务端直取（默认关闭，走扩展中转）；允许的私网 CIDR 可配。
     teardown_youyou_lan_fetch: bool = False
     teardown_youyou_lan_cidrs: str = "192.168.0.0/16,10.0.0.0/8,172.16.0.0/12"
+    #: 拆解适配器目录（固定目录 + 管理员放置；默认 api/var/teardown-adapters）
+    teardown_adapter_dir: str = (_VAR_DIR / "teardown-adapters").as_posix()
 
     # ---------- 语音转写（ASR）----------
     # 默认 local：模型/依赖不装时 prepare 明确 503，不静默降级；off = 明确关闭。
@@ -346,6 +348,9 @@ class Settings(BaseSettings):
     asr_cpu_threads: int = Field(default=8, ge=0)
     # 单条素材转写超时（秒）；队列 timeout 额外留 60 秒。
     asr_timeout_sec: int = Field(default=300, ge=1)
+    #: 云端 ASR 限流 / 临时错误 / 超时的最大尝试次数与退避基数（第 n 次失败后等 n × 基数秒）
+    asr_retry_attempts: int = Field(default=3, ge=1, le=10)
+    asr_retry_backoff_sec: float = Field(default=5.0, ge=0.0)
     # 同一进程内同时跑几条 ASR；默认 1，避免和渲染抢 CPU。
     asr_max_concurrency: int = Field(default=1, ge=1)
     asr_vad_filter: bool = False
