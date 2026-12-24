@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Link2, Play, RefreshCw, Search, Upload } from 'lucide-react';
-import { Button, Chip, CoverImage, Modal, Notice, Select, Tabs, TextInput } from '@/shared/ui';
+import { Button, Chip, CoverImage, FormField, Modal, Notice, Select, Tabs, TextInput } from '@/shared/ui';
 import { toast } from '@/shared/lib/toast';
 import {
   useImportLinks,
+  useProducts,
   useSetYoumiStatus,
   useUploadCreative,
   useYoumiImport,
@@ -48,7 +49,6 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
   const setStatus = useSetYoumiStatus();
   const search = useYoumiSearch();
   const importMut = useYoumiImport();
-  const upload = useUploadCreative();
   const importLinks = useImportLinks();
   const previewMut = useYoumiPreview();
 
@@ -60,23 +60,12 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [searchError, setSearchError] = useState('');
   const [importError, setImportError] = useState('');
-  const [uploading, setUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<{
-    current: number;
-    total: number;
-    name: string;
-  } | null>(null);
-  const [uploadSummary, setUploadSummary] = useState<{
-    ok: string[];
-    failed: { name: string; message: string }[];
-  } | null>(null);
   const [importedIds, setImportedIds] = useState<Set<string>>(new Set());
   const [preview, setPreview] = useState<{ url: string; title: string } | null>(null);
   const [previewingId, setPreviewingId] = useState('');
   const [linkText, setLinkText] = useState('');
   const [linkError, setLinkError] = useState('');
   const [linkResult, setLinkResult] = useState<CreativeLinksResult | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
 
   const status: YoumiStatus | undefined = statusQ.data?.status;
   const checking = (status === undefined && !statusQ.isError) || status === 'starting';
@@ -156,40 +145,6 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
       toast(errMsg(e, '视频预览加载失败，请稍后重试'), 'error');
     } finally {
       setPreviewingId('');
-    }
-  };
-
-  const doUpload = async (fileList: FileList | null) => {
-    const files = Array.from(fileList ?? []);
-    if (!files.length || uploading) return;
-    const ok: string[] = [];
-    const failed: { name: string; message: string }[] = [];
-    setUploadSummary(null);
-    setUploading(true);
-    try {
-      for (let i = 0; i < files.length; i += 1) {
-        const file = files[i];
-        setUploadProgress({ current: i + 1, total: files.length, name: file.name });
-        try {
-          await upload.mutateAsync({ title: file.name, file });
-          ok.push(file.name);
-        } catch (e) {
-          failed.push({ name: file.name, message: errMsg(e, '上传失败，请稍后重试') });
-        }
-      }
-      setUploadSummary({ ok, failed });
-      if (ok.length > 0) {
-        toast(
-          failed.length > 0
-            ? '已上传 ' + ok.length + ' 条，' + failed.length + ' 条失败'
-            : '已上传 ' + ok.length + ' 条，进入创意库「待拆解」',
-          failed.length > 0 ? 'warning' : 'success',
-        );
-      }
-    } finally {
-      setUploading(false);
-      setUploadProgress(null);
-      if (fileRef.current) fileRef.current.value = '';
     }
   };
 
@@ -468,55 +423,7 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
           )}
         </section>
 
-        <section className="rounded-xl border border-line bg-panel-soft/50 p-3.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-ink">上传本地视频</span>
-            <input
-              ref={fileRef}
-              id="teardown-upload-input"
-              type="file"
-              accept="video/*"
-              multiple
-              className="sr-only"
-              onChange={(e) => void doUpload(e.target.files)}
-            />
-            <Button
-              size="sm"
-              icon={<Upload size={13} />}
-              loading={uploading}
-              onClick={() => fileRef.current?.click()}
-            >
-              选择本地视频
-            </Button>
-            <span className="text-meta text-ink-mute">可一次选择多个视频</span>
-          </div>
-          {uploading && uploadProgress && (
-            <Notice tone="info" className="mt-2.5">
-              正在上传 {uploadProgress.current} / {uploadProgress.total}：{uploadProgress.name}
-            </Notice>
-          )}
-          {uploadSummary && (
-            <div className="mt-2.5 flex flex-col gap-2">
-              {uploadSummary.ok.length > 0 && (
-                <Notice tone="success">
-                  已上传 {uploadSummary.ok.length} 条，进入创意库「待拆解」
-                </Notice>
-              )}
-              {uploadSummary.failed.length > 0 && (
-                <Notice tone="error">
-                  上传失败 {uploadSummary.failed.length} 条：
-                  <ul className="mt-1 flex flex-col gap-1">
-                    {uploadSummary.failed.map((f, i) => (
-                      <li key={i}>
-                        <span className="font-medium">{f.name}</span>：{f.message}
-                      </li>
-                    ))}
-                  </ul>
-                </Notice>
-              )}
-            </div>
-          )}
-        </section>
+        <LocalUploadSection />
 
         <Notice tone="info">导入后进入创意库「待拆解」，需要时在创意库或详情页手动开始拆解。</Notice>
 
@@ -565,5 +472,210 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
         )}
       </Modal>
     </>
+  );
+}
+
+interface UploadRow {
+  key: number;
+  file: File;
+  title: string;
+  status: 'ready' | 'uploading' | 'done' | 'failed';
+  message: string;
+}
+
+const UPLOAD_STATUS_LABEL: Record<UploadRow['status'], string> = {
+  ready: '待上传',
+  uploading: '上传中…',
+  done: '已上传',
+  failed: '失败',
+};
+
+/** 本地上传区：选文件后先列出，可逐文件改标题；点「开始上传」逐文件上传并显示各自状态。 */
+function LocalUploadSection() {
+  const upload = useUploadCreative();
+  const productsQ = useProducts();
+  const products = productsQ.data ?? [];
+  const fileRef = useRef<HTMLInputElement>(null);
+  const seqRef = useRef(0);
+  const [productId, setProductId] = useState('');
+  const [period, setPeriod] = useState('');
+  const [rows, setRows] = useState<UploadRow[]>([]);
+  const [uploading, setUploading] = useState(false);
+
+  const addFiles = (fileList: FileList | null) => {
+    const files = Array.from(fileList ?? []);
+    if (!files.length) return;
+    setRows((prev) => [
+      ...prev,
+      ...files.map((file) => {
+        seqRef.current += 1;
+        return {
+          key: seqRef.current,
+          file,
+          title: file.name.slice(0, 120),
+          status: 'ready' as const,
+          message: '',
+        };
+      }),
+    ]);
+    if (fileRef.current) fileRef.current.value = '';
+  };
+
+  const patchRow = (key: number, patch: Partial<UploadRow>) => {
+    setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  };
+
+  const pendingCount = rows.filter((r) => r.status === 'ready' || r.status === 'failed').length;
+
+  const startUpload = async () => {
+    if (uploading) return;
+    const targets = rows.filter((r) => r.status === 'ready' || r.status === 'failed');
+    if (!targets.length) return;
+    const pid = productId.trim() || undefined;
+    const pdr = period.trim().slice(0, 80) || undefined;
+    setUploading(true);
+    let okCount = 0;
+    let failedCount = 0;
+    try {
+      for (const row of targets) {
+        patchRow(row.key, { status: 'uploading', message: '' });
+        try {
+          await upload.mutateAsync({
+            title: row.title.trim().slice(0, 120) || row.file.name.slice(0, 120),
+            file: row.file,
+            ...(pid ? { productId: pid } : {}),
+            ...(pdr ? { period: pdr } : {}),
+          });
+          okCount += 1;
+          patchRow(row.key, { status: 'done', message: '' });
+        } catch (e) {
+          failedCount += 1;
+          patchRow(row.key, { status: 'failed', message: errMsg(e, '上传失败，请稍后重试') });
+        }
+      }
+    } finally {
+      setUploading(false);
+    }
+    if (okCount > 0) {
+      toast(
+        failedCount > 0
+          ? '已上传 ' + okCount + ' 条，' + failedCount + ' 条失败'
+          : '已上传 ' + okCount + ' 条，进入创意库「待拆解」',
+        failedCount > 0 ? 'warning' : 'success',
+      );
+    }
+  };
+
+  return (
+    <section className="rounded-xl border border-line bg-panel-soft/50 p-3.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-ink">上传本地视频</span>
+        <input
+          ref={fileRef}
+          id="teardown-upload-input"
+          type="file"
+          accept="video/*"
+          multiple
+          className="sr-only"
+          onChange={(e) => addFiles(e.target.files)}
+        />
+        <Button
+          size="sm"
+          icon={<Upload size={13} />}
+          disabled={uploading}
+          onClick={() => fileRef.current?.click()}
+        >
+          选择本地视频
+        </Button>
+        <span className="text-meta text-ink-mute">可一次选择多个视频</span>
+      </div>
+
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        <FormField label="商品" htmlFor="teardown-upload-product">
+          <Select
+            id="teardown-upload-product"
+            block
+            value={productId}
+            options={[
+              { value: '', label: '不指定商品' },
+              ...products.map((p) => ({ value: p.id, label: p.name })),
+            ]}
+            disabled={uploading}
+            onChange={(e) => setProductId(e.target.value)}
+          />
+        </FormField>
+        <FormField label="统计区间" htmlFor="teardown-upload-period">
+          <TextInput
+            id="teardown-upload-period"
+            value={period}
+            maxLength={80}
+            placeholder="如 11.1–11.30"
+            disabled={uploading}
+            onChange={(e) => setPeriod(e.target.value)}
+          />
+        </FormField>
+      </div>
+
+      {rows.length > 0 && (
+        <div className="mt-3 flex flex-col gap-2">
+          {rows.map((row) => (
+            <div
+              key={row.key}
+              className="flex flex-wrap items-center gap-2 rounded-lg border border-line-soft bg-panel px-2.5 py-2"
+            >
+              <span className="w-44 shrink-0 truncate text-meta text-ink-mute" title={row.file.name}>
+                {row.file.name}
+              </span>
+              <TextInput
+                aria-label={'上传标题：' + row.file.name}
+                className="w-56"
+                value={row.title}
+                maxLength={120}
+                disabled={uploading || row.status === 'done'}
+                onChange={(e) => patchRow(row.key, { title: e.target.value })}
+              />
+              <span
+                role="status"
+                className={
+                  'min-w-0 text-meta ' +
+                  (row.status === 'failed'
+                    ? 'text-danger'
+                    : row.status === 'done'
+                      ? 'text-ok-deep'
+                      : row.status === 'uploading'
+                        ? 'text-primary-deep'
+                        : 'text-ink-mute')
+                }
+              >
+                {row.status === 'failed' ? '失败：' + row.message : UPLOAD_STATUS_LABEL[row.status]}
+              </span>
+              {row.status !== 'uploading' && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={uploading}
+                  onClick={() => setRows((prev) => prev.filter((r) => r.key !== row.key))}
+                >
+                  移除
+                </Button>
+              )}
+            </div>
+          ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Upload size={13} />}
+              loading={uploading}
+              disabled={uploading || pendingCount === 0}
+              onClick={() => void startUpload()}
+            >
+              {pendingCount > 0 ? '开始上传（' + pendingCount + '）' : '开始上传'}
+            </Button>
+            <span className="text-meta text-ink-mute">上传完成后进入创意库「待拆解」</span>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

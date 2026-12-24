@@ -100,6 +100,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
       return { data, isLoading: false };
     },
     useTemplates: () => ({ data: m.listTemplates() }),
+    useRuleBindings: () => ({ data: m.getRuleBindings() }),
     useTagGroups: () => ({ data: m.listTagGroups(), isLoading: false }),
     useProducts: () => ({ data: m.listProducts() }),
     useCompetitors: () => ({ data: m.listCompetitors() }),
@@ -508,7 +509,14 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(screen.getByRole('dialog', { name: '选择拆解模板' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '开始拆解' }));
     expect(spies.createReportMutate).toHaveBeenCalledTimes(1);
-    expect(spies.createReportMutate.mock.calls[0][0]).toEqual({ itemId: 'it-06', templateId: 'builtin' });
+    expect(spies.createReportMutate.mock.calls[0][0]).toEqual({ itemId: 'it-06', templateId: '' });
+  });
+  it('拆解模板默认按商品规则：弹窗提示将使用的模板，提交空模板由后端解析', () => {
+    store.setRuleBinding('p-01', 'tpl-custom');
+    renderDetail('it-06');
+    fireEvent.click(screen.getAllByRole('button', { name: '一键拆解' })[0]);
+    expect(screen.getByLabelText('拆解模板')).toHaveValue('');
+    expect(screen.getByText(/将按商品默认使用「精简口播模板」/)).toBeInTheDocument();
   });
   it('链接待补片条目：提示先补片并隐藏一键拆解，上传文件调用补片接口', () => {
     spies.itemOverrideState.value = {

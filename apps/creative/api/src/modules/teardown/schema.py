@@ -1203,7 +1203,8 @@ class TeardownReportRestoreIn(CamelModel):
 
 class TeardownBatchReportIn(CamelModel):
     item_ids: list[str] = Field(default_factory=list)
-    template_id: str = "builtin"
+    #: 显式指定模板；省略或空串 = 每条视频按「商品默认 → 公司默认 → builtin 兜底」解析
+    template_id: str = ""
 
 
 class TeardownBatchSkippedOut(CamelModel):

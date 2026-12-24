@@ -20,18 +20,19 @@ export function BatchAnalyzeModal({
 }) {
   const batch = useBatchCreateReports();
   const templatesQ = useTemplates();
-  const [templateId, setTemplateId] = useState('builtin');
+  const [templateId, setTemplateId] = useState('');
   const [error, setError] = useState('');
   const [result, setResult] = useState<BatchReportResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const templates = templatesQ.data ?? [];
-  const options = templates.length
-    ? templates.map((t) => ({ value: t.id, label: t.name }))
-    : [{ value: 'builtin', label: '参考图式创意拆解' }];
-  const selectedTemplateId = options.some((o) => o.value === templateId)
-    ? templateId
-    : options[0].value;
+  const options = [
+    { value: '', label: '按商品/公司默认' },
+    ...(templates.length
+      ? templates.map((t) => ({ value: t.id, label: t.name }))
+      : [{ value: 'builtin', label: '参考图式创意拆解' }]),
+  ];
+  const selectedTemplateId = options.some((o) => o.value === templateId) ? templateId : '';
 
   const submit = async () => {
     setError('');
@@ -71,6 +72,9 @@ export function BatchAnalyzeModal({
                 onChange={(e) => setTemplateId(e.target.value)}
               />
             </FormField>
+            {selectedTemplateId === '' && (
+              <p className="text-meta text-ink-mute">每条视频按所属商品匹配：商品默认 → 公司默认 → 内置模板。</p>
+            )}
             {error && <Notice tone="error">{error}</Notice>}
             <div className="flex justify-end gap-2 border-t border-line-soft pt-3">
               <Button size="sm" variant="ghost" onClick={onClose}>

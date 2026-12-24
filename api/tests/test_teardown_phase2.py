@@ -590,6 +590,58 @@ def test_template_params_bindings_and_report_resolution(client: TestClient, api:
     assert removed_company.status_code == 200 and removed_company.json()["data"]["company"] is None
 
 
+def test_batch_reports_resolve_default_rule_per_item(client: TestClient, api: str) -> None:
+    """批量拆解不传模板：每条视频按商品默认 → 公司默认 → builtin 解析；显式模板优先。"""
+    company_tpl = _create_template(client, api, "p2-test-公司规则")
+    product = client.post(
+        api + "/teardown/products", json={"name": "p2-test-批量商品", "note": ""}
+    )
+    assert product.status_code == 201, product.text
+    pid = product.json()["data"]["id"]
+    assert (
+        client.put(
+            api + "/teardown/rule-bindings",
+            json={"productId": "", "templateId": company_tpl["id"]},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.put(
+            api + "/teardown/rule-bindings",
+            json={"productId": pid, "templateId": "builtin"},
+        ).status_code
+        == 200
+    )
+
+    item_prod = uuid.uuid4().hex
+    item_company = uuid.uuid4().hex
+    item_explicit = uuid.uuid4().hex
+    _add_item(item_prod, "p2-test-批量商品条目", product_id=pid)
+    _add_item(item_company, "p2-test-批量公司条目")
+    _add_item(item_explicit, "p2-test-批量显式条目")
+
+    r = client.post(
+        api + "/teardown/reports/batch",
+        json={"itemIds": [item_prod, item_company]},
+    )
+    assert r.status_code == 201, r.text
+    created = {row["itemId"]: row["templateId"] for row in r.json()["data"]["created"]}
+    assert created == {item_prod: "builtin", item_company: company_tpl["id"]}
+
+    explicit = client.post(
+        api + "/teardown/reports/batch",
+        json={"itemIds": [item_explicit], "templateId": company_tpl["id"]},
+    )
+    assert explicit.status_code == 201, explicit.text
+    assert explicit.json()["data"]["created"][0]["templateId"] == company_tpl["id"]
+
+    missing = client.post(
+        api + "/teardown/reports/batch",
+        json={"itemIds": [item_explicit], "templateId": "missing"},
+    )
+    assert missing.status_code == 400 and "拆解模板不存在" in missing.text
+
+
 # ---------------------------------------------------------------- 批次状态机与租约
 def test_batch_lifecycle_claim_lease_fail_transfer_retry(client: TestClient, api: str) -> None:
     vids = [_new_vid() for _ in range(3)]

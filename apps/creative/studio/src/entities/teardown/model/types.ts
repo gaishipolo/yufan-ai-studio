@@ -90,6 +90,21 @@ export interface TemplateSpec {
   shotTagGroupId: string;
 }
 
+export interface TeardownRuleBindingItem {
+  productId?: string;
+  productName?: string;
+  templateId: string;
+  templateName?: string;
+  updatedBy?: string;
+  updatedAt?: string | null;
+}
+
+/** 拆解规则绑定：公司默认 + 按商品默认（选模板时按「显式 → 商品 → 公司 → 内置」解析）。 */
+export interface TeardownRuleBindings {
+  company: TeardownRuleBindingItem | null;
+  products: TeardownRuleBindingItem[];
+}
+
 export interface TeardownTemplate {
   id: string;
   name: string;
@@ -432,6 +447,8 @@ export interface CreativeItemView {
   latestReportStatus: ReportStatus | null;
   tags: CreativeTagSummary;
   structureFormula: string;
+  /** 投放统计区间（上传时可选填，或随投放快照带出） */
+  period?: string;
   /** 归类乐观锁版本（批量归类回传） */
   revision?: number;
   /** 常见开场：结构段落前两段标签拼接（缺段落时退回前两镜首个功能标签） */

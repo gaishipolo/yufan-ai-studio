@@ -165,6 +165,8 @@ async def upload_creative(
     actor: TeardownManageDep,
     title: Annotated[str, Query(max_length=120)] = "",
     upload_id: Annotated[str, Query(alias="uploadId", max_length=32)] = "",
+    product_id: Annotated[str, Query(alias="productId", max_length=32)] = "",
+    period: Annotated[str, Query(max_length=80)] = "",
     x_file_name: Annotated[str, Header(alias="X-File-Name", max_length=512)] = "",
 ) -> ApiResponse[CreativeItemOut]:
     file_name, content_type = upload_meta(request, x_file_name)
@@ -175,7 +177,13 @@ async def upload_creative(
         else:
             await save_upload_stream(request, path)
         data = await service.register_upload(
-            actor, local_path=path, file_name=file_name, title=title, content_type=content_type
+            actor,
+            local_path=path,
+            file_name=file_name,
+            title=title,
+            content_type=content_type,
+            product_id=product_id,
+            period=period,
         )
     if upload_id:
         await uploads.mark_consumed(actor, upload_id)

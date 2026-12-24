@@ -5194,6 +5194,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|---|
 | `title` | query | `string` | 否 |  |
 | `uploadId` | query | `string` | 否 |  |
+| `productId` | query | `string` | 否 |  |
+| `period` | query | `string` | 否 |  |
 | `X-File-Name` | header | `string` | 否 |  |
 
 **响应** `ApiResponse<CreativeItemOut>`（前端取 `res.data`）

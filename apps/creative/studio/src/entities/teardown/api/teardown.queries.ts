@@ -26,6 +26,7 @@ import type {
   TagStage,
   TeardownJobList,
   TeardownReportView,
+  TeardownRuleBindings,
   TemplateSpec,
   YoumiSearchMode,
   YoumiStatus,
@@ -41,6 +42,7 @@ export const teardownKeys = {
   competitors: ['teardown', 'competitors'] as const,
   tagGroups: ['teardown', 'tag-groups'] as const,
   templates: ['teardown', 'templates'] as const,
+  ruleBindings: ['teardown', 'rule-bindings'] as const,
   reports: (itemId: string) => ['teardown', 'reports', itemId] as const,
   report: (id: string) => ['teardown', 'report', id] as const,
   reportOriginals: (id: string) => ['teardown', 'report-originals', id] as const,
@@ -234,7 +236,13 @@ export function useBatchClassifyCreative() {
 export function useUploadCreative() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { title: string; durationSec?: number; file?: File }) => teardownApi.creative.upload(body),
+    mutationFn: (body: {
+      title: string;
+      durationSec?: number;
+      file?: File;
+      productId?: string;
+      period?: string;
+    }) => teardownApi.creative.upload(body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: teardownKeys.items });
     },
@@ -446,6 +454,31 @@ export function useDuplicateTemplate() {
   return useMutation({
     mutationFn: (id: string) => teardownApi.templates.duplicate(id),
     onSuccess: () => void qc.invalidateQueries({ queryKey: teardownKeys.templates }),
+  });
+}
+
+/* ---------------- 规则绑定（公司默认 / 按商品默认） ---------------- */
+
+export function useRuleBindings() {
+  return useQuery({ queryKey: teardownKeys.ruleBindings, queryFn: teardownApi.rules.bindings });
+}
+export function useSetRuleBinding() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { productId: string; templateId: string }) =>
+      teardownApi.rules.setBinding(body),
+    onSuccess: (data: TeardownRuleBindings) => {
+      qc.setQueryData(teardownKeys.ruleBindings, data);
+    },
+  });
+}
+export function useDeleteRuleBinding() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (productId: string) => teardownApi.rules.deleteBinding(productId),
+    onSuccess: (data: TeardownRuleBindings) => {
+      qc.setQueryData(teardownKeys.ruleBindings, data);
+    },
   });
 }
 

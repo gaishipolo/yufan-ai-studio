@@ -51,6 +51,9 @@ export const teardownPaths = {
     item: (id: string) => P + '/templates/' + enc(id),
     duplicate: (id: string) => P + '/templates/' + enc(id) + '/duplicate',
   },
+  rules: {
+    bindings: P + '/rule-bindings',
+  },
   reports: {
     listByItem: (itemId: string) => P + '/items/' + enc(itemId) + '/reports',
     batch: P + '/reports/batch',

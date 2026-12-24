@@ -26,6 +26,7 @@ from modules.teardown.models import (
     TeardownCaptureDevice,
     TeardownItem,
     TeardownMetricSnapshot,
+    TeardownProduct,
     TeardownReport,
     TeardownUploadSession,
 )
@@ -318,6 +319,50 @@ def test_multipart_upload_id_consumed_by_creative_upload(client: TestClient, api
         headers=headers,
     )
     assert again.status_code == 400
+
+
+def test_upload_with_product_and_period(client: TestClient, api: str) -> None:
+    """上传可带商品与统计区间并落库；不存在的商品拒绝，区间过长 422。"""
+    headers = admin_headers(client)
+    video = video_bytes(2, audio=False)
+    product = client.post(api + "/teardown/products", json={"name": "p4-上传商品", "note": ""})
+    assert product.status_code == 201, product.text
+    pid = product.json()["data"]["id"]
+    try:
+        resp = client.post(
+            api + "/teardown/creative/upload",
+            params={"title": "p4-带商品区间", "productId": pid, "period": "11.1–11.30"},
+            headers={**headers, "Content-Type": "video/mp4", "X-File-Name": quote("p4-meta.mp4")},
+            content=video,
+        )
+        assert resp.status_code == 201, resp.text
+        item = resp.json()["data"]
+        assert item["productId"] == pid
+        assert item["period"] == "11.1–11.30"
+
+        bad = client.post(
+            api + "/teardown/creative/upload",
+            params={"title": "p4-坏商品", "productId": "nope"},
+            headers={**headers, "Content-Type": "video/mp4", "X-File-Name": quote("p4-bad.mp4")},
+            content=video,
+        )
+        assert bad.status_code == 400 and "产品不存在" in bad.text
+
+        too_long = client.post(
+            api + "/teardown/creative/upload",
+            params={"title": "p4-长区间", "period": "x" * 81},
+            headers={**headers, "Content-Type": "video/mp4", "X-File-Name": quote("p4-long.mp4")},
+            content=video,
+        )
+        assert too_long.status_code == 422
+    finally:
+        async def cleanup() -> None:
+            async with get_session_factory()() as session:
+                await session.execute(delete(TeardownItem).where(TeardownItem.product_id == pid))
+                await session.execute(delete(TeardownProduct).where(TeardownProduct.id == pid))
+                await session.commit()
+
+        asyncio.run(cleanup())
 
 
 def test_multipart_expired_cleanup(client: TestClient, api: str) -> None:

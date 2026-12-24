@@ -8250,6 +8250,28 @@
             }
           },
           {
+            "name": "productId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Productid"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "default": "",
+              "title": "Period"
+            }
+          },
+          {
             "name": "X-File-Name",
             "in": "header",
             "required": false,
@@ -45614,7 +45636,7 @@
           "templateId": {
             "type": "string",
             "title": "Templateid",
-            "default": "builtin"
+            "default": ""
           }
         },
         "type": "object",

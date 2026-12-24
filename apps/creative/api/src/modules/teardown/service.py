@@ -881,9 +881,17 @@ class TeardownService:
         file_name: str,
         title: str,
         content_type: str,
+        product_id: str = "",
+        period: str = "",
     ) -> CreativeItemOut:
         stem = Path(file_name).stem if file_name else ""
         clean_title = (title or stem or "未命名视频").strip()[:MAX_TITLE_LEN] or "未命名视频"
+        pid = (product_id or "").strip()
+        if pid:
+            product = await self.session.get(TeardownProduct, pid)
+            if product is None:
+                raise BadRequest("产品不存在")
+        clean_period = (period or "").strip()[:80]
         item_id = uuid.uuid4().hex
         duration, key, mime, browser_playable = await self._store_uploaded_video(
             item_id=item_id, local_path=local_path, file_name=file_name, content_type=content_type
@@ -902,6 +910,8 @@ class TeardownService:
             duration_sec=duration,
             cover_seed=f"up-{item_id[:8]}",
             author_name=actor.name or "我方账号",
+            product_id=pid or None,
+            period=clean_period,
             import_status="ready",
         )
         refresh_item_search_text(row)
@@ -2841,9 +2851,15 @@ class TeardownService:
             raise BadRequest("请选择要拆解的视频")
         if len(item_ids) > MAX_BATCH_REPORTS:
             raise BadRequest(f"单次最多批量拆解 {MAX_BATCH_REPORTS} 条视频")
-        template = await self.session.get(TeardownTemplate, payload.template_id or "builtin")
-        if template is None:
-            raise BadRequest("拆解模板不存在")
+        requested_template_id = (payload.template_id or "").strip()
+        fixed_template: TeardownTemplate | None = None
+        if requested_template_id:
+            fixed_template = await self.session.get(TeardownTemplate, requested_template_id)
+            if fixed_template is None:
+                raise BadRequest("拆解模板不存在")
+        templates_cache: dict[str, TeardownTemplate | None] = {}
+        if fixed_template is not None:
+            templates_cache[fixed_template.id] = fixed_template
         # 与 create_report 同一把锁（按 id 升序防死锁）：批量与单条并发不会为同一条视频各建一份。
         item_rows = list(
             await self.session.scalars(
@@ -2892,6 +2908,21 @@ class TeardownService:
                     )
                 )
                 continue
+            template = fixed_template
+            if template is None:
+                resolved_id = await self.resolve_template_id(item, "")
+                if resolved_id not in templates_cache:
+                    templates_cache[resolved_id] = await self.session.get(
+                        TeardownTemplate, resolved_id
+                    )
+                template = templates_cache.get(resolved_id)
+                if template is None:
+                    skipped.append(
+                        TeardownBatchSkippedOut(
+                            item_id=item_id, title=item.title, reason="拆解模板不存在"
+                        )
+                    )
+                    continue
             row = TeardownReport(
                 item_id=item_id,
                 template_id=template.id,

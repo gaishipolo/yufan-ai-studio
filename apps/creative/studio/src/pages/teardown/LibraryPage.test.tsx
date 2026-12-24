@@ -249,7 +249,8 @@ describe('创意库页面（mock）', () => {
 
     const dialog = screen.getByRole('dialog', { name: '批量开始拆解' });
     expect(within(dialog).getByText(/已选 2 条视频/)).toBeInTheDocument();
-    expect(within(dialog).getByLabelText('拆解模板')).toHaveValue('builtin');
+    expect(within(dialog).getByLabelText('拆解模板')).toHaveValue('');
+    expect(within(dialog).getByText(/每条视频按所属商品匹配/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: '开始拆解' }));
 
     await waitFor(() => expect(spies.batchMutateAsync).toHaveBeenCalledTimes(1));
@@ -258,13 +259,24 @@ describe('创意库页面（mock）', () => {
       templateId: string;
     };
     expect(body.itemIds).toHaveLength(2);
-    expect(body.templateId).toBe('builtin');
+    expect(body.templateId).toBe('');
     expect(await within(dialog).findByText('已开始拆解 1 条，跳过 1 条')).toBeInTheDocument();
     expect(within(dialog).getByText('已有正在进行的拆解')).toBeInTheDocument();
     // 开始成功后清空勾选，避免重复提交
     expect(screen.queryByRole('button', { name: /批量开始拆解/ })).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: '完成' }));
     expect(screen.queryByRole('dialog', { name: '批量开始拆解' })).toBeNull();
+  });
+  it('批量开始拆解选择具体模板时提交该模板', async () => {
+    spies.batchMutateAsync.mockResolvedValue({ created: [], skipped: [] });
+    renderPage();
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择视频 【商城】-12.28-怡鸿-天火546--10.mp4' }));
+    fireEvent.click(screen.getByRole('button', { name: '批量开始拆解（1）' }));
+    const dialog = screen.getByRole('dialog', { name: '批量开始拆解' });
+    fireEvent.change(within(dialog).getByLabelText('拆解模板'), { target: { value: 'builtin' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '开始拆解' }));
+    await waitFor(() => expect(spies.batchMutateAsync).toHaveBeenCalledTimes(1));
+    expect((spies.batchMutateAsync.mock.calls[0][0] as { templateId: string }).templateId).toBe('builtin');
   });
   it('采集设备：打开弹窗并撤销已配对设备', () => {
     renderPage();

@@ -14,6 +14,7 @@ import {
   clearReportFeedback,
   deleteCreativeItem,
   deleteProduct,
+  deleteRuleBinding,
   deleteTag,
   deleteTemplate,
   duplicateTemplate,
@@ -22,6 +23,7 @@ import {
   getLanAddress,
   getLatestComparison,
   getReport,
+  getRuleBindings,
   getScript,
   getYoumiStatus,
   importYoumi,
@@ -43,6 +45,7 @@ import {
   retryYoumiImport,
   searchYoumi,
   setReportFeedback,
+  setRuleBinding,
   setYoumiStatus,
   toggleCompetitorArchive,
   updateClassification,
@@ -100,6 +103,7 @@ const SCRIPT_RETRY_RE = /^\/teardown\/scripts\/([^/]+)\/retry$/;
 const COMPARE_RE = /^\/teardown\/compare\/([^/]+)$/;
 const COMPARE_REFRESH_RE = /^\/teardown\/compare\/([^/]+)\/refresh$/;
 const REMAKE_RE = /^\/teardown\/remake-items\/([^/]+)$/;
+const RULE_BINDINGS_RE = /^\/teardown\/rule-bindings$/;
 
 export const routes: MockRoute[] = [
   { method: 'GET', pattern: /^\/teardown\/creative\/items$/, handler: () => guard(() => listCreativeItems()) },
@@ -107,7 +111,15 @@ export const routes: MockRoute[] = [
     method: 'POST',
     pattern: /^\/teardown\/creative\/upload$/,
     status: 201,
-    handler: (ctx) => guard(() => uploadCreativeItem({ title: str(ctx.body.title), durationSec: num(ctx.body.durationSec) })),
+    handler: (ctx) =>
+      guard(() =>
+        uploadCreativeItem({
+          title: str(ctx.body.title),
+          durationSec: num(ctx.body.durationSec),
+          productId: str(ctx.body.productId) || undefined,
+          period: str(ctx.body.period) || undefined,
+        }),
+      ),
   },
   { method: 'GET', pattern: ITEM_RE, handler: (ctx) => guard(() => getCreativeItem(idFrom(ctx.path, ITEM_RE))) },
   { method: 'DELETE', pattern: ITEM_RE, handler: (ctx) => guard(() => { deleteCreativeItem(idFrom(ctx.path, ITEM_RE)); return { ok: true }; }) },
@@ -240,6 +252,19 @@ export const routes: MockRoute[] = [
   },
   { method: 'DELETE', pattern: TPL_RE, handler: (ctx) => guard(() => { deleteTemplate(idFrom(ctx.path, TPL_RE)); return { ok: true }; }) },
   { method: 'POST', pattern: TPL_DUP_RE, status: 201, handler: (ctx) => guard(() => duplicateTemplate(idFrom(ctx.path, TPL_DUP_RE))) },
+
+  /* 规则绑定 */
+  { method: 'GET', pattern: RULE_BINDINGS_RE, handler: () => guard(() => getRuleBindings()) },
+  {
+    method: 'PUT',
+    pattern: RULE_BINDINGS_RE,
+    handler: (ctx) => guard(() => setRuleBinding(str(ctx.body.productId), str(ctx.body.templateId))),
+  },
+  {
+    method: 'DELETE',
+    pattern: RULE_BINDINGS_RE,
+    handler: (ctx) => guard(() => deleteRuleBinding(str(ctx.params.productId))),
+  },
 
   /* 报告 */
   { method: 'GET', pattern: ITEM_REPORTS_RE, handler: (ctx) => guard(() => listReports(idFrom(ctx.path, ITEM_REPORTS_RE))) },

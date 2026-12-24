@@ -46,6 +46,7 @@ import {
   useCreateReport,
   useResumeReport,
   useRetryFailedShots,
+  useRuleBindings,
   useCreativeItem,
   useItemReports,
   useProducts,
@@ -207,6 +208,7 @@ export default function ItemDetailPage() {
   const itemQ = useCreativeItem(itemId);
   const reportsQ = useItemReports(itemId);
   const templatesQ = useTemplates();
+  const ruleBindingsQ = useRuleBindings();
   const tagGroupsQ = useTagGroups();
   const productsQ = useProducts();
   const competitorsQ = useCompetitors();
@@ -320,7 +322,7 @@ export default function ItemDetailPage() {
 
   /* 弹窗状态 */
   const [analyzeOpen, setAnalyzeOpen] = useState(false);
-  const [templateId, setTemplateId] = useState('builtin');
+  const [templateId, setTemplateId] = useState('');
   const [shotPreview, setShotPreview] = useState<{
     shot: ReportShot;
     pointer: { x: number; y: number };
@@ -388,6 +390,22 @@ export default function ItemDetailPage() {
   const products = productsQ.data ?? [];
   const competitors = (competitorsQ.data ?? []).filter((c) => c.status === 'active' || c.id === item?.competitorId);
   const product = products.find((p) => p.id === item?.productId);
+  const ruleBindings = ruleBindingsQ.data;
+  const defaultRule = (() => {
+    if (!item) return null;
+    const productId = item.productId ?? '';
+    const productBinding = productId
+      ? ruleBindings?.products.find((b) => b.productId === productId && b.templateId)
+      : undefined;
+    const companyBinding =
+      ruleBindings?.company && ruleBindings.company.templateId ? ruleBindings.company : null;
+    const binding = productBinding ?? companyBinding;
+    const source = productBinding ? '商品默认' : companyBinding ? '公司默认' : '内置模板';
+    const resolvedId = binding?.templateId || 'builtin';
+    const templateName =
+      templates.find((t) => t.id === resolvedId)?.name || binding?.templateName || resolvedId;
+    return { source, templateName };
+  })();
 
   const functionGroup = useMemo(() => {
     if (!tagGroupsQ.data || !activeReport) return undefined;
@@ -441,7 +459,7 @@ export default function ItemDetailPage() {
   };
 
   const openAnalyze = () => {
-    setTemplateId(activeReport?.templateId ?? 'builtin');
+    setTemplateId('');
     setAnalyzeError('');
     setAnalyzeOpen(true);
   };
@@ -1866,17 +1884,23 @@ export default function ItemDetailPage() {
               block
               className="bg-panel"
               value={templateId}
-              options={templates.map((t) => ({ value: t.id, label: t.name + (t.builtIn ? '（内置）' : ' · 第 ' + t.revision + ' 版') }))}
+              options={[
+                { value: '', label: '按商品/公司默认' },
+                ...templates.map((t) => ({ value: t.id, label: t.name + (t.builtIn ? '（内置）' : ' · 第 ' + t.revision + ' 版') })),
+              ]}
               onChange={(e) => setTemplateId(e.target.value)}
             />
           </FormField>
-          <Notice tone="info">会调用模型生成拆解结果并产生费用；完成后在详情页显示报告。</Notice>
+          <Notice tone="info">
+            {templateId === '' && defaultRule ? '将按' + defaultRule.source + '使用「' + defaultRule.templateName + '」。' : ''}
+            会调用模型生成拆解结果并产生费用；完成后在详情页显示报告。
+          </Notice>
           {analyzeError && <Notice tone="error">{analyzeError}</Notice>}
           <div className="flex justify-end gap-2 border-t border-line-soft pt-3">
             <Button size="sm" variant="ghost" onClick={() => setAnalyzeOpen(false)}>
               取消
             </Button>
-            <Button size="sm" variant="primary" loading={createReport.isPending} disabled={!templateId} onClick={submitAnalyze}>
+            <Button size="sm" variant="primary" loading={createReport.isPending} onClick={submitAnalyze}>
               开始拆解
             </Button>
           </div>

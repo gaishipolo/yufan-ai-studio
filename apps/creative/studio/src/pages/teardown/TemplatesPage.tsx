@@ -32,6 +32,7 @@ import type {
   TemplateVideoField,
 } from '@app/entities/teardown/model/types';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
+import { RuleBindingsPanel } from '@app/features/teardown/ui/RuleBindingsPanel';
 
 const inputCls =
   'w-full min-w-0 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-xs text-ink outline-none transition-colors placeholder:text-ink-mute hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/70';
@@ -215,6 +216,8 @@ export default function TemplatesPage() {
           ) : undefined
         }
       />
+
+      <RuleBindingsPanel />
 
       {templatesQ.isLoading ? (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

@@ -65,6 +65,7 @@ import type {
   TagStage,
   TeardownJobList,
   TeardownReportView,
+  TeardownRuleBindings,
   TeardownTemplate,
   TemplateSpec,
   YoumiImportResult,
@@ -98,7 +99,13 @@ export const teardownApi = {
       ownershipKind: OwnershipKind;
       competitorId: string | null;
     }) => api.put<{ updated: number }>(p.creative.batchClassify, body),
-    upload: async (body: { title: string; durationSec?: number; file?: File }) => {
+    upload: async (body: {
+      title: string;
+      durationSec?: number;
+      file?: File;
+      productId?: string;
+      period?: string;
+    }) => {
       /* 真实后端：分块上传（可续传、>单请求上限时由配置决定；CORS 不可用回退中转），
          完成后用 uploadId 领取入创意库；纯 mock 模式保持 JSON 体。 */
       if (!USE_MOCK && body.file) {
@@ -106,12 +113,20 @@ export const teardownApi = {
           filename: body.file.name || 'upload.mp4',
           purpose: 'creative',
         });
+        const params: Record<string, string> = { title: body.title, uploadId: up.sessionId };
+        if (body.productId) params.productId = body.productId;
+        if (body.period) params.period = body.period;
         return api.post<CreativeItemView>(p.creative.upload, undefined, {
-          params: { title: body.title, uploadId: up.sessionId },
+          params,
           timeout: 120_000,
         });
       }
-      return api.post<CreativeItemView>(p.creative.upload, { title: body.title, durationSec: body.durationSec });
+      return api.post<CreativeItemView>(p.creative.upload, {
+        title: body.title,
+        durationSec: body.durationSec,
+        productId: body.productId,
+        period: body.period,
+      });
     },
     shotClip: (id: string, reportId: string, shots: number[]) =>
       api.get<Blob>(
@@ -202,6 +217,15 @@ export const teardownApi = {
       api.put<TeardownTemplate>(p.templates.item(id), body),
     remove: (id: string) => api.delete<{ ok: boolean }>(p.templates.item(id)),
     duplicate: (id: string) => api.post<TeardownTemplate>(p.templates.duplicate(id), {}),
+  },
+  rules: {
+    bindings: () => api.get<TeardownRuleBindings>(p.rules.bindings),
+    setBinding: (body: { productId: string; templateId: string }) =>
+      api.put<TeardownRuleBindings>(p.rules.bindings, body),
+    deleteBinding: (productId: string) =>
+      api.delete<TeardownRuleBindings>(p.rules.bindings, undefined, {
+        params: { productId },
+      }),
   },
   reports: {
     listByItem: (itemId: string) => api.get<TeardownReportView[]>(p.reports.listByItem(itemId)),

@@ -35,6 +35,7 @@ import type {
   TagGroupWithTags,
   TagStage,
   TeardownReportView,
+  TeardownRuleBindings,
   TeardownTemplate,
   TemplateSpec,
   TranscriptSegment,
@@ -92,6 +93,14 @@ interface ItemRecord {
   translated: boolean;
   externalId: string;
   sourceType: 'competitor' | 'track' | 'keyword' | 'upload';
+  period?: string;
+}
+
+interface RuleBindingRecord {
+  productId: string;
+  templateId: string;
+  updatedBy: string;
+  updatedAtMs: number;
 }
 
 interface ReportRecord {
@@ -133,6 +142,7 @@ interface StoreState {
   items: ItemRecord[];
   reports: ReportRecord[];
   templates: TeardownTemplate[];
+  ruleBindings: RuleBindingRecord[];
   remake: { creativeItemId: string; addedAtMs: number }[];
   scripts: ScriptDraft[];
   comparisons: ComparisonRecord[];
@@ -563,6 +573,7 @@ function seedState(): StoreState {
     items,
     reports: [],
     templates,
+    ruleBindings: [],
     remake: [
       { creativeItemId: 'it-02', addedAtMs: now - 86400000 * 2 },
       { creativeItemId: 'it-03', addedAtMs: now - 86400000 },
@@ -809,6 +820,7 @@ function serializeItem(item: ItemRecord): CreativeItemView {
     latestReportStatus: latest?.status ?? null,
     tags,
     structureFormula,
+    ...(item.period ? { period: item.period } : {}),
   };
 }
 
@@ -853,9 +865,18 @@ export function updateClassification(id: string, input: { productId: string | nu
   return serializeItem(item);
 }
 
-export function uploadCreativeItem(input: { title: string; durationSec?: number }): CreativeItemView {
+export function uploadCreativeItem(input: {
+  title: string;
+  durationSec?: number;
+  productId?: string;
+  period?: string;
+}): CreativeItemView {
+  advanceState();
   const s = getState();
   const title = (input.title || '').trim() || '未命名视频.mp4';
+  const pid = (input.productId || '').trim();
+  if (pid && !s.products.some((p) => p.id === pid)) throw new StoreError('产品不存在', 400);
+  const period = (input.period || '').trim().slice(0, 80);
   const item: ItemRecord = {
     id: nextId('it'),
     title,
@@ -868,7 +889,7 @@ export function uploadCreativeItem(input: { title: string; durationSec?: number 
     sourceMeta: {},
     durationSec: Math.max(5, Math.min(180, input.durationSec ?? 24 + (title.length % 17))),
     coverSeed: 'up-' + s.seq,
-    productId: null,
+    productId: pid || null,
     ownershipKind: '',
     competitorId: null,
     importStatus: 'importing',
@@ -879,6 +900,7 @@ export function uploadCreativeItem(input: { title: string; durationSec?: number 
     translated: true,
     externalId: '',
     sourceType: 'upload',
+    period: period || undefined,
   };
   s.items.unshift(item);
   return serializeItem(item);
@@ -1191,6 +1213,52 @@ export function listTemplates(): TeardownTemplate[] {
   return getState().templates.map((t) => ({ ...t, spec: JSON.parse(JSON.stringify(t.spec)) as TemplateSpec }));
 }
 
+/* ---------------- 规则绑定（公司默认 / 按商品默认） ---------------- */
+
+export function getRuleBindings(): TeardownRuleBindings {
+  const s = getState();
+  const toItem = (b: RuleBindingRecord) => ({
+    productId: b.productId,
+    productName: b.productId ? s.products.find((p) => p.id === b.productId)?.name ?? '' : '',
+    templateId: b.templateId,
+    templateName: s.templates.find((t) => t.id === b.templateId)?.name ?? '',
+    updatedBy: b.updatedBy,
+    updatedAt: new Date(b.updatedAtMs).toISOString(),
+  });
+  const companyRow = s.ruleBindings.find((b) => b.productId === '');
+  const productRows = s.ruleBindings
+    .filter((b) => b.productId !== '')
+    .sort((a, b) => a.productId.localeCompare(b.productId));
+  return {
+    company: companyRow ? toItem(companyRow) : null,
+    products: productRows.map(toItem),
+  };
+}
+
+export function setRuleBinding(productId: string, templateId: string, updatedBy = '演示管理员'): TeardownRuleBindings {
+  const s = getState();
+  const pid = (productId || '').trim();
+  const tid = (templateId || '').trim();
+  if (pid && !s.products.some((p) => p.id === pid)) throw new StoreError('产品不存在', 400);
+  if (!tid || !s.templates.some((t) => t.id === tid)) throw new StoreError('拆解模板不存在', 400);
+  const row = s.ruleBindings.find((b) => b.productId === pid);
+  if (row) {
+    row.templateId = tid;
+    row.updatedBy = updatedBy;
+    row.updatedAtMs = Date.now();
+  } else {
+    s.ruleBindings.push({ productId: pid, templateId: tid, updatedBy, updatedAtMs: Date.now() });
+  }
+  return getRuleBindings();
+}
+
+export function deleteRuleBinding(productId: string): TeardownRuleBindings {
+  const s = getState();
+  const pid = (productId || '').trim();
+  s.ruleBindings = s.ruleBindings.filter((b) => b.productId !== pid);
+  return getRuleBindings();
+}
+
 function validateSpec(spec: TemplateSpec, state: StoreState): void {
   if (!spec.name.trim()) throw new StoreError('请填写模板名称', 400);
   if (spec.name.length > 40) throw new StoreError('模板名称不超过 40 个字', 400);
@@ -1292,6 +1360,17 @@ export function getReport(id: string): TeardownReportView {
   return serializeReport(rec);
 }
 
+function resolveRuleTemplateId(s: StoreState, item: ItemRecord, templateId: string): string {
+  const requested = (templateId || '').trim();
+  if (requested) return requested;
+  const pid = item.productId || '';
+  const productBound = pid ? s.ruleBindings.find((b) => b.productId === pid) : undefined;
+  if (productBound?.templateId) return productBound.templateId;
+  const companyBound = s.ruleBindings.find((b) => b.productId === '');
+  if (companyBound?.templateId) return companyBound.templateId;
+  return TEMPLATE_BUILTIN;
+}
+
 export function createReport(itemId: string, templateId: string): TeardownReportView {
   advanceState();
   const s = getState();
@@ -1300,7 +1379,8 @@ export function createReport(itemId: string, templateId: string): TeardownReport
   if (item.importStatus !== 'ready') throw new StoreError('视频尚未导入完成，暂不能拆解', 400);
   const active = hasActiveReport(itemId);
   if (active) throw new StoreError('该视频已有正在进行的拆解，请等待完成', 409);
-  const tpl = s.templates.find((t) => t.id === templateId);
+  const resolvedTemplateId = resolveRuleTemplateId(s, item, templateId);
+  const tpl = s.templates.find((t) => t.id === resolvedTemplateId);
   if (!tpl) throw new StoreError('拆解模板不存在', 400);
   const now = Date.now();
   const rec: ReportRecord = {
