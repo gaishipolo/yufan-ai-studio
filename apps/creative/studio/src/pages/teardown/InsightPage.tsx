@@ -640,8 +640,6 @@ export default function InsightPage() {
     return [...pickedPatterns, ...pickedLearnings].slice(0, 8);
   }, [summary, selectedPatterns, selectedLearnings]);
 
-  const refVideo = videos?.find((v) => v.reportId === refReportId);
-
   const togglePattern = (index: number) => {
     setSelectedPatterns((prev) => {
       const next = new Set(prev);
@@ -1036,7 +1034,6 @@ export default function InsightPage() {
           open={scriptOpen}
           onClose={() => setScriptOpen(false)}
           reportId={refReportId}
-          defaultDurationSec={refVideo?.durationSec ?? 30}
           insightNotes={notes}
         />
       )}

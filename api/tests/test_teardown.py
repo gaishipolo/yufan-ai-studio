@@ -17,7 +17,12 @@ from infra.llm import LlmImagePart, LlmTextPart
 from infra.llm.providers.openai_compatible import wire_content
 from modules.teardown import pipeline, worker
 from modules.teardown.builtin import G_FORM, G_STRUCTURE
-from modules.teardown.models import TeardownItem, TeardownReport, TeardownReportOriginal
+from modules.teardown.models import (
+    TeardownItem,
+    TeardownReport,
+    TeardownReportOriginal,
+    TeardownScript,
+)
 
 
 def _add_item(item_id: str, *, import_status: str = "ready") -> None:
@@ -1707,6 +1712,7 @@ def test_script_draft_history_by_report(
         extra: str,
         duration_sec: float,
         insight_notes: Any = (),
+        shot_indices: Any = (),
         llm_settings: Any = None,
     ) -> tuple[dict[str, Any], str]:
         calls.append(product_name)
@@ -1754,7 +1760,12 @@ def test_script_draft_history_by_report(
 
         first = client.post(
             api + f"/teardown/reports/{report_id}/scripts",
-            json={"productName": "产品A", "sellingPoints": "轻便", "durationSec": 20},
+            json={
+                "productName": "产品A",
+                "sellingPoints": "轻便",
+                "durationSec": 15,
+                "shotIndices": [1],
+            },
         )
         assert first.status_code == 201, first.text
         first_data = first.json()["data"]
@@ -1768,7 +1779,12 @@ def test_script_draft_history_by_report(
         # 生成中不允许重复发起，也不允许编辑空草稿
         duplicate = client.post(
             api + f"/teardown/reports/{report_id}/scripts",
-            json={"productName": "产品B", "sellingPoints": "耐用", "durationSec": 20},
+            json={
+                "productName": "产品B",
+                "sellingPoints": "耐用",
+                "durationSec": 15,
+                "shotIndices": [1],
+            },
         )
         assert duplicate.status_code == 409
         editing_queued = client.put(
@@ -1792,11 +1808,16 @@ def test_script_draft_history_by_report(
         assert listed[0]["status"] == "succeeded"
         assert listed[0]["finishedAt"]
         assert listed[0]["script"]["title"] == "脚本1"
-        assert listed[0]["script"]["videoPrompt"] == "【总体描述】脚本1，20秒"
+        assert listed[0]["script"]["videoPrompt"] == "【总体描述】脚本1，15秒"
 
         second = client.post(
             api + f"/teardown/reports/{report_id}/scripts",
-            json={"productName": "产品B", "sellingPoints": "耐用", "durationSec": 20},
+            json={
+                "productName": "产品B",
+                "sellingPoints": "耐用",
+                "durationSec": 15,
+                "shotIndices": [1],
+            },
         )
         assert second.status_code == 201, second.text
         id2 = second.json()["data"]["id"]
@@ -1808,8 +1829,9 @@ def test_script_draft_history_by_report(
         listed = client.get(api + f"/teardown/reports/{report_id}/scripts").json()["data"]
         assert [x["id"] for x in listed] == [id2, id1]
         assert listed[0]["brief"]["productName"] == "产品B"
+        assert listed[0]["brief"]["shotIndices"] == [1]
         assert listed[0]["script"]["title"] == "脚本2"
-        assert listed[0]["script"]["videoPrompt"] == "【总体描述】脚本2，20秒"
+        assert listed[0]["script"]["videoPrompt"] == "【总体描述】脚本2，15秒"
         assert listed[0]["script"]["referenceSlots"] == [
             {"index": 1, "role": "产品正面图", "note": "锁定款式、配色与结构"}
         ]
@@ -1880,7 +1902,12 @@ def test_script_job_failure_and_recover_interrupted(
     try:
         created = client.post(
             api + f"/teardown/reports/{report_id}/scripts",
-            json={"productName": "产品C", "sellingPoints": "便携", "durationSec": 15},
+            json={
+                "productName": "产品C",
+                "sellingPoints": "便携",
+                "durationSec": 15,
+                "shotIndices": [1],
+            },
         )
         assert created.status_code == 201, created.text
         sid = created.json()["data"]["id"]
@@ -1910,7 +1937,12 @@ def test_script_job_failure_and_recover_interrupted(
         assert edit_failed.status_code == 400
         retry = client.post(
             api + f"/teardown/reports/{report_id}/scripts",
-            json={"productName": "产品C", "sellingPoints": "便携", "durationSec": 15},
+            json={
+                "productName": "产品C",
+                "sellingPoints": "便携",
+                "durationSec": 15,
+                "shotIndices": [1],
+            },
         )
         assert retry.status_code == 201, retry.text
         sid2 = retry.json()["data"]["id"]
@@ -1931,6 +1963,142 @@ def test_script_job_failure_and_recover_interrupted(
 
         asyncio.run(cleanup_scripts())
         _cleanup(item_id, report_id)
+
+
+
+def test_script_shot_selection_validation(client: TestClient, api: str) -> None:
+    item_id = "tdtestitem00000000000000000076"
+    report_id = "tdtestreport000000000000000076"
+    result = _report_result()
+    result["shots"] = [
+        {**result["shots"][0], "index": 1, "start_sec": 0.0, "end_sec": 5.0},
+        {**result["shots"][0], "index": 2, "start_sec": 5.0, "end_sec": 11.0},
+        {**result["shots"][0], "index": 3, "start_sec": 11.0, "end_sec": 18.0},
+        {**result["shots"][0], "index": 4, "start_sec": 18.0, "end_sec": 23.0},
+    ]
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=result)
+    base = {"productName": "产品", "sellingPoints": "轻便", "durationSec": 12}
+    url = api + f"/teardown/reports/{report_id}/scripts"
+    try:
+        missing = client.post(url, json=base)
+        assert missing.status_code == 400 and "请选择要复刻的镜头" in missing.text
+        gap = client.post(url, json={**base, "shotIndices": [1, 3]})
+        assert gap.status_code == 400 and "连续" in gap.text
+        unknown = client.post(url, json={**base, "shotIndices": [9]})
+        assert unknown.status_code == 400 and "不在拆解报告" in unknown.text
+        over = client.post(url, json={**base, "shotIndices": [1, 2, 3]})
+        assert over.status_code == 400 and "超过 15 秒上限" in over.text
+        long_duration = client.post(url, json={**base, "shotIndices": [1], "durationSec": 16})
+        assert long_duration.status_code == 400 and "目标时长" in long_duration.text
+        short_duration = client.post(url, json={**base, "shotIndices": [1], "durationSec": 0.5})
+        assert short_duration.status_code == 400 and "目标时长" in short_duration.text
+
+        valid = client.post(url, json={**base, "shotIndices": [2, 3], "durationSec": 0})
+        assert valid.status_code == 201, valid.text
+        data = valid.json()["data"]
+        assert data["status"] == "queued"
+        assert data["brief"]["shotIndices"] == [2, 3]
+        assert data["brief"]["durationSec"] == 13.0
+        script_id = data["id"]
+    finally:
+
+        async def cleanup_script() -> None:
+            async with get_session_factory()() as session:
+                await session.execute(
+                    delete(TeardownScript).where(TeardownScript.id == script_id)
+                )
+                await session.commit()
+
+        if "script_id" in locals():
+            asyncio.run(cleanup_script())
+        _cleanup(item_id, report_id)
+
+
+def test_script_shot_selection_filters_unselected_shots() -> None:
+    from modules.teardown import script_gen
+
+    result = _report_result()
+    result["shots"] = [
+        {
+            "index": 1,
+            "start_sec": 0.0,
+            "end_sec": 5.0,
+            "transcript_zh": "镜一台词",
+            "fields": {"visual": "画面一"},
+        },
+        {
+            "index": 2,
+            "start_sec": 5.0,
+            "end_sec": 12.0,
+            "transcript_zh": "镜二台词",
+            "fields": {"visual": "画面二"},
+        },
+        {
+            "index": 3,
+            "start_sec": 12.0,
+            "end_sec": 18.0,
+            "transcript_zh": "镜三台词",
+            "fields": {"visual": "画面三"},
+        },
+    ]
+    result["structure_segments"] = [
+        {"index": 0, "start_sec": 0.0, "end_sec": 5.0, "label": "开头", "stage": "opening"},
+        {"index": 1, "start_sec": 5.0, "end_sec": 18.0, "label": "中段", "stage": "middle"},
+    ]
+    assert script_gen.validate_shot_range(result, [2, 3]) == ([2, 3], 13.0)
+    with pytest.raises(ValueError, match="连续"):
+        script_gen.validate_shot_range(result, [1, 3])
+    with pytest.raises(ValueError, match="超过 15 秒"):
+        script_gen.validate_shot_range(result, [1, 2, 3])
+
+    script_msgs = script_gen.build_script_messages(
+        item_title="参考",
+        result=result,
+        product_name="产品",
+        points=["轻便"],
+        audience="人群",
+        extra="",
+        duration_sec=13,
+        shot_indices=[2, 3],
+        user_prompt_template="{{payload_json}}\u0000{{shot_count}}\u0000{{duration_sec}}",
+    )
+    payload_text, shot_count, duration_text = script_msgs[1].content.split("\u0000")
+    payload = json.loads(payload_text)
+    reference = payload["reference"]
+    assert [shot["index"] for shot in reference["shots"]] == [2, 3]
+    assert reference["selection"] == {
+        "shotIndices": [2, 3],
+        "startSec": 5.0,
+        "endSec": 18.0,
+        "durationSec": 13.0,
+    }
+    assert [segment["label"] for segment in reference["segments"]] == ["中段"]
+    assert reference["videoFields"] == [] and reference["videoTags"] == []
+    assert "镜一台词" not in payload_text
+    assert shot_count == "2" and duration_text == "13"
+
+    prompt_msgs = script_gen.build_prompt_messages(
+        item_title="参考",
+        result=result,
+        product_name="产品",
+        points=["轻便"],
+        audience="人群",
+        extra="",
+        duration_sec=13,
+        script={
+            "title": "脚本",
+            "summary": "",
+            "shots": [
+                {"index": 1, "duration_sec": 13, "voiceover": "口播", "visual_prompt": "画面"}
+            ],
+        },
+        shot_indices=[2, 3],
+        user_prompt_template="{{payload_json}}",
+    )
+    prompt_payload = json.loads(prompt_msgs[1].content)
+    assert [shot["index"] for shot in prompt_payload["reference"]["shots"]] == [2, 3]
+    assert "镜一台词" not in prompt_msgs[1].content
 
 
 def test_compare_history_list_and_filters(client: TestClient, api: str) -> None:
@@ -3537,7 +3705,11 @@ def test_cancelled_jobs_mark_rows_failed(
                     id=script_id,
                     report_id=ok_report_id,
                     item_id=item_id,
-                    brief={"selling_points": "卖点一"},
+                    brief={
+                        "selling_points": "卖点一",
+                        "shot_indices": [1],
+                        "duration_sec": 10,
+                    },
                     script={},
                     model="",
                     status="queued",

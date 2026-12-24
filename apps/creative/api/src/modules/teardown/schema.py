@@ -837,7 +837,12 @@ class ScriptBriefIn(CamelModel):
     selling_points: str = ""
     audience: str = ""
     extra: str = ""
-    duration_sec: float = 30.0
+    #: 目标时长（秒）；0 表示按所选镜头合计时长，范围 1～15 秒
+    duration_sec: float = 0.0
+    #: 复刻的连续镜头序号（1 起、升序）；新生成必填，旧草稿可为空
+    shot_indices: list[int] = Field(
+        default_factory=list, description="复刻的连续镜头序号（1 起）"
+    )
     insight_notes: list[str] = Field(default_factory=list)
 
 

@@ -590,6 +590,7 @@ async def _script_debug_messages(
         extra=extra,
         duration_sec=duration,
         insight_notes=notes,
+        shot_indices=list(payload.brief.shot_indices) if payload.brief else [],
         system_prompt=payload.system_prompt,
         user_prompt_template=payload.user_prompt_template,
     )
@@ -631,6 +632,7 @@ async def _prompt_debug_messages(
         duration_sec=duration,
         script=script_body,
         insight_notes=notes,
+        shot_indices=list(brief.shot_indices) if brief else [],
         system_prompt=payload.system_prompt,
         user_prompt_template=payload.user_prompt_template,
     )

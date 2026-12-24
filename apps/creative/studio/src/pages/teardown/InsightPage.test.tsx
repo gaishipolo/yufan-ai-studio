@@ -68,6 +68,30 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useProducts: () => ({ data: [{ id: 'p-1', name: '夜钓灯', note: '' }] }),
   useCreativeItems: () => ({ data: spies.creativeItems.current }),
   useCompetitors: () => ({ data: [{ id: 'c-1', name: '竞品甲', status: 'active' }] }),
+  useReport: () => ({
+    data: {
+      id: 'r-1',
+      result: {
+        shots: [
+          {
+            index: 1,
+            startSec: 0,
+            endSec: 5,
+            segmentIndex: 0,
+            transcriptOriginal: '',
+            transcriptZh: '镜头一',
+            onScreenText: [],
+            provenSellingPoints: '',
+            functionTags: [],
+            fields: {},
+            keyframeSeed: 's1',
+          },
+        ],
+      },
+    },
+    isLoading: false,
+    isError: false,
+  }),
   useReportScripts: () => ({ data: [], isLoading: false, isError: false }),
   useCreateScript: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateScript: () => ({ mutateAsync: vi.fn(), isPending: false }),

@@ -56,7 +56,12 @@ from modules.teardown.pipeline import run_pipeline
 from modules.teardown.playback import transcode_for_browser
 from modules.teardown.repair import RepairOutcome, run_repair_pipeline
 from modules.teardown.rules import report_reuse_digest, spec_digest, stored_template_problems
-from modules.teardown.script_gen import generate_script, split_points
+from modules.teardown.script_gen import (
+    MAX_REMAKE_DURATION_SEC,
+    generate_script,
+    split_points,
+    validate_shot_range,
+)
 from modules.teardown.search import build_search_text
 from modules.teardown.similarity import run_similarity_scan
 from modules.teardown.usage import append_usage_run, build_usage_detail
@@ -780,6 +785,13 @@ async def generate_script_draft(job: Job) -> None:
             for note in (brief.get("insight_notes") or [])
             if str(note).strip()
         ][:8]
+        raw_indices = brief.get("shot_indices")
+        if not isinstance(raw_indices, list):
+            raw_indices = []
+        shot_indices, selected_total = validate_shot_range(report_result, raw_indices)
+        duration_sec = float(brief.get("duration_sec") or 0.0) or selected_total
+        if duration_sec < 1.0 or duration_sec > MAX_REMAKE_DURATION_SEC:
+            raise ValueError(f"目标时长需在 1～{MAX_REMAKE_DURATION_SEC:g} 秒之间")
         body, model = await generate_script(
             item_title=item_title,
             result=report_result,
@@ -787,8 +799,9 @@ async def generate_script_draft(job: Job) -> None:
             points=points,
             audience=str(brief.get("audience") or "目标人群"),
             extra=str(brief.get("extra") or ""),
-            duration_sec=float(brief.get("duration_sec") or 30),
+            duration_sec=duration_sec,
             insight_notes=insight_notes,
+            shot_indices=shot_indices,
             llm_settings=llm_settings,
         )
     except asyncio.CancelledError:

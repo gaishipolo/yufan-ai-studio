@@ -595,6 +595,8 @@ export interface ScriptBrief {
   audience: string;
   extra: string;
   durationSec: number;
+  /** 复刻的连续镜头序号（1 起、升序） */
+  shotIndices?: number[];
   insightNotes?: string[];
 }
 

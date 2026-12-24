@@ -3,20 +3,25 @@ import { AlertTriangle, Copy, Save, Wand2 } from 'lucide-react';
 import { Button, ConfirmDialog, FormField, Modal, Notice, Select, TextInput } from '@/shared/ui';
 import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
+import { cn } from '@/shared/lib/cn';
 import {
   useCreateScript,
+  useReport,
   useReportScripts,
   useUpdateScript,
 } from '@app/entities/teardown/api/teardown.queries';
 import {
   STUDIO_PROMPT_LIMIT,
   buildStudioPrompt,
-  clampDuration,
-  durationRangeHint,
+  formatClock,
   formatDateTime,
 } from '@app/entities/teardown/model/format';
-import { useModels } from '@/entities/model/api/model.queries';
-import type { ScriptBody, ScriptDraft, ScriptStatus } from '@app/entities/teardown/model/types';
+import type {
+  ReportShot,
+  ScriptBody,
+  ScriptDraft,
+  ScriptStatus,
+} from '@app/entities/teardown/model/types';
 
 const inputCls =
   'w-full min-w-0 rounded-lg border border-line bg-panel px-3 py-2 text-body text-ink outline-none transition-colors placeholder:text-ink-mute hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/70';
@@ -29,34 +34,104 @@ function isActiveDraftStatus(status: ScriptStatus): boolean {
   return status === 'queued' || status === 'running';
 }
 
+const MAX_SHOT_SECONDS = 15;
+const MAX_DURATION_SEC = 15;
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function formatSeconds(value: number): string {
+  return String(round2(value));
+}
+
+function shotSeconds(shot: ReportShot): number {
+  const duration = Number(shot.endSec) - Number(shot.startSec);
+  return Number.isFinite(duration) && duration > 0 ? round2(duration) : 0;
+}
+
+function rangeTotalFor(shots: ReportShot[], start: number, end: number): number {
+  return round2(
+    shots
+      .filter((shot) => shot.index >= start && shot.index <= end)
+      .reduce((sum, shot) => sum + shotSeconds(shot), 0),
+  );
+}
+
+function validEndsFor(shots: ReportShot[], start: number): number[] {
+  const ends: number[] = [];
+  let total = 0;
+  for (const shot of shots) {
+    if (shot.index < start) continue;
+    total += shotSeconds(shot);
+    if (total > MAX_SHOT_SECONDS + 0.001) break;
+    ends.push(shot.index);
+  }
+  return ends;
+}
+
+function defaultShotRange(shots: ReportShot[]): { start: number; end: number } | null {
+  const first = shots.find((shot) => shotSeconds(shot) <= MAX_SHOT_SECONDS + 0.001);
+  if (!first) return null;
+  let total = 0;
+  let end = first.index;
+  for (const shot of shots) {
+    if (shot.index < first.index) continue;
+    total += shotSeconds(shot);
+    if (total > MAX_SHOT_SECONDS + 0.001) break;
+    end = shot.index;
+  }
+  return { start: first.index, end };
+}
+
+function restoreRange(
+  shots: ReportShot[],
+  indices: number[] | undefined,
+): { start: number; end: number } | null {
+  if (!indices?.length) return null;
+  const wanted = [...new Set(indices)].sort((a, b) => a - b);
+  if (wanted[wanted.length - 1] - wanted[0] + 1 !== wanted.length) return null;
+  const existing = new Set(shots.map((shot) => shot.index));
+  if (!wanted.every((index) => existing.has(index))) return null;
+  if (rangeTotalFor(shots, wanted[0], wanted[wanted.length - 1]) > MAX_SHOT_SECONDS + 0.001) {
+    return null;
+  }
+  return { start: wanted[0], end: wanted[wanted.length - 1] };
+}
+
+function shotSnippet(shot: ReportShot): string {
+  const firstField = Object.values(shot.fields ?? {}).find((value) => value.trim());
+  return (shot.transcriptZh || shot.transcriptOriginal || firstField || '').trim();
+}
+
 export function ScriptModal({
   open,
   onClose,
   reportId,
-  defaultDurationSec,
   insightNotes,
 }: {
   open: boolean;
   onClose: () => void;
   reportId: string;
-  defaultDurationSec: number;
   insightNotes?: string[];
 }) {
   const canAnalyze = useCan('teardown:analyze');
   const canManage = useCan('teardown:manage');
   const create = useCreateScript();
   const update = useUpdateScript();
-  const models = useModels('video');
-  const defaultModel = models.find((m) => m.isDefault) ?? models[0];
-  const durationField = defaultModel?.paramSchema?.durationSec;
-  const durationClampDefault = clampDuration(defaultDurationSec || 30, durationField);
+  const reportQ = useReport(open ? reportId : undefined);
+  const shots = useMemo(
+    () => [...(reportQ.data?.result?.shots ?? [])].sort((a, b) => a.index - b.index),
+    [reportQ.data],
+  );
 
   const [productName, setProductName] = useState('');
   const [sellingPoints, setSellingPoints] = useState('');
   const [audience, setAudience] = useState('');
   const [extra, setExtra] = useState('');
-  const [duration, setDuration] = useState(String(durationClampDefault.value));
-  const [durationAdjusted, setDurationAdjusted] = useState(durationClampDefault.adjusted);
+  const [duration, setDuration] = useState('');
+  const [shotStart, setShotStart] = useState<number | null>(null);
+  const [shotEnd, setShotEnd] = useState<number | null>(null);
   const [draft, setDraft] = useState<ScriptDraft | null>(null);
   const [error, setError] = useState('');
   const [overwriteOpen, setOverwriteOpen] = useState(false);
@@ -76,6 +151,7 @@ export function ScriptModal({
   const generating = drafts.some((d) => isActiveDraftStatus(d.status));
   const latestFailed = drafts[0]?.status === 'failed' ? drafts[0] : null;
   const loadedRef = useRef('');
+  const rangeInitRef = useRef('');
   const touchedRef = useRef(false);
   const prevStatusesRef = useRef<Record<string, ScriptStatus>>({});
 
@@ -88,41 +164,75 @@ export function ScriptModal({
       setSellingPoints(item.brief.sellingPoints ?? '');
       setAudience(item.brief.audience ?? '');
       setExtra(item.brief.extra ?? '');
-      const clamped = clampDuration(
-        item.brief.durationSec || defaultDurationSec || 30,
-        durationField,
+      const restored = restoreRange(shots, item.brief.shotIndices);
+      if (restored) {
+        setShotStart(restored.start);
+        setShotEnd(restored.end);
+      }
+      const rawDuration = Number(item.brief.durationSec);
+      const fallback = restored
+        ? rangeTotalFor(shots, restored.start, restored.end)
+        : MAX_SHOT_SECONDS;
+      setDuration(
+        formatSeconds(
+          Number.isFinite(rawDuration) && rawDuration > 0
+            ? Math.min(Math.max(rawDuration, 1), MAX_DURATION_SEC)
+            : fallback,
+        ),
       );
-      setDuration(String(clamped.value));
-      setDurationAdjusted(clamped.adjusted);
       setError('');
       setCopyOpen(false);
       setCopied(false);
     },
-    [defaultDurationSec, durationField],
+    [shots],
   );
 
   useEffect(() => {
     if (!open) {
       loadedRef.current = '';
+      rangeInitRef.current = '';
       return;
     }
-    const clamped = clampDuration(defaultDurationSec || 30, durationField);
     setProductName('');
     setSellingPoints('');
     setAudience('');
     setExtra('');
-    setDuration(String(clamped.value));
-    setDurationAdjusted(clamped.adjusted);
+    setDuration('');
+    setShotStart(null);
+    setShotEnd(null);
     setDraft(null);
     setActiveDraftId('');
     setError('');
     touchedRef.current = false;
     loadedRef.current = '';
+    rangeInitRef.current = '';
     prevStatusesRef.current = {};
     setSubmitted(null);
     setCopyOpen(false);
     setCopied(false);
-  }, [open, reportId, defaultDurationSec, durationField]);
+  }, [open, reportId]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (rangeInitRef.current === reportId) return;
+    if (!reportQ.data) return;
+    rangeInitRef.current = reportId;
+    const restored = restoreRange(shots, draft?.brief.shotIndices);
+    const range = restored ?? defaultShotRange(shots);
+    setShotStart(range?.start ?? null);
+    setShotEnd(range?.end ?? null);
+    if (range) {
+      const rawDuration = Number(draft?.brief.durationSec);
+      const total = rangeTotalFor(shots, range.start, range.end);
+      setDuration(
+        formatSeconds(
+          Number.isFinite(rawDuration) && rawDuration > 0
+            ? Math.min(Math.max(rawDuration, 1), MAX_DURATION_SEC)
+            : total,
+        ),
+      );
+    }
+  }, [open, reportId, reportQ.data, shots, draft]);
 
   useEffect(() => {
     if (!open) return;
@@ -171,18 +281,71 @@ export function ScriptModal({
   const tooLong = prompt.length > STUDIO_PROMPT_LIMIT;
   const referenceSlots = script?.referenceSlots ?? [];
 
+  const startOptions = useMemo(
+    () =>
+      shots
+        .filter((shot) => shotSeconds(shot) <= MAX_SHOT_SECONDS + 0.001)
+        .map((shot) => ({
+          value: String(shot.index),
+          label: `镜 ${shot.index} · ${formatClock(shot.startSec)}–${formatClock(shot.endSec)}`,
+        })),
+    [shots],
+  );
+  const endOptions = useMemo(() => {
+    if (shotStart == null) return [];
+    const byIndex = new Map(shots.map((shot) => [shot.index, shot]));
+    return validEndsFor(shots, shotStart).map((index) => ({
+      value: String(index),
+      label: `镜 ${index} · ${formatClock(byIndex.get(index)?.endSec ?? 0)}`,
+    }));
+  }, [shots, shotStart]);
+  const rangeShots = useMemo(
+    () =>
+      shotStart == null || shotEnd == null
+        ? []
+        : shots.filter((shot) => shot.index >= shotStart && shot.index <= shotEnd),
+    [shots, shotStart, shotEnd],
+  );
+  const rangeTotal = useMemo(
+    () => round2(rangeShots.reduce((sum, shot) => sum + shotSeconds(shot), 0)),
+    [rangeShots],
+  );
+  const rangeContiguous =
+    rangeShots.length > 0 &&
+    rangeShots[rangeShots.length - 1].index - rangeShots[0].index + 1 === rangeShots.length;
+  const rangeTooLong = rangeTotal > MAX_SHOT_SECONDS + 0.001;
+
+  const applyRange = (start: number, end: number) => {
+    touchedRef.current = true;
+    setShotStart(start);
+    setShotEnd(end);
+    setDuration(formatSeconds(rangeTotalFor(shots, start, end)));
+  };
+
   const generate = async () => {
     setError('');
+    if (reportQ.isLoading) {
+      setError('正在加载拆解镜头，请稍候');
+      return;
+    }
+    if (!rangeContiguous) {
+      setError('请选择要复刻的连续镜头');
+      return;
+    }
+    if (rangeTooLong) {
+      setError(`所选镜头合计 ${rangeTotal} 秒，超过 ${MAX_SHOT_SECONDS} 秒上限`);
+      return;
+    }
+    const targetSec = Number(duration);
+    if (!Number.isFinite(targetSec) || targetSec < 1 || targetSec > MAX_DURATION_SEC) {
+      setError(`目标时长需在 1～${MAX_DURATION_SEC} 秒之间`);
+      return;
+    }
     if (!sellingPoints.trim()) {
       setError('请填写核心卖点');
       return;
     }
     try {
-      const clamped = clampDuration(Number(duration) || defaultDurationSec || 30, durationField);
-      if (clamped.adjusted) {
-        setDuration(String(clamped.value));
-        setDurationAdjusted(true);
-      }
       const res = await create.mutateAsync({
         reportId,
         brief: {
@@ -190,7 +353,8 @@ export function ScriptModal({
           sellingPoints: sellingPoints.trim(),
           audience: audience.trim(),
           extra: extra.trim(),
-          durationSec: clamped.value,
+          durationSec: round2(targetSec),
+          shotIndices: rangeShots.map((shot) => shot.index),
           insightNotes: insightNotes ?? [],
         },
       });
@@ -304,6 +468,89 @@ export function ScriptModal({
               </span>
             </div>
           )}
+          <FormField label="复刻镜头" required>
+            {reportQ.isLoading ? (
+              <p className="text-meta text-ink-mute">加载镜头中…</p>
+            ) : reportQ.isError ? (
+              <p className="text-meta text-danger">拆解报告加载失败，无法选择镜头</p>
+            ) : shots.length === 0 ? (
+              <p className="text-meta text-ink-mute">该报告没有镜头数据</p>
+            ) : startOptions.length === 0 ? (
+              <p className="text-meta text-danger">没有不超过 {MAX_SHOT_SECONDS} 秒的单个镜头可选</p>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select
+                    aria-label="起始镜头"
+                    value={shotStart == null ? '' : String(shotStart)}
+                    options={startOptions}
+                    onChange={(e) => {
+                      const nextStart = Number(e.target.value);
+                      const ends = validEndsFor(shots, nextStart);
+                      const end = shotEnd != null && ends.includes(shotEnd) ? shotEnd : nextStart;
+                      applyRange(nextStart, end);
+                    }}
+                    className="w-48"
+                  />
+                  <span className="text-meta text-ink-mute">到</span>
+                  <Select
+                    aria-label="结束镜头"
+                    value={shotEnd == null ? '' : String(shotEnd)}
+                    options={endOptions}
+                    onChange={(e) => {
+                      if (shotStart == null) return;
+                      applyRange(shotStart, Number(e.target.value));
+                    }}
+                    className="w-48"
+                  />
+                  <span
+                    className={cn(
+                      'font-mono text-meta tabular-nums',
+                      rangeTooLong ? 'text-danger' : 'text-ink-mute',
+                    )}
+                  >
+                    已选 {rangeShots.length} 镜 · {rangeTotal} / {MAX_SHOT_SECONDS} 秒
+                  </span>
+                </div>
+                {rangeTooLong && (
+                  <p className="mt-1 text-meta text-danger">
+                    所选镜头合计 {rangeTotal} 秒，超过 {MAX_SHOT_SECONDS} 秒上限
+                  </p>
+                )}
+                <ul
+                  aria-label="报告镜头列表"
+                  className="mt-2 flex max-h-36 flex-col gap-1 overflow-y-auto rounded-md border border-line-soft bg-panel p-1.5"
+                >
+                  {shots.map((shot) => {
+                    const selected =
+                      shotStart != null &&
+                      shotEnd != null &&
+                      shot.index >= shotStart &&
+                      shot.index <= shotEnd;
+                    const snippet = shotSnippet(shot);
+                    return (
+                      <li
+                        key={shot.index}
+                        className={cn(
+                          'flex items-baseline gap-2 rounded px-1.5 py-1 text-meta',
+                          selected ? 'bg-primary-soft/30 text-ink' : 'text-ink-mute',
+                        )}
+                      >
+                        <span className="w-9 shrink-0 font-medium">镜 {shot.index}</span>
+                        <span className="shrink-0 font-mono text-micro tabular-nums">
+                          {formatClock(shot.startSec)}–{formatClock(shot.endSec)}
+                        </span>
+                        <span className="shrink-0 font-mono text-micro tabular-nums">
+                          {shotSeconds(shot)}s
+                        </span>
+                        <span className="min-w-0 line-clamp-1">{snippet || '（无口播）'}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+          </FormField>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="产品 / 品牌" htmlFor="script-product">
               <TextInput
@@ -356,17 +603,21 @@ export function ScriptModal({
                 maxLength={60}
               />
             </FormField>
-            <FormField label="目标时长（秒）" htmlFor="script-duration" hint={durationRangeHint(durationClampDefault)}>
+            <FormField
+              label="目标时长（秒）"
+              htmlFor="script-duration"
+              hint={`1–${MAX_DURATION_SEC} 秒，默认等于所选镜头合计`}
+            >
               <TextInput
                 id="script-duration"
                 type="number"
-                min={durationClampDefault.min ?? 1}
-                max={durationClampDefault.max ?? 600}
+                min={1}
+                max={MAX_DURATION_SEC}
+                step={0.5}
                 value={duration}
                 onChange={(e) => {
                   touchedRef.current = true;
                   setDuration(e.target.value);
-                  setDurationAdjusted(false);
                 }}
               />
             </FormField>
@@ -398,7 +649,7 @@ export function ScriptModal({
             >
               {create.isPending || generating ? '正在生成…' : draft ? '按当前简报重写' : '生成脚本'}
             </Button>
-            <span className="text-meta text-ink-mute">只迁移结构与节奏，不复用原口播原文与素材；生成只产出文字。</span>
+            <span className="text-meta text-ink-mute">只复刻所选镜头的结构与节奏，不复用原口播原文与素材；生成只产出文字。</span>
           </div>
 
           {generating && (
@@ -408,9 +659,6 @@ export function ScriptModal({
           )}
           {!generating && latestFailed && !error && (
             <Notice tone="error">上次生成失败：{latestFailed.errorMessage || '请稍后重试'}</Notice>
-          )}
-          {durationAdjusted && (
-            <Notice tone="info">目标时长已按当前视频模型范围调整为 {durationClampDefault.value} 秒</Notice>
           )}
           {error && <Notice tone="error">{error}</Notice>}
 

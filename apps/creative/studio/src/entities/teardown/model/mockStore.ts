@@ -1711,7 +1711,31 @@ export function createScript(reportId: string, brief: ScriptBrief): ScriptDraft 
   const productName = (brief.productName || '').trim() || '我们的产品';
   const points = (brief.sellingPoints || '').split(/[，,、;；\n]/).map((x) => x.trim()).filter(Boolean);
   if (!points.length) throw new StoreError('请填写核心卖点', 400);
-  const duration = Math.max(10, Math.min(180, Number(brief.durationSec) || (item?.durationSec ?? 30)));
+  const reportShots = rec.result.shots ?? [];
+  const rawIndices = Array.isArray(brief.shotIndices) ? brief.shotIndices.map(Number) : [];
+  if (!rawIndices.length) throw new StoreError('请选择要复刻的镜头（至少 1 个）', 400);
+  const wanted = [...new Set(rawIndices)].sort((a, b) => a - b);
+  if (wanted.length !== rawIndices.length) throw new StoreError('复刻镜头不能重复', 400);
+  if (wanted[wanted.length - 1] - wanted[0] + 1 !== wanted.length) {
+    throw new StoreError('只能选择连续的一段镜头', 400);
+  }
+  const shotByIndex = new Map(reportShots.map((shot) => [shot.index, shot]));
+  if (!wanted.every((index) => shotByIndex.has(index))) {
+    throw new StoreError('所选镜头不在拆解报告中', 400);
+  }
+  const selectedTotal =
+    Math.round(
+      wanted.reduce((sum, index) => {
+        const shot = shotByIndex.get(index)!;
+        return sum + Math.max(0, shot.endSec - shot.startSec);
+      }, 0) * 100,
+    ) / 100;
+  if (selectedTotal > 15) throw new StoreError(`所选镜头合计 ${selectedTotal} 秒，超过 15 秒上限`, 400);
+  const rawDuration = Number(brief.durationSec) || selectedTotal;
+  if (!(rawDuration >= 1) || rawDuration > 15) {
+    throw new StoreError('目标时长需在 1～15 秒之间', 400);
+  }
+  const duration = Math.round(rawDuration * 100) / 100;
   const shotCount = Math.max(3, Math.min(8, Math.round(duration / 5) || 5));
   const base = Math.round((duration / shotCount) * 10) / 10;
   const srcTitle = item?.title ?? '参考视频';
@@ -1746,7 +1770,7 @@ export function createScript(reportId: string, brief: ScriptBrief): ScriptDraft 
     id: nextId('scr'),
     reportId,
     itemId: rec.itemId,
-    brief: { ...brief, productName, durationSec: duration, sellingPoints: points.join('、') },
+    brief: { ...brief, productName, durationSec: duration, shotIndices: wanted, sellingPoints: points.join('、') },
     script: {
       title: productName + ' · ' + (brief.sellingPoints.split(/[，,、;；\n]/)[0]?.trim() || '同款脚本'),
       summary: '参考《' + srcTitle + '》的结构：' + rec.result.structureSegments.map((x) => x.label || '未命名').join(' → ') + '，替换为' + productName + '的卖点与画面。',

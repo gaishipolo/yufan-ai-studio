@@ -184,7 +184,11 @@ from modules.teardown.schema import (
     TeardownYoumiStatusOut,
     TemplateOut,
 )
-from modules.teardown.script_gen import split_points
+from modules.teardown.script_gen import (
+    MAX_REMAKE_DURATION_SEC,
+    split_points,
+    validate_shot_range,
+)
 from modules.teardown.search import (
     escape_like,
     refresh_item_search_text,
@@ -2281,12 +2285,19 @@ class TeardownService:
         points = split_points(payload.selling_points)
         if not points:
             raise BadRequest("请填写核心卖点")
-        item = await self.session.get(TeardownItem, report.item_id)
+        try:
+            shot_indices, selected_total = validate_shot_range(report.result, payload.shot_indices)
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
         product_name = payload.product_name.strip() or "我们的产品"
         audience = payload.audience.strip() or "目标人群"
         extra = payload.extra.strip()
-        raw_duration = float(payload.duration_sec or (item.duration_sec if item else 30) or 30)
-        duration = max(10.0, min(180.0, raw_duration))
+        raw_duration = float(payload.duration_sec or 0.0)
+        if raw_duration <= 0:
+            raw_duration = selected_total or MAX_REMAKE_DURATION_SEC
+        if raw_duration < 1.0 or raw_duration > MAX_REMAKE_DURATION_SEC:
+            raise BadRequest(f"目标时长需在 1～{MAX_REMAKE_DURATION_SEC:g} 秒之间")
+        duration = round(raw_duration, 2)
         insight_notes = [
             str(note).strip()[:300] for note in payload.insight_notes if str(note).strip()
         ][:8]
@@ -2296,6 +2307,7 @@ class TeardownService:
             "audience": audience,
             "extra": extra,
             "duration_sec": duration,
+            "shot_indices": shot_indices,
             "insight_notes": insight_notes,
         }
         row = TeardownScript(

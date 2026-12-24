@@ -247,8 +247,9 @@ describe('创意拆解 mock 数据仓', () => {
     removeRemakeItem('it-01');
     expect(listRemakeItems().some((r) => r.creativeItemId === 'it-01')).toBe(false);
 
-    expect(() => createScript('r-it-01-1', { productName: 'A', sellingPoints: ' ', audience: '', extra: '', durationSec: 30 })).toThrowError(/核心卖点/);
-    const draft = createScript('r-it-01-1', { productName: '天火便携灯', sellingPoints: '轻小便携、亮度高、三档调光', audience: '夜钓人群', extra: '', durationSec: 20 });
+    const firstShot = getReport('r-it-01-1').result!.shots[0];
+    expect(() => createScript('r-it-01-1', { productName: 'A', sellingPoints: ' ', audience: '', extra: '', durationSec: 12, shotIndices: [firstShot.index] })).toThrowError(/核心卖点/);
+    const draft = createScript('r-it-01-1', { productName: '天火便携灯', sellingPoints: '轻小便携、亮度高、三档调光', audience: '夜钓人群', extra: '', durationSec: 12, shotIndices: [firstShot.index] });
     expect(draft.script.shots.length).toBeGreaterThan(1);
     expect(getScript(draft.id).script.title).toContain('天火便携灯');
     const prompt = buildStudioPrompt(draft.script);
@@ -268,7 +269,8 @@ describe('创意拆解 mock 数据仓', () => {
     expect(clamped.adjusted).toBe(true);
     expect(clampDuration(8, { type: 'int', min: 5, max: 12, default: 5 })).toMatchObject({ value: 8, adjusted: false });
     expect(clampDuration(20, { type: 'enum', options: [5, 10, 15] })).toMatchObject({ value: 15, min: 5, max: 15, adjusted: true });
-    const draft = createScript('r-it-11-2', { productName: '夜灯', sellingPoints: '轻便、亮度高', audience: '宝妈', extra: '', durationSec: clamped.value });
+    const firstShot = getReport('r-it-11-2').result!.shots[0];
+    const draft = createScript('r-it-11-2', { productName: '夜灯', sellingPoints: '轻便、亮度高', audience: '宝妈', extra: '', durationSec: clamped.value, shotIndices: [firstShot.index] });
     const total = draft.script.shots.reduce((n, s) => n + s.durationSec, 0);
     expect(Math.round(total)).toBe(12);
     expect(buildStudioPrompt(draft.script)).toContain('总时长约 12 秒');

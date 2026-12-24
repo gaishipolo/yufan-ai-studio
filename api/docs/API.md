@@ -6742,6 +6742,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `audience` | `string` | 否 |  |
 | `extra` | `string` | 否 |  |
 | `durationSec` | `number` | 否 |  |
+| `shotIndices` | `number[]` | 否 | 复刻的连续镜头序号（1 起） |
 | `insightNotes` | `string[]` | 否 |  |
 
 **响应** `ApiResponse<TeardownScriptOut>`（前端取 `res.data`）
@@ -14481,6 +14482,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `audience` | `string` | 否 |  |
 | `extra` | `string` | 否 |  |
 | `durationSec` | `number` | 否 |  |
+| `shotIndices` | `number[]` | 否 | 复刻的连续镜头序号（1 起） |
 | `insightNotes` | `string[]` | 否 |  |
 
 ### `ScriptReferenceSlotIn`

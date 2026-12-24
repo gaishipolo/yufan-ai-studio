@@ -3174,6 +3174,8 @@ export interface ScriptBriefIn {
   audience?: string;
   extra?: string;
   durationSec?: number;
+  /** 复刻的连续镜头序号（1 起） */
+  shotIndices?: number[];
   insightNotes?: string[];
 }
 

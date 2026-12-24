@@ -1814,7 +1814,6 @@ export default function ItemDetailPage() {
             open={scriptOpen}
             onClose={() => setScriptOpen(false)}
             reportId={activeReport.id}
-            defaultDurationSec={item.durationSec}
           />
           {mixcutOpen && (
             <MixcutDraftModal

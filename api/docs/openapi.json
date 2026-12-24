@@ -42145,7 +42145,15 @@
           "durationSec": {
             "type": "number",
             "title": "Durationsec",
-            "default": 30.0
+            "default": 0.0
+          },
+          "shotIndices": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Shotindices",
+            "description": "复刻的连续镜头序号（1 起）"
           },
           "insightNotes": {
             "items": {

@@ -13,10 +13,19 @@ const spies = vi.hoisted(() => ({
 }));
 
 vi.mock('@/shared/lib/toast', () => ({ toast: spies.toast }));
-vi.mock('@/entities/model/api/model.queries', () => ({ useModels: () => [] }));
 vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
   const { useState } = await import('react');
+  const shots = [
+    { index: 1, startSec: 0, endSec: 5, segmentIndex: 0, transcriptOriginal: '', transcriptZh: '开头钩子', onScreenText: [], provenSellingPoints: '', functionTags: [], fields: {}, keyframeSeed: 's1' },
+    { index: 2, startSec: 5, endSec: 12, segmentIndex: 0, transcriptOriginal: '', transcriptZh: '产品展示', onScreenText: [], provenSellingPoints: '', functionTags: [], fields: {}, keyframeSeed: 's2' },
+    { index: 3, startSec: 12, endSec: 18, segmentIndex: 0, transcriptOriginal: '', transcriptZh: '结尾引导', onScreenText: [], provenSellingPoints: '', functionTags: [], fields: {}, keyframeSeed: 's3' },
+  ];
   return {
+    useReport: () => ({
+      data: { id: 'rep-1', result: { shots } },
+      isLoading: false,
+      isError: false,
+    }),
     useReportScripts: () => ({
       data: spies.scripts.current,
       isLoading: false,
@@ -105,7 +114,7 @@ function modalTree() {
   return (
     <AccessProvider subject={{ ...GUEST_SUBJECT, permissions: ['*'] }}>
       <MemoryRouter>
-        <ScriptModal open onClose={vi.fn()} reportId="rep-1" defaultDurationSec={15} />
+        <ScriptModal open onClose={vi.fn()} reportId="rep-1" />
       </MemoryRouter>
     </AccessProvider>
   );
@@ -186,7 +195,7 @@ describe('同款脚本弹窗 · 历史草稿与异步生成', () => {
             <Route
               path="/"
               element={
-                <ScriptModal open onClose={vi.fn()} reportId="rep-1" defaultDurationSec={15} />
+                <ScriptModal open onClose={vi.fn()} reportId="rep-1" />
               }
             />
             <Route path="/studio" element={<LocationCapture />} />
@@ -219,6 +228,42 @@ describe('同款脚本弹窗 · 历史草稿与异步生成', () => {
       'info',
     );
     expect(screen.queryByText('已复制到剪贴板')).toBeNull();
+  });
+
+  it('默认选择不超过 15 秒的连续镜头，生成时提交镜头序号与合计时长', async () => {
+    spies.createMutateAsync.mockResolvedValue(QUEUED_NEW);
+    renderModal();
+    expect(screen.getByLabelText('起始镜头')).toHaveValue('1');
+    expect(screen.getByLabelText('结束镜头')).toHaveValue('2');
+    expect(screen.getByText(/已选 2 镜 · 12 \/ 15 秒/)).toBeInTheDocument();
+    const endSelect = screen.getByLabelText('结束镜头') as HTMLSelectElement;
+    expect([...endSelect.options].map((option) => option.value)).toEqual(['1', '2']);
+
+    fireEvent.change(screen.getByLabelText(/核心卖点/), { target: { value: '轻便' } });
+    fireEvent.click(screen.getByRole('button', { name: '生成脚本' }));
+    await waitFor(() => expect(spies.createMutateAsync).toHaveBeenCalledTimes(1));
+    expect(spies.createMutateAsync.mock.calls[0][0]).toMatchObject({
+      brief: { shotIndices: [1, 2], durationSec: 12 },
+    });
+  });
+
+  it('改变起始镜头后结束镜头随之为合法范围，目标时长跟随所选镜头合计', () => {
+    renderModal();
+    fireEvent.change(screen.getByLabelText('起始镜头'), { target: { value: '2' } });
+    expect(screen.getByLabelText('结束镜头')).toHaveValue('2');
+    expect(screen.getByLabelText('目标时长（秒）')).toHaveValue(7);
+    fireEvent.change(screen.getByLabelText('结束镜头'), { target: { value: '3' } });
+    expect(screen.getByLabelText('目标时长（秒）')).toHaveValue(13);
+    expect(screen.getByText(/已选 2 镜 · 13 \/ 15 秒/)).toBeInTheDocument();
+  });
+
+  it('目标时长超过 15 秒时不发起生成', async () => {
+    renderModal();
+    fireEvent.change(screen.getByLabelText(/核心卖点/), { target: { value: '轻便' } });
+    fireEvent.change(screen.getByLabelText('目标时长（秒）'), { target: { value: '16' } });
+    fireEvent.click(screen.getByRole('button', { name: '生成脚本' }));
+    expect(await screen.findByText(/目标时长需在 1～15 秒之间/)).toBeInTheDocument();
+    expect(spies.createMutateAsync).not.toHaveBeenCalled();
   });
 
   it('确认重写后确认框立即关闭；列表未重拉也显示生成中，完成后应用新草稿', async () => {

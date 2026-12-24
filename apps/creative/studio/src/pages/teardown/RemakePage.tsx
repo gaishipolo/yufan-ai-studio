@@ -114,7 +114,6 @@ export default function RemakePage() {
           open={Boolean(scriptTarget)}
           onClose={() => setScriptTarget(null)}
           reportId={scriptTarget.reportId}
-          defaultDurationSec={scriptTarget.durationSec}
         />
       )}
 
