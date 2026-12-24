@@ -236,7 +236,7 @@ def test_import_excel_dedupes_items_keeps_observations_and_is_idempotent(
     )
     assert resp.status_code == 200, resp.text
     data = resp.json()["data"]
-    assert data["source"] == "excel" and data["status"] == "imported"
+    assert data["source"] == "excel" and data["status"] == "pending"
     assert data["sourceRows"] == 4
     assert data["excludedCount"] == 1
     assert data["invalidCount"] == 1

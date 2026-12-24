@@ -39,6 +39,8 @@ from modules.teardown.models import (
     TeardownAgentInsight,
     TeardownAgentMessage,
     TeardownAgentThread,
+    TeardownBatchEvent,
+    TeardownBatchItem,
     TeardownComparison,
     TeardownItem,
     TeardownReport,
@@ -46,10 +48,12 @@ from modules.teardown.models import (
     TeardownScript,
     TeardownTag,
     TeardownTagGroup,
+    TeardownTemplate,
 )
 from modules.teardown.pipeline import run_pipeline
 from modules.teardown.playback import transcode_for_browser
 from modules.teardown.repair import RepairOutcome, run_repair_pipeline
+from modules.teardown.rules import stored_template_problems
 from modules.teardown.script_gen import generate_script, split_points
 from modules.teardown.usage import append_usage_run, build_usage_detail
 from workers import register_handler
@@ -910,4 +914,38 @@ async def recover_interrupted() -> None:
             )
             .execution_options(synchronize_session=False)
         )
+        # Phase 2：回收过期的批次领取租约（重试次数用尽则判失败），并校验库内模板规则参数。
+        now = time.time()
+        expired = list(
+            await session.scalars(
+                select(TeardownBatchItem).where(
+                    TeardownBatchItem.state == "claimed",
+                    TeardownBatchItem.after <= now,
+                )
+            )
+        )
+        for item in expired:
+            if (item.attempts or 0) >= 3:
+                item.state = "failed"
+            else:
+                item.state = "pending"
+            item.lease = ""
+            item.after = 0.0
+            item.error = "租约已过期，已回收"
+            item.last_failure = item.error
+            session.add(
+                TeardownBatchEvent(
+                    batch_id=item.batch_id,
+                    video_id=item.video_id,
+                    event="lease_expired",
+                    note=item.error,
+                    created_by="",
+                )
+            )
+        for template in await session.scalars(select(TeardownTemplate)):
+            problems = stored_template_problems(template.spec)
+            if problems:
+                logger.warning(
+                    "模板 %s 规则参数异常：%s", template.id, "；".join(problems)
+                )
         await session.commit()

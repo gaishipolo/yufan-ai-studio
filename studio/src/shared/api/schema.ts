@@ -407,7 +407,7 @@ export interface CreateExportIn {
 
 /** CreateReportIn */
 export interface CreateReportIn {
-  templateId?: string;
+  templateId?: string | null;
 }
 
 /** 创建任务入参。
@@ -3850,12 +3850,25 @@ export interface TeardownAgentUsageOut {
   totalTokens?: number;
 }
 
+/** TeardownBatchClaimOut */
+export interface TeardownBatchClaimOut {
+  batchId: string;
+  videoId: string;
+  title?: string;
+  lease: string;
+  attempts?: number;
+  expiresIn?: number;
+  detailUrl?: string;
+  record?: Record<string, unknown>;
+}
+
 /** TeardownBatchDetailOut */
 export interface TeardownBatchDetailOut {
   id: string;
   name?: string;
   source?: string;
   status?: string;
+  parentBatchId?: string;
   plan?: Record<string, unknown>;
   sourceRows?: number;
   excludedCount?: number;
@@ -3869,6 +3882,33 @@ export interface TeardownBatchDetailOut {
   items?: TeardownMetricBatchItemOut[];
   excludedRows?: TeardownMetricSnapshotOut[];
   excludedTotal?: number;
+  events?: TeardownBatchEventOut[];
+}
+
+/** TeardownBatchEventOut */
+export interface TeardownBatchEventOut {
+  videoId?: string;
+  event?: string;
+  note?: string;
+  createdAt: string;
+}
+
+/** TeardownBatchFailIn */
+export interface TeardownBatchFailIn {
+  lease: string;
+  error?: string;
+}
+
+/** TeardownBatchItemStateOut */
+export interface TeardownBatchItemStateOut {
+  videoId: string;
+  state?: string;
+  attempts?: number;
+  totalAttempts?: number;
+  error?: string;
+  lease?: string;
+  after?: number;
+  reportId?: string;
 }
 
 /** TeardownBatchOut */
@@ -3877,6 +3917,7 @@ export interface TeardownBatchOut {
   name?: string;
   source?: string;
   status?: string;
+  parentBatchId?: string;
   plan?: Record<string, unknown>;
   sourceRows?: number;
   excludedCount?: number;
@@ -3901,11 +3942,21 @@ export interface TeardownBatchReportOut {
   skipped?: TeardownBatchSkippedOut[];
 }
 
+/** TeardownBatchRerunIn */
+export interface TeardownBatchRerunIn {
+  templateId?: string;
+}
+
 /** TeardownBatchSkippedOut */
 export interface TeardownBatchSkippedOut {
   itemId: string;
   title?: string;
   reason?: string;
+}
+
+/** TeardownBatchTransferIn */
+export interface TeardownBatchTransferIn {
+  lease: string;
 }
 
 /** TeardownCaptureDeviceOut */
@@ -4182,6 +4233,30 @@ export interface TeardownItemMetricOut {
   snapshots?: TeardownMetricSnapshotOut[];
 }
 
+/** TeardownJobListOut */
+export interface TeardownJobListOut {
+  items?: TeardownJobOut[];
+  counts?: Record<string, number>;
+}
+
+/** TeardownJobOut */
+export interface TeardownJobOut {
+  id: string;
+  itemId: string;
+  title?: string;
+  status: string;
+  stage?: string;
+  progressPct?: number;
+  shotsDone?: number;
+  shotsTotal?: number;
+  errorMessage?: string;
+  templateId?: string;
+  templateName?: string;
+  createdAt: string;
+  updatedAt: string;
+  finishedAt?: string | null;
+}
+
 /** TeardownLanAddressOut */
 export interface TeardownLanAddressOut {
   url?: string;
@@ -4365,6 +4440,8 @@ export interface TeardownMetricBatchItemOut {
   error?: string;
   sourceRow?: number;
   sourceSheet?: string;
+  itemId?: string;
+  reportId?: string;
 }
 
 /** TeardownMetricDefinitionOut */
@@ -4618,6 +4695,41 @@ export interface TeardownReportUsageRunOut {
   unpricedCalls?: number;
 }
 
+/** TeardownRuleBindingIn */
+export interface TeardownRuleBindingIn {
+  productId?: string;
+  templateId: string;
+}
+
+/** TeardownRuleBindingItemOut */
+export interface TeardownRuleBindingItemOut {
+  productId?: string;
+  productName?: string;
+  templateId?: string;
+  templateName?: string;
+  updatedBy?: string;
+  updatedAt?: string | null;
+}
+
+/** TeardownRuleBindingsOut */
+export interface TeardownRuleBindingsOut {
+  company?: TeardownRuleBindingItemOut | null;
+  products?: TeardownRuleBindingItemOut[];
+}
+
+/** 拆解规则参数（全部可空 / 有默认；缺省时等价于改造前的行为）。 */
+export interface TeardownRuleParamsOut {
+  sceneThreshold?: number | null;
+  minSeconds?: number | null;
+  maxSeconds?: number | null;
+  framePosition?: number | null;
+  framePositions?: number[];
+  anchors?: number[];
+  asr?: boolean;
+  language?: string;
+  questions?: string[];
+}
+
 /** TeardownScriptOut */
 export interface TeardownScriptOut {
   id: string;
@@ -4676,6 +4788,7 @@ export interface TeardownTemplateSpecOut {
   videoFields?: TemplateVideoFieldOut[];
   videoTagGroupIds?: string[];
   shotTagGroupId?: string;
+  params?: TeardownRuleParamsOut;
 }
 
 /** TeardownTemplateUpdateIn */
@@ -4866,6 +4979,8 @@ export interface TemplateOut {
   spec: TeardownTemplateSpecOut;
   builtIn?: boolean;
   revision?: number;
+  ready?: boolean;
+  readyReason?: string;
 }
 
 /** TemplateShotFieldOut */
@@ -5984,6 +6099,20 @@ export interface EndpointData {
   "GET /api/v1/teardown/batches": TeardownBatchOut[];
   /** 投放数据导入批次详情 */
   "GET /api/v1/teardown/batches/{batch_id}": TeardownBatchDetailOut;
+  /** 领取一条待取址条目（租约 95 秒） */
+  "POST /api/v1/teardown/batches/{batch_id}/claim": TeardownBatchClaimOut;
+  /** 回报条目失败（每轮最多 3 次，失败退避） */
+  "POST /api/v1/teardown/batches/{batch_id}/items/{video_id}/fail": TeardownBatchItemStateOut;
+  /** 条目转插件中转（租约延长 600 秒） */
+  "POST /api/v1/teardown/batches/{batch_id}/items/{video_id}/transfer": TeardownBatchItemStateOut;
+  /** 暂停批次（停止领取新条目） */
+  "POST /api/v1/teardown/batches/{batch_id}/pause": TeardownBatchDetailOut;
+  /** 换规则重拆（新建批次，引用统计区间 / 原表 / 原片 / 归类） */
+  "POST /api/v1/teardown/batches/{batch_id}/rerun": TeardownBatchDetailOut;
+  /** 重试失败项（清零失败次数并重新处理） */
+  "POST /api/v1/teardown/batches/{batch_id}/retry": TeardownBatchDetailOut;
+  /** 开始 / 继续批次 */
+  "POST /api/v1/teardown/batches/{batch_id}/start": TeardownBatchDetailOut;
   /** 已配对的采集设备列表 */
   "GET /api/v1/teardown/capture/devices": TeardownCaptureDeviceOut[];
   /** 发起采集设备配对申请（扩展未登录可调） */
@@ -6076,6 +6205,10 @@ export interface EndpointData {
   "GET /api/v1/teardown/items/{item_id}/reports": ReportOut[];
   /** 发起拆解 */
   "POST /api/v1/teardown/items/{item_id}/reports": ReportOut;
+  /** 拆解任务进度列表（排队 / 拆解中 / 失败） */
+  "GET /api/v1/teardown/jobs": TeardownJobListOut;
+  /** 单个拆解任务进度 */
+  "GET /api/v1/teardown/jobs/{report_id}": TeardownJobOut;
   /** 手机看片局域网地址 */
   "GET /api/v1/teardown/lan-address": TeardownLanAddressOut;
   /** LLM 配置页：保存创意拆解某项功能的生产配置 */
@@ -6140,6 +6273,12 @@ export interface EndpointData {
   "POST /api/v1/teardown/reports/{report_id}/scripts": TeardownScriptOut;
   /** 修改报告标签（整条 / 逐镜头 / 结构段落） */
   "PUT /api/v1/teardown/reports/{report_id}/tags": ReportOut;
+  /** 取消规则绑定（productId 为空串 = 公司默认） */
+  "DELETE /api/v1/teardown/rule-bindings": TeardownRuleBindingsOut;
+  /** 拆解规则绑定（公司默认 / 按商品默认） */
+  "GET /api/v1/teardown/rule-bindings": TeardownRuleBindingsOut;
+  /** 设置规则绑定（productId 为空串 = 公司默认） */
+  "PUT /api/v1/teardown/rule-bindings": TeardownRuleBindingsOut;
   /** 同款脚本草稿详情 */
   "GET /api/v1/teardown/scripts/{script_id}": TeardownScriptOut;
   /** 保存同款脚本草稿 */

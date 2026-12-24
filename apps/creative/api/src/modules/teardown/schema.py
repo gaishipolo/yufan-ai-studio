@@ -49,6 +49,29 @@ class TemplateVideoFieldOut(CamelModel):
     instruction: str = ""
 
 
+class TeardownRuleParamsOut(CamelModel):
+    """拆解规则参数（全部可空 / 有默认；缺省时等价于改造前的行为）。"""
+
+    #: ffmpeg scdet 场景阈值（0–100，默认 9）
+    scene_threshold: float | None = None
+    #: 最短镜头秒数（默认 0.8）
+    min_seconds: float | None = None
+    #: 单镜头兜底拆分长度秒数（默认 5）
+    max_seconds: float | None = None
+    #: 单帧抽帧位置（0–1，旧写法；frame_positions 非空时忽略）
+    frame_position: float | None = None
+    #: 抽帧位置数组（0–1，最多 6 个，默认 [0.15, 0.5, 0.85]）
+    frame_positions: list[float] = Field(default_factory=list)
+    #: 强制切点（秒，升序去重，最多 20 个）
+    anchors: list[float] = Field(default_factory=list)
+    #: 是否做语音转写（默认 True）
+    asr: bool = True
+    #: 指定语种（空 = 自动）
+    language: str = ""
+    #: 补充关注问题（追加进分析指导占位符，最多 10 条）
+    questions: list[str] = Field(default_factory=list)
+
+
 class TeardownTemplateSpecOut(CamelModel):
     name: str
     description: str = ""
@@ -58,6 +81,8 @@ class TeardownTemplateSpecOut(CamelModel):
     video_fields: list[TemplateVideoFieldOut] = Field(default_factory=list)
     video_tag_group_ids: list[str] = Field(default_factory=list)
     shot_tag_group_id: str = ""
+    #: 拆解规则参数（Phase 2；老模板无此字段时按默认值）
+    params: TeardownRuleParamsOut = Field(default_factory=TeardownRuleParamsOut)
 
 
 class TemplateOut(CamelModel):
@@ -67,6 +92,9 @@ class TemplateOut(CamelModel):
     spec: TeardownTemplateSpecOut
     built_in: bool = False
     revision: int = 1
+    #: 当前配置下模板能不能直接跑（缺视觉/文本模型、语音转写未配置时为 False；仅提示）
+    ready: bool = True
+    ready_reason: str = ""
 
 
 class TagRefOut(CamelModel):
@@ -451,7 +479,8 @@ class TeardownCaptureOptionsOut(CamelModel):
 
 
 class CreateReportIn(CamelModel):
-    template_id: str = Field(default="builtin", max_length=32)
+    #: 显式指定模板；省略或传空串 = 按「商品默认 → 公司默认 → builtin 兜底」解析
+    template_id: str | None = Field(default=None, max_length=32)
 
 
 class VideoTagSelectionIn(CamelModel):
@@ -1288,6 +1317,8 @@ class TeardownMetricBatchItemOut(CamelModel):
     error: str = ""
     source_row: int = 0
     source_sheet: str = ""
+    item_id: str = ""
+    report_id: str = ""
 
 
 class TeardownBatchOut(CamelModel):
@@ -1295,6 +1326,7 @@ class TeardownBatchOut(CamelModel):
     name: str = ""
     source: str = "excel"
     status: str = "imported"
+    parent_batch_id: str = ""
     plan: dict[str, Any] = Field(default_factory=dict)
     source_rows: int = 0
     excluded_count: int = 0
@@ -1307,10 +1339,96 @@ class TeardownBatchOut(CamelModel):
     created_at: UtcDateTime
 
 
+class TeardownBatchEventOut(CamelModel):
+    video_id: str = ""
+    event: str = ""
+    note: str = ""
+    created_at: UtcDateTime
+
+
+class TeardownBatchItemStateOut(CamelModel):
+    video_id: str
+    state: str = ""
+    attempts: int = 0
+    total_attempts: int = 0
+    error: str = ""
+    lease: str = ""
+    after: float = 0.0
+    report_id: str = ""
+
+
+class TeardownBatchClaimOut(CamelModel):
+    batch_id: str
+    video_id: str
+    title: str = ""
+    lease: str
+    attempts: int = 0
+    expires_in: int = 95
+    #: 详情页链接（来自 Excel 原行「柚柚兔素材链接（详情页链接）」）
+    detail_url: str = ""
+    record: dict[str, Any] = Field(default_factory=dict)
+
+
+class TeardownBatchFailIn(CamelModel):
+    lease: str = Field(min_length=1, max_length=32)
+    error: str = Field(default="", max_length=300)
+
+
+class TeardownBatchTransferIn(CamelModel):
+    lease: str = Field(min_length=1, max_length=32)
+
+
+class TeardownBatchRerunIn(CamelModel):
+    template_id: str = Field(default="", max_length=32)
+
+
+class TeardownRuleBindingItemOut(CamelModel):
+    product_id: str = ""
+    product_name: str = ""
+    template_id: str = ""
+    template_name: str = ""
+    updated_by: str = ""
+    updated_at: UtcDateTime | None = None
+
+
+class TeardownRuleBindingsOut(CamelModel):
+    company: TeardownRuleBindingItemOut | None = None
+    products: list[TeardownRuleBindingItemOut] = Field(default_factory=list)
+
+
+class TeardownRuleBindingIn(CamelModel):
+    #: 空串 = 公司默认；其余为产品 id
+    product_id: str = Field(default="", max_length=32)
+    template_id: str = Field(min_length=1, max_length=32)
+
+
+class TeardownJobOut(CamelModel):
+    id: str
+    item_id: str
+    title: str = ""
+    status: str
+    stage: str = ""
+    progress_pct: int = 0
+    shots_done: int = 0
+    shots_total: int = 0
+    error_message: str = ""
+    template_id: str = ""
+    template_name: str = ""
+    created_at: UtcDateTime
+    updated_at: UtcDateTime
+    finished_at: UtcDateTime | None = None
+
+
+class TeardownJobListOut(CamelModel):
+    items: list[TeardownJobOut] = Field(default_factory=list)
+    counts: dict[str, int] = Field(default_factory=dict)
+
+
 class TeardownBatchDetailOut(TeardownBatchOut):
     items: list[TeardownMetricBatchItemOut] = Field(default_factory=list)
     excluded_rows: list[TeardownMetricSnapshotOut] = Field(default_factory=list)
     excluded_total: int = 0
+    events: list[TeardownBatchEventOut] = Field(default_factory=list)
 
 
 class TeardownMetricMatchOut(CamelModel):

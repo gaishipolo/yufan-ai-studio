@@ -50,6 +50,11 @@ from modules.teardown.llm_settings import (
     runtime_config,
     saved_model,
 )
+from modules.teardown.rules import (
+    DEFAULT_SCENE_THRESHOLD,
+    resolve_rule_params,
+    spec_analysis_guidance,
+)
 from modules.teardown.usage import build_usage_run
 
 logger = get_logger(__name__)
@@ -221,8 +226,11 @@ def probe_video(path: Path) -> VideoMeta:
     raise PipelineError("视频无法解码")
 
 
-def detect_boundaries(path: Path, duration_sec: float, *, timeout: float = 60.0) -> list[float]:
-    """ffmpeg scdet 场景切点；只返回 (0, 结尾) 之间的升序时间点。"""
+def detect_boundaries(
+    path: Path, duration_sec: float, *, timeout: float = 60.0, threshold: float | None = None
+) -> list[float]:
+    """ffmpeg scdet 场景切点；threshold 为空用默认 9；只返回 (0, 结尾) 之间的升序时间点。"""
+    level = DEFAULT_SCENE_THRESHOLD if threshold is None else threshold
     command = [
         imageio_ffmpeg.get_ffmpeg_exe(),
         "-hide_banner",
@@ -231,7 +239,7 @@ def detect_boundaries(path: Path, duration_sec: float, *, timeout: float = 60.0)
         str(path),
         "-an",
         "-vf",
-        "scdet=threshold=9,metadata=print:key=lavfi.scd.time:file=-",
+        f"scdet=threshold={level:g},metadata=print:key=lavfi.scd.time:file=-",
         "-f",
         "null",
         "-",
@@ -250,28 +258,47 @@ def detect_boundaries(path: Path, duration_sec: float, *, timeout: float = 60.0)
     return sorted(values)
 
 
-def build_shots(boundaries: Sequence[float], duration_sec: float) -> list[ShotSpan]:
-    """把切点变成连续、覆盖全片的镜头列表；切点太少时按 5 秒兜底拆分。"""
-    points = [
-        0.0,
-        *sorted({float(b) for b in boundaries if 0.01 < float(b) < duration_sec - 0.01}),
-        duration_sec,
-    ]
+def build_shots(
+    boundaries: Sequence[float],
+    duration_sec: float,
+    *,
+    min_seconds: float = MIN_SHOT_SEC,
+    max_seconds: float = SPLIT_LONG_SHOT_SEC,
+    anchors: Sequence[float] = (),
+) -> list[ShotSpan]:
+    """把切点变成连续、覆盖全片的镜头列表。
+
+    - min_seconds：短于它的镜头并入前一段；但切点本身是 anchors（强制切点）时不合并掉该边界；
+    - max_seconds：检测不到切点、整条只有一段时按它均分（最多 6 段）；
+    - anchors：强制切点（秒），与 boundaries 合并参与分段。
+    """
+    anchor_set = {
+        round(float(a), 3)
+        for a in anchors
+        if 0.01 < float(a) < duration_sec - 0.01
+    }
+    cuts = {round(float(b), 3) for b in boundaries if 0.01 < float(b) < duration_sec - 0.01}
+    points = [0.0, *sorted(cuts | anchor_set), duration_sec]
     raw = [(a, b) for a, b in zip(points, points[1:], strict=False) if b - a > 0.02]
     merged: list[tuple[float, float]] = []
     for start, end in raw:
-        if merged and (end - start) < MIN_SHOT_SEC:
+        boundary_is_anchor = round(start, 3) in anchor_set
+        if merged and (end - start) < min_seconds and not boundary_is_anchor:
             merged[-1] = (merged[-1][0], end)
         else:
             merged.append((start, end))
-    if len(merged) == 1 and duration_sec > SPLIT_LONG_SHOT_SEC * 1.4:
-        count = min(6, max(2, round(duration_sec / SPLIT_LONG_SHOT_SEC)))
+    if len(merged) == 1 and duration_sec > max_seconds * 1.4:
+        count = min(6, max(2, round(duration_sec / max_seconds)))
         size = duration_sec / count
         merged = [
             (i * size, (i + 1) * size if i < count - 1 else duration_sec) for i in range(count)
         ]
     while len(merged) > MAX_SHOTS:
-        best = min(range(len(merged) - 1), key=lambda i: merged[i + 1][1] - merged[i][0])
+        candidates = [
+            i for i in range(len(merged) - 1) if round(merged[i + 1][0], 3) not in anchor_set
+        ]
+        pool = candidates or list(range(len(merged) - 1))
+        best = min(pool, key=lambda i: merged[i + 1][1] - merged[i][0])
         merged[best : best + 2] = [(merged[best][0], merged[best + 1][1])]
     merged[0] = (0.0, merged[0][1])
     merged[-1] = (merged[-1][0], duration_sec)
@@ -289,21 +316,31 @@ def extract_keyframe(video: Path, time_sec: float, target: Path) -> bytes:
         raise PipelineError(str(exc)[:300]) from exc
 
 
-def extract_shot_strip(video: Path, start_sec: float, end_sec: float, target: Path) -> bytes:
-    """镜头前/中/后三帧横向拼图（每帧 STRIP_FRAME_WIDTH 宽），作为视觉模型输入。"""
+def extract_shot_strip(
+    video: Path,
+    start_sec: float,
+    end_sec: float,
+    target: Path,
+    *,
+    positions: Sequence[float] = STRIP_FRAME_POSITIONS,
+) -> bytes:
+    """镜头按 positions 抽帧横向拼图（默认前/中/后三帧，每帧 STRIP_FRAME_WIDTH 宽）。"""
+    pos_list = tuple(positions) or STRIP_FRAME_POSITIONS
     span = max(0.0, end_sec - start_sec)
     times = [
         max(0.0, min(end_sec - 0.05, start_sec + span * pos))
-        for pos in STRIP_FRAME_POSITIONS
+        for pos in pos_list
     ]
     command = [imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y"]
     for t in times:
         command.extend(["-ss", f"{t:.3f}", "-i", str(video)])
     filters = ";".join(f"[{i}:v]scale={STRIP_FRAME_WIDTH}:-2[s{i}]" for i in range(len(times)))
+    labels = "".join(f"[s{i}]" for i in range(len(times)))
+    label = "三帧" if len(times) == 3 else f"{len(times)}帧"
     command.extend(
         [
             "-filter_complex",
-            filters + ";[s0][s1][s2]hstack=inputs=3[out]",
+            filters + f";{labels}hstack=inputs={len(times)}[out]",
             "-map",
             "[out]",
             "-frames:v",
@@ -316,11 +353,11 @@ def extract_shot_strip(video: Path, start_sec: float, end_sec: float, target: Pa
     try:
         result = subprocess.run(command, capture_output=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise PipelineError(f"三帧拼图失败：{exc}") from exc
+        raise PipelineError(f"{label}拼图失败：{exc}") from exc
     if result.returncode != 0 or not target.is_file() or target.stat().st_size == 0:
         stderr = result.stderr.decode("utf-8", errors="replace") if result.stderr else ""
         tail = stderr.strip().splitlines()[-1:] or ["未知错误"]
-        raise PipelineError(f"三帧拼图失败：{tail[0][:200]}")
+        raise PipelineError(f"{label}拼图失败：{tail[0][:200]}")
     return target.read_bytes()
 
 
@@ -649,7 +686,7 @@ def _visual_messages(
             "shot_index": str(shot.index),
             "start_sec": f"{shot.start_sec:.2f}",
             "end_sec": f"{shot.end_sec:.2f}",
-            "analysis_guidance": str(spec.get("analysis_guidance", "") or ""),
+            "analysis_guidance": spec_analysis_guidance(spec),
             "transcript": transcript or "（无）",
             "transcript_status": transcript_status or "unknown",
             "transcript_language": transcript_language or "（未知）",
@@ -659,11 +696,15 @@ def _visual_messages(
             "output_shape": VISUAL_OUTPUT_SHAPE,
         },
     )
-    frame_note = (
-        "输入图像：该镜头前/中/后三帧横向拼图（从左到右）。"
-        if frame_mode == "strip"
-        else "输入图像：该镜头的一张关键帧。"
-    )
+    if frame_mode == "strip":
+        frame_count = len(resolve_rule_params(spec)["frame_positions"])
+        frame_note = (
+            "输入图像：该镜头前/中/后三帧横向拼图（从左到右）。"
+            if frame_count == 3
+            else f"输入图像：该镜头按时间抽取的 {frame_count} 帧横向拼图（从左到右）。"
+        )
+    else:
+        frame_note = "输入图像：该镜头的一张关键帧。"
     user_text = f"{user_text}\n\n{frame_note}"
     return [
         LlmMessage(role="system", content=system),
@@ -735,7 +776,7 @@ def _macro_messages(
             "transcript_status": transcript_status or "unknown",
             "transcript_language": transcript_language or "（未知）",
             "ownership": ownership or "unknown",
-            "analysis_guidance": str(spec.get("analysis_guidance", "") or ""),
+            "analysis_guidance": spec_analysis_guidance(spec),
             "structure_instruction": str(spec.get("structure_instruction", "") or ""),
             "shots_json": shots_text,
             "structure_tags": structure_rows or "（无）",
@@ -963,16 +1004,20 @@ async def analyze_visual_shot(
     frame_image = await asyncio.to_thread(
         extract_keyframe, video_path, (span.start_sec + span.end_sec) / 2, frame
     )
-    try:
-        strip = await asyncio.to_thread(
-            extract_shot_strip,
-            video_path,
-            span.start_sec,
-            span.end_sec,
-            root / f"shot-{span.index}-strip.jpg",
+    positions = tuple(resolve_rule_params(template_spec)["frame_positions"])
+    strip_path = root / f"shot-{span.index}-strip.jpg"
+
+    def _strip() -> bytes:
+        if positions == STRIP_FRAME_POSITIONS:
+            return extract_shot_strip(video_path, span.start_sec, span.end_sec, strip_path)
+        return extract_shot_strip(
+            video_path, span.start_sec, span.end_sec, strip_path, positions=positions
         )
+
+    try:
+        strip = await asyncio.to_thread(_strip)
     except Exception as exc:  # noqa: BLE001 - 拼图失败回退单帧，不阻断拆解
-        logger.warning("镜头三帧拼图失败，回退单帧 shot=%s: %s", span.index, exc)
+        logger.warning("镜头帧拼图失败，回退单帧 shot=%s: %s", span.index, exc)
         strip = b""
     messages = _visual_messages(
         shot=span,
@@ -1313,15 +1358,28 @@ async def run_pipeline(
             f"视频时长 {meta.duration_sec:.0f} 秒超过当前上限 {MAX_DURATION_SEC:.0f} 秒"
         )
     duration = meta.duration_sec
+    rule = resolve_rule_params(template_spec)
 
-    # 1. 镜头切分
+    # 1. 镜头切分（参数来自模板规则；默认值与原行为一致）
     await report("segmenting", 8, None, None, None)
     checkpoint_spans = saved_spans()
     if checkpoint_spans is not None:
         spans = checkpoint_spans
     else:
-        boundaries = await asyncio.to_thread(detect_boundaries, video_path, duration)
-        spans = build_shots(boundaries, duration)
+        scene_threshold = rule["scene_threshold"]
+        if scene_threshold == DEFAULT_SCENE_THRESHOLD:
+            boundaries = await asyncio.to_thread(detect_boundaries, video_path, duration)
+        else:
+            boundaries = await asyncio.to_thread(
+                detect_boundaries, video_path, duration, threshold=scene_threshold
+            )
+        spans = build_shots(
+            boundaries,
+            duration,
+            min_seconds=rule["min_seconds"],
+            max_seconds=rule["max_seconds"],
+            anchors=rule["anchors"],
+        )
     total = len(spans)
     await report("segmenting", 12, 0, total, None)
     await flush()
@@ -1349,7 +1407,7 @@ async def run_pipeline(
         language = ""
         transcript_error = ""
         asr_info = _asr_info(status="skipped")
-        if meta.has_audio:
+        if meta.has_audio and rule["asr"]:
             try:
                 with tempfile.TemporaryDirectory(prefix="teardown-asr-") as folder:
                     audio_path = Path(folder) / "audio.wav"
@@ -1358,7 +1416,7 @@ async def run_pipeline(
                     )
                     transcriber = get_transcriber()
                     transcript = await asyncio.wait_for(
-                        asyncio.to_thread(transcriber.transcribe, audio_path, ""),
+                        asyncio.to_thread(transcriber.transcribe, audio_path, rule["language"]),
                         timeout=600.0,
                     )
                 asr_info = _asr_info(transcript, status="ok")

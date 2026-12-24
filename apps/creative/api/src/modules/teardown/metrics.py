@@ -42,6 +42,7 @@ from modules.teardown.models import (
 )
 from modules.teardown.schema import (
     TeardownBatchDetailOut,
+    TeardownBatchEventOut,
     TeardownBatchOut,
     TeardownDeferredMetricOut,
     TeardownItemMetricOut,
@@ -507,6 +508,7 @@ class TeardownMetricsService:
             name=row.name or "",
             source=row.source or "excel",
             status=row.status or "imported",
+            parent_batch_id=row.parent_batch_id or "",
             plan=dict(row.plan or {}),
             source_rows=row.source_rows or 0,
             excluded_count=row.excluded_count or 0,
@@ -635,14 +637,33 @@ class TeardownMetricsService:
                     error=item.error or "",
                     source_row=int(record.get("source_row") or 0),
                     source_sheet=str(record.get("source_sheet") or ""),
+                    item_id=item.item_id or "",
+                    report_id=item.report_id or "",
                 )
             )
+        events = list(
+            await self.session.scalars(
+                select(TeardownBatchEvent)
+                .where(TeardownBatchEvent.batch_id == batch_id)
+                .order_by(TeardownBatchEvent.created_at.asc())
+                .limit(200)
+            )
+        )
         base = self._batch_out(batch)
         return TeardownBatchDetailOut(
             **base.model_dump(),
             items=item_outs,
             excluded_rows=[self._snapshot_out(row) for row in excluded_rows],
             excluded_total=excluded_total,
+            events=[
+                TeardownBatchEventOut(
+                    video_id=event.video_id or "",
+                    event=event.event,
+                    note=event.note or "",
+                    created_at=event.created_at,
+                )
+                for event in events
+            ],
         )
 
     async def item_metrics(self, item_id: str) -> TeardownItemMetricOut:
@@ -812,7 +833,7 @@ class TeardownMetricsService:
             id=batch_id,
             name=file_name[:180],
             source="excel",
-            status="imported",
+            status="pending",
             created_by=actor.id,
             plan=plan,
             source_rows=len(rows),

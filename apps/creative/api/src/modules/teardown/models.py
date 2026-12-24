@@ -264,6 +264,10 @@ class TeardownReport(Base, UUIDMixin, TimestampMixin):
     template_revision: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     template_name: Mapped[str] = mapped_column(String(80), default="", nullable=False)
     template_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    #: 模板规则摘要（spec_digest；用于同条件复用判断；老报告为空串）
+    template_digest: Mapped[str] = mapped_column(
+        String(64), default="", server_default="", nullable=False
+    )
     status: Mapped[str] = mapped_column(
         String(16), default="queued", nullable=False
     )  # queued|running|succeeded|failed
@@ -470,6 +474,10 @@ class TeardownBatch(Base, UUIDMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(
         String(16), default="imported", server_default="imported", nullable=False
     )
+    #: 重拆来源批次（source=rerun 时指向原批次）
+    parent_batch_id: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
+    )
     created_by: Mapped[str] = mapped_column(
         String(32), default="", server_default="", nullable=False
     )
@@ -518,6 +526,10 @@ class TeardownBatchItem(Base, UUIDMixin, TimestampMixin):
     item_id: Mapped[str] = mapped_column(
         String(32), default="", server_default="", nullable=False
     )
+    #: 关联的拆解报告（排队 / 复用指向的 TeardownReport.id）
+    report_id: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
+    )
     #: 第一条有效观察的原行记录（video_id / source_sheet / source_row / fields / excluded）
     record: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     error: Mapped[str] = mapped_column(String(300), default="", server_default="", nullable=False)
@@ -546,6 +558,18 @@ class TeardownBatchEvent(Base, UUIDMixin, TimestampMixin):
     event: Mapped[str] = mapped_column(String(32), nullable=False)
     note: Mapped[str] = mapped_column(String(300), default="", server_default="", nullable=False)
     created_by: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
+    )
+
+
+class TeardownRuleBinding(Base, TimestampMixin):
+    """拆解规则绑定：product_id 为空串 = 公司默认模板，其余 = 某个产品的默认模板。"""
+
+    __tablename__ = "teardown_rule_bindings"
+
+    product_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    template_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    updated_by: Mapped[str] = mapped_column(
         String(32), default="", server_default="", nullable=False
     )
 

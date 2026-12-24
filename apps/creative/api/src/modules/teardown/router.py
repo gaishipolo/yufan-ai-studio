@@ -12,8 +12,10 @@ from api.deps import SessionDep, rate_limit, require
 from core.context import CurrentUser
 from core.response import ApiResponse
 from modules.teardown import llm_debug
+from modules.teardown.batch_router import router as batch_router
 from modules.teardown.capture_router import router as capture_router
 from modules.teardown.metrics_router import router as metrics_router
+from modules.teardown.rules_router import router as rules_router
 from modules.teardown.schema import (
     ClassificationIn,
     CreateReportIn,
@@ -89,6 +91,8 @@ from modules.teardown.uploads import save_upload_stream, upload_meta
 router = APIRouter(prefix="/teardown", tags=["创意拆解"])
 router.include_router(capture_router)
 router.include_router(metrics_router)
+router.include_router(rules_router)
+router.include_router(batch_router)
 
 
 def get_teardown_service(session: SessionDep) -> TeardownService:
@@ -255,7 +259,7 @@ async def create_report(
     service: TeardownServiceDep,
     actor: TeardownAnalyzeDep,
 ) -> ApiResponse[ReportOut]:
-    return ApiResponse.ok(await service.create_report(item_id, payload.template_id))
+    return ApiResponse.ok(await service.create_report(item_id, payload.template_id or ""))
 
 
 @router.get(

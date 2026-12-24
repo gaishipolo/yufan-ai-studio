@@ -66,6 +66,7 @@ from modules.teardown.models import (
     TeardownReport,
     TeardownReportFeedback,
     TeardownReportOriginal,
+    TeardownRuleBinding,
     TeardownScript,
     TeardownTag,
     TeardownTagGroup,
@@ -80,6 +81,7 @@ from modules.teardown.pipeline import (
     sync_warnings,
 )
 from modules.teardown.playback import TRANSCODE_JOB_NAME, is_browser_playable
+from modules.teardown.rules import normalize_rule_params, spec_digest, template_ready
 from modules.teardown.schema import (
     ClassificationIn,
     ComparisonConclusionOut,
@@ -149,6 +151,9 @@ from modules.teardown.schema import (
     TeardownReportRestoreIn,
     TeardownReportRevisionIn,
     TeardownReportUsageOut,
+    TeardownRuleBindingItemOut,
+    TeardownRuleBindingsOut,
+    TeardownRuleParamsOut,
     TeardownScriptOut,
     TeardownScriptUpdateIn,
     TeardownTagIn,
@@ -436,6 +441,8 @@ def _validate_template_spec(
         group = group_by_id.get(spec.shot_tag_group_id)
         if group is None or group.purpose != "shot":
             raise BadRequest("逐镜头功能标签组无效")
+    normalized = normalize_rule_params(spec.params.model_dump())
+    spec.params = TeardownRuleParamsOut.model_validate(normalized)
 
 
 class TeardownService:
@@ -488,6 +495,7 @@ class TeardownService:
 
     @staticmethod
     def _template_out(row: TeardownTemplate) -> TemplateOut:
+        ready, ready_reason = template_ready(row.spec)
         return TemplateOut(
             id=row.id,
             name=row.name,
@@ -495,6 +503,8 @@ class TeardownService:
             spec=TeardownTemplateSpecOut.model_validate(row.spec),
             built_in=row.built_in,
             revision=row.revision,
+            ready=ready,
+            ready_reason=ready_reason,
         )
 
     async def get_template(self, template_id: str) -> TemplateOut:
@@ -502,6 +512,83 @@ class TeardownService:
         if row is None:
             raise NotFound("拆解模板不存在")
         return self._template_out(row)
+
+    # ---------------- 拆解规则绑定（商品默认 / 公司默认） ----------------
+    async def list_rule_bindings(self) -> TeardownRuleBindingsOut:
+        bindings = list(await self.session.scalars(select(TeardownRuleBinding)))
+        templates = {
+            row.id: row.name for row in await self.session.scalars(select(TeardownTemplate))
+        }
+        products = {
+            row.id: row.name for row in await self.session.scalars(select(TeardownProduct))
+        }
+        company: TeardownRuleBindingItemOut | None = None
+        items: list[TeardownRuleBindingItemOut] = []
+        for binding in sorted(bindings, key=lambda b: (b.product_id == "", b.product_id)):
+            out = TeardownRuleBindingItemOut(
+                product_id=binding.product_id,
+                product_name=products.get(binding.product_id, "") if binding.product_id else "",
+                template_id=binding.template_id,
+                template_name=templates.get(binding.template_id, ""),
+                updated_by=binding.updated_by or "",
+                updated_at=binding.updated_at,
+            )
+            if not binding.product_id:
+                company = out
+            else:
+                items.append(out)
+        return TeardownRuleBindingsOut(company=company, products=items)
+
+    async def set_rule_binding(
+        self, actor: CurrentUser, product_id: str, template_id: str
+    ) -> TeardownRuleBindingsOut:
+        pid = (product_id or "").strip()
+        tid = (template_id or "").strip()
+        if pid:
+            product = await self.session.get(TeardownProduct, pid)
+            if product is None:
+                raise BadRequest("产品不存在")
+        template = await self.session.get(TeardownTemplate, tid)
+        if template is None:
+            raise BadRequest("拆解模板不存在")
+        row = await self.session.get(TeardownRuleBinding, pid)
+        if row is None:
+            row = TeardownRuleBinding(product_id=pid, template_id=tid, updated_by=actor.id)
+            self.session.add(row)
+        else:
+            row.template_id = tid
+            row.updated_by = actor.id
+        await self.session.commit()
+        return await self.list_rule_bindings()
+
+    async def delete_rule_binding(self, product_id: str) -> TeardownRuleBindingsOut:
+        pid = (product_id or "").strip()
+        row = await self.session.get(TeardownRuleBinding, pid)
+        if row is not None:
+            await self.session.delete(row)
+            await self.session.commit()
+        return await self.list_rule_bindings()
+
+    async def resolve_template_id(self, item: TeardownItem, template_id: str) -> str:
+        """本次显式 → 商品默认 → 公司默认 → builtin 兜底（兼容历史省略模板的调用方）。"""
+        requested = (template_id or "").strip()
+        if requested:
+            return requested
+        product_id = item.product_id or ""
+        keys = [product_id, ""] if product_id else [""]
+        rows = list(
+            await self.session.scalars(
+                select(TeardownRuleBinding).where(TeardownRuleBinding.product_id.in_(keys))
+            )
+        )
+        by_product = {row.product_id: row.template_id for row in rows}
+        resolved = (by_product.get(product_id, "") if product_id else "") or by_product.get("", "")
+        if resolved:
+            return resolved
+        builtin = await self.session.get(TeardownTemplate, "builtin")
+        if builtin is not None:
+            return "builtin"
+        raise BadRequest("请选择拆解模板（或为商品 / 公司配置默认规则）")
 
     # ---------------- 创意视频 ----------------
     async def _reports_by_item(self, item_ids: Sequence[str]) -> dict[str, list[TeardownReport]]:
@@ -1511,6 +1598,9 @@ class TeardownService:
             raise NotFound("拆解模板不存在")
         if row.built_in:
             raise BadRequest("内置模板不可删除")
+        await self.session.execute(
+            delete(TeardownRuleBinding).where(TeardownRuleBinding.template_id == row.id)
+        )
         await self.session.delete(row)
         await self.session.commit()
 
@@ -2148,7 +2238,7 @@ class TeardownService:
         return self._script_out(row)
 
     # ---------------- 报告 ----------------
-    async def create_report(self, item_id: str, template_id: str) -> ReportOut:
+    async def create_report(self, item_id: str, template_id: str = "") -> ReportOut:
         # 先锁创意行：「查在途再插入」需要串行化，否则并发请求会各建一条付费报告。
         item = await self.session.scalar(
             select(TeardownItem)
@@ -2172,7 +2262,8 @@ class TeardownService:
         )
         if active is not None:
             raise Conflict("该视频已有正在进行的拆解，请等待完成")
-        template = await self.session.get(TeardownTemplate, template_id)
+        resolved_template_id = await self.resolve_template_id(item, template_id)
+        template = await self.session.get(TeardownTemplate, resolved_template_id)
         if template is None:
             raise BadRequest("拆解模板不存在")
         row = TeardownReport(
@@ -2181,6 +2272,7 @@ class TeardownService:
             template_revision=template.revision,
             template_name=template.name,
             template_snapshot=copy.deepcopy(template.spec),
+            template_digest=spec_digest(template.spec),
             status="queued",
             stage="preflight",
             progress_pct=0,
@@ -2390,6 +2482,7 @@ class TeardownService:
                 template_revision=template.revision,
                 template_name=template.name,
                 template_snapshot=copy.deepcopy(template.spec),
+                template_digest=spec_digest(template.spec),
                 status="queued",
                 stage="preflight",
                 progress_pct=0,
