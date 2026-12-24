@@ -98,6 +98,9 @@ import { ReportFeedbackPanel } from '@app/features/teardown/ui/ReportFeedbackPan
 
 const STEP_LABELS = ['分段', '转写', '翻译', '逐镜头', '综合'];
 
+/** 复刻弹窗未打开时的空选区（保持引用稳定，避免弹窗副作用重复触发）。 */
+const NO_SHOT_INDICES: number[] = [];
+
 const STAGE_STEP: Record<ReportStage, number> = {
   preflight: 0,
   probing: 0,
@@ -336,7 +339,7 @@ export default function ItemDetailPage() {
   const [classifyError, setClassifyError] = useState('');
   const [tagOpen, setTagOpen] = useState(false);
   const [reviseOpen, setReviseOpen] = useState(false);
-  const [scriptOpen, setScriptOpen] = useState(false);
+  const [scriptShotIndices, setScriptShotIndices] = useState<number[] | null>(null);
   const [mixcutOpen, setMixcutOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -566,6 +569,12 @@ export default function ItemDetailPage() {
     : selectedShotSeconds > MAX_SHOT_SECONDS + 0.001
       ? `所选镜头合计 ${selectedShotSeconds} 秒，超过 ${MAX_SHOT_SECONDS} 秒上限`
       : '';
+  const singleShotRemakeTitle = (shot: ReportShot): string => {
+    const seconds = shotSeconds(shot);
+    return seconds > MAX_SHOT_SECONDS + 0.001
+      ? `这个镜头 ${seconds} 秒，超过 ${MAX_SHOT_SECONDS} 秒上限`
+      : '复刻这个镜头';
+  };
   const downloadShotClip = (indexes: number[]) => {
     if (!activeReport || !itemId || indexes.length === 0 || shotClipBusy) return;
     const wanted = normalizeShotSelection(indexes);
@@ -1282,7 +1291,7 @@ export default function ItemDetailPage() {
                           icon={<Wand2 size={13} />}
                           disabled={Boolean(remakeDisabledReason) || !canAnalyze}
                           title={remakeDisabledReason || (!canAnalyze ? '需要拆解权限' : '按所选镜头生成同款脚本')}
-                          onClick={() => setScriptOpen(true)}
+                          onClick={() => setScriptShotIndices(selectedShotIndexes)}
                         >
                           生成同款脚本（{selectedShotIndexes.length}）
                         </Button>
@@ -1390,6 +1399,22 @@ export default function ItemDetailPage() {
                                     <Download size={11} />
                                     {shotClipBusy === String(shot.index) ? '裁剪中' : '下载'}
                                   </button>
+                                  {canAnalyze && (
+                                    <button
+                                      type="button"
+                                      aria-label={'复刻镜头 ' + shot.index}
+                                      title={singleShotRemakeTitle(shot)}
+                                      disabled={shotSeconds(shot) > MAX_SHOT_SECONDS + 0.001}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setScriptShotIndices([shot.index]);
+                                      }}
+                                      className="inline-flex h-5 items-center gap-0.5 rounded-xs px-1 text-meta text-ink-mute transition-colors hover:bg-panel-soft hover:text-primary disabled:opacity-40"
+                                    >
+                                      <Wand2 size={11} />
+                                      复刻
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                               <td className="whitespace-nowrap px-2 py-2.5 font-mono text-meta tabular-nums text-ink-soft">{formatRange(shot.startSec, shot.endSec)}</td>
@@ -1574,20 +1599,38 @@ export default function ItemDetailPage() {
                                 {seg?.label || '未命名'}
                               </span>
                             </div>
-                            <button
-                              type="button"
-                              aria-label={'下载镜头 ' + shot.index}
-                              title="下载这个镜头"
-                              disabled={Boolean(shotClipBusy)}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                downloadShotClip([shot.index]);
-                              }}
-                              className="inline-flex shrink-0 flex-col items-center gap-0.5 rounded-xs px-1.5 py-1 text-meta text-ink-mute transition-colors hover:bg-panel-soft hover:text-primary disabled:opacity-40"
-                            >
-                              <Download size={13} />
-                              {shotClipBusy === String(shot.index) ? '裁剪中' : '下载'}
-                            </button>
+                            <div className="flex shrink-0 flex-col items-stretch gap-0.5">
+                              <button
+                                type="button"
+                                aria-label={'下载镜头 ' + shot.index}
+                                title="下载这个镜头"
+                                disabled={Boolean(shotClipBusy)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  downloadShotClip([shot.index]);
+                                }}
+                                className="inline-flex flex-col items-center gap-0.5 rounded-xs px-1.5 py-1 text-meta text-ink-mute transition-colors hover:bg-panel-soft hover:text-primary disabled:opacity-40"
+                              >
+                                <Download size={13} />
+                                {shotClipBusy === String(shot.index) ? '裁剪中' : '下载'}
+                              </button>
+                              {canAnalyze && (
+                                <button
+                                  type="button"
+                                  aria-label={'复刻镜头 ' + shot.index}
+                                  title={singleShotRemakeTitle(shot)}
+                                  disabled={shotSeconds(shot) > MAX_SHOT_SECONDS + 0.001}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setScriptShotIndices([shot.index]);
+                                  }}
+                                  className="inline-flex flex-col items-center gap-0.5 rounded-xs px-1.5 py-1 text-meta text-ink-mute transition-colors hover:bg-panel-soft hover:text-primary disabled:opacity-40"
+                                >
+                                  <Wand2 size={13} />
+                                  复刻
+                                </button>
+                              )}
+                            </div>
                           </div>
                           <dl className="mt-2.5 flex flex-col gap-1.5 text-meta leading-relaxed">
                             {(shot.functionTags.length > 0 || (canManage && hasShotFnOrig)) && (
@@ -1806,10 +1849,10 @@ export default function ItemDetailPage() {
             />
           )}
           <ScriptModal
-            open={scriptOpen}
-            onClose={() => setScriptOpen(false)}
+            open={scriptShotIndices !== null}
+            onClose={() => setScriptShotIndices(null)}
             reportId={activeReport.id}
-            shotIndices={selectedShotIndexes}
+            shotIndices={scriptShotIndices ?? NO_SHOT_INDICES}
           />
           {mixcutOpen && (
             <MixcutDraftModal

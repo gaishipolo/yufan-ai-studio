@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -316,11 +316,23 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(gap).toHaveAttribute('title', '只能复刻连续的镜头');
   });
 
+  it('单个镜头可在下载按钮下方直接点复刻，弹窗只带入该镜头', async () => {
+    renderDetail('it-01', ['*']);
+    const boxes = screen.getAllByRole('checkbox', { name: /选择镜头 / });
+    fireEvent.click(boxes[1]!);
+    fireEvent.click(screen.getByRole('button', { name: '复刻镜头 1' }));
+    const dialog = await screen.findByRole('dialog', { name: '生成同款脚本' });
+    expect(within(dialog).getByText('1 个镜头')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('镜 1').length).toBeGreaterThan(0);
+    expect(within(dialog).queryByText('镜 2')).toBeNull();
+  });
+
   it('只读账号不显示写与拆解操作按钮', () => {
     renderDetail('it-06', ['teardown:read']);
     expect(screen.queryByRole('button', { name: '改标签' })).toBeNull();
     expect(screen.queryAllByRole('button', { name: '重新拆解' })).toHaveLength(0);
     expect(screen.queryByRole('button', { name: '生成同款脚本' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^复刻镜头/ })).toBeNull();
     expect(screen.queryByRole('button', { name: '生成混剪框架' })).toBeNull();
     expect(screen.queryByRole('button', { name: '加入翻拍片单' })).toBeNull();
     expect(screen.queryByRole('button', { name: '修订报告' })).toBeNull();
