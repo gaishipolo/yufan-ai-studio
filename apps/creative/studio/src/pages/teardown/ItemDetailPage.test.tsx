@@ -4,9 +4,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { saveBlob } from '@/shared/lib/download';
+import { teardownApi } from '@app/entities/teardown/api/teardown.api';
 import * as store from '@app/entities/teardown/model/mockStore';
 import { formatClock } from '@app/entities/teardown/model/format';
 import ItemDetailPage from './ItemDetailPage';
+
+vi.mock('@/shared/lib/download', () => ({ saveBlob: vi.fn() }));
 
 vi.mock('@app/entities/mixcut/api/mixcut.queries', () => ({
   useMixcutTaxonomy: () => ({ data: { categories: [], tags: [], unclassified: 0 } }),
@@ -214,6 +218,34 @@ describe('视频详情与拆解报告（mock）', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: new RegExp('跳到镜头 ' + last.index + ' ') }));
     expect(screen.getByText(formatClock(last.startSec) + ' / ' + formatClock(32))).toBeInTheDocument();
+  });
+
+  it('逐镜头：连续多镜头可合并下载，单镜头可单独下载', async () => {
+    const shotClip = vi
+      .spyOn(teardownApi.creative, 'shotClip')
+      .mockResolvedValue(new Blob(['clip'], { type: 'video/mp4' }));
+    const saved = vi.mocked(saveBlob);
+    saved.mockClear();
+    renderDetail('it-01');
+
+    // 勾选镜头 1、2 → 合并下载按钮可用，调用接口拿连续范围 [1,2]
+    const boxes = screen.getAllByRole('checkbox', { name: /选择镜头 / });
+    fireEvent.click(boxes[0]!);
+    fireEvent.click(boxes[1]!);
+    const merge = screen.getByRole('button', { name: /合并下载（2）/ });
+    expect(merge).not.toBeDisabled();
+    fireEvent.click(merge);
+    await waitFor(() => expect(shotClip).toHaveBeenCalledWith('it-01', 'r-it-01-1', [1, 2]));
+    await waitFor(() => expect(saved).toHaveBeenCalled());
+
+    // 合并后清空勾选；改选不连续的 1、3 → 合并按钮禁用
+    fireEvent.click(boxes[0]!);
+    fireEvent.click(boxes[2]!);
+    expect(screen.getByRole('button', { name: /合并下载（2）/ })).toBeDisabled();
+
+    // 单镜头按钮只下载该镜头
+    fireEvent.click(screen.getByRole('button', { name: '下载镜头 1' }));
+    await waitFor(() => expect(shotClip).toHaveBeenLastCalledWith('it-01', 'r-it-01-1', [1]));
   });
 
   it('采集来源与编辑分类是明显的可点入口', () => {

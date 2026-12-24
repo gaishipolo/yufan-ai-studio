@@ -15,6 +15,7 @@ export const teardownPaths = {
     upload: P + '/creative/upload',
     links: P + '/creative/links',
     source: (id: string) => P + '/creative/items/' + enc(id) + '/source',
+    shotClip: (id: string) => P + '/creative/items/' + enc(id) + '/shot-clips',
   },
   capture: {
     requests: P + '/capture/devices/requests',

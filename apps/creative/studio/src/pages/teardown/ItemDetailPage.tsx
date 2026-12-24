@@ -36,6 +36,7 @@ import { useHoverPreviewArmed } from '@/shared/ui/useHoverPreview';
 import { useCan } from '@/shared/access';
 import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
+import { saveBlob } from '@/shared/lib/download';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { teardownApi } from '@app/entities/teardown/api/teardown.api';
 import {
@@ -71,6 +72,11 @@ import {
   stageBlockClass,
 } from '@app/entities/teardown/model/format';
 import { awaitsCreativeSource } from '@app/entities/teardown/model/selectors';
+import {
+  isConsecutiveShotSelection,
+  normalizeShotSelection,
+  shotClipFileName,
+} from '@app/entities/teardown/model/shotClip';
 import type {
   OwnershipKind,
   ReportRestoreInput,
@@ -316,6 +322,11 @@ export default function ItemDetailPage() {
     height: number | null;
   } | null>(null);
   const shotPreviewArmed = useHoverPreviewArmed(shotPreview ? String(shotPreview.shot.index) : null);
+  const [selectedShotIndexes, setSelectedShotIndexes] = useState<number[]>([]);
+  const [shotClipBusy, setShotClipBusy] = useState('');
+  useEffect(() => {
+    setSelectedShotIndexes([]);
+  }, [activeReportId]);
   const [analyzeError, setAnalyzeError] = useState('');
   const [classifyOpen, setClassifyOpen] = useState(false);
   const [cProductId, setCProductId] = useState('');
@@ -547,6 +558,32 @@ export default function ItemDetailPage() {
   const displaySegs = mergeAdjacentSegments(reportSegs);
   const shotGroups = res ? groupShotsBySegmentLabel(res.shots, reportSegs) : [];
   const shotFields = activeReport?.templateSnapshot.shotFields ?? [];
+  const selectedShotsConsecutive = isConsecutiveShotSelection(selectedShotIndexes);
+  const downloadShotClip = (indexes: number[]) => {
+    if (!activeReport || !itemId || indexes.length === 0 || shotClipBusy) return;
+    const wanted = normalizeShotSelection(indexes);
+    if (wanted.length > 1 && !isConsecutiveShotSelection(wanted)) {
+      toast('只能合并连续的镜头', 'error');
+      return;
+    }
+    const busyKey = wanted.length > 1 ? 'merge' : String(wanted[0]);
+    setShotClipBusy(busyKey);
+    void teardownApi.creative
+      .shotClip(itemId, activeReport.id, wanted)
+      .then((blob) => {
+        saveBlob(blob, shotClipFileName(item.title, wanted));
+        if (wanted.length > 1) setSelectedShotIndexes([]);
+      })
+      .catch((err) =>
+        toast(err instanceof Error && err.message ? err.message : '镜头下载失败，请稍后重试', 'error'),
+      )
+      .finally(() => setShotClipBusy(''));
+  };
+  const toggleShotSelected = (index: number, checked: boolean) => {
+    setSelectedShotIndexes((prev) =>
+      checked ? normalizeShotSelection([...prev, index]) : prev.filter((each) => each !== index),
+    );
+  };
 
   return (
     <TeardownShell>
@@ -1248,14 +1285,42 @@ export default function ItemDetailPage() {
 
               {/* 逐镜头 */}
               <Panel>
-                <PanelHeader title="逐镜头" meta={isDesktop ? '段落、功能标签拆错了直接改；点一行视频跳到那里' : '点一行跳到对应时间'} />
+                <PanelHeader
+                  title="逐镜头"
+                  meta={isDesktop ? '段落、功能标签拆错了直接改；点一行视频跳到那里' : '点一行跳到对应时间'}
+                  actions={
+                    selectedShotIndexes.length > 0 ? (
+                      <div className="flex items-center gap-1.5">
+                        {selectedShotIndexes.length > 1 && (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            icon={<Download size={13} />}
+                            loading={shotClipBusy === 'merge'}
+                            disabled={!selectedShotsConsecutive || Boolean(shotClipBusy)}
+                            title={selectedShotsConsecutive ? '合并所选连续镜头为一个视频' : '只能合并连续的镜头'}
+                            onClick={() => downloadShotClip(selectedShotIndexes)}
+                          >
+                            合并下载（{selectedShotIndexes.length}）
+                          </Button>
+                        )}
+                        <Button size="sm" variant="ghost" onClick={() => setSelectedShotIndexes([])}>
+                          清空
+                        </Button>
+                      </div>
+                    ) : undefined
+                  }
+                />
                 {isDesktop ? (
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[1180px] border-collapse text-left">
                       <thead>
                         <tr className="border-b border-line bg-panel-soft/60 text-meta text-ink-mute">
                           <th className="sticky left-0 z-media w-10 bg-panel-soft px-2 py-2 text-center font-medium">#</th>
-                          <th className="w-16 px-2 py-2 font-medium">截图</th>
+                          <th className="w-7 px-1 py-2 text-center font-medium">
+                            <span className="sr-only">选择镜头</span>
+                          </th>
+                          <th className="w-20 min-w-20 px-2 py-2 font-medium">截图</th>
                           <th className="w-24 px-2 py-2 font-medium">时间</th>
                           <th className="w-24 px-2 py-2 font-medium">段落</th>
                           <th className="w-36 px-2 py-2 font-medium">功能标签</th>
@@ -1292,19 +1357,45 @@ export default function ItemDetailPage() {
                               className={cn('cursor-pointer border-b border-line-soft align-top transition-colors last:border-b-0', on ? 'bg-primary-soft/30' : 'hover:bg-panel-soft/40')}
                             >
                               <td className="sticky left-0 z-media bg-panel px-2 py-2.5 text-center font-mono text-meta tabular-nums text-ink-soft">{shot.index}</td>
-                              <td className="px-2 py-2.5">
-                                {shot.keyframeUrl ? (
-                                  <img
-                                    src={shot.keyframeUrl}
-                                    alt={'镜头 ' + shot.index + ' 关键帧'}
-                                    className="h-20 w-14 cursor-zoom-in rounded-md border border-line-soft object-cover"
-                                    onMouseEnter={startShotPreview(shot)}
-                                    onMouseMove={moveShotPreview(shot)}
-                                    onMouseLeave={endShotPreview(shot)}
-                                  />
-                                ) : (
-                                  <CoverImage seed={shot.keyframeSeed} className="h-20 w-14 rounded-md" />
-                                )}
+                              <td className="px-1 py-2.5 text-center">
+                                <input
+                                  type="checkbox"
+                                  aria-label={'选择镜头 ' + shot.index}
+                                  className="h-3.5 w-3.5 cursor-pointer accent-cta"
+                                  checked={selectedShotIndexes.includes(shot.index)}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={(e) => toggleShotSelected(shot.index, e.target.checked)}
+                                />
+                              </td>
+                              <td className="w-20 min-w-20 px-2 py-2.5">
+                                <div className="flex w-14 flex-col items-center gap-1">
+                                  {shot.keyframeUrl ? (
+                                    <img
+                                      src={shot.keyframeUrl}
+                                      alt={'镜头 ' + shot.index + ' 关键帧'}
+                                      className="h-20 w-14 max-w-none cursor-zoom-in rounded-md border border-line-soft object-cover"
+                                      onMouseEnter={startShotPreview(shot)}
+                                      onMouseMove={moveShotPreview(shot)}
+                                      onMouseLeave={endShotPreview(shot)}
+                                    />
+                                  ) : (
+                                    <CoverImage seed={shot.keyframeSeed} className="h-20 w-14 rounded-md" />
+                                  )}
+                                  <button
+                                    type="button"
+                                    aria-label={'下载镜头 ' + shot.index}
+                                    title="下载这个镜头"
+                                    disabled={Boolean(shotClipBusy)}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      downloadShotClip([shot.index]);
+                                    }}
+                                    className="inline-flex h-5 items-center gap-0.5 rounded-xs px-1 text-meta text-ink-mute transition-colors hover:bg-panel-soft hover:text-primary disabled:opacity-40"
+                                  >
+                                    <Download size={11} />
+                                    {shotClipBusy === String(shot.index) ? '裁剪中' : '下载'}
+                                  </button>
+                                </div>
                               </td>
                               <td className="whitespace-nowrap px-2 py-2.5 font-mono text-meta tabular-nums text-ink-soft">{formatRange(shot.startSec, shot.endSec)}</td>
                               <td className="px-2 py-2.5">
@@ -1460,11 +1551,19 @@ export default function ItemDetailPage() {
                           )}
                         >
                           <div className="flex items-center gap-2.5">
+                            <input
+                              type="checkbox"
+                              aria-label={'选择镜头 ' + shot.index}
+                              className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-cta"
+                              checked={selectedShotIndexes.includes(shot.index)}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => toggleShotSelected(shot.index, e.target.checked)}
+                            />
                             {shot.keyframeUrl ? (
                               <img
                                 src={shot.keyframeUrl}
                                 alt={'镜头 ' + shot.index + ' 关键帧'}
-                                className="h-20 w-14 shrink-0 cursor-zoom-in rounded-md border border-line-soft object-cover"
+                                className="h-20 w-14 max-w-none shrink-0 cursor-zoom-in rounded-md border border-line-soft object-cover"
                                 onMouseEnter={startShotPreview(shot)}
                                 onMouseMove={moveShotPreview(shot)}
                                 onMouseLeave={endShotPreview(shot)}
@@ -1472,7 +1571,7 @@ export default function ItemDetailPage() {
                             ) : (
                               <CoverImage seed={shot.keyframeSeed} className="h-20 w-14 shrink-0 rounded-md" />
                             )}
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                               <p className="font-mono text-meta tabular-nums text-ink-mute">
                                 镜 {shot.index} · {formatRange(shot.startSec, shot.endSec)}
                               </p>
@@ -1480,6 +1579,20 @@ export default function ItemDetailPage() {
                                 {seg?.label || '未命名'}
                               </span>
                             </div>
+                            <button
+                              type="button"
+                              aria-label={'下载镜头 ' + shot.index}
+                              title="下载这个镜头"
+                              disabled={Boolean(shotClipBusy)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                downloadShotClip([shot.index]);
+                              }}
+                              className="inline-flex shrink-0 flex-col items-center gap-0.5 rounded-xs px-1.5 py-1 text-meta text-ink-mute transition-colors hover:bg-panel-soft hover:text-primary disabled:opacity-40"
+                            >
+                              <Download size={13} />
+                              {shotClipBusy === String(shot.index) ? '裁剪中' : '下载'}
+                            </button>
                           </div>
                           <dl className="mt-2.5 flex flex-col gap-1.5 text-meta leading-relaxed">
                             {(shot.functionTags.length > 0 || (canManage && hasShotFnOrig)) && (
@@ -1583,6 +1696,15 @@ export default function ItemDetailPage() {
       {shotPreviewArmed && shotPreview?.shot.keyframeUrl && (
         <HoverPreview
           src={shotPreview.shot.keyframeUrl}
+          video={
+            hasVideo && item?.videoUrl
+              ? {
+                  src: item.videoUrl,
+                  startSec: shotPreview.shot.startSec,
+                  endSec: shotPreview.shot.endSec,
+                }
+              : null
+          }
           name={`镜头 ${shotPreview.shot.index} · ${formatRange(shotPreview.shot.startSec, shotPreview.shot.endSec)}`}
           width={shotPreview.width}
           height={shotPreview.height}

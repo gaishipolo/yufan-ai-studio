@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **418** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **419** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -362,7 +362,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 153 | 见下方 `4.8` |
+| 创意拆解 | 154 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3486,7 +3486,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（153 个）
+### 4.8 创意拆解（154 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3544,6 +3544,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/creative/items/{item_id}/metric-link` | 手动关联创意条目与投放视频编号 | 🔒 |
 | `DELETE` | `/api/v1/teardown/creative/items/{item_id}/metric-link` | 取消手动关联并重新自动匹配 | 🔒 |
 | `GET` | `/api/v1/teardown/creative/items/{item_id}/metrics` | 某个创意条目的投放匹配与指标快照 | 🔒 |
+| `GET` | `/api/v1/teardown/creative/items/{item_id}/shot-clips` | 下载单个镜头或连续多个镜头合并后的视频（mp4） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/items/{item_id}/source` | 上传视频补片（链接条目转可拆解） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/links` | 粘贴抖音分享文本/链接登记（待补片，不自动下载） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/upload` | 上传创意视频（原始字节流） | 🔒 |
@@ -5093,6 +5094,18 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `yytVideoId` | `string` | 否 |  |
 | `period` | `string` | 否 |  |
 | `snapshots` | `TeardownMetricSnapshotOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/creative/items/{item_id}/shot-clips`
+
+**下载单个镜头或连续多个镜头合并后的视频（mp4）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `item_id` | path | `string` | 是 |  |
+| `shots` | query | `string` | 是 | 镜头编号，逗号分隔；多个必须是连续镜头 |
+| `reportId` | query | `string` | 否 |  |
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
 #### `POST /api/v1/teardown/creative/items/{item_id}/source`
 

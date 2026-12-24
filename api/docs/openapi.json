@@ -8503,6 +8503,70 @@
         }
       }
     },
+    "/api/v1/teardown/creative/items/{item_id}/shot-clips": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "下载单个镜头或连续多个镜头合并后的视频（mp4）",
+        "operationId": "download_shot_clip_api_v1_teardown_creative_items__item_id__shot_clips_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "shots",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "镜头编号，逗号分隔；多个必须是连续镜头",
+              "title": "Shots"
+            },
+            "description": "镜头编号，逗号分隔；多个必须是连续镜头"
+          },
+          {
+            "name": "reportId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Reportid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/creative/items/classification/batch": {
       "put": {
         "tags": [

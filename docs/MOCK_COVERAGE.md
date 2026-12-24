@@ -2,7 +2,7 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 346 条（来自 `schema.ts` 的 `EndpointData`），
+后端端点 419 条（来自 `schema.ts` 的 `EndpointData`），
 已注册 mock 路由 138 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 141 条。
 
@@ -148,6 +148,31 @@
 | POST | `/api/v1/model-driver/tasks/{}/cancel` |
 | POST | `/api/v1/model-driver/tasks/{}/retry` |
 | POST | `/api/v1/tasks/{}/desubtitle` |
+| GET | `/api/v1/teardown/adapters` |
+| PUT | `/api/v1/teardown/adapters/{}/enabled` |
+| POST | `/api/v1/teardown/adapters/{}/run` |
+| POST | `/api/v1/teardown/adapters/samples` |
+| GET | `/api/v1/teardown/batches` |
+| GET | `/api/v1/teardown/batches/{}` |
+| POST | `/api/v1/teardown/batches/{}/claim` |
+| GET | `/api/v1/teardown/batches/{}/export.jsonl` |
+| POST | `/api/v1/teardown/batches/{}/items/{}/fail` |
+| POST | `/api/v1/teardown/batches/{}/items/{}/transfer` |
+| POST | `/api/v1/teardown/batches/{}/pause` |
+| GET | `/api/v1/teardown/batches/{}/report.xlsx` |
+| POST | `/api/v1/teardown/batches/{}/rerun` |
+| POST | `/api/v1/teardown/batches/{}/retry` |
+| POST | `/api/v1/teardown/batches/{}/start` |
+| GET | `/api/v1/teardown/capture/batches` |
+| GET | `/api/v1/teardown/capture/batches/{}` |
+| POST | `/api/v1/teardown/capture/batches/{}/claim` |
+| POST | `/api/v1/teardown/capture/batches/{}/items/{}/fail` |
+| POST | `/api/v1/teardown/capture/batches/{}/items/{}/transfer` |
+| POST | `/api/v1/teardown/capture/batches/{}/pause` |
+| POST | `/api/v1/teardown/capture/batches/{}/rerun` |
+| POST | `/api/v1/teardown/capture/batches/{}/retry` |
+| POST | `/api/v1/teardown/capture/batches/{}/start` |
+| POST | `/api/v1/teardown/capture/batches/import-excel` |
 | GET | `/api/v1/teardown/capture/devices` |
 | DELETE | `/api/v1/teardown/capture/devices/{}` |
 | POST | `/api/v1/teardown/capture/devices/requests` |
@@ -158,6 +183,7 @@
 | POST | `/api/v1/teardown/capture/items/{}/source` |
 | GET | `/api/v1/teardown/capture/me` |
 | GET | `/api/v1/teardown/capture/options` |
+| GET | `/api/v1/teardown/capture/templates` |
 | GET | `/api/v1/teardown/compare` |
 | POST | `/api/v1/teardown/compare` |
 | GET | `/api/v1/teardown/compare/{}` |
@@ -172,7 +198,12 @@
 | DELETE | `/api/v1/teardown/creative/items/{}` |
 | GET | `/api/v1/teardown/creative/items/{}` |
 | PUT | `/api/v1/teardown/creative/items/{}/classification` |
+| DELETE | `/api/v1/teardown/creative/items/{}/metric-link` |
+| POST | `/api/v1/teardown/creative/items/{}/metric-link` |
+| GET | `/api/v1/teardown/creative/items/{}/metrics` |
+| GET | `/api/v1/teardown/creative/items/{}/shot-clips` |
 | POST | `/api/v1/teardown/creative/items/{}/source` |
+| PUT | `/api/v1/teardown/creative/items/classification/batch` |
 | POST | `/api/v1/teardown/creative/links` |
 | POST | `/api/v1/teardown/creative/upload` |
 | POST | `/api/v1/teardown/creative/youmi/import` |
@@ -180,6 +211,8 @@
 | POST | `/api/v1/teardown/creative/youmi/search` |
 | GET | `/api/v1/teardown/creative/youmi/status` |
 | PUT | `/api/v1/teardown/creative/youmi/status` |
+| POST | `/api/v1/teardown/entry-tickets` |
+| POST | `/api/v1/teardown/entry-tickets/exchange` |
 | GET | `/api/v1/teardown/feedback` |
 | PUT | `/api/v1/teardown/feedback/{}/handle` |
 | GET | `/api/v1/teardown/insights` |
@@ -191,10 +224,29 @@
 | POST | `/api/v1/teardown/insights/threads/{}/messages` |
 | GET | `/api/v1/teardown/items/{}/reports` |
 | POST | `/api/v1/teardown/items/{}/reports` |
+| GET | `/api/v1/teardown/jobs` |
+| GET | `/api/v1/teardown/jobs/{}` |
 | GET | `/api/v1/teardown/lan-address` |
+| GET | `/api/v1/teardown/limits` |
 | PUT | `/api/v1/teardown/llm-debug/features/{}` |
 | GET | `/api/v1/teardown/llm-debug/options` |
 | POST | `/api/v1/teardown/llm-debug/run` |
+| GET | `/api/v1/teardown/performance/data` |
+| GET | `/api/v1/teardown/performance/methodology` |
+| GET | `/api/v1/teardown/performance/metrics` |
+| POST | `/api/v1/teardown/performance/metrics/import-excel` |
+| POST | `/api/v1/teardown/performance/metrics/match` |
+| GET | `/api/v1/teardown/performance/metrics/methodology` |
+| POST | `/api/v1/teardown/performance/metrics/pull-yyt` |
+| GET | `/api/v1/teardown/performance/metrics/template.xlsx` |
+| GET | `/api/v1/teardown/performance/pivot` |
+| GET | `/api/v1/teardown/performance/pivot/cell` |
+| GET | `/api/v1/teardown/performance/reuse` |
+| POST | `/api/v1/teardown/performance/review` |
+| GET | `/api/v1/teardown/performance/reviews` |
+| POST | `/api/v1/teardown/performance/similarity/scan` |
+| GET | `/api/v1/teardown/performance/vocab` |
+| PUT | `/api/v1/teardown/performance/vocab` |
 | GET | `/api/v1/teardown/products` |
 | POST | `/api/v1/teardown/products` |
 | DELETE | `/api/v1/teardown/products/{}` |
@@ -204,6 +256,7 @@
 | POST | `/api/v1/teardown/remake-items` |
 | DELETE | `/api/v1/teardown/remake-items/{}` |
 | GET | `/api/v1/teardown/reports/{}` |
+| GET | `/api/v1/teardown/reports/{}/export.xlsx` |
 | DELETE | `/api/v1/teardown/reports/{}/feedback` |
 | GET | `/api/v1/teardown/reports/{}/feedback` |
 | PUT | `/api/v1/teardown/reports/{}/feedback` |
@@ -217,8 +270,18 @@
 | POST | `/api/v1/teardown/reports/{}/scripts` |
 | PUT | `/api/v1/teardown/reports/{}/tags` |
 | POST | `/api/v1/teardown/reports/batch` |
+| DELETE | `/api/v1/teardown/rule-bindings` |
+| GET | `/api/v1/teardown/rule-bindings` |
+| PUT | `/api/v1/teardown/rule-bindings` |
 | GET | `/api/v1/teardown/scripts/{}` |
 | PUT | `/api/v1/teardown/scripts/{}` |
+| GET | `/api/v1/teardown/share-links` |
+| POST | `/api/v1/teardown/share-links` |
+| GET | `/api/v1/teardown/share-links/{}` |
+| POST | `/api/v1/teardown/share-links/{}/revoke` |
+| GET | `/api/v1/teardown/shared` |
+| GET | `/api/v1/teardown/shared/items/{}` |
+| PUT | `/api/v1/teardown/shared/items/{}/classification` |
 | GET | `/api/v1/teardown/tag-groups` |
 | POST | `/api/v1/teardown/tag-groups/{}/tags` |
 | DELETE | `/api/v1/teardown/tags/{}` |
@@ -229,6 +292,16 @@
 | GET | `/api/v1/teardown/templates/{}` |
 | PUT | `/api/v1/teardown/templates/{}` |
 | POST | `/api/v1/teardown/templates/{}/duplicate` |
+| GET | `/api/v1/teardown/uploads/multipart/{}` |
+| POST | `/api/v1/teardown/uploads/multipart/{}/abort` |
+| POST | `/api/v1/teardown/uploads/multipart/{}/complete` |
+| POST | `/api/v1/teardown/uploads/multipart/{}/fallback` |
+| POST | `/api/v1/teardown/uploads/multipart/{}/part-urls` |
+| PUT | `/api/v1/teardown/uploads/multipart/{}/parts/{}` |
+| POST | `/api/v1/teardown/uploads/multipart/start` |
+| POST | `/api/v1/teardown/youyou/items` |
+| POST | `/api/v1/teardown/youyou/items/{}/source` |
+| POST | `/api/v1/teardown/youyou/links` |
 | GET | `/api/v1/yyt/accounts` |
 | GET | `/api/v1/yyt/materials` |
 | GET | `/api/v1/yyt/materials/cover` |
@@ -240,4 +313,4 @@
 | GET | `/api/v1/yyt/tasks/report` |
 | GET | `/api/v1/yyt/tasks/states` |
 
-（未命中 205 条；已命中 141 条不在本表重复列出。）
+（未命中 278 条；已命中 141 条不在本表重复列出。）

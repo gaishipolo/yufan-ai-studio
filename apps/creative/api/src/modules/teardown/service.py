@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import shutil
 import tempfile
 import uuid
 from collections.abc import Sequence
@@ -18,7 +19,7 @@ from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
-from core.exceptions import BadRequest, Conflict, NotFound, UpstreamError
+from core.exceptions import BadRequest, Conflict, NotFound, Unavailable, UpstreamError
 from core.logging import get_logger
 from core.ports.org_directory import user_names
 from db.app_meta import get_json, set_json
@@ -33,6 +34,7 @@ from modules.teardown.capture import (
     is_valid_fingerprint,
     normalize_capture_payload,
 )
+from modules.teardown.clips import ClipError, cut_clip
 from modules.teardown.compare import result_fingerprint
 from modules.teardown.insights import (
     aggregate_insights,
@@ -2690,6 +2692,102 @@ class TeardownService:
         if row is None:
             raise NotFound("拆解报告不存在")
         return await _report_out(row)
+
+    async def shot_clip(
+        self,
+        item_id: str,
+        *,
+        report_id: str,
+        shot_indexes: Sequence[int],
+    ) -> tuple[Path, str]:
+        """裁出单个镜头或连续多个镜头合并后的 mp4（临时文件 + 下载文件名）。
+
+        调用方负责用完删除临时文件（见 `clips.cleanup_clip`）。
+        """
+        item = await self._get_item_row(item_id)
+        key = item.playback_key or item.storage_key
+        if not key:
+            raise BadRequest("该视频还没有可用的原片，无法下载镜头")
+        report = await self._clip_report(item_id, report_id)
+        shots = [s for s in (report.result or {}).get("shots") or [] if isinstance(s, dict)]
+        by_index: dict[int, dict[str, Any]] = {}
+        for shot in shots:
+            raw_index = shot.get("index")
+            if raw_index is None:
+                continue
+            try:
+                by_index[int(str(raw_index))] = shot
+            except (TypeError, ValueError):
+                continue
+        wanted = sorted({int(index) for index in shot_indexes})
+        if not wanted:
+            raise BadRequest("请选择要下载的镜头")
+        if wanted[0] <= 0:
+            raise BadRequest("镜头编号不合法")
+        for index in wanted:
+            if index not in by_index:
+                raise BadRequest(f"镜头 {index} 不存在")
+        if len(wanted) > 1 and wanted[-1] - wanted[0] + 1 != len(wanted):
+            raise BadRequest("只能合并连续的镜头")
+        try:
+            start_sec = float(by_index[wanted[0]].get("start_sec") or 0.0)
+            end_sec = float(by_index[wanted[-1]].get("end_sec") or 0.0)
+        except (TypeError, ValueError):
+            raise BadRequest("镜头时间信息不完整") from None
+        if item.duration_sec > 0:
+            start_sec = min(max(0.0, start_sec), item.duration_sec)
+            end_sec = min(max(0.0, end_sec), item.duration_sec)
+        if end_sec - start_sec < 0.05:
+            raise BadRequest("镜头时间范围无效")
+        try:
+            source_bytes = await get_storage().get(key)
+        except Exception as exc:  # noqa: BLE001 - 对象存储读取失败统一转为可展示错误
+            logger.warning("读取拆解原片失败 item=%s: %s", item_id, exc)
+            raise Unavailable("原片读取失败，暂时无法下载镜头") from exc
+        folder = Path(tempfile.mkdtemp(prefix="teardown-clip-"))
+        source_path = folder / "source.mp4"
+        output_path = folder / "clip.mp4"
+        try:
+            source_path.write_bytes(source_bytes)
+            await asyncio.to_thread(
+                cut_clip,
+                source_path,
+                output_path,
+                start_sec=start_sec,
+                end_sec=end_sec,
+            )
+        except ClipError as exc:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise Unavailable(str(exc)) from exc
+        except Exception:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        finally:
+            source_path.unlink(missing_ok=True)
+        first, last = wanted[0], wanted[-1]
+        file_name = f"镜头{first}.mp4" if first == last else f"镜头{first}-{last}.mp4"
+        return output_path, file_name
+
+    async def _clip_report(self, item_id: str, report_id: str) -> TeardownReport:
+        if report_id:
+            report = await self.session.get(TeardownReport, report_id)
+            if report is None or report.item_id != item_id:
+                raise NotFound("拆解报告不存在")
+        else:
+            report = await self.session.scalar(
+                select(TeardownReport)
+                .where(
+                    TeardownReport.item_id == item_id,
+                    TeardownReport.status == "succeeded",
+                )
+                .order_by(TeardownReport.created_at.desc(), TeardownReport.id.desc())
+                .limit(1)
+            )
+            if report is None:
+                raise BadRequest("该视频还没有已完成的拆解报告")
+        if report.status != "succeeded" or not isinstance(report.result, dict):
+            raise BadRequest("拆解报告尚未完成，暂时无法下载镜头")
+        return report
 
     async def _report_row(self, report_id: str) -> TeardownReport:
         row = await self.session.get(TeardownReport, report_id)

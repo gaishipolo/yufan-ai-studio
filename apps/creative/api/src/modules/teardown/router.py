@@ -8,15 +8,19 @@ from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
 from api.deps import SessionDep, rate_limit, require
 from core.context import CurrentUser
+from core.exceptions import BadRequest
 from core.response import ApiResponse
 from modules.teardown import llm_debug
 from modules.teardown.adapters_router import router as adapters_router
 from modules.teardown.batch_router import router as batch_router
 from modules.teardown.capture_batch_router import router as capture_batch_router
 from modules.teardown.capture_router import router as capture_router
+from modules.teardown.clips import cleanup_clip
 from modules.teardown.exports import (
     JSONL_MEDIA_TYPE,
     XLSX_MEDIA_TYPE,
@@ -233,6 +237,47 @@ async def get_creative_item(
     actor: TeardownReadDep,
 ) -> ApiResponse[CreativeItemOut]:
     return ApiResponse.ok(await service.get_item(item_id))
+
+
+@router.get(
+    "/creative/items/{item_id}/shot-clips",
+    summary="下载单个镜头或连续多个镜头合并后的视频（mp4）",
+    response_class=FileResponse,
+    dependencies=[Depends(rate_limit("teardown.shot_clip", limit=30))],
+)
+async def download_shot_clip(
+    item_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+    shots: Annotated[
+        str,
+        Query(min_length=1, max_length=200, description="镜头编号，逗号分隔；多个必须是连续镜头"),
+    ],
+    report_id: Annotated[str, Query(alias="reportId", max_length=32)] = "",
+) -> FileResponse:
+    indexes: list[int] = []
+    for part in shots.split(","):
+        text = part.strip()
+        if not text:
+            continue
+        try:
+            value = int(text)
+        except ValueError:
+            raise BadRequest("镜头编号不合法") from None
+        if value <= 0:
+            raise BadRequest("镜头编号不合法")
+        indexes.append(value)
+    if not indexes:
+        raise BadRequest("请选择要下载的镜头")
+    path, file_name = await service.shot_clip(
+        item_id, report_id=report_id, shot_indexes=indexes
+    )
+    return FileResponse(
+        path,
+        media_type="video/mp4",
+        filename=file_name,
+        background=BackgroundTask(cleanup_clip, path),
+    )
 
 
 @router.delete(

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   HOVER_PREVIEW_MAX_HEIGHT,
@@ -35,9 +36,19 @@ export {
 /** 浮层与鼠标的间距 */
 const OFFSET = 16;
 
+export interface HoverPreviewVideo {
+  /** 要播放的视频地址（镜头详情页传主播放器地址） */
+  src: string;
+  /** 镜头起止时间（秒）：进入后跳到 startSec，播到 endSec 自动回到 startSec 循环 */
+  startSec: number;
+  endSec: number;
+}
+
 export interface HoverPreviewProps {
   /** 要大图显示的地址（object URL / blob URL）。没有图时不渲染浮层。 */
   src?: string;
+  /** 可选：悬停时自动循环播放的镜头片段（静音）；不传则只显示大图 */
+  video?: HoverPreviewVideo | null;
   /** 浮层底部给一行标题，鼠标悬停时也能确认是哪一条 */
   name?: string;
   /**
@@ -54,8 +65,81 @@ export interface HoverPreviewProps {
   boxWidth?: number;
 }
 
+/**
+ * 悬停时的镜头视频：静音自动播，播到镜头结束点回到起点循环。
+ * 浏览器拦截自动播放时 poster 兜底显示关键帧大图；指针在浮层外（pointer-events-none），
+ * 移开缩略图整块卸载，视频随之暂停。
+ */
+function HoverVideo({
+  video,
+  poster,
+  height,
+  objectFit,
+}: {
+  video: HoverPreviewVideo;
+  poster: string;
+  height: number;
+  objectFit: 'contain' | 'cover';
+}) {
+  const ref = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const start = Math.max(0, video.startSec);
+    const end = video.endSec > start ? video.endSec : null;
+    const restart = () => {
+      try {
+        el.currentTime = start;
+      } catch {
+        /* 元数据未就绪时赋值可能失败，等 loadedmetadata 再跳 */
+      }
+      try {
+        const played = el.play();
+        if (played && typeof played.catch === 'function') played.catch(() => {});
+      } catch {
+        /* jsdom / 自动播放被拦截：保留 poster */
+      }
+    };
+    const onMeta = () => restart();
+    const onTime = () => {
+      if (end !== null && el.currentTime >= end - 0.03) restart();
+    };
+    el.addEventListener('loadedmetadata', onMeta);
+    el.addEventListener('timeupdate', onTime);
+    el.addEventListener('ended', onMeta);
+    if (el.readyState >= 1) onMeta();
+    return () => {
+      el.removeEventListener('loadedmetadata', onMeta);
+      el.removeEventListener('timeupdate', onTime);
+      el.removeEventListener('ended', onMeta);
+      try {
+        el.pause();
+      } catch {
+        /* 卸载瞬间暂停失败可忽略 */
+      }
+    };
+  }, [video.src, video.startSec, video.endSec]);
+
+  return (
+    <video
+      ref={ref}
+      src={video.src}
+      poster={poster}
+      muted
+      autoPlay
+      playsInline
+      preload="auto"
+      aria-hidden
+      className="block w-full rounded-t-xl bg-black"
+      style={{ height, objectFit }}
+    />
+  );
+}
+
 export function HoverPreview({
   src,
+  video,
   name,
   width: assetWidth,
   height: assetHeight,
@@ -108,12 +192,21 @@ export function HoverPreview({
       style={{ left, top, width: boxWidth }}
       aria-hidden
     >
-      <img
-        src={src}
-        alt={name ?? ''}
-        className="block w-full rounded-t-xl bg-white"
-        style={{ height: shownHeight, objectFit: capped ? 'contain' : 'cover' }}
-      />
+      {video?.src ? (
+        <HoverVideo
+          video={video}
+          poster={src}
+          height={shownHeight}
+          objectFit={capped ? 'contain' : 'cover'}
+        />
+      ) : (
+        <img
+          src={src}
+          alt={name ?? ''}
+          className="block w-full rounded-t-xl bg-white"
+          style={{ height: shownHeight, objectFit: capped ? 'contain' : 'cover' }}
+        />
+      )}
       {name && (
         <div className="truncate border-t border-line-soft px-2.5 py-1.5 text-micro text-ink-soft">
           {name}

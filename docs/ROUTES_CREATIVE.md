@@ -2,7 +2,7 @@
 
 # 前端路由清单
 
-共 19 条路由，来自 7 个模块。
+共 21 条路由，来自 7 个模块。
 
 > 路由由产品应用的 `src/registry.ts` 自动发现；
 > 新增模块只需写 `module.ts`，本文件由 `npm run gen:routes` 重新生成。
@@ -22,7 +22,9 @@
 | `/teardown/compare` | teardown | shell | `page:teardown-compare` | 创意拆解 / 拆片对比 |
 | `/teardown/competitors` | teardown | shell | `page:teardown-competitors` | 创意拆解 / 竞品 |
 | `/teardown/items/:itemId` | teardown | shell | `page:teardown-library` | — |
+| `/teardown/jobs` | teardown | shell | `page:teardown-library` | 创意拆解 / 任务进度 |
 | `/teardown/library` | teardown | shell | `page:teardown-library` | 创意拆解 / 创意库 |
+| `/teardown/performance` | teardown | shell | `page:teardown-performance` | 创意拆解 / 表现分析 |
 | `/teardown/products` | teardown | shell | `page:teardown-products` | 创意拆解 / 产品 |
 | `/teardown/remake` | teardown | shell | `page:teardown-remake` | — |
 | `/teardown/templates` | teardown | shell | `page:teardown-templates` | — |
@@ -47,6 +49,8 @@
   - 竞品 → `/teardown/competitors`
   - 拆片对比 → `/teardown/compare`
   - AI 洞察 → `/teardown/ai-insight`
+  - 表现分析 → `/teardown/performance`
+  - 任务进度 → `/teardown/jobs`
 - **柚柚兔数据**（order 20）
   - 投放报表 → `/yyt/reports`
   - 任务与审核 → `/yyt/tasks`
@@ -60,5 +64,5 @@
 | llm | 1 | 1 | 0 |
 | mixcut | 5 | 5 | 1 |
 | ops | 1 | 1 | 0 |
-| teardown | 8 | 5 | 1 |
+| teardown | 10 | 7 | 1 |
 | yyt | 2 | 2 | 0 |

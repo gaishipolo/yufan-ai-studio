@@ -6847,6 +6847,8 @@ export interface EndpointData {
   "POST /api/v1/teardown/creative/items/{item_id}/metric-link": TeardownItemMetricOut;
   /** 某个创意条目的投放匹配与指标快照 */
   "GET /api/v1/teardown/creative/items/{item_id}/metrics": TeardownItemMetricOut;
+  /** 下载单个镜头或连续多个镜头合并后的视频（mp4） */
+  "GET /api/v1/teardown/creative/items/{item_id}/shot-clips": unknown;
   /** 上传视频补片（链接条目转可拆解） */
   "POST /api/v1/teardown/creative/items/{item_id}/source": CreativeItemOut;
   /** 粘贴抖音分享文本/链接登记（待补片，不自动下载） */

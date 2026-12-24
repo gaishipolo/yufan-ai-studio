@@ -112,6 +112,12 @@ export const teardownApi = {
       }
       return api.post<CreativeItemView>(p.creative.upload, { title: body.title, durationSec: body.durationSec });
     },
+    shotClip: (id: string, reportId: string, shots: number[]) =>
+      api.get<Blob>(
+        p.creative.shotClip(id),
+        { reportId, shots: shots.join(',') },
+        { responseType: 'blob', timeout: 300_000 },
+      ),
     createLinks: (text: string) => api.post<CreativeLinksResult>(p.creative.links, { text }),
     backfill: async (id: string, body: { title?: string; file: File }) => {
       if (!USE_MOCK && body.file) {
