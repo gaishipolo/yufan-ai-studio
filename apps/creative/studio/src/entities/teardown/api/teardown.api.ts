@@ -59,6 +59,7 @@ import type {
   ShareLinkView,
   ScriptBrief,
   ScriptDraft,
+  ScriptTask,
   Tag,
   TagGroupWithTags,
   TagStage,
@@ -248,11 +249,13 @@ export const teardownApi = {
     remove: (creativeItemId: string) => api.delete<{ ok: boolean }>(p.remake.item(creativeItemId)),
   },
   scripts: {
+    list: () => api.get<ScriptTask[]>(p.scripts.list),
     listByReport: (reportId: string) => api.get<ScriptDraft[]>(p.reports.scripts(reportId)),
     create: (reportId: string, brief: ScriptBrief) =>
       api.post<ScriptDraft>(p.reports.scripts(reportId), brief),
     get: (id: string) => api.get<ScriptDraft>(p.scripts.item(id)),
     update: (id: string, script: ScriptBody) => api.put<ScriptDraft>(p.scripts.item(id), { script }),
+    retry: (id: string) => api.post<ScriptTask>(p.scripts.retry(id), {}),
   },
   mobile: {
     lanAddress: (path: string) => api.get<LanAddress>(p.mobile.lanAddress, { path }),

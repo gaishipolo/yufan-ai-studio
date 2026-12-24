@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
@@ -68,30 +68,6 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useProducts: () => ({ data: [{ id: 'p-1', name: '夜钓灯', note: '' }] }),
   useCreativeItems: () => ({ data: spies.creativeItems.current }),
   useCompetitors: () => ({ data: [{ id: 'c-1', name: '竞品甲', status: 'active' }] }),
-  useReport: () => ({
-    data: {
-      id: 'r-1',
-      result: {
-        shots: [
-          {
-            index: 1,
-            startSec: 0,
-            endSec: 5,
-            segmentIndex: 0,
-            transcriptOriginal: '',
-            transcriptZh: '镜头一',
-            onScreenText: [],
-            provenSellingPoints: '',
-            functionTags: [],
-            fields: {},
-            keyframeSeed: 's1',
-          },
-        ],
-      },
-    },
-    isLoading: false,
-    isError: false,
-  }),
   useReportScripts: () => ({ data: [], isLoading: false, isError: false }),
   useCreateScript: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateScript: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -355,31 +331,13 @@ describe('AI 洞察页面', () => {
     expect(screen.queryByRole('button', { name: '清空筛选' })).toBeNull();
   });
 
-  it('勾选打法与建议后带入同款脚本弹窗', () => {
+  it('洞察页不再提供同款脚本入口与打法勾选框', () => {
     setOverview(SUMMARY);
     renderPage();
-    expect(screen.getByRole('checkbox', { name: '痛点开场' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: '先给结果再解释' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: '用真实场景做证明' })).toBeChecked();
-    expect(screen.getByRole('button', { name: '生成同款脚本（3）' })).toBeInTheDocument();
-    expect(screen.getByLabelText('参考视频')).toHaveValue('r-1');
-
-    fireEvent.click(screen.getByRole('checkbox', { name: '先给结果再解释' }));
-    fireEvent.click(screen.getByRole('button', { name: '生成同款脚本（2）' }));
-
-    const dialog = screen.getByRole('dialog', { name: '生成同款脚本' });
-    expect(within(dialog).getByText('已带入 AI 洞察（2 条）')).toBeInTheDocument();
-    expect(within(dialog).getByText(/痛点开场：前三秒直接抛出夜间看不清的问题/)).toBeInTheDocument();
-    expect(within(dialog).getByText('用真实场景做证明')).toBeInTheDocument();
-    expect(within(dialog).queryByText('先给结果再解释')).toBeNull();
-  });
-
-  it('只读账号看到已有结论时也没有勾选框与脚本入口', () => {
-    setOverview(SUMMARY);
-    renderPage(['teardown:read']);
-    expect(screen.getByText('这批视频普遍用痛点开场，再给实测证据。')).toBeInTheDocument();
+    expect(screen.getByText('痛点开场')).toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('button', { name: /生成同款脚本/ })).toBeNull();
+    expect(screen.queryByLabelText('参考视频')).toBeNull();
   });
 
   it('打开历史对话展示回答与出处，点正文引用回到原片镜头', async () => {

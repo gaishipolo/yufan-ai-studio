@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Activity, Film, Layers, Link2, ListPlus, Plug, Share2, Sparkles, Tags, Trash2, Upload } from 'lucide-react';
+import { Activity, Film, Layers, Link2, Plug, Share2, Sparkles, Tags, Trash2, Upload } from 'lucide-react';
 import {
   Button,
   Chip,
@@ -22,14 +22,12 @@ import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import {
-  useAddRemake,
   useBackfillCreative,
   useCompetitors,
   useCreateYouyouLink,
   useCreativeItems,
   useDeleteCreative,
   useProducts,
-  useRemakeItems,
   useTagGroups,
 } from '@app/entities/teardown/api/teardown.queries';
 import {
@@ -101,8 +99,6 @@ export default function LibraryPage() {
   const productsQ = useProducts();
   const competitorsQ = useCompetitors();
   const tagGroupsQ = useTagGroups();
-  const remakeQ = useRemakeItems();
-  const addRemake = useAddRemake();
   const deleteItem = useDeleteCreative();
   const backfill = useBackfillCreative();
   const backfillInputRef = useRef<HTMLInputElement | null>(null);
@@ -182,7 +178,6 @@ export default function LibraryPage() {
   const formNames = formGroup?.tags.map((t) => t.name) ?? [];
   const customNames = customGroup?.tags.map((t) => t.name) ?? [];
 
-  const remakeIds = useMemo(() => new Set((remakeQ.data ?? []).map((r) => r.creativeItemId)), [remakeQ.data]);
   const activeFilterCount =
     filter.productIds.length +
     filter.competitorIds.length +
@@ -237,18 +232,6 @@ export default function LibraryPage() {
       return;
     }
     navigate('/teardown/compare?left=' + encodeURIComponent(a.latestReportId) + '&right=' + encodeURIComponent(b.latestReportId));
-  };
-
-  const addSelectedToRemake = () => {
-    if (!selected.size) return;
-    addRemake.mutate([...selected], {
-      onSuccess: (res) => {
-        const already = res.already + [...selected].filter((id) => remakeIds.has(id)).length;
-        toast('已加入翻拍片单 ' + res.added + ' 条' + (already > 0 ? '，' + already + ' 条已在片单' : ''), 'success');
-        setSelected(new Set());
-      },
-      onError: (e) => toast(e instanceof Error ? e.message : '加入翻拍片单失败', 'error'),
-    });
   };
 
   return (
@@ -529,16 +512,6 @@ export default function LibraryPage() {
               {canManage && (
                 <Button size="sm" icon={<Tags size={13} />} onClick={() => setClassifyOpen(true)}>
                   批量归类（{selected.size}）
-                </Button>
-              )}
-              {canManage && (
-                <Button
-                  size="sm"
-                  icon={<ListPlus size={13} />}
-                  loading={addRemake.isPending}
-                  onClick={addSelectedToRemake}
-                >
-                  加入翻拍片单（{selected.size}）
                 </Button>
               )}
               {selected.size > 30 && (

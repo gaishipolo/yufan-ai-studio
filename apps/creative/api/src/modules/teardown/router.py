@@ -84,6 +84,7 @@ from modules.teardown.schema import (
     TeardownReportRestoreIn,
     TeardownReportRevisionIn,
     TeardownScriptOut,
+    TeardownScriptTaskOut,
     TeardownScriptUpdateIn,
     TeardownTagIn,
     TeardownTagOut,
@@ -935,6 +936,24 @@ async def create_script(
     actor: TeardownAnalyzeDep,
 ) -> ApiResponse[TeardownScriptOut]:
     return ApiResponse.ok(await service.create_script(report_id, payload))
+
+
+@router.get("/scripts", summary="复刻任务列表（翻拍清单，最新在前）")
+async def list_scripts(
+    service: TeardownServiceDep, actor: TeardownReadDep
+) -> ApiResponse[list[TeardownScriptTaskOut]]:
+    return ApiResponse.ok(await service.list_scripts())
+
+
+@router.post(
+    "/scripts/{script_id}/retry",
+    summary="重试失败的复刻任务",
+    dependencies=[Depends(rate_limit("teardown.script.generate", limit=20))],
+)
+async def retry_script(
+    script_id: str, service: TeardownServiceDep, actor: TeardownAnalyzeDep
+) -> ApiResponse[TeardownScriptTaskOut]:
+    return ApiResponse.ok(await service.retry_script(script_id))
 
 
 @router.get("/scripts/{script_id}", summary="同款脚本草稿详情")

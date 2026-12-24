@@ -1,10 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ListPlus, Wand2 } from 'lucide-react';
+import { ArrowLeft, Film, Pencil, RefreshCw } from 'lucide-react';
 import {
   Button,
-  ConfirmDialog,
-  CoverImage,
   EmptyState,
   ErrorState,
   PageHeader,
@@ -13,27 +11,157 @@ import {
 } from '@/shared/ui';
 import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
-import { useRemakeItems, useRemoveRemake } from '@app/entities/teardown/api/teardown.queries';
-import { formatClock, formatDateTime } from '@app/entities/teardown/model/format';
-import type { RemakeItemView } from '@app/entities/teardown/model/types';
+import {
+  useRetryScript,
+  useScriptTasks,
+} from '@app/entities/teardown/api/teardown.queries';
+import { buildStudioPrompt, formatDateTime } from '@app/entities/teardown/model/format';
+import type { ScriptStatus, ScriptTask } from '@app/entities/teardown/model/types';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
-import { ScriptModal } from '@app/features/teardown/ui/ScriptModal';
+import { ScriptTaskEditModal } from '@app/features/teardown/ui/ScriptTaskEditModal';
+
+const STATUS_META: Record<ScriptStatus, { label: string; cls: string }> = {
+  queued: { label: '排队中', cls: 'border-line-soft bg-panel-soft text-ink-mute' },
+  running: { label: '生成中', cls: 'border-primary-line bg-primary-soft text-primary-deep' },
+  succeeded: { label: '已完成', cls: 'border-ok bg-ok-soft text-ok-deep' },
+  failed: { label: '失败', cls: 'border-danger bg-danger-soft text-danger-deep' },
+};
+
+function taskPrompt(task: ScriptTask): string {
+  return task.script.videoPrompt?.trim() || buildStudioPrompt(task.script, '竖屏 9:16');
+}
+
+function shotRangeLabel(task: ScriptTask): string {
+  const indices = task.brief.shotIndices ?? [];
+  if (indices.length === 0) return '未选镜头';
+  if (indices.length === 1) return `镜 ${indices[0]}`;
+  return `镜 ${indices[0]}–${indices[indices.length - 1]}`;
+}
+
+function TaskCard({
+  task,
+  canAnalyze,
+  canManage,
+  retrying,
+  onEdit,
+  onRetry,
+  onOpenReport,
+}: {
+  task: ScriptTask;
+  canAnalyze: boolean;
+  canManage: boolean;
+  retrying: boolean;
+  onEdit: () => void;
+  onRetry: () => void;
+  onOpenReport: () => void;
+}) {
+  const status = STATUS_META[task.status] ?? STATUS_META.succeeded;
+  const shotCount = task.shots.length || (task.brief.shotIndices?.length ?? 0);
+  const totalSec = task.shots.reduce((sum, shot) => sum + shot.durationSec, 0);
+  return (
+    <article className="flex flex-col gap-3 border-b border-line-soft p-3.5 last:border-b-0">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={onOpenReport}
+            className="line-clamp-1 text-left text-xs font-medium text-ink hover:underline"
+          >
+            {task.itemTitle || '参考视频'}
+          </button>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-ink-mute">
+            <span className={`inline-flex items-center rounded-xs border px-1.5 py-px ${status.cls}`}>
+              {status.label}
+            </span>
+            <span>
+              复刻 {shotRangeLabel(task)} · {shotCount} 个镜头
+              {totalSec > 0 ? ` · 合计 ${Math.round(totalSec * 100) / 100} 秒` : ''}
+            </span>
+            <span>更新 {formatDateTime(task.updatedAt)}</span>
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {task.status === 'succeeded' && canManage && (
+            <Button size="sm" icon={<Pencil size={13} />} onClick={onEdit}>
+              编辑
+            </Button>
+          )}
+          {(task.status === 'failed' || task.status === 'succeeded') && canAnalyze && (
+            <Button
+              size="sm"
+              variant={task.status === 'succeeded' ? 'ghost' : undefined}
+              icon={<RefreshCw size={13} />}
+              loading={retrying}
+              onClick={onRetry}
+            >
+              重试
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {task.shots.length > 0 && (
+        <div className="flex flex-wrap gap-2" aria-label={`复刻镜头 ${shotRangeLabel(task)}`}>
+          {task.shots.map((shot) => (
+            <div key={shot.index} className="w-20 shrink-0">
+              {shot.keyframeUrl ? (
+                <img
+                  src={shot.keyframeUrl}
+                  alt={`复刻镜头 ${shot.index}`}
+                  className="h-16 w-12 rounded-md border border-line-soft object-cover"
+                />
+              ) : (
+                <div className="flex h-16 w-12 items-center justify-center rounded-md border border-line-soft bg-panel-soft text-ink-mute">
+                  <Film size={16} />
+                </div>
+              )}
+              <p className="mt-1 font-mono text-micro tabular-nums text-ink-soft">
+                镜 {shot.index} · {shot.durationSec}s
+              </p>
+              {shot.transcript && (
+                <p className="line-clamp-1 text-micro text-ink-mute" title={shot.transcript}>
+                  {shot.transcript}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {task.status === 'succeeded' ? (
+        <div>
+          <p className="mb-1 text-meta text-ink-mute">生成的提示词</p>
+          <pre className="max-h-44 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line-soft bg-panel-soft/40 p-2.5 font-sans text-meta leading-relaxed text-ink-soft">
+            {taskPrompt(task) || '（空）'}
+          </pre>
+        </div>
+      ) : task.status === 'failed' ? (
+        <p className="rounded-lg border border-danger bg-danger-soft px-3 py-2 text-meta text-danger-deep">
+          {task.errorMessage || '生成失败，请重试'}
+        </p>
+      ) : (
+        <p className="rounded-lg border border-line-soft bg-panel-soft/40 px-3 py-2 text-meta text-ink-mute">
+          正在生成脚本与详细提示词（约 1 分钟），可稍后回到本页查看。
+        </p>
+      )}
+    </article>
+  );
+}
 
 export default function RemakePage() {
   const navigate = useNavigate();
   const canAnalyze = useCan('teardown:analyze');
   const canManage = useCan('teardown:manage');
-  const listQ = useRemakeItems();
-  const remove = useRemoveRemake();
-  const [scriptTarget, setScriptTarget] = useState<RemakeItemView | null>(null);
-  const [pendingRemove, setPendingRemove] = useState<RemakeItemView | null>(null);
-  const items = listQ.data ?? [];
+  const listQ = useScriptTasks();
+  const retry = useRetryScript();
+  const [editingTask, setEditingTask] = useState<ScriptTask | null>(null);
+  const tasks = listQ.data ?? [];
 
   return (
     <TeardownShell>
       <PageHeader
         title="翻拍片单"
-        meta={<span>待翻拍收藏夹 · 共 {items.length} 条</span>}
+        meta={<span>复刻任务 · 共 {tasks.length} 条</span>}
         actions={
           <Button size="sm" icon={<ArrowLeft size={13} />} onClick={() => navigate('/teardown/library')}>
             返回创意库
@@ -44,102 +172,56 @@ export default function RemakePage() {
       {listQ.isLoading ? (
         <div className="flex flex-col gap-2.5">
           {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-20 w-full" />
+            <Skeleton key={i} className="h-24 w-full" />
           ))}
         </div>
       ) : listQ.isError ? (
-        <ErrorState title="翻拍片单加载失败" error={listQ.error} onRetry={() => void listQ.refetch()} />
-      ) : items.length === 0 ? (
+        <ErrorState title="复刻任务加载失败" error={listQ.error} onRetry={() => void listQ.refetch()} />
+      ) : tasks.length === 0 ? (
         <Panel>
           <EmptyState
-            icon={<ListPlus size={26} />}
-            title="翻拍片单还是空的"
-            description="在详情页或创意库勾选视频加入片单，再从片单生成同款脚本。"
+            icon={<Film size={26} />}
+            title="还没有复刻任务"
+            description="在拆解报告的镜头列表勾选连续的镜头（合计不超过 15 秒），点「生成同款脚本」后，任务会出现在这里。"
             action={<Button variant="primary" onClick={() => navigate('/teardown/library')}>去创意库</Button>}
           />
         </Panel>
       ) : (
         <Panel className="overflow-hidden p-0">
-          {items.map((it) => (
-            <div key={it.creativeItemId} className="flex flex-col gap-3 border-b border-line-soft p-3.5 last:border-b-0 sm:flex-row sm:items-center">
-              <CoverImage
-                src={it.coverUrl}
-                seed={it.coverSeed}
-                alt={'视频封面：' + it.title}
-                className="h-20 w-14 shrink-0 rounded-lg"
-              />
-              <div className="min-w-0 flex-1">
-                <button
-                  type="button"
-                  onClick={() => navigate('/teardown/items/' + it.creativeItemId)}
-                  className="line-clamp-1 text-left text-xs font-medium text-ink hover:underline"
-                >
-                  {it.title}
-                </button>
-                <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-ink-mute">
-                  <span className="font-mono tabular-nums">{formatClock(it.durationSec)}</span>
-                  <span>{it.sourceLabel}</span>
-                  <span>{it.productName}</span>
-                  <span>归属 {it.competitorName}</span>
-                  <span>加入 {formatDateTime(it.addedAt)}</span>
-                </p>
-                {!it.hasReport && <p className="mt-1 text-meta text-warn-deep">需先完成拆解，才能生成同款脚本</p>}
-              </div>
-              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                <Button
-                  size="sm"
-                  variant="primary"
-                  icon={<Wand2 size={13} />}
-                  disabled={!it.hasReport || !it.reportId || !canAnalyze}
-                  title={!canAnalyze ? '需要拆解权限' : !it.hasReport ? '需先完成拆解' : undefined}
-                  onClick={() => {
-                    if (it.reportId) setScriptTarget(it);
-                  }}
-                >
-                  生成同款脚本
-                </Button>
-                {canManage && (
-                  <Button size="sm" variant="ghost" onClick={() => setPendingRemove(it)}>
-                    移出片单
-                  </Button>
-                )}
-              </div>
-            </div>
+          {tasks.map((task) => (
+            <TaskCard
+              key={task.id}
+              task={task}
+              canAnalyze={canAnalyze}
+              canManage={canManage}
+              retrying={retry.isPending && retry.variables === task.id}
+              onEdit={() => setEditingTask(task)}
+              onRetry={() =>
+                retry.mutate(task.id, {
+                  onSuccess: () => toast('已重新提交生成', 'success'),
+                  onError: (e) => toast(e instanceof Error ? e.message : '重试失败', 'error'),
+                })
+              }
+              onOpenReport={() =>
+                navigate(
+                  '/teardown/items/' +
+                    encodeURIComponent(task.itemId) +
+                    '?report=' +
+                    encodeURIComponent(task.reportId),
+                )
+              }
+            />
           ))}
         </Panel>
       )}
 
-      {scriptTarget?.reportId && (
-        <ScriptModal
-          open={Boolean(scriptTarget)}
-          onClose={() => setScriptTarget(null)}
-          reportId={scriptTarget.reportId}
+      {editingTask && (
+        <ScriptTaskEditModal
+          open
+          task={editingTask}
+          onClose={() => setEditingTask(null)}
         />
       )}
-
-      <ConfirmDialog
-        open={Boolean(pendingRemove)}
-        title="移出翻拍片单？"
-        description="只会从翻拍片单移除，不会删除创意视频和拆解报告。"
-        details={pendingRemove ? [{ label: '视频', value: pendingRemove.title }] : undefined}
-        confirmLabel="移出"
-        confirmTone="danger"
-        busy={remove.isPending}
-        onCancel={() => setPendingRemove(null)}
-        onConfirm={() => {
-          if (!pendingRemove) return;
-          remove.mutate(pendingRemove.creativeItemId, {
-            onSuccess: () => {
-              toast('已移出翻拍片单', 'success');
-              setPendingRemove(null);
-            },
-            onError: (e) => {
-              toast(e instanceof Error ? e.message : '移出失败', 'error');
-              setPendingRemove(null);
-            },
-          });
-        }}
-      />
     </TeardownShell>
   );
 }

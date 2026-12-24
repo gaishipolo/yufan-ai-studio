@@ -880,6 +880,34 @@ class TeardownScriptOut(CamelModel):
     updated_at: UtcDateTime
 
 
+class TeardownScriptShotOut(CamelModel):
+    """复刻任务所选的单个镜头摘要（供翻拍任务列表查看）。"""
+
+    index: int
+    start_sec: float = 0.0
+    end_sec: float = 0.0
+    duration_sec: float = 0.0
+    transcript: str = ""
+    keyframe_url: str = ""
+
+
+class TeardownScriptTaskOut(CamelModel):
+    """翻拍任务列表里的复刻任务：脚本草稿 + 参考视频标题 + 所选镜头。"""
+
+    id: str
+    report_id: str
+    item_id: str
+    item_title: str = ""
+    brief: ScriptBriefIn
+    script: ScriptBodyIn
+    model: str = ""
+    status: Literal["queued", "running", "succeeded", "failed"] = "succeeded"
+    error_message: str = ""
+    finished_at: UtcDateTime | None = None
+    updated_at: UtcDateTime
+    shots: list[TeardownScriptShotOut] = Field(default_factory=list)
+
+
 class TeardownScriptUpdateIn(CamelModel):
     script: ScriptBodyIn
 

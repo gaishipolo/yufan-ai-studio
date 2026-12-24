@@ -165,6 +165,8 @@ from modules.teardown.schema import (
     TeardownRuleBindingsOut,
     TeardownRuleParamsOut,
     TeardownScriptOut,
+    TeardownScriptShotOut,
+    TeardownScriptTaskOut,
     TeardownScriptUpdateIn,
     TeardownTagIn,
     TeardownTagOut,
@@ -2264,6 +2266,65 @@ class TeardownService:
             updated_at=row.updated_at,
         )
 
+    async def _script_task_out(
+        self,
+        row: TeardownScript,
+        *,
+        item_title: str | None = None,
+        report: TeardownReport | None = None,
+    ) -> TeardownScriptTaskOut:
+        if item_title is None:
+            item = await self.session.get(TeardownItem, row.item_id)
+            item_title = item.title if item is not None else ""
+        if report is None:
+            report = await self.session.get(TeardownReport, row.report_id)
+        brief = ScriptBriefIn.model_validate(row.brief or {})
+        result = report.result if report is not None and isinstance(report.result, dict) else {}
+        by_index: dict[int, dict[str, Any]] = {}
+        for shot in result.get("shots") or []:
+            if not isinstance(shot, dict):
+                continue
+            try:
+                idx = int(shot.get("index") or 0)
+            except (TypeError, ValueError):
+                continue
+            if idx > 0:
+                by_index[idx] = shot
+        shots: list[TeardownScriptShotOut] = []
+        for idx in brief.shot_indices:
+            shot = by_index.get(idx)
+            if shot is None:
+                continue
+            start = _num_or_none(shot.get("start_sec")) or 0.0
+            end = _num_or_none(shot.get("end_sec")) or 0.0
+            key = str(shot.get("keyframe_key") or "")
+            shots.append(
+                TeardownScriptShotOut(
+                    index=idx,
+                    start_sec=round(start, 2),
+                    end_sec=round(end, 2),
+                    duration_sec=round(max(0.0, end - start), 2),
+                    transcript=str(
+                        shot.get("transcript_zh") or shot.get("transcript_original") or ""
+                    )[:200],
+                    keyframe_url=await _presigned(key),
+                )
+            )
+        return TeardownScriptTaskOut(
+            id=row.id,
+            report_id=row.report_id,
+            item_id=row.item_id,
+            item_title=item_title,
+            brief=brief,
+            script=ScriptBodyIn.model_validate(row.script or {}),
+            model=row.model,
+            status=row.status,
+            error_message=row.error_message,
+            finished_at=row.finished_at,
+            updated_at=row.updated_at,
+            shots=shots,
+        )
+
     async def create_script(self, report_id: str, payload: ScriptBriefIn) -> TeardownScriptOut:
         report = await self.session.scalar(
             select(TeardownReport).where(TeardownReport.id == report_id).with_for_update()
@@ -2357,6 +2418,112 @@ class TeardownService:
             )
         )
         return [self._script_out(row) for row in rows]
+
+    async def list_scripts(self) -> list[TeardownScriptTaskOut]:
+        """翻拍任务列表：新复刻任务在前；无镜头选择的旧草稿不展示。"""
+        rows = list(
+            await self.session.scalars(
+                select(TeardownScript)
+                .order_by(
+                    TeardownScript.updated_at.desc(),
+                    TeardownScript.created_at.desc(),
+                    TeardownScript.id.desc(),
+                )
+                .limit(200)
+            )
+        )
+        rows = [
+            row
+            for row in rows
+            if isinstance(row.brief, dict)
+            and isinstance(row.brief.get("shot_indices"), list)
+            and row.brief.get("shot_indices")
+        ]
+        if not rows:
+            return []
+        item_ids = {row.item_id for row in rows}
+        report_ids = {row.report_id for row in rows}
+        item_titles = {
+            item.id: item.title
+            for item in await self.session.scalars(
+                select(TeardownItem).where(TeardownItem.id.in_(item_ids))
+            )
+        }
+        reports = {
+            report.id: report
+            for report in await self.session.scalars(
+                select(TeardownReport).where(TeardownReport.id.in_(report_ids))
+            )
+        }
+        out: list[TeardownScriptTaskOut] = []
+        for row in rows:
+            out.append(
+                await self._script_task_out(
+                    row,
+                    item_title=item_titles.get(row.item_id, ""),
+                    report=reports.get(row.report_id),
+                )
+            )
+        return out
+
+    async def retry_script(self, script_id: str) -> TeardownScriptTaskOut:
+        """重试失败的复刻任务：沿用原 brief 与所选镜头，原地重新入队。"""
+        row = await self.session.get(TeardownScript, script_id)
+        if row is None:
+            raise NotFound("复刻任务不存在")
+        if row.status not in ("failed", "succeeded"):
+            raise BadRequest("只有已完成或失败的复刻任务可以重试")
+        report = await self.session.get(TeardownReport, row.report_id)
+        if report is None or report.status != "succeeded" or not isinstance(report.result, dict):
+            raise BadRequest("需要先完成拆解才能重试复刻")
+        active = await self.session.scalar(
+            select(TeardownScript.id)
+            .where(
+                TeardownScript.report_id == row.report_id,
+                TeardownScript.status.in_(("queued", "running")),
+                TeardownScript.id != row.id,
+            )
+            .limit(1)
+        )
+        if active:
+            raise Conflict("该报告已有复刻任务正在生成，请稍候")
+        brief = dict(row.brief or {})
+        raw_indices = brief.get("shot_indices")
+        try:
+            shot_indices, selected_total = validate_shot_range(
+                report.result, raw_indices if isinstance(raw_indices, list) else []
+            )
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
+        raw_duration = float(brief.get("duration_sec") or 0.0) or selected_total
+        if raw_duration < 1.0 or raw_duration > MAX_REMAKE_DURATION_SEC:
+            raise BadRequest(f"目标时长需在 1～{MAX_REMAKE_DURATION_SEC:g} 秒之间")
+        brief["shot_indices"] = shot_indices
+        brief["duration_sec"] = round(raw_duration, 2)
+        row.brief = brief
+        row.status = "queued"
+        row.error_message = ""
+        row.finished_at = None
+        row.model = ""
+        row.updated_at = utcnow()
+        await self.session.commit()
+        try:
+            await get_queue().enqueue(
+                Job(
+                    name=SCRIPT_JOB_NAME,
+                    payload={"scriptId": row.id},
+                    idempotency_key=f"teardown.script:{row.id}:retry:{uuid.uuid4().hex[:8]}",
+                    max_attempts=1,
+                    timeout_sec=600,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 入队失败要让任务可见地失败
+            logger.warning("复刻任务重试入队失败 script=%s: %s", row.id, exc)
+            row.status = "failed"
+            row.error_message = f"任务入队失败：{exc}"[:300]
+            row.finished_at = utcnow()
+            await self.session.commit()
+        return await self._script_task_out(row, report=report)
 
     async def get_script(self, script_id: str) -> TeardownScriptOut:
         row = await self.session.get(TeardownScript, script_id)

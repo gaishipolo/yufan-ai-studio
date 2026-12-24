@@ -93,68 +93,42 @@ def _as_text(value: Any) -> str:
 
 
 def _reference_digest(
-    result: dict[str, Any], *, shot_indices: Sequence[int] = ()
+    result: dict[str, Any], *, shot_indices: Sequence[int]
 ) -> dict[str, Any]:
-    fields: list[dict[str, Any]] = []
-    tags: list[Any] = []
+    """只输出所选连续镜头及与片段重叠的段落；整段视频复刻已取消。"""
     if not shot_indices:
-        # 整条视频的字段/标签只对整条复刻有意义；选了镜头片段时不注入，
-        # 避免模型照着整条信息补出未选镜头的内容。
-        for field in result.get("video_fields") or []:
-            if not isinstance(field, Mapping):
-                continue
-            value = field.get("value")
-            if isinstance(value, list):
-                value = "、".join(str(x) for x in value)
-            fields.append({"key": field.get("key"), "label": field.get("label"), "value": value})
-        tags = [
-            t.get("name")
-            for group in result.get("video_tags") or []
-            if isinstance(group, Mapping)
-            for t in group.get("tags") or []
-            if isinstance(t, Mapping) and t.get("name")
-        ]
-    raw_shots = [
-        sh for sh in (result.get("shots") or []) if isinstance(sh, Mapping)
-    ]
-    raw_segments = [
-        seg for seg in (result.get("structure_segments") or []) if isinstance(seg, Mapping)
-    ]
-    selection: dict[str, Any] | None = None
-    if shot_indices:
-        wanted = {int(index) for index in shot_indices}
-        raw_shots = sorted(
-            (sh for sh in raw_shots if _shot_index(sh) in wanted),
-            key=_shot_index,
-        )
-        if raw_shots:
-            first, last = raw_shots[0], raw_shots[-1]
-            try:
-                sel_start = float(first.get("start_sec") or 0.0)
-                sel_end = float(last.get("end_sec") or 0.0)
-            except (TypeError, ValueError):
-                sel_start = sel_end = 0.0
+        raise ValueError("请选择要复刻的镜头（至少 1 个）")
+    wanted = {int(index) for index in shot_indices}
+    raw_shots = sorted(
+        (
+            sh
+            for sh in (result.get("shots") or [])
+            if isinstance(sh, Mapping) and _shot_index(sh) in wanted
+        ),
+        key=_shot_index,
+    )
+    if not raw_shots:
+        raise ValueError("所选镜头不在拆解报告中")
+    first, last = raw_shots[0], raw_shots[-1]
+    try:
+        sel_start = float(first.get("start_sec") or 0.0)
+        sel_end = float(last.get("end_sec") or 0.0)
+    except (TypeError, ValueError):
+        sel_start = sel_end = 0.0
 
-            def _overlaps(seg: Mapping[str, Any]) -> bool:
-                try:
-                    seg_start = float(seg.get("start_sec") or 0.0)
-                    seg_end = float(seg.get("end_sec") or 0.0)
-                except (TypeError, ValueError):
-                    return False
-                return seg_end > sel_start and seg_start < sel_end
+    def _overlaps(seg: Mapping[str, Any]) -> bool:
+        try:
+            seg_start = float(seg.get("start_sec") or 0.0)
+            seg_end = float(seg.get("end_sec") or 0.0)
+        except (TypeError, ValueError):
+            return False
+        return seg_end > sel_start and seg_start < sel_end
 
-            segments_src = [seg for seg in raw_segments if _overlaps(seg)]
-            selection = {
-                "shotIndices": sorted(wanted),
-                "startSec": round(sel_start, 2),
-                "endSec": round(sel_end, 2),
-                "durationSec": round(sum(_shot_seconds(sh) for sh in raw_shots), 2),
-            }
-        else:
-            segments_src = []
-    else:
-        segments_src = raw_segments
-        raw_shots = raw_shots[:16]
+    segments_src = [
+        seg
+        for seg in (result.get("structure_segments") or [])
+        if isinstance(seg, Mapping) and _overlaps(seg)
+    ]
     segments = [
         {
             "label": seg.get("label") or "未命名",
@@ -178,15 +152,18 @@ def _reference_digest(
         }
         for sh in raw_shots
     ]
-    digest: dict[str, Any] = {
+    return {
         "segments": segments,
-        "videoFields": fields,
-        "videoTags": tags,
+        "videoFields": [],
+        "videoTags": [],
         "shots": shots,
+        "selection": {
+            "shotIndices": sorted(wanted),
+            "startSec": round(sel_start, 2),
+            "endSec": round(sel_end, 2),
+            "durationSec": round(sum(_shot_seconds(sh) for sh in raw_shots), 2),
+        },
     }
-    if selection is not None:
-        digest["selection"] = selection
-    return digest
 
 
 def _brief_payload(
@@ -416,6 +393,8 @@ async def generate_script(
     shot_indices: Sequence[int] = (),
     llm_settings: Mapping[str, FeatureState] | None = None,
 ) -> tuple[dict[str, Any], str]:
+    if not shot_indices:
+        raise ValueError("请选择要复刻的镜头（至少 1 个）")
     states = llm_settings or {}
     auto_text = ""
     if not (saved_model(states, "script") and saved_model(states, "prompt")):

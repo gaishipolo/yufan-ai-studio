@@ -300,6 +300,22 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(screen.queryByRole('button', { name: /补跑失败镜头/ })).toBeNull();
   });
 
+  it('勾选连续镜头后可在镜头下载旁发起同款脚本，不连续时禁用', () => {
+    renderDetail('it-01', ['*']);
+    const boxes = screen.getAllByRole('checkbox', { name: /选择镜头 / });
+    expect(boxes.length).toBeGreaterThanOrEqual(3);
+    fireEvent.click(boxes[0]!);
+    const single = screen.getByRole('button', { name: /生成同款脚本（1）/ });
+    expect(single).not.toBeDisabled();
+    fireEvent.click(boxes[1]!);
+    expect(screen.getByRole('button', { name: /生成同款脚本（2）/ })).not.toBeDisabled();
+    fireEvent.click(boxes[1]!);
+    fireEvent.click(boxes[2]!);
+    const gap = screen.getByRole('button', { name: /生成同款脚本（2）/ });
+    expect(gap).toBeDisabled();
+    expect(gap).toHaveAttribute('title', '只能复刻连续的镜头');
+  });
+
   it('只读账号不显示写与拆解操作按钮', () => {
     renderDetail('it-06', ['teardown:read']);
     expect(screen.queryByRole('button', { name: '改标签' })).toBeNull();

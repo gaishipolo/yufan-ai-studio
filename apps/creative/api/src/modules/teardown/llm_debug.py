@@ -70,9 +70,11 @@ from modules.teardown.schema import (
     TeardownLlmSettingsIn,
 )
 from modules.teardown.script_gen import (
+    MAX_REMAKE_DURATION_SEC,
     build_prompt_messages,
     build_script_messages,
     split_points,
+    validate_shot_range,
 )
 
 #: 调试图片上限（解码后字节）：关键帧/产品图远小于它，防止大请求把内存打满。
@@ -310,14 +312,31 @@ async def _load_tag_groups(session: AsyncSession) -> list[dict[str, Any]]:
     ]
 
 
-def _brief_values(brief: ScriptBriefIn | None) -> tuple[str, list[str], str, str, float, list[str]]:
+def _brief_values(
+    brief: ScriptBriefIn | None, result: dict[str, Any]
+) -> tuple[str, list[str], str, str, float, list[str], list[int]]:
+    """同款脚本/分镜提示词调试也按所选镜头走：校验连续镜头与 15 秒上限。"""
     data = brief or ScriptBriefIn()
+    try:
+        shot_indices, selected_total = validate_shot_range(result, data.shot_indices)
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
     points = split_points(data.selling_points)
     notes = [str(note).strip()[:300] for note in data.insight_notes if str(note).strip()][:8]
     product_name = data.product_name.strip() or "我们的产品"
     audience = data.audience.strip() or "目标人群"
-    duration = max(10.0, min(180.0, float(data.duration_sec or 30)))
-    return product_name, points, audience, str(data.extra or ""), duration, notes
+    raw_duration = float(data.duration_sec or 0.0) or selected_total
+    if raw_duration < 1.0 or raw_duration > MAX_REMAKE_DURATION_SEC:
+        raise BadRequest(f"目标时长需在 1～{MAX_REMAKE_DURATION_SEC:g} 秒之间")
+    return (
+        product_name,
+        points,
+        audience,
+        str(data.extra or ""),
+        round(raw_duration, 2),
+        notes,
+        shot_indices,
+    )
 
 
 # ---------------- 各功能的消息构建 ---------------- #
@@ -578,7 +597,9 @@ async def _script_debug_messages(
             raise BadRequest("请选择参考拆解报告，或填写拆解结果 JSON")
         result = _json_dict(payload.result_json, "拆解结果 JSON")
         item_title = payload.item_title.strip() or "参考视频"
-    product_name, points, audience, extra, duration, notes = _brief_values(payload.brief)
+    product_name, points, audience, extra, duration, notes, shot_indices = _brief_values(
+        payload.brief, result
+    )
     if not points:
         raise BadRequest("请在 brief 里填写核心卖点（sellingPoints）")
     return build_script_messages(
@@ -590,7 +611,7 @@ async def _script_debug_messages(
         extra=extra,
         duration_sec=duration,
         insight_notes=notes,
-        shot_indices=list(payload.brief.shot_indices) if payload.brief else [],
+        shot_indices=shot_indices,
         system_prompt=payload.system_prompt,
         user_prompt_template=payload.user_prompt_template,
     )
@@ -621,7 +642,9 @@ async def _prompt_debug_messages(
                 raise BadRequest("请选择参考拆解报告，或填写拆解结果 JSON")
             result = _json_dict(payload.result_json, "拆解结果 JSON")
             item_title = payload.item_title.strip() or "参考视频"
-    product_name, points, audience, extra, duration, notes = _brief_values(brief)
+    product_name, points, audience, extra, duration, notes, shot_indices = _brief_values(
+        brief, result
+    )
     return build_prompt_messages(
         item_title=item_title,
         result=result,
@@ -632,7 +655,7 @@ async def _prompt_debug_messages(
         duration_sec=duration,
         script=script_body,
         insight_notes=notes,
-        shot_indices=list(brief.shot_indices) if brief else [],
+        shot_indices=shot_indices,
         system_prompt=payload.system_prompt,
         user_prompt_template=payload.user_prompt_template,
     )

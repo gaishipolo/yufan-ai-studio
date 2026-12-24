@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Film, Layers, ListOrdered, Send, Sparkles, Tags, Wand2 } from 'lucide-react';
 import {
@@ -44,7 +44,6 @@ import type {
   InsightStats,
   InsightSummary,
 } from '@app/entities/teardown/model/types';
-import { ScriptModal } from '@app/features/teardown/ui/ScriptModal';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
 
 const STAGE_BAR: Record<string, string> = {
@@ -213,23 +212,7 @@ function VideosPanel({ stats }: { stats: InsightStats }) {
   );
 }
 
-function SummaryBody({
-  summary,
-  selectable,
-  selectedPatterns,
-  selectedLearnings,
-  onTogglePattern,
-  onToggleLearning,
-  actions,
-}: {
-  summary: InsightSummary;
-  selectable?: boolean;
-  selectedPatterns?: Set<number>;
-  selectedLearnings?: Set<number>;
-  onTogglePattern?: (index: number) => void;
-  onToggleLearning?: (index: number) => void;
-  actions?: ReactNode;
-}) {
+function SummaryBody({ summary }: { summary: InsightSummary }) {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-body leading-relaxed text-ink">{summary.summary}</p>
@@ -237,75 +220,33 @@ function SummaryBody({
         <div>
           <h3 className="mb-2 text-xs font-semibold text-ink-soft">常见打法</h3>
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-            {summary.patterns.map((p, i) => {
-              const selected = selectedPatterns?.has(i) ?? false;
-              return (
-                <div
-                  key={i}
-                  className={cn(
-                    'rounded-lg border p-3',
-                    selectable && selected
-                      ? 'border-primary-line bg-primary-soft/30'
-                      : 'border-line-soft bg-panel-soft/30',
-                  )}
-                >
-                  {selectable ? (
-                    <label className="flex cursor-pointer items-start gap-2 text-xs font-medium text-ink">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-cta"
-                        checked={selected}
-                        onChange={() => onTogglePattern?.(i)}
-                      />
-                      <span>{p.title}</span>
-                    </label>
-                  ) : (
-                    <p className="text-xs font-medium text-ink">{p.title}</p>
-                  )}
-                  <p className="mt-1 text-meta leading-relaxed text-ink-soft">{p.detail}</p>
-                  {p.evidence.length > 0 && (
-                    <div className="mt-2 flex flex-wrap items-center gap-1">
-                      <span className="text-meta text-ink-mute">出处</span>
-                      {p.evidence.map((t) => (
-                        <Chip key={t}>{t}</Chip>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            {summary.patterns.map((p, i) => (
+              <div key={i} className="rounded-lg border border-line-soft bg-panel-soft/30 p-3">
+                <p className="text-xs font-medium text-ink">{p.title}</p>
+                <p className="mt-1 text-meta leading-relaxed text-ink-soft">{p.detail}</p>
+                {p.evidence.length > 0 && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1">
+                    <span className="text-meta text-ink-mute">出处</span>
+                    {p.evidence.map((t) => (
+                      <Chip key={t}>{t}</Chip>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         </div>
       )}
       {summary.learnings.length > 0 && (
         <div>
           <h3 className="mb-1.5 text-xs font-semibold text-ink-soft">可提炼建议</h3>
-          {selectable ? (
-            <ul className="flex flex-col gap-1.5">
-              {summary.learnings.map((l, i) => (
-                <li key={i}>
-                  <label className="flex cursor-pointer items-start gap-2 text-xs leading-relaxed text-ink-soft">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-cta"
-                      checked={selectedLearnings?.has(i) ?? false}
-                      onChange={() => onToggleLearning?.(i)}
-                    />
-                    <span>{l}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-xs leading-relaxed text-ink-soft">
-              {summary.learnings.map((l, i) => (
-                <li key={i}>{l}</li>
-              ))}
-            </ol>
-          )}
+          <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-xs leading-relaxed text-ink-soft">
+            {summary.learnings.map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ol>
         </div>
       )}
-      {actions}
     </div>
   );
 }
@@ -452,10 +393,6 @@ export default function InsightPage() {
   const navigate = useNavigate();
   const canAnalyze = useCan('teardown:analyze');
   const [filter, setFilter] = useState<InsightFilter>({});
-  const [selectedPatterns, setSelectedPatterns] = useState<Set<number>>(new Set());
-  const [selectedLearnings, setSelectedLearnings] = useState<Set<number>>(new Set());
-  const [refReportId, setRefReportId] = useState('');
-  const [scriptOpen, setScriptOpen] = useState(false);
   const [actionError, setActionError] = useState('');
   const overviewQ = useInsightOverview(filter);
   const generate = useGenerateInsight(filter);
@@ -608,54 +545,8 @@ export default function InsightPage() {
 
   const stats = overviewQ.data?.stats;
   const summary = overviewQ.data?.summary ?? null;
-  const videos = stats?.videos;
   const hasFilter = Boolean(filter.productId || filter.competitorId || filter.ownershipKind);
 
-  useEffect(() => {
-    if (!summary) {
-      setSelectedPatterns(new Set());
-      setSelectedLearnings(new Set());
-      return;
-    }
-    setSelectedPatterns(new Set(summary.patterns.map((_, i) => i)));
-    setSelectedLearnings(new Set(summary.learnings.map((_, i) => i)));
-  }, [summary]);
-
-  useEffect(() => {
-    if (!videos || videos.length === 0) {
-      setRefReportId('');
-      return;
-    }
-    setRefReportId((prev) => (videos.some((v) => v.reportId === prev) ? prev : videos[0].reportId));
-  }, [videos]);
-
-  const notes = useMemo(() => {
-    if (!summary) return [];
-    const pickedPatterns = summary.patterns
-      .filter((_, i) => selectedPatterns.has(i))
-      .map((p) => (p.title + '：' + p.detail).slice(0, 180));
-    const pickedLearnings = summary.learnings
-      .filter((_, i) => selectedLearnings.has(i))
-      .map((l) => l.slice(0, 180));
-    return [...pickedPatterns, ...pickedLearnings].slice(0, 8);
-  }, [summary, selectedPatterns, selectedLearnings]);
-
-  const togglePattern = (index: number) => {
-    setSelectedPatterns((prev) => {
-      const next = new Set(prev);
-      if (next.has(index)) next.delete(index);
-      else next.add(index);
-      return next;
-    });
-  };
-  const toggleLearning = (index: number) => {
-    setSelectedLearnings((prev) => {
-      const next = new Set(prev);
-      if (next.has(index)) next.delete(index);
-      else next.add(index);
-      return next;
-    });
-  };
   const clearFilter = () => setFilter({});
 
   const productOptions = [
@@ -686,30 +577,6 @@ export default function InsightPage() {
       },
     });
   };
-
-  const actionBar = (
-    <div className="flex flex-wrap items-center gap-2 border-t border-line-soft pt-3">
-      {(videos?.length ?? 0) > 1 && (
-        <Select
-          aria-label="参考视频"
-          value={refReportId}
-          onChange={(e) => setRefReportId(e.target.value)}
-          options={(videos ?? []).map((v) => ({ value: v.reportId, label: v.title }))}
-          className="w-64"
-        />
-      )}
-      <Button
-        variant="primary"
-        size="sm"
-        icon={<Wand2 size={13} />}
-        disabled={notes.length === 0}
-        title={notes.length === 0 ? '先勾选打法或建议' : undefined}
-        onClick={() => setScriptOpen(true)}
-      >
-        生成同款脚本{notes.length > 0 ? '（' + notes.length + '）' : ''}
-      </Button>
-    </div>
-  );
 
   return (
     <TeardownShell>
@@ -828,15 +695,7 @@ export default function InsightPage() {
               </div>
             )}
             {summary ? (
-              <SummaryBody
-                summary={summary}
-                selectable={canAnalyze}
-                selectedPatterns={selectedPatterns}
-                selectedLearnings={selectedLearnings}
-                onTogglePattern={togglePattern}
-                onToggleLearning={toggleLearning}
-                actions={canAnalyze ? actionBar : undefined}
-              />
+              <SummaryBody summary={summary} />
             ) : !canAnalyze ? (
               <Notice tone="info">当前账号仅可查看统计与已有结论，需要拆解权限才能生成 AI 洞察。</Notice>
             ) : generate.isPending ? (
@@ -1029,14 +888,6 @@ export default function InsightPage() {
         </>
       )}
 
-      {scriptOpen && summary && refReportId && (
-        <ScriptModal
-          open={scriptOpen}
-          onClose={() => setScriptOpen(false)}
-          reportId={refReportId}
-          insightNotes={notes}
-        />
-      )}
     </TeardownShell>
   );
 }

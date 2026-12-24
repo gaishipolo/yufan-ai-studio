@@ -189,7 +189,7 @@ describe('创意库页面（mock）', () => {
     expect(screen.queryByText('夜钓头灯实测：三档亮度对比，一开就亮')).toBeNull();
   });
 
-  it('勾选：恰好 2 条已完成视频才可拆片对比；任意多条可加入翻拍片单', () => {
+  it('勾选：恰好 2 条已完成视频才可拆片对比；不再提供加入翻拍片单', () => {
     renderPage();
     const first = screen.getByRole('checkbox', { name: '选择视频 【商城】-12.28-怡鸿-天火546--10.mp4' });
     const second = screen.getByRole('checkbox', { name: '选择视频 夜钓头灯实测：三档亮度对比，一开就亮' });
@@ -206,9 +206,7 @@ describe('创意库页面（mock）', () => {
     expect(screen.getByText('拆片对比需恰好选择 2 条已完成视频')).toBeInTheDocument();
 
     fireEvent.click(pending);
-    fireEvent.click(screen.getByRole('button', { name: '加入翻拍片单（2）' }));
-    expect(spies.addRemakeMutate).toHaveBeenCalledTimes(1);
-    expect(spies.addRemakeMutate.mock.calls[0][0]).toEqual(expect.arrayContaining(['it-01', 'it-02']));
+    expect(screen.queryByRole('button', { name: /加入翻拍片单/ })).toBeNull();
   });
 
   it('只读账号只保留筛选与查看，不显示写操作入口', () => {

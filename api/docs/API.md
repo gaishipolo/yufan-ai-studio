@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **419** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **421** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -362,7 +362,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 154 | 见下方 `4.8` |
+| 创意拆解 | 156 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3486,7 +3486,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（154 个）
+### 4.8 创意拆解（156 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3615,8 +3615,10 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/rule-bindings` | 拆解规则绑定（公司默认 / 按商品默认） | 🔒 |
 | `PUT` | `/api/v1/teardown/rule-bindings` | 设置规则绑定（productId 为空串 = 公司默认） | 🔒 |
 | `DELETE` | `/api/v1/teardown/rule-bindings` | 取消规则绑定（productId 为空串 = 公司默认） | 🔒 |
+| `GET` | `/api/v1/teardown/scripts` | 复刻任务列表（翻拍清单，最新在前） | 🔒 |
 | `GET` | `/api/v1/teardown/scripts/{script_id}` | 同款脚本草稿详情 | 🔒 |
 | `PUT` | `/api/v1/teardown/scripts/{script_id}` | 保存同款脚本草稿 | 🔒 |
+| `POST` | `/api/v1/teardown/scripts/{script_id}/retry` | 重试失败的复刻任务 | 🔒 |
 | `GET` | `/api/v1/teardown/share-links` | 分享链接列表 | 🔒 |
 | `POST` | `/api/v1/teardown/share-links` | 创建分享链接（指定素材 1–30 条或全部已拆解；只读/可写） | 🔒 |
 | `GET` | `/api/v1/teardown/share-links/{link_id}` | 分享链接详情与审计流水 | 🔒 |
@@ -6845,6 +6847,27 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `company` | `TeardownRuleBindingItemOut \| null` | 否 |  |
 | `products` | `TeardownRuleBindingItemOut[]` | 否 |  |
 
+#### `GET /api/v1/teardown/scripts`
+
+**复刻任务列表（翻拍清单，最新在前）**
+
+**响应** `ApiResponse<TeardownScriptTaskOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].reportId` | `string` | 是 |  |
+| `[].itemId` | `string` | 是 |  |
+| `[].itemTitle` | `string` | 否 |  |
+| `[].brief` | `ScriptBriefIn` | 是 |  |
+| `[].script` | `ScriptBodyIn` | 是 |  |
+| `[].model` | `string` | 否 |  |
+| `[].status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 否 |  |
+| `[].errorMessage` | `string` | 否 |  |
+| `[].finishedAt` | `string \| null` | 否 |  |
+| `[].updatedAt` | `string` | 是 |  |
+| `[].shots` | `TeardownScriptShotOut[]` | 否 |  |
+
 #### `GET /api/v1/teardown/scripts/{script_id}`
 
 **同款脚本草稿详情**
@@ -6896,6 +6919,31 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `errorMessage` | `string` | 否 |  |
 | `finishedAt` | `string \| null` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
+
+#### `POST /api/v1/teardown/scripts/{script_id}/retry`
+
+**重试失败的复刻任务**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `script_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownScriptTaskOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `reportId` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `itemTitle` | `string` | 否 |  |
+| `brief` | `ScriptBriefIn` | 是 |  |
+| `script` | `ScriptBodyIn` | 是 |  |
+| `model` | `string` | 否 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 否 |  |
+| `errorMessage` | `string` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `updatedAt` | `string` | 是 |  |
+| `shots` | `TeardownScriptShotOut[]` | 否 |  |
 
 #### `GET /api/v1/teardown/share-links`
 
@@ -16744,6 +16792,38 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `errorMessage` | `string` | 否 |  |
 | `finishedAt` | `string \| null` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
+
+### `TeardownScriptShotOut`
+
+复刻任务所选的单个镜头摘要（供翻拍任务列表查看）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `index` | `number` | 是 |  |
+| `startSec` | `number` | 否 |  |
+| `endSec` | `number` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `transcript` | `string` | 否 |  |
+| `keyframeUrl` | `string` | 否 |  |
+
+### `TeardownScriptTaskOut`
+
+翻拍任务列表里的复刻任务：脚本草稿 + 参考视频标题 + 所选镜头。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `reportId` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `itemTitle` | `string` | 否 |  |
+| `brief` | `ScriptBriefIn` | 是 |  |
+| `script` | `ScriptBodyIn` | 是 |  |
+| `model` | `string` | 否 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 否 |  |
+| `errorMessage` | `string` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `updatedAt` | `string` | 是 |  |
+| `shots` | `TeardownScriptShotOut[]` | 否 |  |
 
 ### `TeardownScriptUpdateIn`
 

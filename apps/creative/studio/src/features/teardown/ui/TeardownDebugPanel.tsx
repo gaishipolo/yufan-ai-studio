@@ -9,6 +9,18 @@ import {
   type TeardownLlmSettingsIn,
 } from '@app/entities/teardown/api/teardown-llm.api';
 import { teardownApi } from '@app/entities/teardown/api/teardown.api';
+import {
+  MAX_SHOT_SECONDS,
+  defaultShotRange,
+  formatSeconds,
+  indexesBetween,
+  isContiguousShotIndexes,
+  rangeTotalFor,
+  restoreRange,
+  validEndsFor,
+  type ShotTiming,
+} from '@app/entities/teardown/model/shotRange';
+import { normalizeShotSelection } from '@app/entities/teardown/model/shotClip';
 import { Button, FormField, Notice, Select, TextInput } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import {
@@ -58,6 +70,7 @@ interface BriefForm {
   audience: string;
   extra: string;
   durationSec: string;
+  shotIndices: number[];
   insightNotes: string;
 }
 
@@ -66,9 +79,52 @@ const EMPTY_BRIEF: BriefForm = {
   sellingPoints: '',
   audience: '',
   extra: '',
-  durationSec: '30',
+  durationSec: '15',
+  shotIndices: [],
   insightNotes: '',
 };
+
+function shotsOfReport(report: { result?: { shots?: unknown } | null } | undefined): ShotTiming[] {
+  const raw = report?.result?.shots;
+  if (!Array.isArray(raw)) return [];
+  const shots: ShotTiming[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const data = item as Record<string, unknown>;
+    const index = Number(data.index);
+    const startSec = Number(data.startSec ?? data.start_sec);
+    const endSec = Number(data.endSec ?? data.end_sec);
+    if (Number.isFinite(index) && index > 0 && Number.isFinite(startSec) && Number.isFinite(endSec)) {
+      shots.push({ index, startSec, endSec });
+    }
+  }
+  return shots.sort((a, b) => a.index - b.index);
+}
+
+function shotsOfJson(text: string): ShotTiming[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!parsed || typeof parsed !== 'object') return [];
+    const shots = (parsed as { shots?: unknown }).shots;
+    if (!Array.isArray(shots)) return [];
+    const result: ShotTiming[] = [];
+    for (const item of shots) {
+      if (!item || typeof item !== 'object') continue;
+      const data = item as Record<string, unknown>;
+      const index = Number(data.index);
+      const startSec = Number(data.startSec ?? data.start_sec);
+      const endSec = Number(data.endSec ?? data.end_sec);
+      if (Number.isFinite(index) && index > 0 && Number.isFinite(startSec) && Number.isFinite(endSec)) {
+        result.push({ index, startSec, endSec });
+      }
+    }
+    return result.sort((a, b) => a.index - b.index);
+  } catch {
+    return [];
+  }
+}
 
 function formOf(feature: TeardownLlmFeatureOut): FormState {
   return {
@@ -85,12 +141,73 @@ function formOf(feature: TeardownLlmFeatureOut): FormState {
 function BriefFields({
   brief,
   onChange,
+  shots,
 }: {
   brief: BriefForm;
   onChange: (patch: Partial<BriefForm>) => void;
+  shots: ShotTiming[];
 }) {
+  const start = brief.shotIndices[0] ?? null;
+  const end = brief.shotIndices[brief.shotIndices.length - 1] ?? null;
+  const selectedTotal =
+    start != null && end != null ? rangeTotalFor(shots, start, end) : 0;
+  const startOptions = shots
+    .filter((shot) => shot.endSec - shot.startSec <= MAX_SHOT_SECONDS + 0.001)
+    .map((shot) => ({ value: String(shot.index), label: `镜 ${shot.index}` }));
+  const endOptions =
+    start == null
+      ? []
+      : validEndsFor(shots, start).map((index) => ({
+          value: String(index),
+          label: `镜 ${index}（${formatSeconds(rangeTotalFor(shots, start, index))} 秒）`,
+        }));
   return (
     <div className="mt-2 flex flex-col gap-3">
+      <FormField label="复刻镜头（连续一段，合计不超过 15 秒）" required>
+        {shots.length === 0 ? (
+          <p className="text-meta text-ink-mute">
+            先选择有镜头数据的参考报告，或填写包含 shots 的拆解结果 JSON
+          </p>
+        ) : startOptions.length === 0 ? (
+          <p className="text-meta text-danger">没有不超过 15 秒的单个镜头可选</p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label="起始镜头"
+              value={start == null ? '' : String(start)}
+              options={startOptions}
+              onChange={(event) => {
+                const nextStart = Number(event.target.value);
+                const ends = validEndsFor(shots, nextStart);
+                const nextEnd = end != null && ends.includes(end) ? end : nextStart;
+                onChange({
+                  shotIndices: indexesBetween(nextStart, nextEnd),
+                  durationSec: formatSeconds(rangeTotalFor(shots, nextStart, nextEnd)),
+                });
+              }}
+              className="w-36"
+            />
+            <span className="text-meta text-ink-mute">到</span>
+            <Select
+              aria-label="结束镜头"
+              value={end == null ? '' : String(end)}
+              options={endOptions}
+              onChange={(event) => {
+                if (start == null) return;
+                const nextEnd = Number(event.target.value);
+                onChange({
+                  shotIndices: indexesBetween(start, nextEnd),
+                  durationSec: formatSeconds(rangeTotalFor(shots, start, nextEnd)),
+                });
+              }}
+              className="w-44"
+            />
+            <span className="font-mono text-meta tabular-nums text-ink-mute">
+              已选 {brief.shotIndices.length} 镜 · {selectedTotal} / {MAX_SHOT_SECONDS} 秒
+            </span>
+          </div>
+        )}
+      </FormField>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <FormField label="产品名" htmlFor="td-brief-product">
           <TextInput
@@ -105,7 +222,8 @@ function BriefFields({
             id="td-brief-duration"
             type="number"
             min={1}
-            step={1}
+            max={15}
+            step={0.5}
             value={brief.durationSec}
             onChange={(event) => onChange({ durationSec: event.target.value })}
           />
@@ -359,6 +477,59 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
     return result.length > 0 ? result : [{ value: '1', label: '镜头 1' }];
   }, [shotQuery.data]);
 
+  const scriptReportQ = useQuery({
+    queryKey: ['teardown', 'report', scriptReportId],
+    queryFn: () => teardownApi.reports.get(scriptReportId),
+    enabled: featureKey === 'script' && scriptMode === 'report' && Boolean(scriptReportId),
+  });
+  const promptReportQ = useQuery({
+    queryKey: ['teardown', 'report', promptReportId],
+    queryFn: () => teardownApi.reports.get(promptReportId),
+    enabled:
+      featureKey === 'prompt' &&
+      promptSource === 'manual' &&
+      promptRefMode === 'report' &&
+      Boolean(promptReportId),
+  });
+  const scriptShots = useMemo<ShotTiming[]>(() => {
+    if (scriptMode === 'report') return shotsOfReport(scriptReportQ.data);
+    return shotsOfJson(scriptResultJson);
+  }, [scriptMode, scriptReportQ.data, scriptResultJson]);
+  const promptShots = useMemo<ShotTiming[]>(() => {
+    if (promptRefMode === 'report') return shotsOfReport(promptReportQ.data);
+    return shotsOfJson(promptResultJson);
+  }, [promptRefMode, promptReportQ.data, promptResultJson]);
+
+  useEffect(() => {
+    if (featureKey !== 'script' || scriptShots.length === 0) return;
+    setBrief((prev) => {
+      if (restoreRange(scriptShots, prev.shotIndices)) return prev;
+      const range = defaultShotRange(scriptShots);
+      if (!range) return { ...prev, shotIndices: [] };
+      const total = rangeTotalFor(scriptShots, range.start, range.end);
+      return {
+        ...prev,
+        shotIndices: indexesBetween(range.start, range.end),
+        durationSec: formatSeconds(total),
+      };
+    });
+  }, [featureKey, scriptShots]);
+
+  useEffect(() => {
+    if (featureKey !== 'prompt' || promptSource !== 'manual' || promptShots.length === 0) return;
+    setBrief((prev) => {
+      if (restoreRange(promptShots, prev.shotIndices)) return prev;
+      const range = defaultShotRange(promptShots);
+      if (!range) return { ...prev, shotIndices: [] };
+      const total = rangeTotalFor(promptShots, range.start, range.end);
+      return {
+        ...prev,
+        shotIndices: indexesBetween(range.start, range.end),
+        durationSec: formatSeconds(total),
+      };
+    });
+  }, [featureKey, promptSource, promptShots]);
+
   const run = useMutation({
     mutationFn: (payload: TeardownLlmDebugIn) => teardownLlmApi.run(payload),
   });
@@ -416,10 +587,23 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
     };
   };
 
-  const buildBrief = (): NonNullable<TeardownLlmDebugIn['brief']> | null => {
+  const buildBrief = (shots: ShotTiming[]): NonNullable<TeardownLlmDebugIn['brief']> | null => {
     const duration = Number(brief.durationSec);
-    if (!Number.isFinite(duration) || duration <= 0) {
-      setLocalError('目标时长（秒）必须大于 0');
+    if (!Number.isFinite(duration) || duration < 1 || duration > 15) {
+      setLocalError('目标时长需在 1～15 秒之间');
+      return null;
+    }
+    if (!brief.shotIndices.length || !isContiguousShotIndexes(brief.shotIndices)) {
+      setLocalError('请选择要复刻的连续镜头');
+      return null;
+    }
+    const total = rangeTotalFor(
+      shots,
+      brief.shotIndices[0],
+      brief.shotIndices[brief.shotIndices.length - 1],
+    );
+    if (total > MAX_SHOT_SECONDS + 0.001) {
+      setLocalError(`所选镜头合计 ${total} 秒，超过 ${MAX_SHOT_SECONDS} 秒上限`);
       return null;
     }
     return {
@@ -428,6 +612,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
       audience: brief.audience,
       extra: brief.extra,
       durationSec: duration,
+      shotIndices: normalizeShotSelection(brief.shotIndices),
       insightNotes: brief.insightNotes
         .split(/\r?\n/)
         .map((line) => line.trim())
@@ -519,7 +704,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
         payload.itemTitle = scriptItemTitle;
       }
       if (!brief.sellingPoints.trim()) return fail('请填写核心卖点');
-      const briefPayload = buildBrief();
+      const briefPayload = buildBrief(scriptShots);
       if (!briefPayload) return null;
       payload.brief = briefPayload;
     } else if (featureKey === 'prompt') {
@@ -537,7 +722,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
           payload.resultJson = promptResultJson;
           payload.itemTitle = promptItemTitle;
         }
-        const briefPayload = buildBrief();
+        const briefPayload = buildBrief(promptShots);
         if (!briefPayload) return null;
         payload.brief = briefPayload;
       }
@@ -1118,7 +1303,10 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
                       id="td-script-mode"
                       block
                       value={scriptMode}
-                      onChange={(event) => setScriptMode(event.target.value)}
+                      onChange={(event) => {
+                        setScriptMode(event.target.value);
+                        patchBrief({ shotIndices: [], durationSec: '15' });
+                      }}
                       options={[
                         { value: 'report', label: '复用拆解报告' },
                         { value: 'manual', label: '手填拆解结果 JSON' },
@@ -1131,7 +1319,10 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
                         id="td-script-report"
                         block
                         value={scriptReportId}
-                        onChange={(event) => setScriptReportId(event.target.value)}
+                        onChange={(event) => {
+                          setScriptReportId(event.target.value);
+                          patchBrief({ shotIndices: [], durationSec: '15' });
+                        }}
                         options={reportOptions}
                       />
                     </FormField>
@@ -1156,7 +1347,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
                     />
                   </FormField>
                 )}
-                <BriefFields brief={brief} onChange={patchBrief} />
+                <BriefFields brief={brief} onChange={patchBrief} shots={scriptShots} />
               </>
             )}
 
@@ -1168,7 +1359,10 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
                       id="td-prompt-source"
                       block
                       value={promptSource}
-                      onChange={(event) => setPromptSource(event.target.value)}
+                      onChange={(event) => {
+                        setPromptSource(event.target.value);
+                        patchBrief({ shotIndices: [], durationSec: '15' });
+                      }}
                       options={[
                         { value: 'script', label: '复用已有脚本草稿' },
                         { value: 'manual', label: '手填脚本 JSON' },
@@ -1191,7 +1385,10 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
                         id="td-prompt-ref-mode"
                         block
                         value={promptRefMode}
-                        onChange={(event) => setPromptRefMode(event.target.value)}
+                        onChange={(event) => {
+                          setPromptRefMode(event.target.value);
+                          patchBrief({ shotIndices: [], durationSec: '15' });
+                        }}
                         options={[
                           { value: 'report', label: '复用拆解报告' },
                           { value: 'manual', label: '手填拆解结果 JSON' },
@@ -1208,7 +1405,10 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
                           id="td-prompt-report"
                           block
                           value={promptReportId}
-                          onChange={(event) => setPromptReportId(event.target.value)}
+                          onChange={(event) => {
+                            setPromptReportId(event.target.value);
+                            patchBrief({ shotIndices: [], durationSec: '15' });
+                          }}
                           options={reportOptions}
                         />
                       </FormField>
@@ -1240,7 +1440,7 @@ export function TeardownDebugPanel({ models }: { models: TeardownModelOption[] }
                         onChange={(event) => setPromptScriptJson(event.target.value)}
                       />
                     </FormField>
-                    <BriefFields brief={brief} onChange={patchBrief} />
+                    <BriefFields brief={brief} onChange={patchBrief} shots={promptShots} />
                   </>
                 )}
               </>

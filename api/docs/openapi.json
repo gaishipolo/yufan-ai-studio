@@ -11140,6 +11140,79 @@
         }
       }
     },
+    "/api/v1/teardown/scripts": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "复刻任务列表（翻拍清单，最新在前）",
+        "operationId": "list_scripts_api_v1_teardown_scripts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_TeardownScriptTaskOut__"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/scripts/{script_id}/retry": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "重试失败的复刻任务",
+        "operationId": "retry_script_api_v1_teardown_scripts__script_id__retry_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "script_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Script Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownScriptTaskOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/scripts/{script_id}": {
       "get": {
         "tags": [
@@ -27298,6 +27371,33 @@
         "type": "object",
         "title": "ApiResponse[TeardownScriptOut]"
       },
+      "ApiResponse_TeardownScriptTaskOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownScriptTaskOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownScriptTaskOut]"
+      },
       "ApiResponse_TeardownShareClassifyOut_": {
         "properties": {
           "code": {
@@ -29164,6 +29264,37 @@
         },
         "type": "object",
         "title": "ApiResponse[list[TeardownScriptOut]]"
+      },
+      "ApiResponse_list_TeardownScriptTaskOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TeardownScriptTaskOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[TeardownScriptTaskOut]]"
       },
       "ApiResponse_list_TeardownShareLinkOut__": {
         "properties": {
@@ -50952,6 +51083,128 @@
           "updatedAt"
         ],
         "title": "TeardownScriptOut"
+      },
+      "TeardownScriptShotOut": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "startSec": {
+            "type": "number",
+            "title": "Startsec",
+            "default": 0.0
+          },
+          "endSec": {
+            "type": "number",
+            "title": "Endsec",
+            "default": 0.0
+          },
+          "durationSec": {
+            "type": "number",
+            "title": "Durationsec",
+            "default": 0.0
+          },
+          "transcript": {
+            "type": "string",
+            "title": "Transcript",
+            "default": ""
+          },
+          "keyframeUrl": {
+            "type": "string",
+            "title": "Keyframeurl",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "index"
+        ],
+        "title": "TeardownScriptShotOut",
+        "description": "复刻任务所选的单个镜头摘要（供翻拍任务列表查看）。"
+      },
+      "TeardownScriptTaskOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "itemId": {
+            "type": "string",
+            "title": "Itemid"
+          },
+          "itemTitle": {
+            "type": "string",
+            "title": "Itemtitle",
+            "default": ""
+          },
+          "brief": {
+            "$ref": "#/components/schemas/ScriptBriefIn"
+          },
+          "script": {
+            "$ref": "#/components/schemas/ScriptBodyIn"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "default": "succeeded"
+          },
+          "errorMessage": {
+            "type": "string",
+            "title": "Errormessage",
+            "default": ""
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownScriptShotOut"
+            },
+            "type": "array",
+            "title": "Shots"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "reportId",
+          "itemId",
+          "brief",
+          "script",
+          "updatedAt"
+        ],
+        "title": "TeardownScriptTaskOut",
+        "description": "翻拍任务列表里的复刻任务：脚本草稿 + 参考视频标题 + 所选镜头。"
       },
       "TeardownScriptUpdateIn": {
         "properties": {

@@ -636,6 +636,21 @@ export interface ScriptDraft {
   updatedAt: string;
 }
 
+export interface ScriptTaskShot {
+  index: number;
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  transcript: string;
+  keyframeUrl?: string;
+}
+
+/** 翻拍任务列表的一行：脚本草稿 + 参考视频标题 + 所选镜头摘要。 */
+export interface ScriptTask extends ScriptDraft {
+  itemTitle: string;
+  shots: ScriptTaskShot[];
+}
+
 export interface CaptureRequestCreated {
   requestId: string;
   status: string;

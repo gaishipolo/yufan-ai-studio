@@ -1,18 +1,27 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RemakeItemView } from '@app/entities/teardown/model/types';
+import type { ScriptTask } from '@app/entities/teardown/model/types';
 import RemakePage from './RemakePage';
 
 const spies = vi.hoisted(() => ({
-  items: { current: [] as RemakeItemView[] },
-  removeMutate: vi.fn(),
+  tasks: { current: [] as ScriptTask[] },
+  retryMutate: vi.fn(),
+  updateMutateAsync: vi.fn(),
+  updateReset: vi.fn(),
+  toast: vi.fn(),
 }));
 
+vi.mock('@/shared/lib/toast', () => ({ toast: spies.toast }));
 vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
-  useRemakeItems: () => ({ data: spies.items.current, isLoading: false, isError: false }),
-  useRemoveRemake: () => ({ mutate: spies.removeMutate, isPending: false }),
+  useScriptTasks: () => ({ data: spies.tasks.current, isLoading: false, isError: false }),
+  useRetryScript: () => ({ mutate: spies.retryMutate, isPending: false, variables: undefined }),
+  useUpdateScript: () => ({
+    mutateAsync: spies.updateMutateAsync,
+    isPending: false,
+    reset: spies.updateReset,
+  }),
   // TeardownShell 内弹窗所依赖的 hooks
   useTemplates: () => ({ data: [] }),
   useYoumiStatus: () => ({ data: { status: 'disabled' } }),
@@ -26,18 +35,35 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useLanAddress: (path: string) => ({ data: { url: 'http://localhost:5173' + path, candidates: [] } }),
 }));
 
-function makeItem(over: Partial<RemakeItemView> = {}): RemakeItemView {
+function makeTask(over: Partial<ScriptTask> = {}): ScriptTask {
   return {
-    creativeItemId: 'item-1',
-    title: '测试视频',
-    durationSec: 15,
-    sourceLabel: '上传',
-    productName: '未标产品',
-    competitorName: '',
-    addedAt: '2026-12-16T02:00:00Z',
-    hasReport: true,
+    id: 'scr-1',
     reportId: 'rep-1',
-    coverSeed: 'up-item-1',
+    itemId: 'item-1',
+    itemTitle: '参考视频 A',
+    brief: {
+      productName: '夜灯',
+      sellingPoints: '轻便',
+      audience: '露营人群',
+      extra: '',
+      durationSec: 13,
+      shotIndices: [2, 3],
+    },
+    script: {
+      title: '复刻脚本',
+      summary: '概述',
+      shots: [{ index: 1, durationSec: 13, voiceover: '口播', visualPrompt: '画面' }],
+      videoPrompt: '【总体描述】已生成的详细提示词',
+      referenceSlots: [],
+    },
+    model: 'fake/model',
+    status: 'succeeded',
+    errorMessage: '',
+    updatedAt: '2026-12-24T10:00:00Z',
+    shots: [
+      { index: 2, startSec: 5, endSec: 12, durationSec: 7, transcript: '产品展示', keyframeUrl: '' },
+      { index: 3, startSec: 12, endSec: 18, durationSec: 6, transcript: '结尾引导', keyframeUrl: '' },
+    ],
     ...over,
   };
 }
@@ -52,22 +78,62 @@ function renderPage() {
   );
 }
 
-describe('翻拍片单页面', () => {
+describe('翻拍片单 · 复刻任务列表', () => {
   beforeEach(() => {
-    spies.items.current = [];
-    spies.removeMutate.mockReset();
+    spies.tasks.current = [];
+    spies.retryMutate.mockReset();
+    spies.updateMutateAsync.mockReset();
+    spies.updateReset.mockReset();
+    spies.toast.mockReset();
   });
 
-  it('有封面地址时渲染真实封面，没有时回退渐变占位', () => {
-    spies.items.current = [
-      makeItem({ creativeItemId: 'item-1', title: '有封面的视频', coverUrl: '/static/teardown/covers/item-1.jpg?token=t1' }),
-      makeItem({ creativeItemId: 'item-2', title: '无封面的视频', coverSeed: 'up-item-2' }),
+  it('空列表提示从拆解报告勾选镜头发起复刻', () => {
+    renderPage();
+    expect(screen.getByText('还没有复刻任务')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /生成同款脚本/ })).toBeNull();
+  });
+
+  it('已完成任务展示复刻镜头与提示词，只提供编辑与重试入口', () => {
+    spies.tasks.current = [makeTask()];
+    renderPage();
+    expect(screen.getByText('参考视频 A')).toBeInTheDocument();
+    expect(screen.getByText('已完成')).toBeInTheDocument();
+    expect(screen.getByLabelText('复刻镜头 镜 2–3')).toBeInTheDocument();
+    expect(screen.getByText('产品展示')).toBeInTheDocument();
+    expect(screen.getByText('【总体描述】已生成的详细提示词')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /删除|移出片单|生成同款脚本/ })).toBeNull();
+  });
+
+  it('失败任务展示错误并允许重试', () => {
+    spies.tasks.current = [
+      makeTask({ status: 'failed', errorMessage: '模型调用超时', script: { title: '', summary: '', shots: [] } }),
     ];
     renderPage();
+    expect(screen.getByText('模型调用超时')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(spies.retryMutate).toHaveBeenCalledWith('scr-1', expect.any(Object));
+  });
 
-    const img = screen.getByAltText('视频封面：有封面的视频');
-    expect(img).toHaveAttribute('src', '/static/teardown/covers/item-1.jpg?token=t1');
-    expect(screen.queryByAltText('视频封面：无封面的视频')).toBeNull();
-    expect(screen.getByRole('button', { name: '无封面的视频' })).toBeInTheDocument();
+  it('编辑任务后可以重新保存', async () => {
+    const task = makeTask();
+    spies.tasks.current = [task];
+    spies.updateMutateAsync.mockResolvedValue(task);
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+    const dialog = await screen.findByRole('dialog', { name: '编辑复刻任务' });
+    expect(dialog).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('脚本标题'), { target: { value: '改后的脚本' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() =>
+      expect(spies.updateMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'scr-1',
+          script: expect.objectContaining({ title: '改后的脚本' }),
+        }),
+      ),
+    );
+    expect(spies.toast).toHaveBeenCalledWith('复刻任务已保存', 'success');
   });
 });

@@ -5211,6 +5211,32 @@ export interface TeardownScriptOut {
   updatedAt: string;
 }
 
+/** 复刻任务所选的单个镜头摘要（供翻拍任务列表查看）。 */
+export interface TeardownScriptShotOut {
+  index: number;
+  startSec?: number;
+  endSec?: number;
+  durationSec?: number;
+  transcript?: string;
+  keyframeUrl?: string;
+}
+
+/** 翻拍任务列表里的复刻任务：脚本草稿 + 参考视频标题 + 所选镜头。 */
+export interface TeardownScriptTaskOut {
+  id: string;
+  reportId: string;
+  itemId: string;
+  itemTitle?: string;
+  brief: ScriptBriefIn;
+  script: ScriptBodyIn;
+  model?: string;
+  status?: "queued" | "running" | "succeeded" | "failed";
+  errorMessage?: string;
+  finishedAt?: string | null;
+  updatedAt: string;
+  shots?: TeardownScriptShotOut[];
+}
+
 /** TeardownScriptUpdateIn */
 export interface TeardownScriptUpdateIn {
   script: ScriptBodyIn;
@@ -6993,10 +7019,14 @@ export interface EndpointData {
   "GET /api/v1/teardown/rule-bindings": TeardownRuleBindingsOut;
   /** 设置规则绑定（productId 为空串 = 公司默认） */
   "PUT /api/v1/teardown/rule-bindings": TeardownRuleBindingsOut;
+  /** 复刻任务列表（翻拍清单，最新在前） */
+  "GET /api/v1/teardown/scripts": TeardownScriptTaskOut[];
   /** 同款脚本草稿详情 */
   "GET /api/v1/teardown/scripts/{script_id}": TeardownScriptOut;
   /** 保存同款脚本草稿 */
   "PUT /api/v1/teardown/scripts/{script_id}": TeardownScriptOut;
+  /** 重试失败的复刻任务 */
+  "POST /api/v1/teardown/scripts/{script_id}/retry": TeardownScriptTaskOut;
   /** 分享链接列表 */
   "GET /api/v1/teardown/share-links": TeardownShareLinkOut[];
   /** 创建分享链接（指定素材 1–30 条或全部已拆解；只读/可写） */

@@ -9,14 +9,13 @@ import {
   ExternalLink,
   GitCompareArrows,
   Layers,
-  ListPlus,
   Pause,
   Pencil,
   Play,
   RotateCcw,
-  Send,
   Smartphone,
   Upload,
+  Wand2,
 } from 'lucide-react';
 import {
   Button,
@@ -41,7 +40,6 @@ import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import { teardownApi } from '@app/entities/teardown/api/teardown.api';
 import {
   teardownKeys,
-  useAddRemake,
   useBackfillCreative,
   useClassifyCreative,
   useCompetitors,
@@ -51,7 +49,6 @@ import {
   useCreativeItem,
   useItemReports,
   useProducts,
-  useRemakeItems,
   useReport,
   useReportOriginals,
   useRestoreReport,
@@ -77,6 +74,12 @@ import {
   normalizeShotSelection,
   shotClipFileName,
 } from '@app/entities/teardown/model/shotClip';
+import {
+  MAX_SHOT_SECONDS,
+  isContiguousShotIndexes,
+  round2,
+  shotSeconds,
+} from '@app/entities/teardown/model/shotRange';
 import type {
   OwnershipKind,
   ReportRestoreInput,
@@ -203,7 +206,6 @@ export default function ItemDetailPage() {
   const tagGroupsQ = useTagGroups();
   const productsQ = useProducts();
   const competitorsQ = useCompetitors();
-  const remakeQ = useRemakeItems();
   const canManage = useCan('teardown:manage');
   const canAnalyze = useCan('teardown:analyze');
   const canWriteFramework = useCan('mixcut:framework:write');
@@ -211,7 +213,6 @@ export default function ItemDetailPage() {
   const resumeReport = useResumeReport();
   const retryFailedShots = useRetryFailedShots();
   const classify = useClassifyCreative();
-  const addRemake = useAddRemake();
   const backfill = useBackfillCreative();
   const backfillInputRef = useRef<HTMLInputElement | null>(null);
   const updateTags = useUpdateReportTags();
@@ -369,7 +370,6 @@ export default function ItemDetailPage() {
   const products = productsQ.data ?? [];
   const competitors = (competitorsQ.data ?? []).filter((c) => c.status === 'active' || c.id === item?.competitorId);
   const product = products.find((p) => p.id === item?.productId);
-  const inRemake = (remakeQ.data ?? []).some((r) => r.creativeItemId === item?.id);
 
   const functionGroup = useMemo(() => {
     if (!tagGroupsQ.data || !activeReport) return undefined;
@@ -499,13 +499,6 @@ export default function ItemDetailPage() {
     );
   };
 
-  const addToRemake = () => {
-    addRemake.mutate([item.id], {
-      onSuccess: (res) => toast(res.added ? '已加入翻拍片单' : '已在翻拍片单中', 'success'),
-      onError: (e) => toast(e instanceof Error ? e.message : '加入翻拍片单失败', 'error'),
-    });
-  };
-
   const startEditShotTags = (shot: ReportShot) => {
     if (!functionGroup) return;
     setEditingShotTags(shot.index);
@@ -559,6 +552,20 @@ export default function ItemDetailPage() {
   const shotGroups = res ? groupShotsBySegmentLabel(res.shots, reportSegs) : [];
   const shotFields = activeReport?.templateSnapshot.shotFields ?? [];
   const selectedShotsConsecutive = isConsecutiveShotSelection(selectedShotIndexes);
+  const selectedShotsContiguous = isContiguousShotIndexes(selectedShotIndexes);
+  const selectedShotSeconds = res
+    ? round2(
+        normalizeShotSelection(selectedShotIndexes).reduce((sum, index) => {
+          const shot = res.shots.find((each) => each.index === index);
+          return sum + (shot ? shotSeconds(shot) : 0);
+        }, 0),
+      )
+    : 0;
+  const remakeDisabledReason = !selectedShotsContiguous
+    ? '只能复刻连续的镜头'
+    : selectedShotSeconds > MAX_SHOT_SECONDS + 0.001
+      ? `所选镜头合计 ${selectedShotSeconds} 秒，超过 ${MAX_SHOT_SECONDS} 秒上限`
+      : '';
   const downloadShotClip = (indexes: number[]) => {
     if (!activeReport || !itemId || indexes.length === 0 || shotClipBusy) return;
     const wanted = normalizeShotSelection(indexes);
@@ -622,17 +629,6 @@ export default function ItemDetailPage() {
               >
                 拆片对比
               </Button>
-              {canAnalyze && (
-                <Button
-                  size="sm"
-                  icon={<Send size={13} />}
-                  disabled={!completed}
-                  title={!completed ? '需先完成拆解' : undefined}
-                  onClick={() => setScriptOpen(true)}
-                >
-                  生成同款脚本
-                </Button>
-              )}
               {completed && activeReport && (
                 <Button
                   size="sm"
@@ -652,16 +648,6 @@ export default function ItemDetailPage() {
                   onClick={() => setReviseOpen(true)}
                 >
                   修订报告
-                </Button>
-              )}
-              {canManage && (
-                <Button
-                  size="sm"
-                  icon={<ListPlus size={13} />}
-                  disabled={inRemake || addRemake.isPending}
-                  onClick={addToRemake}
-                >
-                  {inRemake ? '已加入翻拍片单' : '加入翻拍片单'}
                 </Button>
               )}
               <Button size="sm" icon={<Smartphone size={13} />} onClick={() => setQrOpen(true)}>
@@ -1290,7 +1276,16 @@ export default function ItemDetailPage() {
                   meta={isDesktop ? '段落、功能标签拆错了直接改；点一行视频跳到那里' : '点一行跳到对应时间'}
                   actions={
                     selectedShotIndexes.length > 0 ? (
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          icon={<Wand2 size={13} />}
+                          disabled={Boolean(remakeDisabledReason) || !canAnalyze}
+                          title={remakeDisabledReason || (!canAnalyze ? '需要拆解权限' : '按所选镜头生成同款脚本')}
+                          onClick={() => setScriptOpen(true)}
+                        >
+                          生成同款脚本（{selectedShotIndexes.length}）
+                        </Button>
                         {selectedShotIndexes.length > 1 && (
                           <Button
                             size="sm"
@@ -1814,6 +1809,7 @@ export default function ItemDetailPage() {
             open={scriptOpen}
             onClose={() => setScriptOpen(false)}
             reportId={activeReport.id}
+            shotIndices={selectedShotIndexes}
           />
           {mixcutOpen && (
             <MixcutDraftModal

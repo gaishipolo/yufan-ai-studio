@@ -82,7 +82,9 @@ export const teardownPaths = {
     item: (creativeItemId: string) => P + '/remake-items/' + enc(creativeItemId),
   },
   scripts: {
+    list: P + '/scripts',
     item: (id: string) => P + '/scripts/' + enc(id),
+    retry: (id: string) => P + '/scripts/' + enc(id) + '/retry',
   },
   mobile: {
     lanAddress: P + '/lan-address',

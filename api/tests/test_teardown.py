@@ -1113,6 +1113,7 @@ def test_normalize_comparison_and_script_helpers() -> None:
         audience="人群",
         extra="",
         duration_sec=15,
+        shot_indices=[1],
     )
     assert "videoPrompt" not in script_msgs[1].content
     prompt_msgs = build_prompt_messages(
@@ -1124,6 +1125,7 @@ def test_normalize_comparison_and_script_helpers() -> None:
         extra="",
         duration_sec=15,
         script={"title": "脚本", "summary": "说明", "shots": detailed["shots"]},
+        shot_indices=[1],
     )
     prompt_user = prompt_msgs[1].content
     assert "videoPrompt" in prompt_user and "referenceSlots" in prompt_user
@@ -1140,8 +1142,9 @@ def test_normalize_comparison_and_script_helpers() -> None:
         points=["轻便"],
         audience="露营人群",
         extra="",
-        duration_sec=30,
+        duration_sec=15,
         insight_notes=["开场三秒抛利益点"],
+        shot_indices=[1],
     )
     assert "insightNotes" in msgs[1].content and "开场三秒抛利益点" in msgs[1].content
 
@@ -2101,6 +2104,152 @@ def test_script_shot_selection_filters_unselected_shots() -> None:
     assert "镜一台词" not in prompt_msgs[1].content
 
 
+def test_script_tasks_list_retry_and_legacy_filter(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from infra.queue.base import Job
+    from modules.teardown import worker as worker_module
+
+    item_id = "tdtestitem00000000000000000077"
+    report_id = "tdtestreport000000000000000077"
+    legacy_id = "tdtestscript000000000000000077"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="succeeded", result=_report_result())
+    attempts = {"n": 0}
+
+    async def fake_generate(**kwargs: Any) -> tuple[dict[str, Any], str]:
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise RuntimeError("模型调用超时")
+        return (
+            {
+                "title": "复刻脚本",
+                "summary": "",
+                "shots": [
+                    {"index": 1, "duration_sec": 10, "voiceover": "口播", "visual_prompt": "画面"}
+                ],
+                "video_prompt": "【总体描述】测试提示词",
+                "reference_slots": [],
+            },
+            "fake/model",
+        )
+
+    monkeypatch.setattr(worker_module, "generate_script", fake_generate)
+
+    async def seed_legacy() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownScript(
+                    id=legacy_id,
+                    report_id=report_id,
+                    item_id=item_id,
+                    brief={"selling_points": "旧"},
+                    script={},
+                    model="",
+                    status="succeeded",
+                    error_message="",
+                )
+            )
+            await session.commit()
+
+    asyncio.run(seed_legacy())
+    script_ids = [legacy_id]
+    try:
+        created = client.post(
+            api + f"/teardown/reports/{report_id}/scripts",
+            json={
+                "productName": "产品A",
+                "sellingPoints": "轻便",
+                "durationSec": 10,
+                "shotIndices": [1],
+            },
+        )
+        assert created.status_code == 201, created.text
+        sid = created.json()["data"]["id"]
+        script_ids.append(sid)
+        asyncio.run(
+            worker_module.generate_script_draft(
+                Job(name="teardown.script", payload={"scriptId": sid})
+            )
+        )
+        failed = client.get(api + f"/teardown/scripts/{sid}").json()["data"]
+        assert failed["status"] == "failed" and failed["errorMessage"] == "模型调用超时"
+
+        tasks = client.get(api + "/teardown/scripts").json()["data"]
+        by_id = {task["id"]: task for task in tasks}
+        assert legacy_id not in by_id
+        task = by_id[sid]
+        assert task["itemTitle"] == "测试视频"
+        assert task["brief"]["shotIndices"] == [1]
+        assert task["shots"] == [
+            {
+                "index": 1,
+                "startSec": 0.0,
+                "endSec": 10.0,
+                "durationSec": 10.0,
+                "transcript": "",
+                "keyframeUrl": "",
+            }
+        ]
+
+        retried = client.post(api + f"/teardown/scripts/{sid}/retry")
+        assert retried.status_code == 200, retried.text
+        assert retried.json()["data"]["status"] == "queued"
+        asyncio.run(
+            worker_module.generate_script_draft(
+                Job(name="teardown.script", payload={"scriptId": sid})
+            )
+        )
+        listed = client.get(api + "/teardown/scripts").json()["data"]
+        done = {task["id"]: task for task in listed}[sid]
+        assert done["status"] == "succeeded"
+        assert done["script"]["videoPrompt"] == "【总体描述】测试提示词"
+
+        again = client.post(api + f"/teardown/scripts/{sid}/retry")
+        assert again.status_code == 200, again.text
+        assert again.json()["data"]["status"] == "queued"
+        busy = client.post(api + f"/teardown/scripts/{sid}/retry")
+        assert busy.status_code == 400 and "只有已完成或失败" in busy.text
+        asyncio.run(
+            worker_module.generate_script_draft(
+                Job(name="teardown.script", payload={"scriptId": sid})
+            )
+        )
+
+        updated = client.put(
+            api + f"/teardown/scripts/{sid}",
+            json={
+                "script": {
+                    "title": "改后标题",
+                    "summary": "",
+                    "shots": [
+                        {
+                            "index": 1,
+                            "durationSec": 10,
+                            "voiceover": "口播改",
+                            "visualPrompt": "画面改",
+                        }
+                    ],
+                    "videoPrompt": "【总体描述】改后提示词",
+                    "referenceSlots": [],
+                }
+            },
+        )
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["data"]["script"]["videoPrompt"] == "【总体描述】改后提示词"
+    finally:
+
+        async def cleanup() -> None:
+            async with get_session_factory()() as session:
+                await session.execute(
+                    delete(TeardownScript).where(TeardownScript.id.in_(script_ids))
+                )
+                await session.commit()
+
+        asyncio.run(cleanup())
+        _cleanup(item_id, report_id)
+
+
 def test_compare_history_list_and_filters(client: TestClient, api: str) -> None:
     item_a = "tdtestitem00000000000000000014"
     item_b = "tdtestitem00000000000000000015"
@@ -2343,6 +2492,7 @@ def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch)
             audience="人群",
             extra="",
             duration_sec=5,
+            shot_indices=[1],
         )
     )
     assert model == "fake/text" and len(calls) == 2
@@ -2375,6 +2525,7 @@ def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch)
             audience="人群",
             extra="",
             duration_sec=5,
+            shot_indices=[1],
         )
     )
     assert body2["title"] == "脚本"
@@ -2923,7 +3074,12 @@ def test_teardown_llm_debug_options_save_and_run(
         )
         assert unknown.status_code == 400 and "未知占位符" in unknown.text
 
-        brief = {"productName": "产品A", "sellingPoints": "轻便、防水", "durationSec": 20}
+        brief = {
+            "productName": "产品A",
+            "sellingPoints": "轻便、防水",
+            "durationSec": 12,
+            "shotIndices": [1],
+        }
         structured = [
             ("macro", {"reportId": report_id}, "逐镜头分析"),
             (
@@ -3070,6 +3226,7 @@ def test_generate_script_uses_feature_settings(monkeypatch: pytest.MonkeyPatch) 
             audience="人群",
             extra="",
             duration_sec=5,
+            shot_indices=[1],
             llm_settings=states,
         )
     )

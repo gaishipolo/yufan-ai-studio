@@ -264,6 +264,32 @@ describe('创意拆解调试面板', () => {
     expect(runMock).not.toHaveBeenCalled();
   });
 
+  it('同款脚本调试按所选镜头提交 brief（连续镜头 + 目标时长）', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await waitFor(() => expect(screen.getByLabelText('System prompt')).toHaveValue('已保存翻译提示词'));
+    await user.selectOptions(screen.getByLabelText('功能'), 'script');
+    await user.selectOptions(await screen.findByLabelText('参考拆解报告'), 'rep-1');
+    await waitFor(() => expect(screen.getByLabelText('起始镜头')).toHaveValue('1'));
+    expect(screen.getByLabelText('结束镜头')).toHaveValue('2');
+    expect(screen.getByLabelText('目标时长（秒）')).toHaveValue(10);
+    await user.type(screen.getByLabelText(/核心卖点/), '轻便');
+    await user.click(screen.getByRole('button', { name: /运行调试/ }));
+    await waitFor(() =>
+      expect(runMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          feature: 'script',
+          reportId: 'rep-1',
+          brief: expect.objectContaining({
+            shotIndices: [1, 2],
+            durationSec: 10,
+            sellingPoints: '轻便',
+          }),
+        }),
+      ),
+    );
+  });
+
   it('分镜提示词复用已有脚本草稿时只提交 scriptId', async () => {
     const user = userEvent.setup();
     renderPanel();

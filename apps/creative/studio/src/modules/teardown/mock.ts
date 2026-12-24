@@ -33,11 +33,13 @@ import {
   listFeedbackForOps,
   listReportFeedback,
   listReports,
+  listScriptTasks,
   listTagGroups,
   listTemplates,
   refreshComparison,
   removeRemakeItem,
   resumeReport,
+  retryScript,
   retryYoumiImport,
   searchYoumi,
   setReportFeedback,
@@ -94,6 +96,7 @@ const FEEDBACK_OPS_RE = /^\/teardown\/feedback$/;
 const FEEDBACK_HANDLE_RE = /^\/teardown\/feedback\/([^/]+)\/handle$/;
 const REPORT_SCRIPTS_RE = /^\/teardown\/reports\/([^/]+)\/scripts$/;
 const SCRIPT_RE = /^\/teardown\/scripts\/([^/]+)$/;
+const SCRIPT_RETRY_RE = /^\/teardown\/scripts\/([^/]+)\/retry$/;
 const COMPARE_RE = /^\/teardown\/compare\/([^/]+)$/;
 const COMPARE_REFRESH_RE = /^\/teardown\/compare\/([^/]+)\/refresh$/;
 const REMAKE_RE = /^\/teardown\/remake-items\/([^/]+)$/;
@@ -310,9 +313,18 @@ export const routes: MockRoute[] = [
         audience: str(ctx.body.audience),
         extra: str(ctx.body.extra),
         durationSec: num(ctx.body.durationSec) ?? 0,
+        shotIndices: arr(ctx.body.shotIndices)
+          .map((v) => Number(v))
+          .filter((n) => Number.isFinite(n)),
       };
       return guard(() => createScript(idFrom(ctx.path, REPORT_SCRIPTS_RE), brief));
     },
+  },
+  { method: 'GET', pattern: /^\/teardown\/scripts$/, handler: () => guard(() => listScriptTasks()) },
+  {
+    method: 'POST',
+    pattern: SCRIPT_RETRY_RE,
+    handler: (ctx) => guard(() => retryScript(idFrom(ctx.path, SCRIPT_RETRY_RE))),
   },
   { method: 'GET', pattern: SCRIPT_RE, handler: (ctx) => guard(() => getScript(idFrom(ctx.path, SCRIPT_RE))) },
   {

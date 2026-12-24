@@ -28,6 +28,7 @@ import type {
   ScriptBody,
   ScriptBrief,
   ScriptDraft,
+  ScriptTask,
   StructureSegment,
   Tag,
   TagGroup,
@@ -1789,6 +1790,50 @@ export function getScript(id: string): ScriptDraft {
   const rec = getState().scripts.find((x) => x.id === id);
   if (!rec) throw new StoreError('脚本草稿不存在', 404);
   return rec;
+}
+
+function scriptTaskOf(draft: ScriptDraft): ScriptTask {
+  const s = getState();
+  const item = s.items.find((i) => i.id === draft.itemId);
+  const report = s.reports.find((r) => r.id === draft.reportId);
+  const byIndex = new Map((report?.result?.shots ?? []).map((shot) => [shot.index, shot]));
+  const shots = (draft.brief.shotIndices ?? []).flatMap((index) => {
+    const shot = byIndex.get(index);
+    if (!shot) return [];
+    const duration = Math.round(Math.max(0, shot.endSec - shot.startSec) * 100) / 100;
+    return [
+      {
+        index,
+        startSec: shot.startSec,
+        endSec: shot.endSec,
+        durationSec: duration,
+        transcript: shot.transcriptZh || shot.transcriptOriginal || '',
+        keyframeUrl: shot.keyframeUrl ?? '',
+      },
+    ];
+  });
+  return { ...draft, itemTitle: item?.title ?? '', shots };
+}
+
+export function listScriptTasks(): ScriptTask[] {
+  advanceState();
+  return getState()
+    .scripts.filter((x) => (x.brief.shotIndices?.length ?? 0) > 0)
+    .map(scriptTaskOf)
+    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+}
+
+export function retryScript(id: string): ScriptTask {
+  advanceState();
+  const rec = getState().scripts.find((x) => x.id === id);
+  if (!rec) throw new StoreError('复刻任务不存在', 404);
+  if (rec.status !== 'failed' && rec.status !== 'succeeded') {
+    throw new StoreError('只有已完成或失败的复刻任务可以重试', 400);
+  }
+  rec.status = 'succeeded';
+  rec.errorMessage = '';
+  rec.updatedAt = new Date().toISOString();
+  return scriptTaskOf(rec);
 }
 
 export function updateScript(id: string, script: ScriptBody): ScriptDraft {
