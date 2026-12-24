@@ -3,6 +3,7 @@ import type { MouseEvent as ReactMouseEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  Activity,
   ArrowLeft,
   Download,
   ExternalLink,
@@ -36,6 +37,7 @@ import { useCan } from '@/shared/access';
 import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
+import { teardownApi } from '@app/entities/teardown/api/teardown.api';
 import {
   teardownKeys,
   useAddRemake,
@@ -326,6 +328,7 @@ export default function ItemDetailPage() {
   const [mixcutOpen, setMixcutOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportXlsxBusy, setExportXlsxBusy] = useState(false);
   const [editingShotTags, setEditingShotTags] = useState<number | null>(null);
   const [shotTagDraft, setShotTagDraft] = useState<string[]>([]);
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
@@ -627,6 +630,9 @@ export default function ItemDetailPage() {
               <Button size="sm" icon={<Smartphone size={13} />} onClick={() => setQrOpen(true)}>
                 手机看片
               </Button>
+              <Button size="sm" variant="ghost" icon={<Activity size={13} />} onClick={() => navigate('/teardown/jobs')}>
+                任务进度
+              </Button>
               <div className="relative">
                 <Button size="sm" icon={<Download size={13} />} disabled={!completed} onClick={() => setExportOpen((v) => !v)} aria-haspopup="menu" aria-expanded={exportOpen}>
                   导出表格
@@ -634,7 +640,36 @@ export default function ItemDetailPage() {
                 {exportOpen && activeReport && (
                   <>
                     <div className="fixed inset-0 z-overlay" onClick={() => setExportOpen(false)} aria-hidden />
-                    <div role="menu" className="absolute right-0 top-full z-popover mt-1 w-40 rounded-lg border border-line bg-panel p-1 shadow-pop">
+                    <div role="menu" className="absolute right-0 top-full z-popover mt-1 w-48 rounded-lg border border-line bg-panel p-1 shadow-pop">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={exportXlsxBusy}
+                        className="block w-full rounded-md px-2.5 py-1.5 text-left text-xs text-ink-soft hover:bg-panel-soft disabled:opacity-50"
+                        onClick={() => {
+                          if (!activeReport) return;
+                          setExportXlsxBusy(true);
+                          void teardownApi.exports
+                            .reportXlsx(activeReport.id)
+                            .then((blob) => {
+                              const url = URL.createObjectURL(blob);
+                              const link = document.createElement('a');
+                              link.href = url;
+                              link.download = (item.title || '拆解报告') + '-四表.xlsx';
+                              document.body.appendChild(link);
+                              link.click();
+                              link.remove();
+                              URL.revokeObjectURL(url);
+                              setExportOpen(false);
+                            })
+                            .catch((err) => {
+                              toast(err instanceof Error && err.message ? err.message : '导出失败，请稍后重试', 'error');
+                            })
+                            .finally(() => setExportXlsxBusy(false));
+                        }}
+                      >
+                        四表 Excel (.xlsx)
+                      </button>
                       <button
                         type="button"
                         role="menuitem"

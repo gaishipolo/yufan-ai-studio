@@ -61,6 +61,7 @@ import type {
   Tag,
   TagGroupWithTags,
   TagStage,
+  TeardownJobList,
   TeardownReportView,
   TeardownTemplate,
   TemplateSpec,
@@ -83,11 +84,18 @@ export interface CompetitorWithCount extends Competitor {
 
 export const teardownApi = {
   creative: {
-    list: () => api.get<CreativeItemView[]>(p.creative.list),
+    list: (params?: { q?: string }) =>
+      api.get<CreativeItemView[]>(p.creative.list, params?.q ? { q: params.q } : undefined),
     get: (id: string) => api.get<CreativeItemView>(p.creative.item(id)),
     remove: (id: string) => api.delete<{ ok: boolean }>(p.creative.item(id)),
     classify: (id: string, body: { productId: string | null; ownershipKind: OwnershipKind; competitorId: string | null }) =>
       api.put<CreativeItemView>(p.creative.classify(id), body),
+    batchClassify: (body: {
+      items: { itemId: string; revision: number }[];
+      productId: string | null;
+      ownershipKind: OwnershipKind;
+      competitorId: string | null;
+    }) => api.put<{ updated: number }>(p.creative.batchClassify, body),
     upload: async (body: { title: string; durationSec?: number; file?: File }) => {
       /* 真实后端：分块上传（可续传、>单请求上限时由配置决定；CORS 不可用回退中转），
          完成后用 uploadId 领取入创意库；纯 mock 模式保持 JSON 体。 */
@@ -325,12 +333,25 @@ export const teardownApi = {
       productId?: string;
       competitorId?: string;
       ownershipKind?: string;
+      itemIds?: string[];
       question?: string;
     }) => api.post<AgentThread>(p.insightAgent.threads, body),
     getThread: (id: string) => api.get<AgentThread>(p.insightAgent.thread(id)),
     ask: (id: string, question: string) =>
       api.post<AgentMessage>(p.insightAgent.messages(id), { question }),
     saved: () => api.get<AgentInsight[]>(p.insightAgent.saved),
+  },
+  jobs: {
+    list: (status?: string) =>
+      api.get<TeardownJobList>(p.jobs.list, status ? { status } : undefined),
+  },
+  exports: {
+    reportXlsx: (reportId: string) =>
+      api.get<Blob>(p.exports.reportXlsx(reportId), undefined, { responseType: 'blob', timeout: 120_000 }),
+    batchXlsx: (batchId: string) =>
+      api.get<Blob>(p.exports.batchXlsx(batchId), undefined, { responseType: 'blob', timeout: 120_000 }),
+    batchJsonl: (batchId: string) =>
+      api.get<Blob>(p.exports.batchJsonl(batchId), undefined, { responseType: 'blob', timeout: 120_000 }),
   },
 };
 

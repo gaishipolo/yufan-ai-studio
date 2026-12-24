@@ -5,8 +5,9 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 
 from api.deps import SessionDep, rate_limit, require
 from core.context import CurrentUser
@@ -15,11 +16,18 @@ from modules.teardown import llm_debug
 from modules.teardown.batch_router import router as batch_router
 from modules.teardown.capture_batch_router import router as capture_batch_router
 from modules.teardown.capture_router import router as capture_router
+from modules.teardown.exports import (
+    JSONL_MEDIA_TYPE,
+    XLSX_MEDIA_TYPE,
+    TeardownExportService,
+)
 from modules.teardown.metrics_router import router as metrics_router
 from modules.teardown.multipart import TeardownUploadService
 from modules.teardown.performance_router import router as performance_router
 from modules.teardown.rules_router import router as rules_router
 from modules.teardown.schema import (
+    BatchClassificationIn,
+    BatchClassificationOut,
     ClassificationIn,
     CreateReportIn,
     CreativeItemOut,
@@ -115,9 +123,7 @@ def get_teardown_upload_service(session: SessionDep) -> TeardownUploadService:
     return TeardownUploadService(session)
 
 
-TeardownUploadServiceDep = Annotated[
-    TeardownUploadService, Depends(get_teardown_upload_service)
-]
+TeardownUploadServiceDep = Annotated[TeardownUploadService, Depends(get_teardown_upload_service)]
 
 TeardownReadDep = Annotated[CurrentUser, Depends(require("teardown:read"))]
 TeardownManageDep = Annotated[CurrentUser, Depends(require("teardown:manage"))]
@@ -132,8 +138,9 @@ TeardownLlmDebugDep = Annotated[CurrentUser, Depends(require("llm_config:write")
 async def list_creative_items(
     service: TeardownServiceDep,
     actor: TeardownReadDep,
+    q: Annotated[str, Query(max_length=200)] = "",
 ) -> ApiResponse[list[CreativeItemOut]]:
-    return ApiResponse.ok(await service.list_items())
+    return ApiResponse.ok(await service.list_items(q=q))
 
 
 @router.post(
@@ -236,6 +243,19 @@ async def delete_creative_item(
 ) -> ApiResponse[OkOut]:
     await service.delete_item(item_id)
     return ApiResponse.ok(OkOut())
+
+
+@router.put(
+    "/creative/items/classification/batch",
+    summary="批量更新创意视频归类（1–200 条，乐观锁）",
+    dependencies=[Depends(rate_limit("teardown.classify", limit=60))],
+)
+async def batch_classify_creative_items(
+    payload: BatchClassificationIn,
+    service: TeardownServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[BatchClassificationOut]:
+    return ApiResponse.ok(await service.batch_classify_items(payload))
 
 
 @router.put(
@@ -1008,9 +1028,7 @@ async def teardown_llm_debug_save_feature(
     session: SessionDep,
     actor: TeardownLlmDebugDep,
 ) -> ApiResponse[TeardownLlmFeatureOut]:
-    return ApiResponse.ok(
-        await llm_debug.save_feature(session, feature, payload, actor=actor.id)
-    )
+    return ApiResponse.ok(await llm_debug.save_feature(session, feature, payload, actor=actor.id))
 
 
 @router.post(
@@ -1024,3 +1042,41 @@ async def teardown_llm_debug_run(
     actor: TeardownLlmDebugDep,
 ) -> ApiResponse[TeardownLlmDebugOut]:
     return ApiResponse.ok(await llm_debug.run_debug(session, payload))
+
+
+# ---------------- 导出（Phase 5.5） ----------------
+def _attachment_response(data: bytes, file_name: str, media_type: str, ascii_name: str) -> Response:
+    disposition = f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''" + quote(file_name)
+    return Response(
+        content=data, media_type=media_type, headers={"Content-Disposition": disposition}
+    )
+
+
+@router.get("/reports/{report_id}/export.xlsx", summary="导出单报告四表 Excel（xlsx）")
+async def export_report_xlsx(
+    report_id: str,
+    session: SessionDep,
+    actor: TeardownReadDep,
+) -> Response:
+    data, file_name = await TeardownExportService(session).report_xlsx(actor, report_id)
+    return _attachment_response(data, file_name, XLSX_MEDIA_TYPE, "report-export.xlsx")
+
+
+@router.get("/batches/{batch_id}/report.xlsx", summary="导出批次四表 Excel（xlsx）")
+async def export_batch_xlsx(
+    batch_id: str,
+    session: SessionDep,
+    actor: TeardownReadDep,
+) -> Response:
+    data, file_name = await TeardownExportService(session).batch_xlsx(actor, batch_id)
+    return _attachment_response(data, file_name, XLSX_MEDIA_TYPE, "batch-report.xlsx")
+
+
+@router.get("/batches/{batch_id}/export.jsonl", summary="导出批次 JSONL 台账")
+async def export_batch_jsonl(
+    batch_id: str,
+    session: SessionDep,
+    actor: TeardownReadDep,
+) -> Response:
+    data, file_name = await TeardownExportService(session).batch_jsonl(actor, batch_id)
+    return _attachment_response(data, file_name, JSONL_MEDIA_TYPE, "batch-ledger.jsonl")

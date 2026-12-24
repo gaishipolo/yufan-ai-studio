@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Film, Layers, Link2, ListPlus, Plug, Trash2, Upload } from 'lucide-react';
+import { Activity, Film, Layers, Link2, ListPlus, Plug, Sparkles, Tags, Trash2, Upload } from 'lucide-react';
 import {
   Button,
   Chip,
@@ -20,6 +20,7 @@ import {
 import { useCan, useSubject } from '@/shared/access';
 import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
+import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import {
   useAddRemake,
   useBackfillCreative,
@@ -39,14 +40,24 @@ import {
   computeFacets,
   filterCreativeItems,
   matchesOwner,
+  sortCreativeItems,
   techniqueTagNames,
   type LibraryFilter,
+  type LibrarySort,
 } from '@app/entities/teardown/model/selectors';
 import { STATUS_META, formatClock, formatDate } from '@app/entities/teardown/model/format';
 import type { CreativeItemView } from '@app/entities/teardown/model/types';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
 import { BatchAnalyzeModal } from '@app/features/teardown/ui/BatchAnalyzeModal';
 import { CaptureDevicesModal } from '@app/features/teardown/ui/CaptureDevicesModal';
+import { BatchClassifyModal } from '@app/features/teardown/ui/BatchClassifyModal';
+import { LibraryComparePanel } from '@app/features/teardown/ui/LibraryComparePanel';
+
+const SORT_OPTIONS: { value: LibrarySort; label: string }[] = [
+  { value: 'default', label: '默认排序' },
+  { value: 'cost', label: '消耗从高到低' },
+  { value: 'roi', label: 'ROI 从高到低' },
+];
 
 function toggleIn(list: string[], value: string): string[] {
   return list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
@@ -80,7 +91,11 @@ export default function LibraryPage() {
   const canManage = useCan('teardown:manage');
   const subject = useSubject();
   const [params, setParams] = useSearchParams();
-  const itemsQ = useCreativeItems();
+  const [searchInput, setSearchInput] = useState('');
+  const debouncedQ = useDebouncedValue(searchInput.trim(), 300);
+  const itemsQ = useCreativeItems(debouncedQ ? { q: debouncedQ } : undefined);
+  const [sort, setSort] = useState<LibrarySort>('default');
+  const [classifyOpen, setClassifyOpen] = useState(false);
   const productsQ = useProducts();
   const competitorsQ = useCompetitors();
   const tagGroupsQ = useTagGroups();
@@ -128,10 +143,11 @@ export default function LibraryPage() {
     () => items.filter((i) => matchesOwner(i, filter.owner, subject.id)),
     [items, filter.owner, subject.id],
   );
-  const filtered = useMemo(
+  const baseFiltered = useMemo(
     () => filterCreativeItems(items, filter, subject.id),
     [items, filter, subject.id],
   );
+  const filtered = useMemo(() => sortCreativeItems(baseFiltered, sort), [baseFiltered, sort]);
   const facets = useMemo(
     () => computeFacets(items, filter, subject.id),
     [items, filter, subject.id],
@@ -173,7 +189,8 @@ export default function LibraryPage() {
     (filter.owner !== 'me' ? 1 : 0) +
     filter.formTags.length +
     filter.techniqueTags.length +
-    filter.customTags.length;
+    filter.customTags.length +
+    (filter.manualOnly ? 1 : 0);
   const allSelected = filtered.length > 0 && filtered.every((i) => selected.has(i.id));
 
   const toggleSelect = (id: string) => {
@@ -199,6 +216,16 @@ export default function LibraryPage() {
 
   const selectedItems = filtered.filter((i) => selected.has(i.id));
   const canCompare = selected.size === 2 && selectedItems.every((i) => i.status === 'completed' && i.latestReportId);
+
+  const goInsight = () => {
+    if (!selected.size) return;
+    if (selected.size > 30) {
+      toast('AI 洞察最多选 30 条素材', 'warning');
+      return;
+    }
+    const query = new URLSearchParams({ items: [...selected].join(',') });
+    navigate('/teardown/ai-insight?' + query.toString());
+  };
 
   const goCompare = () => {
     if (selectedItems.length !== 2) return;
@@ -233,6 +260,14 @@ export default function LibraryPage() {
         }
         actions={
           <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Activity size={13} />}
+              onClick={() => navigate('/teardown/jobs')}
+            >
+              任务进度
+            </Button>
             {canManage && (
               <Button
                 size="sm"
@@ -335,6 +370,31 @@ export default function LibraryPage() {
         {/* 主区 */}
         <div className="min-w-0 flex-1">
           <Panel className="p-3.5">
+            <div className="mb-2.5 flex flex-wrap items-center gap-2">
+              <TextInput
+                aria-label="搜索创意"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="搜标题 / 编号 / 台词…"
+                className="w-60"
+              />
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink-soft">
+                <input
+                  type="checkbox"
+                  className="h-3.5 w-3.5 accent-cta"
+                  checked={filter.manualOnly}
+                  onChange={() => setFilter((f) => ({ ...f, manualOnly: !f.manualOnly }))}
+                />
+                已人工修改
+              </label>
+              <span className="ml-auto text-xs text-ink-mute">排序</span>
+              <Select
+                aria-label="排序方式"
+                value={sort}
+                options={SORT_OPTIONS}
+                onChange={(e) => setSort(e.target.value as LibrarySort)}
+              />
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-ink-mute">内容归属</span>
               <Select
@@ -419,6 +479,8 @@ export default function LibraryPage() {
             )}
           </Panel>
 
+          <LibraryComparePanel items={filtered} products={products} competitors={competitors} />
+
           {selected.size > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary-line bg-panel px-3 py-2">
               <span className="text-xs text-ink-soft">已选 {selected.size} 条</span>
@@ -441,6 +503,22 @@ export default function LibraryPage() {
                   批量开始拆解（{selected.size}）
                 </Button>
               )}
+              {canAnalyze && (
+                <Button
+                  size="sm"
+                  icon={<Sparkles size={13} />}
+                  disabled={selected.size > 30}
+                  title={selected.size > 30 ? 'AI 洞察一次最多选 30 条素材' : undefined}
+                  onClick={goInsight}
+                >
+                  交给 AI 洞察（{selected.size}）
+                </Button>
+              )}
+              {canManage && (
+                <Button size="sm" icon={<Tags size={13} />} onClick={() => setClassifyOpen(true)}>
+                  批量归类（{selected.size}）
+                </Button>
+              )}
               {canManage && (
                 <Button
                   size="sm"
@@ -450,6 +528,9 @@ export default function LibraryPage() {
                 >
                   加入翻拍片单（{selected.size}）
                 </Button>
+              )}
+              {selected.size > 30 && (
+                <span className="text-meta text-warn-deep">AI 洞察最多选 30 条</span>
               )}
               <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
                 取消选择
@@ -686,6 +767,15 @@ export default function LibraryPage() {
             },
           );
         }}
+      />
+
+      <BatchClassifyModal
+        open={classifyOpen}
+        onClose={() => setClassifyOpen(false)}
+        items={selectedItems}
+        products={products}
+        competitors={competitors}
+        onDone={() => setSelected(new Set())}
       />
 
       <CaptureDevicesModal

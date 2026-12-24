@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **401** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **405** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -362,7 +362,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 136 | 见下方 `4.8` |
+| 创意拆解 | 140 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3486,16 +3486,18 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（136 个）
+### 4.8 创意拆解（140 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
 | `GET` | `/api/v1/teardown/batches` | 投放数据导入批次列表 | 🔒 |
 | `GET` | `/api/v1/teardown/batches/{batch_id}` | 投放数据导入批次详情 | 🔒 |
 | `POST` | `/api/v1/teardown/batches/{batch_id}/claim` | 领取一条待取址条目（租约 95 秒） | 🔒 |
+| `GET` | `/api/v1/teardown/batches/{batch_id}/export.jsonl` | 导出批次 JSONL 台账 | 🔒 |
 | `POST` | `/api/v1/teardown/batches/{batch_id}/items/{video_id}/fail` | 回报条目失败（每轮最多 3 次，失败退避） | 🔒 |
 | `POST` | `/api/v1/teardown/batches/{batch_id}/items/{video_id}/transfer` | 条目转插件中转（租约延长 600 秒） | 🔒 |
 | `POST` | `/api/v1/teardown/batches/{batch_id}/pause` | 暂停批次（停止领取新条目） | 🔒 |
+| `GET` | `/api/v1/teardown/batches/{batch_id}/report.xlsx` | 导出批次四表 Excel（xlsx） | 🔒 |
 | `POST` | `/api/v1/teardown/batches/{batch_id}/rerun` | 换规则重拆（新建批次，引用统计区间 / 原表 / 原片 / 归类） | 🔒 |
 | `POST` | `/api/v1/teardown/batches/{batch_id}/retry` | 重试失败项（清零失败次数并重新处理） | 🔒 |
 | `POST` | `/api/v1/teardown/batches/{batch_id}/start` | 开始 / 继续批次 | 🔒 |
@@ -3531,6 +3533,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `DELETE` | `/api/v1/teardown/competitors/{competitor_id}` | 归档/恢复竞品 | 🔒 |
 | `POST` | `/api/v1/teardown/competitors/{competitor_id}/collect` | 收录创意到竞品 | 🔒 |
 | `GET` | `/api/v1/teardown/creative/items` | 创意库列表 | 🔒 |
+| `PUT` | `/api/v1/teardown/creative/items/classification/batch` | 批量更新创意视频归类（1–200 条，乐观锁） | 🔒 |
 | `GET` | `/api/v1/teardown/creative/items/{item_id}` | 创意视频详情 | 🔒 |
 | `DELETE` | `/api/v1/teardown/creative/items/{item_id}` | 删除创意视频 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/items/{item_id}/classification` | 更新创意视频归类 | 🔒 |
@@ -3589,6 +3592,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `DELETE` | `/api/v1/teardown/remake-items/{creative_item_id}` | 移出翻拍片单 | 🔒 |
 | `POST` | `/api/v1/teardown/reports/batch` | 批量开始拆解（跳过不可用视频） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}` | 拆解报告状态与结果 | 🔒 |
+| `GET` | `/api/v1/teardown/reports/{report_id}/export.xlsx` | 导出单报告四表 Excel（xlsx） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}/feedback` | 拆解报告反馈：点赞/点踩与评价列表 | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/feedback` | 点踩这份拆解结果并写评价（选填，可修改） | 🔒 |
 | `DELETE` | `/api/v1/teardown/reports/{report_id}/feedback` | 取消本人对这份拆解结果的点踩与评价 | 🔒 |
@@ -3704,6 +3708,16 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `detailUrl` | `string` | 否 |  |
 | `record` | `Record<string, unknown>` | 否 |  |
 
+#### `GET /api/v1/teardown/batches/{batch_id}/export.jsonl`
+
+**导出批次 JSONL 台账**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `batch_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
+
 #### `POST /api/v1/teardown/batches/{batch_id}/items/{video_id}/fail`
 
 **回报条目失败（每轮最多 3 次，失败退避）**
@@ -3792,6 +3806,16 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
 | `excludedTotal` | `number` | 否 |  |
 | `events` | `TeardownBatchEventOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/batches/{batch_id}/report.xlsx`
+
+**导出批次四表 Excel（xlsx）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `batch_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
 #### `POST /api/v1/teardown/batches/{batch_id}/rerun`
 
@@ -4365,6 +4389,11 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `period` | `string` | 否 |  |
 | `yytVideoId` | `string` | 否 |  |
 | `matchStatus` | `string` | 否 |  |
+| `revision` | `number` | 否 |  |
+| `openingPattern` | `string` | 否 |  |
+| `manualEdited` | `boolean` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
 
 #### `POST /api/v1/teardown/capture/items/{item_id}/source`
 
@@ -4418,6 +4447,11 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `period` | `string` | 否 |  |
 | `yytVideoId` | `string` | 否 |  |
 | `matchStatus` | `string` | 否 |  |
+| `revision` | `number` | 否 |  |
+| `openingPattern` | `string` | 否 |  |
+| `manualEdited` | `boolean` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
 
 #### `GET /api/v1/teardown/capture/me`
 
@@ -4685,6 +4719,10 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 **创意库列表**
 
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `q` | query | `string` | 否 |  |
+
 **响应** `ApiResponse<CreativeItemOut[]>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -4727,6 +4765,30 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].period` | `string` | 否 |  |
 | `[].yytVideoId` | `string` | 否 |  |
 | `[].matchStatus` | `string` | 否 |  |
+| `[].revision` | `number` | 否 |  |
+| `[].openingPattern` | `string` | 否 |  |
+| `[].manualEdited` | `boolean` | 否 |  |
+| `[].cost` | `number \| null` | 否 |  |
+| `[].roi` | `number \| null` | 否 |  |
+
+#### `PUT /api/v1/teardown/creative/items/classification/batch`
+
+**批量更新创意视频归类（1–200 条，乐观锁）**
+
+**请求体** `BatchClassificationIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `BatchClassificationItemIn[]` | 是 |  |
+| `productId` | `string \| null` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string \| null` | 否 |  |
+
+**响应** `ApiResponse<BatchClassificationOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `updated` | `number` | 否 |  |
 
 #### `GET /api/v1/teardown/creative/items/{item_id}`
 
@@ -4778,6 +4840,11 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `period` | `string` | 否 |  |
 | `yytVideoId` | `string` | 否 |  |
 | `matchStatus` | `string` | 否 |  |
+| `revision` | `number` | 否 |  |
+| `openingPattern` | `string` | 否 |  |
+| `manualEdited` | `boolean` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
 
 #### `DELETE /api/v1/teardown/creative/items/{item_id}`
 
@@ -4808,6 +4875,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `productId` | `string \| null` | 否 |  |
 | `ownershipKind` | `string` | 否 |  |
 | `competitorId` | `string \| null` | 否 |  |
+| `revision` | `number \| null` | 否 |  |
 
 **响应** `ApiResponse<CreativeItemOut>`（前端取 `res.data`）
 
@@ -4851,6 +4919,11 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `period` | `string` | 否 |  |
 | `yytVideoId` | `string` | 否 |  |
 | `matchStatus` | `string` | 否 |  |
+| `revision` | `number` | 否 |  |
+| `openingPattern` | `string` | 否 |  |
+| `manualEdited` | `boolean` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
 
 #### `POST /api/v1/teardown/creative/items/{item_id}/metric-link`
 
@@ -4965,6 +5038,11 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `period` | `string` | 否 |  |
 | `yytVideoId` | `string` | 否 |  |
 | `matchStatus` | `string` | 否 |  |
+| `revision` | `number` | 否 |  |
+| `openingPattern` | `string` | 否 |  |
+| `manualEdited` | `boolean` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
 
 #### `POST /api/v1/teardown/creative/links`
 
@@ -5036,6 +5114,11 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `period` | `string` | 否 |  |
 | `yytVideoId` | `string` | 否 |  |
 | `matchStatus` | `string` | 否 |  |
+| `revision` | `number` | 否 |  |
+| `openingPattern` | `string` | 否 |  |
+| `manualEdited` | `boolean` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
 
 #### `POST /api/v1/teardown/creative/youmi/import`
 
@@ -5217,6 +5300,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].scopeProductId` | `string` | 否 |  |
 | `[].scopeCompetitorId` | `string` | 否 |  |
 | `[].scopeOwnershipKind` | `string` | 否 |  |
+| `[].scopeItemIds` | `string[]` | 否 |  |
 | `[].model` | `string` | 否 |  |
 | `[].createdAt` | `string` | 是 |  |
 
@@ -5257,6 +5341,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].scopeProductId` | `string` | 否 |  |
 | `[].scopeCompetitorId` | `string` | 否 |  |
 | `[].scopeOwnershipKind` | `string` | 否 |  |
+| `[].scopeItemIds` | `string[]` | 否 |  |
 | `[].turnCount` | `number` | 否 |  |
 | `[].running` | `boolean` | 否 |  |
 | `[].createdAt` | `string` | 是 |  |
@@ -5273,6 +5358,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `productId` | `string` | 否 |  |
 | `competitorId` | `string` | 否 |  |
 | `ownershipKind` | `string` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
 | `question` | `string` | 否 |  |
 
 **响应** `ApiResponse<TeardownAgentThreadOut>`（前端取 `res.data`）
@@ -5284,6 +5370,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `scopeProductId` | `string` | 否 |  |
 | `scopeCompetitorId` | `string` | 否 |  |
 | `scopeOwnershipKind` | `string` | 否 |  |
+| `scopeItemIds` | `string[]` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
 | `messages` | `TeardownAgentMessageOut[]` | 否 |  |
@@ -5305,6 +5392,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `scopeProductId` | `string` | 否 |  |
 | `scopeCompetitorId` | `string` | 否 |  |
 | `scopeOwnershipKind` | `string` | 否 |  |
+| `scopeItemIds` | `string[]` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
 | `messages` | `TeardownAgentMessageOut[]` | 否 |  |
@@ -5445,6 +5533,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `id` | `string` | 是 |  |
 | `itemId` | `string` | 是 |  |
+| `kind` | `string` | 否 |  |
+| `batchId` | `string` | 否 |  |
+| `videoId` | `string` | 否 |  |
 | `title` | `string` | 否 |  |
 | `status` | `string` | 是 |  |
 | `stage` | `string` | 否 |  |
@@ -6189,6 +6280,16 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `shotsTotal` | `number` | 否 |  |
 | `result` | `ReportResultOut \| null` | 否 |  |
 | `warnings` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/reports/{report_id}/export.xlsx`
+
+**导出单报告四表 Excel（xlsx）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
 #### `GET /api/v1/teardown/reports/{report_id}/feedback`
 
@@ -10869,6 +10970,28 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 
 取值：`-createdAt`、`createdAt`、`name`、`-sizeBytes`
 
+### `BatchClassificationIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `BatchClassificationItemIn[]` | 是 |  |
+| `productId` | `string \| null` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string \| null` | 否 |  |
+
+### `BatchClassificationItemIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 是 |  |
+| `revision` | `number` | 是 |  |
+
+### `BatchClassificationOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `updated` | `number` | 否 |  |
+
 ### `BulkAction`（枚举）
 
 取值：`addTag`、`removeTag`、`rename`、`delete`、`restore`、`approveDraft`、`rejectDraft`、`requestShare`、`requestRevoke`
@@ -10913,6 +11036,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `productId` | `string \| null` | 否 |  |
 | `ownershipKind` | `string` | 否 |  |
 | `competitorId` | `string \| null` | 否 |  |
+| `revision` | `number \| null` | 否 |  |
 
 ### `ComparisonBlockDiffOut`
 
@@ -11131,6 +11255,11 @@ select 项的一个互斥选项。
 | `period` | `string` | 否 |  |
 | `yytVideoId` | `string` | 否 |  |
 | `matchStatus` | `string` | 否 |  |
+| `revision` | `number` | 否 |  |
+| `openingPattern` | `string` | 否 |  |
+| `manualEdited` | `boolean` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
 
 ### `CreativeTagSummaryOut`
 
@@ -14681,6 +14810,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `scopeProductId` | `string` | 否 |  |
 | `scopeCompetitorId` | `string` | 否 |  |
 | `scopeOwnershipKind` | `string` | 否 |  |
+| `scopeItemIds` | `string[]` | 否 |  |
 | `model` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 
@@ -14722,6 +14852,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `productId` | `string` | 否 |  |
 | `competitorId` | `string` | 否 |  |
 | `ownershipKind` | `string` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
 | `question` | `string` | 否 |  |
 
 ### `TeardownAgentThreadOut`
@@ -14733,6 +14864,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `scopeProductId` | `string` | 否 |  |
 | `scopeCompetitorId` | `string` | 否 |  |
 | `scopeOwnershipKind` | `string` | 否 |  |
+| `scopeItemIds` | `string[]` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
 | `messages` | `TeardownAgentMessageOut[]` | 否 |  |
@@ -14746,6 +14878,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `scopeProductId` | `string` | 否 |  |
 | `scopeCompetitorId` | `string` | 否 |  |
 | `scopeOwnershipKind` | `string` | 否 |  |
+| `scopeItemIds` | `string[]` | 否 |  |
 | `turnCount` | `number` | 否 |  |
 | `running` | `boolean` | 否 |  |
 | `createdAt` | `string` | 是 |  |
@@ -15218,6 +15351,9 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `id` | `string` | 是 |  |
 | `itemId` | `string` | 是 |  |
+| `kind` | `string` | 否 |  |
+| `batchId` | `string` | 否 |  |
+| `videoId` | `string` | 否 |  |
 | `title` | `string` | 否 |  |
 | `status` | `string` | 是 |  |
 | `stage` | `string` | 否 |  |

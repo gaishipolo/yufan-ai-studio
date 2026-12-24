@@ -384,6 +384,15 @@ class CreativeItemOut(CamelModel):
     yyt_video_id: str = ""
     #: 投放匹配状态："" / matched / manual / unmatched
     match_status: str = ""
+    #: 归类乐观锁版本
+    revision: int = 1
+    #: 常见开场（结构段落前两段标签拼接）
+    opening_pattern: str = ""
+    #: 已人工修改（报告存在未恢复的人工修订记录）
+    manual_edited: bool = False
+    #: 最新有效投放快照的消耗与 ROI（未匹配为 null）
+    cost: float | None = None
+    roi: float | None = None
 
 
 class TeardownCreativeLinksIn(CamelModel):
@@ -523,6 +532,24 @@ class ClassificationIn(CamelModel):
     product_id: str | None = None
     ownership_kind: str = ""
     competitor_id: str | None = None
+    #: 可选乐观锁版本；传入时与当前版本不一致返回 409
+    revision: int | None = Field(default=None, ge=1)
+
+
+class BatchClassificationItemIn(CamelModel):
+    item_id: str = Field(min_length=1, max_length=32)
+    revision: int = Field(ge=1)
+
+
+class BatchClassificationIn(CamelModel):
+    items: list[BatchClassificationItemIn] = Field(min_length=1, max_length=200)
+    product_id: str | None = None
+    ownership_kind: str = ""
+    competitor_id: str | None = None
+
+
+class BatchClassificationOut(CamelModel):
+    updated: int = 0
 
 
 class OkOut(CamelModel):
@@ -928,6 +955,8 @@ class TeardownAgentThreadCreateIn(CamelModel):
     product_id: str = Field(default="", max_length=32)
     competitor_id: str = Field(default="", max_length=32)
     ownership_kind: str = Field(default="", max_length=16)
+    #: 勾选的具体素材（1–30 条）；与筛选范围二选一
+    item_ids: list[str] = Field(default_factory=list, max_length=30)
     #: 可选：创建对话时直接问第一句
     question: str = Field(default="", max_length=2000)
 
@@ -992,6 +1021,7 @@ class TeardownAgentThreadSummaryOut(CamelModel):
     scope_product_id: str = ""
     scope_competitor_id: str = ""
     scope_ownership_kind: str = ""
+    scope_item_ids: list[str] = Field(default_factory=list)
     turn_count: int = 0
     running: bool = False
     created_at: UtcDateTime
@@ -1004,6 +1034,7 @@ class TeardownAgentThreadOut(CamelModel):
     scope_product_id: str = ""
     scope_competitor_id: str = ""
     scope_ownership_kind: str = ""
+    scope_item_ids: list[str] = Field(default_factory=list)
     created_at: UtcDateTime
     updated_at: UtcDateTime
     messages: list[TeardownAgentMessageOut] = Field(default_factory=list)
@@ -1019,6 +1050,7 @@ class TeardownAgentInsightOut(CamelModel):
     scope_product_id: str = ""
     scope_competitor_id: str = ""
     scope_ownership_kind: str = ""
+    scope_item_ids: list[str] = Field(default_factory=list)
     model: str = ""
     created_at: UtcDateTime
 
@@ -1420,6 +1452,10 @@ class TeardownRuleBindingIn(CamelModel):
 class TeardownJobOut(CamelModel):
     id: str
     item_id: str
+    #: analyze（拆解报告）| download（原片下载校验）
+    kind: str = "analyze"
+    batch_id: str = ""
+    video_id: str = ""
     title: str = ""
     status: str
     stage: str = ""

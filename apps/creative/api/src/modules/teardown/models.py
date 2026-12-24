@@ -119,6 +119,14 @@ class TeardownItem(Base, UUIDMixin, TimestampMixin):
     import_error: Mapped[str] = mapped_column(String(300), default="", nullable=False)
     language: Mapped[str] = mapped_column(String(16), default="", nullable=False)
     translated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    #: 归类乐观锁版本（每次归类 +1）
+    revision: Mapped[int] = mapped_column(
+        Integer, default=1, server_default="1", nullable=False
+    )
+    #: 搜索文本（标题 / 编号 / 台词），写时维护
+    search_text: Mapped[str] = mapped_column(
+        Text, default="", server_default="", nullable=False
+    )
     #: 投放统计区间（展示文本，随匹配的投放快照带出；空 = 未匹配）
     period: Mapped[str] = mapped_column(
         String(80), default="", server_default="", nullable=False
@@ -197,6 +205,10 @@ class TeardownAgentThread(Base, UUIDMixin, TimestampMixin):
     scope_product_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     scope_competitor_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     scope_ownership_kind: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    #: 勾选的具体素材 id（1–30 条）；非空表示按勾选范围对话
+    scope_item_ids: Mapped[list[Any]] = mapped_column(
+        JSON, default=list, server_default="[]", nullable=False
+    )
 
 
 class TeardownAgentMessage(Base, UUIDMixin, TimestampMixin):
@@ -242,6 +254,9 @@ class TeardownAgentInsight(Base, UUIDMixin, TimestampMixin):
     scope_product_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     scope_competitor_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     scope_ownership_kind: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    scope_item_ids: Mapped[list[Any]] = mapped_column(
+        JSON, default=list, server_default="[]", nullable=False
+    )
     model: Mapped[str] = mapped_column(String(120), default="", nullable=False)
 
 
@@ -683,3 +698,23 @@ class TeardownUploadSession(Base, UUIDMixin, TimestampMixin):
         DateTime(timezone=True), default=utcnow, nullable=False
     )
 
+
+
+class TeardownExport(Base, UUIDMixin, TimestampMixin):
+    """导出文件登记：四表工作簿 / 批次 JSONL 台账写对象存储后留档。"""
+
+    __tablename__ = "teardown_exports"
+    __table_args__ = (
+        Index("ix_teardown_exports_ref", "ref_id", "kind"),
+    )
+
+    #: report_xlsx | batch_xlsx | batch_jsonl
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    #: 报告 id 或批次 id
+    ref_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    file_name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    storage_key: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    row_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)

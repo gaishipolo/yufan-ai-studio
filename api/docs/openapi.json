@@ -7577,6 +7577,24 @@
         ],
         "summary": "创意库列表",
         "operationId": "list_creative_items_api_v1_teardown_creative_items_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Q"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -7587,13 +7605,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
+        }
       }
     },
     "/api/v1/teardown/creative/upload": {
@@ -7883,6 +7906,52 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/teardown/creative/items/classification/batch": {
+      "put": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "批量更新创意视频归类（1–200 条，乐观锁）",
+        "operationId": "batch_classify_creative_items_api_v1_teardown_creative_items_classification_batch_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchClassificationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BatchClassificationOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/api/v1/teardown/creative/items/{item_id}/classification": {
@@ -11031,6 +11100,141 @@
             "bearerAuth": []
           }
         ]
+      }
+    },
+    "/api/v1/teardown/reports/{report_id}/export.xlsx": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "导出单报告四表 Excel（xlsx）",
+        "operationId": "export_report_xlsx_api_v1_teardown_reports__report_id__export_xlsx_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/batches/{batch_id}/report.xlsx": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "导出批次四表 Excel（xlsx）",
+        "operationId": "export_batch_xlsx_api_v1_teardown_batches__batch_id__report_xlsx_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/batches/{batch_id}/export.jsonl": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "导出批次 JSONL 台账",
+        "operationId": "export_batch_jsonl_api_v1_teardown_batches__batch_id__export_jsonl_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/yyt/platforms": {
@@ -22229,6 +22433,33 @@
         "type": "object",
         "title": "ApiResponse[AsrProvidersOut]"
       },
+      "ApiResponse_BatchClassificationOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BatchClassificationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[BatchClassificationOut]"
+      },
       "ApiResponse_BulkOut_": {
         "properties": {
           "code": {
@@ -28613,6 +28844,83 @@
         "title": "AssetSort",
         "description": "排序键。默认按创建时间倒序。"
       },
+      "BatchClassificationIn": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchClassificationItemIn"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Items"
+          },
+          "productId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Productid"
+          },
+          "ownershipKind": {
+            "type": "string",
+            "title": "Ownershipkind",
+            "default": ""
+          },
+          "competitorId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Competitorid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "BatchClassificationIn"
+      },
+      "BatchClassificationItemIn": {
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Itemid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itemId",
+          "revision"
+        ],
+        "title": "BatchClassificationItemIn"
+      },
+      "BatchClassificationOut": {
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "title": "Updated",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "BatchClassificationOut"
+      },
       "BulkAction": {
         "type": "string",
         "enum": [
@@ -28766,6 +29074,18 @@
               }
             ],
             "title": "Competitorid"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
           }
         },
         "type": "object",
@@ -29707,6 +30027,43 @@
             "type": "string",
             "title": "Matchstatus",
             "default": ""
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision",
+            "default": 1
+          },
+          "openingPattern": {
+            "type": "string",
+            "title": "Openingpattern",
+            "default": ""
+          },
+          "manualEdited": {
+            "type": "boolean",
+            "title": "Manualedited",
+            "default": false
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "roi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roi"
           }
         },
         "type": "object",
@@ -43303,6 +43660,13 @@
             "title": "Scopeownershipkind",
             "default": ""
           },
+          "scopeItemIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Scopeitemids"
+          },
           "model": {
             "type": "string",
             "title": "Model",
@@ -43479,6 +43843,14 @@
             "title": "Ownershipkind",
             "default": ""
           },
+          "itemIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Itemids"
+          },
           "question": {
             "type": "string",
             "maxLength": 2000,
@@ -43514,6 +43886,13 @@
             "type": "string",
             "title": "Scopeownershipkind",
             "default": ""
+          },
+          "scopeItemIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Scopeitemids"
           },
           "createdAt": {
             "type": "string",
@@ -43566,6 +43945,13 @@
             "type": "string",
             "title": "Scopeownershipkind",
             "default": ""
+          },
+          "scopeItemIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Scopeitemids"
           },
           "turnCount": {
             "type": "integer",
@@ -45258,6 +45644,21 @@
           "itemId": {
             "type": "string",
             "title": "Itemid"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "default": "analyze"
+          },
+          "batchId": {
+            "type": "string",
+            "title": "Batchid",
+            "default": ""
+          },
+          "videoId": {
+            "type": "string",
+            "title": "Videoid",
+            "default": ""
           },
           "title": {
             "type": "string",

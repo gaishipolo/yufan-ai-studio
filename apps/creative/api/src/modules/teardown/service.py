@@ -61,6 +61,7 @@ from modules.teardown.models import (
     TeardownCompetitor,
     TeardownInsight,
     TeardownItem,
+    TeardownMetricSnapshot,
     TeardownProduct,
     TeardownRemakeItem,
     TeardownReport,
@@ -83,6 +84,8 @@ from modules.teardown.pipeline import (
 from modules.teardown.playback import TRANSCODE_JOB_NAME, is_browser_playable
 from modules.teardown.rules import normalize_rule_params, spec_digest, template_ready
 from modules.teardown.schema import (
+    BatchClassificationIn,
+    BatchClassificationOut,
     ClassificationIn,
     ComparisonConclusionOut,
     CreativeItemOut,
@@ -175,6 +178,11 @@ from modules.teardown.schema import (
     TemplateOut,
 )
 from modules.teardown.script_gen import split_points
+from modules.teardown.search import (
+    escape_like,
+    refresh_item_search_text,
+    refresh_item_search_text_from_db,
+)
 
 logger = get_logger(__name__)
 
@@ -198,9 +206,7 @@ async def _presigned(key: str) -> str:
     if not key:
         return ""
     try:
-        return await browser_media_url(
-            key, expires_in=PRESIGN_TTL_SEC, storage=get_storage()
-        )
+        return await browser_media_url(key, expires_in=PRESIGN_TTL_SEC, storage=get_storage())
     except Exception as exc:  # noqa: BLE001 - 签名失败降级为空地址，不影响报告文本
         logger.warning("生成对象签名地址失败 key=%s: %s", key, exc)
         return ""
@@ -259,6 +265,31 @@ async def _report_out(row: TeardownReport) -> ReportOut:
     )
 
 
+def _num_or_none(value: Any) -> float | None:
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    return num if num == num and num not in (float("inf"), float("-inf")) else None
+
+
+def _opening_pattern(result: dict[str, Any]) -> str:
+    """常见开场：结构段落前两段标签；旧报告没有段落时用前两个镜头的首个功能标签。"""
+    segments = [seg for seg in (result.get("structure_segments") or []) if isinstance(seg, dict)]
+    segments.sort(key=lambda seg: int(seg.get("index") or 0))
+    labels = [str(seg.get("label") or "").strip() for seg in segments]
+    labels = [label for label in labels if label]
+    if not labels:
+        for shot in (result.get("shots") or [])[:2]:
+            if not isinstance(shot, dict):
+                continue
+            for tag in shot.get("function_tags") or []:
+                if isinstance(tag, dict) and str(tag.get("name") or "").strip():
+                    labels.append(str(tag.get("name")).strip())
+                    break
+    return " → ".join(labels[:2])
+
+
 def _structure_formula(result: dict[str, Any]) -> str:
     segments = result.get("structure_segments") or []
     if not segments:
@@ -294,6 +325,10 @@ def _serialize_item(
     cover_url: str = "",
     competitor_name: str = "",
     owner_name: str = "",
+    *,
+    manual_edited: bool = False,
+    cost: float | None = None,
+    roi: float | None = None,
 ) -> CreativeItemOut:
     latest = reports[0] if reports else None
     import_status = row.import_status
@@ -393,6 +428,11 @@ def _serialize_item(
         period=row.period or "",
         yyt_video_id=row.yyt_video_id or "",
         match_status=row.match_status or "",
+        revision=int(row.revision or 1),
+        opening_pattern=_opening_pattern(result) if result else "",
+        manual_edited=manual_edited,
+        cost=round(cost, 2) if cost is not None else None,
+        roi=round(roi, 4) if roi is not None else None,
     )
 
 
@@ -519,9 +559,7 @@ class TeardownService:
         templates = {
             row.id: row.name for row in await self.session.scalars(select(TeardownTemplate))
         }
-        products = {
-            row.id: row.name for row in await self.session.scalars(select(TeardownProduct))
-        }
+        products = {row.id: row.name for row in await self.session.scalars(select(TeardownProduct))}
         company: TeardownRuleBindingItemOut | None = None
         items: list[TeardownRuleBindingItemOut] = []
         for binding in sorted(bindings, key=lambda b: (b.product_id == "", b.product_id)):
@@ -607,19 +645,24 @@ class TeardownService:
             grouped.setdefault(row.item_id, []).append(row)
         return grouped
 
-    async def list_items(self) -> list[CreativeItemOut]:
+    async def list_items(self, *, q: str = "") -> list[CreativeItemOut]:
+        stmt = select(TeardownItem)
+        keyword = (q or "").strip()
+        if keyword:
+            pattern = "%" + escape_like(keyword) + "%"
+            stmt = stmt.where(TeardownItem.search_text.ilike(pattern, escape="\\"))
         items = list(
             await self.session.scalars(
-                select(TeardownItem).order_by(
-                    TeardownItem.created_at.desc(), TeardownItem.id.desc()
-                )
+                stmt.order_by(TeardownItem.created_at.desc(), TeardownItem.id.desc())
             )
         )
         reports = await self._reports_by_item([i.id for i in items])
         comp_names = await self._competitor_names([i.competitor_id or "" for i in items])
         owner_names = await user_names(self.session, [i.owner_id for i in items])
+        manual, metrics = await self._item_extras(items)
         serialized: list[CreativeItemOut] = []
         for item in items:
+            cost, roi = metrics.get(item.id, (None, None))
             serialized.append(
                 _serialize_item(
                     item,
@@ -628,6 +671,9 @@ class TeardownService:
                     await _cover_url(item.id, item.storage_key),
                     comp_names.get(item.competitor_id or "", ""),
                     owner_names.get(item.owner_id, ""),
+                    manual_edited=item.id in manual,
+                    cost=cost,
+                    roi=roi,
                 )
             )
         return serialized
@@ -647,11 +693,64 @@ class TeardownService:
         )
         return {c.id: c.name for c in rows}
 
+    async def _item_extras(
+        self, items: Sequence[TeardownItem]
+    ) -> tuple[set[str], dict[str, tuple[float | None, float | None]]]:
+        """批量算条目的已人工修改标记与最新有效投放（消耗 / ROI）。"""
+        ids = [i.id for i in items]
+        manual: set[str] = set()
+        if ids:
+            rows = await self.session.execute(
+                select(TeardownReport.item_id)
+                .join(
+                    TeardownReportOriginal,
+                    TeardownReportOriginal.report_id == TeardownReport.id,
+                )
+                .where(TeardownReport.item_id.in_(ids))
+                .distinct()
+            )
+            manual = {str(r[0]) for r in rows.all()}
+        snaps = list(
+            await self.session.scalars(
+                select(TeardownMetricSnapshot).where(TeardownMetricSnapshot.excluded == "")
+            )
+        )
+
+        def _rank(snap: TeardownMetricSnapshot) -> tuple[str, str, str, int, str]:
+            fetched = snap.fetched_at.isoformat() if snap.fetched_at else ""
+            return (
+                snap.period_end or "",
+                snap.period_start or "",
+                fetched,
+                int(snap.row_no or 0),
+                snap.id,
+            )
+
+        best: dict[str, TeardownMetricSnapshot] = {}
+        for snap in snaps:
+            prev = best.get(snap.video_id)
+            if prev is None or _rank(snap) > _rank(prev):
+                best[snap.video_id] = snap
+        metrics: dict[str, tuple[float | None, float | None]] = {}
+        for item in items:
+            vid = (item.yyt_video_id or "").strip()
+            matched = best.get(vid) if vid else None
+            if matched is None or not isinstance(matched.metrics, dict):
+                metrics[item.id] = (None, None)
+                continue
+            cost = _num_or_none(matched.metrics.get("cost"))
+            pay = _num_or_none(matched.metrics.get("pay"))
+            roi = pay / cost if cost is not None and cost > 0 and pay is not None else None
+            metrics[item.id] = (cost, roi)
+        return manual, metrics
+
     async def get_item(self, item_id: str) -> CreativeItemOut:
         row = await self._get_item_row(item_id)
         reports = (await self._reports_by_item([row.id])).get(row.id, [])
         names = await self._competitor_names([row.competitor_id or ""])
         owners = await user_names(self.session, [row.owner_id])
+        manual, metrics = await self._item_extras([row])
+        cost, roi = metrics.get(row.id, (None, None))
         return _serialize_item(
             row,
             reports,
@@ -659,6 +758,9 @@ class TeardownService:
             await _cover_url(row.id, row.storage_key),
             names.get(row.competitor_id or "", ""),
             owners.get(row.owner_id, ""),
+            manual_edited=row.id in manual,
+            cost=cost,
+            roi=roi,
         )
 
     async def _store_uploaded_video(
@@ -752,6 +854,7 @@ class TeardownService:
             author_name=actor.name or "我方账号",
             import_status="ready",
         )
+        refresh_item_search_text(row)
         self.session.add(row)
         await self.session.commit()
         await self.session.refresh(row)
@@ -813,6 +916,7 @@ class TeardownService:
                 language="",
                 translated=False,
             )
+            refresh_item_search_text(row)
             self.session.add(row)
             created.append(
                 TeardownCreativeLinkItemOut(item_id=item_id, title=row.title, source_url=url)
@@ -822,9 +926,7 @@ class TeardownService:
             created=created,
             already=already,
             rejected=[
-                TeardownCreativeLinkRejectedOut(
-                    input=item.input, url=item.url, reason=item.reason
-                )
+                TeardownCreativeLinkRejectedOut(input=item.input, url=item.url, reason=item.reason)
                 for item in rejected
             ],
         )
@@ -862,6 +964,7 @@ class TeardownService:
         row.import_error = ""
         if not row.author_name:
             row.author_name = actor.name or "我方账号"
+        await refresh_item_search_text_from_db(self.session, row)
         await self.session.commit()
         await self.session.refresh(row)
         if not browser_playable:
@@ -869,6 +972,8 @@ class TeardownService:
         reports = (await self._reports_by_item([row.id])).get(row.id, [])
         owners = await user_names(self.session, [row.owner_id])
         names = await self._competitor_names([row.competitor_id or ""])
+        manual, metrics = await self._item_extras([row])
+        cost, roi = metrics.get(row.id, (None, None))
         return _serialize_item(
             row,
             reports,
@@ -876,6 +981,9 @@ class TeardownService:
             await _cover_url(row.id, row.storage_key),
             names.get(row.competitor_id or "", ""),
             owners.get(row.owner_id, ""),
+            manual_edited=row.id in manual,
+            cost=cost,
+            roi=roi,
         )
 
     # ---------------- 浏览器采集设备与采集条目 ----------------
@@ -996,9 +1104,7 @@ class TeardownService:
                     TeardownCaptureDevice.owner_id == actor.id,
                     TeardownCaptureDevice.status.in_(("approved", "revoked")),
                 )
-                .order_by(
-                    TeardownCaptureDevice.created_at.desc(), TeardownCaptureDevice.id.desc()
-                )
+                .order_by(TeardownCaptureDevice.created_at.desc(), TeardownCaptureDevice.id.desc())
             )
         )
         return [self._capture_device_out(row) for row in rows]
@@ -1107,6 +1213,7 @@ class TeardownService:
                 existing.author_name = capture.author
             if not existing.title:
                 existing.title = title
+            await refresh_item_search_text_from_db(self.session, existing)
             await self.session.commit()
             await self.session.refresh(existing)
             return await self.get_item(existing.id)
@@ -1135,6 +1242,7 @@ class TeardownService:
             language="",
             translated=False,
         )
+        refresh_item_search_text(row)
         self.session.add(row)
         await self.session.commit()
         await self.session.refresh(row)
@@ -1208,29 +1316,42 @@ class TeardownService:
             await remember_orphan_objects(self.session, orphan_keys)
             await self.session.commit()
 
-    async def classify_item(self, item_id: str, payload: ClassificationIn) -> CreativeItemOut:
-        row = await self._get_item_row(item_id)
-        kind = payload.ownership_kind.strip()
+    async def _validate_classification_target(
+        self, product_id: str | None, kind_value: str, competitor_id: str | None
+    ) -> tuple[str | None, str, str | None]:
+        kind = kind_value.strip()
         if kind not in ("", "self", "competitor"):
             raise BadRequest("归属类型不合法")
-        product_id = (payload.product_id or "").strip() or None
+        product_id = (product_id or "").strip() or None
         if product_id and await self.session.get(TeardownProduct, product_id) is None:
             raise BadRequest("产品不存在")
-        competitor_id = (payload.competitor_id or "").strip() or None
+        competitor_id = (competitor_id or "").strip() or None
         if kind == "competitor":
             comp = await self.session.get(TeardownCompetitor, competitor_id or "")
             if comp is None:
                 raise BadRequest("请选择归属竞品")
             if comp.status == "archived":
                 raise BadRequest("已归档竞品不可选择")
+        return product_id, kind, competitor_id if kind == "competitor" else None
+
+    async def classify_item(self, item_id: str, payload: ClassificationIn) -> CreativeItemOut:
+        row = await self._get_item_row(item_id)
+        if payload.revision is not None and int(payload.revision) != int(row.revision or 1):
+            raise Conflict("该素材已被修改，请刷新后重试")
+        product_id, kind, competitor_id = await self._validate_classification_target(
+            payload.product_id, payload.ownership_kind, payload.competitor_id
+        )
         row.product_id = product_id
         row.ownership_kind = kind
-        row.competitor_id = competitor_id if kind == "competitor" else None
+        row.competitor_id = competitor_id
+        row.revision = int(row.revision or 1) + 1
         await self.session.commit()
         await self.session.refresh(row)
         reports = (await self._reports_by_item([row.id])).get(row.id, [])
         names = await self._competitor_names([row.competitor_id or ""])
         owners = await user_names(self.session, [row.owner_id])
+        manual, metrics = await self._item_extras([row])
+        cost, roi = metrics.get(row.id, (None, None))
         return _serialize_item(
             row,
             reports,
@@ -1238,7 +1359,44 @@ class TeardownService:
             await _cover_url(row.id, row.storage_key),
             names.get(row.competitor_id or "", ""),
             owners.get(row.owner_id, ""),
+            manual_edited=row.id in manual,
+            cost=cost,
+            roi=roi,
         )
+
+    async def batch_classify_items(self, payload: BatchClassificationIn) -> BatchClassificationOut:
+        """批量归类：1–200 条，revision 乐观锁，任一冲突整批不保存。"""
+        seen: set[str] = set()
+        for entry in payload.items:
+            if entry.item_id in seen:
+                raise BadRequest("素材不能重复")
+            seen.add(entry.item_id)
+        product_id, kind, competitor_id = await self._validate_classification_target(
+            payload.product_id, payload.ownership_kind, payload.competitor_id
+        )
+        ids = [entry.item_id for entry in payload.items]
+        rows = list(
+            await self.session.scalars(select(TeardownItem).where(TeardownItem.id.in_(ids)))
+        )
+        by_id = {row.id: row for row in rows}
+        missing = [item_id for item_id in ids if item_id not in by_id]
+        if missing:
+            raise BadRequest(f"有 {len(missing)} 条素材不存在或已被移除，请刷新后重试")
+        conflicts = [
+            entry.item_id
+            for entry in payload.items
+            if int(entry.revision) != int(by_id[entry.item_id].revision or 1)
+        ]
+        if conflicts:
+            raise Conflict(f"有 {len(conflicts)} 条素材已被修改，请刷新后重试")
+        for entry in payload.items:
+            row = by_id[entry.item_id]
+            row.product_id = product_id
+            row.ownership_kind = kind
+            row.competitor_id = competitor_id
+            row.revision = int(row.revision or 1) + 1
+        await self.session.commit()
+        return BatchClassificationOut(updated=len(rows))
 
     # ---------------- 产品 / 竞品 ----------------
     async def list_products(self) -> list[TeardownProductWithCountOut]:
@@ -1899,11 +2057,7 @@ class TeardownService:
         locked_reports = list(
             await self.session.scalars(
                 select(TeardownReport)
-                .where(
-                    TeardownReport.id.in_(
-                        [payload.left_report_id, payload.right_report_id]
-                    )
-                )
+                .where(TeardownReport.id.in_([payload.left_report_id, payload.right_report_id]))
                 .order_by(TeardownReport.id)
                 .with_for_update()
             )
@@ -2100,9 +2254,7 @@ class TeardownService:
 
     async def create_script(self, report_id: str, payload: ScriptBriefIn) -> TeardownScriptOut:
         report = await self.session.scalar(
-            select(TeardownReport)
-            .where(TeardownReport.id == report_id)
-            .with_for_update()
+            select(TeardownReport).where(TeardownReport.id == report_id).with_for_update()
         )
         if report is None:
             raise NotFound("拆解报告不存在")
@@ -2245,9 +2397,7 @@ class TeardownService:
     async def create_report(self, item_id: str, template_id: str = "") -> ReportOut:
         # 先锁创意行：「查在途再插入」需要串行化，否则并发请求会各建一条付费报告。
         item = await self.session.scalar(
-            select(TeardownItem)
-            .where(TeardownItem.id == item_id)
-            .with_for_update()
+            select(TeardownItem).where(TeardownItem.id == item_id).with_for_update()
         )
         if item is None:
             raise NotFound("创意视频不存在")
@@ -2368,9 +2518,7 @@ class TeardownService:
         shots = row.result.get("shots")
         shot_list = shots if isinstance(shots, list) else []
         failed = [
-            shot
-            for shot in shot_list
-            if isinstance(shot, dict) and shot.get("vision_failed")
+            shot for shot in shot_list if isinstance(shot, dict) and shot.get("vision_failed")
         ]
         if not failed:
             raise BadRequest("这份报告没有失败的镜头，无需补跑")
@@ -2403,9 +2551,7 @@ class TeardownService:
             warning = f"补跑失败：任务入队失败：{exc}"[:300]
             result = copy.deepcopy(row.result) if isinstance(row.result, dict) else None
             warnings = [
-                str(w)
-                for w in (row.warnings or [])
-                if w and not str(w).startswith("补跑失败：")
+                str(w) for w in (row.warnings or []) if w and not str(w).startswith("补跑失败：")
             ]
             warnings.append(warning)
             if isinstance(result, dict):
@@ -2671,9 +2817,7 @@ class TeardownService:
         state = (status or "open").strip()
         if state not in ("open", "handled", "all"):
             raise BadRequest("状态筛选不合法，只能是 open / handled / all")
-        base = select(TeardownReportFeedback).where(
-            TeardownReportFeedback.kind == "dislike"
-        )
+        base = select(TeardownReportFeedback).where(TeardownReportFeedback.kind == "dislike")
         if state == "open":
             base = base.where(TeardownReportFeedback.handled.is_(False))
         elif state == "handled":
@@ -2720,9 +2864,7 @@ class TeardownService:
             [row.user_id for row in rows] + [row.handled_by for row in rows if row.handled_by],
         )
         return ReportFeedbackAdminListOut(
-            items=[
-                self._admin_feedback_item(row, titles=titles, names=names) for row in rows
-            ],
+            items=[self._admin_feedback_item(row, titles=titles, names=names) for row in rows],
             open_total=open_total,
             handled_total=handled_total,
         )
@@ -2836,9 +2978,7 @@ class TeardownService:
                 old_ids = sorted(t["tag_id"] for t in old_tags)
                 new_ids = sorted(t.id for t in picked)
                 if new_ids != old_ids:
-                    self._remember_original(
-                        originals, report_id, "video_tags", group.id, old_tags
-                    )
+                    self._remember_original(originals, report_id, "video_tags", group.id, old_tags)
                 current[group.id] = {
                     "group_id": group.id,
                     "group_name": group.name,
@@ -3069,9 +3209,7 @@ class TeardownService:
                 new_on_screen = [
                     str(t).strip() for t in shot_update.on_screen_text if str(t).strip()
                 ]
-                current_on_screen = [
-                    str(t).strip() for t in shot.get("on_screen_text") or []
-                ]
+                current_on_screen = [str(t).strip() for t in shot.get("on_screen_text") or []]
                 if new_on_screen != current_on_screen:
                     self._remember_original(
                         originals,
@@ -3188,8 +3326,7 @@ class TeardownService:
         return TeardownReportOriginalsOut(
             video_fields=video_fields,
             shots={
-                key: TeardownOriginalShotOut.model_validate(value)
-                for key, value in shots.items()
+                key: TeardownOriginalShotOut.model_validate(value) for key, value in shots.items()
             },
             video_tags=video_tags,
             shot_function_tags=shot_function_tags,
@@ -3234,9 +3371,7 @@ class TeardownService:
             return orig
 
         manual_raw = result.get("manual_edits")
-        manual_dict: dict[str, Any] | None = (
-            manual_raw if isinstance(manual_raw, dict) else None
-        )
+        manual_dict: dict[str, Any] | None = manual_raw if isinstance(manual_raw, dict) else None
         removed: list[TeardownReportOriginal] = []
 
         for key in dict.fromkeys(payload.video_fields):
@@ -3255,9 +3390,7 @@ class TeardownService:
             field["badge"] = orig.badge or ""
             if manual_dict is not None:
                 manual_dict["video_fields"] = [
-                    str(k)
-                    for k in manual_dict.get("video_fields") or []
-                    if str(k) != key
+                    str(k) for k in manual_dict.get("video_fields") or [] if str(k) != key
                 ]
             removed.append(orig)
 
@@ -3292,14 +3425,10 @@ class TeardownService:
                 shot_fields[key] = str(orig.value if orig.value is not None else "")
                 removed.append(orig)
                 if entry is not None:
-                    entry["fields"] = [
-                        str(k) for k in entry.get("fields") or [] if str(k) != key
-                    ]
+                    entry["fields"] = [str(k) for k in entry.get("fields") or [] if str(k) != key]
             if shot_update.proven_selling_points:
                 orig = take("shot_proven", str(idx))
-                shot["proven_selling_points"] = str(
-                    orig.value if orig.value is not None else ""
-                )
+                shot["proven_selling_points"] = str(orig.value if orig.value is not None else "")
                 removed.append(orig)
                 if entry is not None:
                     entry["proven_selling_points"] = False
@@ -3317,9 +3446,7 @@ class TeardownService:
                 and not entry.get("proven_selling_points")
                 and not entry.get("on_screen_text")
             ):
-                manual_dict["shots"] = [
-                    e for e in manual_dict.get("shots") or [] if e is not entry
-                ]
+                manual_dict["shots"] = [e for e in manual_dict.get("shots") or [] if e is not entry]
 
         for group_id in dict.fromkeys(payload.video_tags):
             orig = take("video_tags", group_id)
@@ -3620,6 +3747,7 @@ class TeardownService:
             scope_product_id=row.scope_product_id,
             scope_competitor_id=row.scope_competitor_id,
             scope_ownership_kind=row.scope_ownership_kind,
+            scope_item_ids=list(row.scope_item_ids or []),
             created_at=row.created_at,
             updated_at=row.updated_at,
             messages=[TeardownService._agent_message_out(m) for m in messages],
@@ -3707,6 +3835,7 @@ class TeardownService:
                 scope_product_id=row.scope_product_id,
                 scope_competitor_id=row.scope_competitor_id,
                 scope_ownership_kind=row.scope_ownership_kind,
+                scope_item_ids=list(row.scope_item_ids or []),
                 turn_count=counts.get(row.id, 0),
                 running=row.id in running,
                 created_at=row.created_at,
@@ -3734,27 +3863,40 @@ class TeardownService:
         product_id = payload.product_id.strip()
         competitor_id = payload.competitor_id.strip()
         ownership_kind = payload.ownership_kind.strip()
-        scope = await load_agent_scope(
-            self.session,
-            product_id=product_id,
-            competitor_id=competitor_id,
-            ownership_kind=ownership_kind,
-        )
-        if not scope.videos:
-            raise BadRequest("当前筛选范围内没有已拆解视频")
+        item_ids = list(dict.fromkeys(i.strip() for i in payload.item_ids if i and i.strip()))
+        if item_ids:
+            if product_id or competitor_id or ownership_kind:
+                raise BadRequest("勾选素材与筛选范围只能二选一")
+            if len(item_ids) > 30:
+                raise BadRequest("一次最多选 30 条素材")
+            if len(item_ids) != len(payload.item_ids):
+                raise BadRequest("素材列表不合法")
+            scope = await load_agent_scope(self.session, item_ids=item_ids)
+            found = {str(v["item_id"]) for v in scope.videos}
+            missing = [i for i in item_ids if i not in found]
+            if missing:
+                raise BadRequest(f"所选素材里有 {len(missing)} 条不存在或尚未完成拆解")
+        else:
+            scope = await load_agent_scope(
+                self.session,
+                product_id=product_id,
+                competitor_id=competitor_id,
+                ownership_kind=ownership_kind,
+            )
+            if not scope.videos:
+                raise BadRequest("当前筛选范围内没有已拆解视频")
         question = payload.question.strip()
         if question:
             question = self._validate_agent_question(question)
             if await self._running_agent_count() >= AGENT_RUNNING_LIMIT:
-                raise BadRequest(
-                    f"AI 这会儿同时在答 {AGENT_RUNNING_LIMIT} 个问题，等一下再问"
-                )
+                raise BadRequest(f"AI 这会儿同时在答 {AGENT_RUNNING_LIMIT} 个问题，等一下再问")
         thread = TeardownAgentThread(
             id=uuid.uuid4().hex,
             title=question[:40] if question else "",
             scope_product_id=product_id,
             scope_competitor_id=competitor_id,
             scope_ownership_kind=ownership_kind,
+            scope_item_ids=item_ids,
         )
         self.session.add(thread)
         messages: list[TeardownAgentMessage] = []
@@ -3790,15 +3932,14 @@ class TeardownService:
             product_id=thread.scope_product_id,
             competitor_id=thread.scope_competitor_id,
             ownership_kind=thread.scope_ownership_kind,
+            item_ids=list(thread.scope_item_ids or []),
         )
         if not scope.videos:
             raise BadRequest("当前筛选范围内没有已拆解视频")
         msg = await self._enqueue_agent_message(thread, question)
         return self._agent_message_out(msg)
 
-    async def list_agent_insights(
-        self, *, limit: int = 30
-    ) -> list[TeardownAgentInsightOut]:
+    async def list_agent_insights(self, *, limit: int = 30) -> list[TeardownAgentInsightOut]:
         size = max(1, min(50, limit))
         rows = list(
             await self.session.scalars(
@@ -3822,11 +3963,13 @@ class TeardownService:
                 scope_product_id=row.scope_product_id,
                 scope_competitor_id=row.scope_competitor_id,
                 scope_ownership_kind=row.scope_ownership_kind,
+                scope_item_ids=list(row.scope_item_ids or []),
                 model=row.model,
                 created_at=row.created_at,
             )
             for row in rows
         ]
+
     async def mixcut_draft_for_report(self, report_id: str) -> TeardownMixcutDraftOut:
         """从已完成拆解报告生成混剪框架草稿（只读，不落库、不改报告）。"""
         row = await self.session.get(TeardownReport, report_id)
@@ -3836,9 +3979,7 @@ class TeardownService:
             raise BadRequest("只有已完成的拆解报告可以生成混剪框架草稿")
         item = await self.session.get(TeardownItem, row.item_id)
         title = (
-            item.title
-            if item is not None and item.title
-            else (row.template_name or "未命名视频")
+            item.title if item is not None and item.title else (row.template_name or "未命名视频")
         )
         try:
             data = build_mixcut_draft(

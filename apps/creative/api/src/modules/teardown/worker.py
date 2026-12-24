@@ -56,6 +56,7 @@ from modules.teardown.playback import transcode_for_browser
 from modules.teardown.repair import RepairOutcome, run_repair_pipeline
 from modules.teardown.rules import stored_template_problems
 from modules.teardown.script_gen import generate_script, split_points
+from modules.teardown.search import build_search_text
 from modules.teardown.similarity import run_similarity_scan
 from modules.teardown.usage import append_usage_run, build_usage_detail
 from modules.teardown.youyou_capture import DOWNLOAD_JOB_NAME, process_youyou_download
@@ -263,9 +264,7 @@ async def _sync_batch_item(report_id: str, *, ok: bool, error: str = "") -> None
             if any((it.state or "") in active for it in all_items):
                 continue
             batch.status = (
-                "partial_failed"
-                if any(it.state == "failed" for it in all_items)
-                else "completed"
+                "partial_failed" if any(it.state == "failed" for it in all_items) else "completed"
             )
         await session.commit()
 
@@ -274,6 +273,18 @@ async def _succeed(report_id: str, item_id: str, outcome: Any) -> None:
     result = outcome.result
     shots_total = len(result.get("shots") or [])
     async with get_session_factory()() as session:
+        item = await session.get(TeardownItem, item_id)
+        search_text = (
+            build_search_text(
+                item_id=item_id,
+                title=item.title or "",
+                yyt_video_id=item.yyt_video_id or "",
+                source_meta=item.source_meta,
+                result=result,
+            )
+            if item is not None
+            else None
+        )
         await session.execute(
             update(TeardownReport)
             .where(TeardownReport.id == report_id, TeardownReport.status == "running")
@@ -305,6 +316,7 @@ async def _succeed(report_id: str, item_id: str, outcome: Any) -> None:
                 language=str(result.get("transcript_language") or ""),
                 translated=bool(result.get("translated")),
                 updated_at=utcnow(),
+                **({"search_text": search_text} if search_text is not None else {}),
             )
             .execution_options(synchronize_session=False)
         )
@@ -333,9 +345,7 @@ async def _restore_after_failed_repair(report_id: str, message: str) -> None:
             else int(row.shots_total or 0)
         )
         warnings = [
-            str(w)
-            for w in (row.warnings or [])
-            if w and not str(w).startswith("补跑失败：")
+            str(w) for w in (row.warnings or []) if w and not str(w).startswith("补跑失败：")
         ]
         warnings.append(warning)
         if isinstance(result, dict):
@@ -362,6 +372,18 @@ async def _succeed_repair(
     result = outcome.result
     shots_total = len(result.get("shots") or [])
     async with get_session_factory()() as session:
+        item = await session.get(TeardownItem, item_id)
+        search_text = (
+            build_search_text(
+                item_id=item_id,
+                title=item.title or "",
+                yyt_video_id=item.yyt_video_id or "",
+                source_meta=item.source_meta,
+                result=result,
+            )
+            if item is not None
+            else None
+        )
         row = await session.get(TeardownReport, report_id)
         existing_usage = int(row.usage or 0) if row is not None else 0
         existing_detail = row.usage_detail if row is not None else None
@@ -394,6 +416,7 @@ async def _succeed_repair(
                 language=str(result.get("transcript_language") or ""),
                 translated=bool(result.get("translated")),
                 updated_at=utcnow(),
+                **({"search_text": search_text} if search_text is not None else {}),
             )
             .execution_options(synchronize_session=False)
         )
@@ -491,9 +514,7 @@ async def analyze_report(job: Job) -> None:
                 )
                 for original in original_rows:
                     original_ids[(original.kind, original.target_key)] = original.id
-                    originals.append(
-                        {"kind": original.kind, "target_key": original.target_key}
-                    )
+                    originals.append({"kind": original.kind, "target_key": original.target_key})
 
         groups = await _load_tag_groups()
         storage = get_storage()
@@ -842,6 +863,7 @@ async def insight_agent_turn(job: Job) -> None:
                 product_id=thread.scope_product_id,
                 competitor_id=thread.scope_competitor_id,
                 ownership_kind=thread.scope_ownership_kind,
+                item_ids=list(thread.scope_item_ids or []),
             )
             llm_settings = await read_all_feature_states(session)
     if scope is None:
@@ -922,6 +944,7 @@ async def insight_agent_turn(job: Job) -> None:
                         scope_product_id=thread_row.scope_product_id,
                         scope_competitor_id=thread_row.scope_competitor_id,
                         scope_ownership_kind=thread_row.scope_ownership_kind,
+                        scope_item_ids=list(thread_row.scope_item_ids or []),
                         model=result.model[:120],
                     )
                 )
@@ -1024,7 +1047,5 @@ async def recover_interrupted() -> None:
         for template in await session.scalars(select(TeardownTemplate)):
             problems = stored_template_problems(template.spec)
             if problems:
-                logger.warning(
-                    "模板 %s 规则参数异常：%s", template.id, "；".join(problems)
-                )
+                logger.warning("模板 %s 规则参数异常：%s", template.id, "；".join(problems))
         await session.commit()

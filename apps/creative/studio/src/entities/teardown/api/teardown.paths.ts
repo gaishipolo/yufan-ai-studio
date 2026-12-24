@@ -11,6 +11,7 @@ export const teardownPaths = {
     list: P + '/creative/items',
     item: (id: string) => P + '/creative/items/' + enc(id),
     classify: (id: string) => P + '/creative/items/' + enc(id) + '/classification',
+    batchClassify: P + '/creative/items/classification/batch',
     upload: P + '/creative/upload',
     links: P + '/creative/links',
     source: (id: string) => P + '/creative/items/' + enc(id) + '/source',
@@ -117,6 +118,15 @@ export const teardownPaths = {
     metricsPull: P + '/performance/metrics/pull-yyt',
     metricsMatch: P + '/performance/metrics/match',
     metricsMethodology: P + '/performance/metrics/methodology',
+  },
+  jobs: {
+    list: P + '/jobs',
+    item: (id: string) => P + '/jobs/' + enc(id),
+  },
+  exports: {
+    reportXlsx: (reportId: string) => P + '/reports/' + enc(reportId) + '/export.xlsx',
+    batchXlsx: (batchId: string) => P + '/batches/' + enc(batchId) + '/report.xlsx',
+    batchJsonl: (batchId: string) => P + '/batches/' + enc(batchId) + '/export.jsonl',
   },
   insightAgent: {
     threads: P + '/insights/threads',

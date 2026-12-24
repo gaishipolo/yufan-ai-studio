@@ -1,4 +1,4 @@
-import type { CreativeItemView, TagGroupWithTags } from './types';
+import type { Competitor, CreativeItemView, Product, TagGroupWithTags } from './types';
 
 export interface LibraryFilter {
   productIds: string[];
@@ -10,6 +10,8 @@ export interface LibraryFilter {
   formTags: string[];
   techniqueTags: string[];
   customTags: string[];
+  /** 只看有人工修订记录的素材 */
+  manualOnly: boolean;
 }
 
 export const EMPTY_LIBRARY_FILTER: LibraryFilter = {
@@ -21,6 +23,7 @@ export const EMPTY_LIBRARY_FILTER: LibraryFilter = {
   formTags: [],
   techniqueTags: [],
   customTags: [],
+  manualOnly: false,
 };
 
 /** 创意库页面初始筛选：归属用户默认只看当前用户。 */
@@ -61,6 +64,7 @@ function matchExcept(
   if (skip !== 'formTags' && f.formTags.length && !f.formTags.some((t) => item.tags.form.includes(t))) return false;
   if (skip !== 'techniqueTags' && f.techniqueTags.length && !f.techniqueTags.some((t) => item.tags.technique.includes(t))) return false;
   if (skip !== 'customTags' && f.customTags.length && !f.customTags.some((t) => item.tags.custom.includes(t))) return false;
+  if (f.manualOnly && !item.manualEdited) return false;
   return true;
 }
 
@@ -133,3 +137,91 @@ export const OWNERSHIP_OPTIONS = [
   { value: 'self', label: '我方' },
   { value: 'competitor', label: '竞品' },
 ];
+
+export type LibrarySort = 'default' | 'cost' | 'roi';
+
+/** 库内排序：默认保持接口顺序；消耗 / ROI 从高到低，没数据的排最后 */
+export function sortCreativeItems(items: CreativeItemView[], sort: LibrarySort): CreativeItemView[] {
+  if (sort === 'default') return items;
+  const value = (item: CreativeItemView) => (sort === 'cost' ? item.cost : item.roi);
+  return [...items].sort((a, b) => {
+    const av = value(a);
+    const bv = value(b);
+    const aMissing = av === null || av === undefined;
+    const bMissing = bv === null || bv === undefined;
+    if (aMissing && bMissing) return 0;
+    if (aMissing) return 1;
+    if (bMissing) return -1;
+    return bv - av;
+  });
+}
+
+export type CompareDimension = 'product' | 'ownership' | 'competitor';
+
+export interface CompareOpening {
+  label: string;
+  count: number;
+}
+
+export interface CompareGroup {
+  key: string;
+  label: string;
+  count: number;
+  avgDuration: number;
+  openings: CompareOpening[];
+}
+
+/** 对比面板分组统计：视频数 / 平均时长 / 常见开场（前两段）及条数 */
+export function compareGroups(
+  items: CreativeItemView[],
+  dimension: CompareDimension,
+  products: Pick<Product, 'id' | 'name'>[],
+  competitors: Pick<Competitor, 'id' | 'name'>[],
+): CompareGroup[] {
+  const productName = new Map(products.map((p) => [p.id, p.name]));
+  const competitorName = new Map(competitors.map((c) => [c.id, c.name]));
+  const groups = new Map<
+    string,
+    { label: string; count: number; totalDuration: number; openings: Map<string, number> }
+  >();
+  for (const item of items) {
+    let key = '__none__';
+    let label = '未归属';
+    if (dimension === 'product') {
+      key = item.productId ?? '__none__';
+      label = (item.productId && productName.get(item.productId)) || '未标产品';
+    } else if (dimension === 'ownership') {
+      key = item.ownershipKind || '__none__';
+      label = item.ownershipKind === 'self' ? '我方' : item.ownershipKind === 'competitor' ? '竞品' : '未归属';
+    } else if (item.ownershipKind === 'self') {
+      key = '__self__';
+      label = '我方';
+    } else if (item.ownershipKind === 'competitor') {
+      key = item.competitorId ?? '__none__';
+      label = (item.competitorId && competitorName.get(item.competitorId)) || item.competitorName || '未归属';
+    } else {
+      key = '__none__';
+      label = '未归属';
+    }
+    let bucket = groups.get(key);
+    if (!bucket) {
+      bucket = { label, count: 0, totalDuration: 0, openings: new Map() };
+      groups.set(key, bucket);
+    }
+    bucket.count += 1;
+    bucket.totalDuration += Number(item.durationSec) || 0;
+    const opening = (item.openingPattern ?? '').trim();
+    if (opening) bucket.openings.set(opening, (bucket.openings.get(opening) ?? 0) + 1);
+  }
+  return [...groups.entries()]
+    .map(([key, g]) => ({
+      key,
+      label: g.label,
+      count: g.count,
+      avgDuration: g.count > 0 ? Math.round((g.totalDuration / g.count) * 10) / 10 : 0,
+      openings: [...g.openings.entries()]
+        .map(([label, count]) => ({ label, count }))
+        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'zh')),
+    }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'zh'));
+}

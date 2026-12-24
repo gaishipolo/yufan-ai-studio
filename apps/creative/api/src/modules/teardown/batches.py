@@ -125,9 +125,7 @@ class TeardownBatchesService:
             "partial_failed" if any(item.state == "failed" for item in items) else "completed"
         )
 
-    def _fail_item(
-        self, item: TeardownBatchItem, message: str, actor_id: str, event: str
-    ) -> None:
+    def _fail_item(self, item: TeardownBatchItem, message: str, actor_id: str, event: str) -> None:
         text = _truncate(message) or "处理失败"
         item.state = "failed"
         item.error = text
@@ -150,9 +148,8 @@ class TeardownBatchesService:
                 )
             )
             by_product = {row.product_id: row.template_id for row in rows}
-            template_id = (
-                (by_product.get(product_id, "") if product_id else "")
-                or by_product.get("", "")
+            template_id = (by_product.get(product_id, "") if product_id else "") or by_product.get(
+                "", ""
             )
         if not template_id:
             builtin = await self.session.get(TeardownTemplate, "builtin")
@@ -305,6 +302,10 @@ class TeardownBatchesService:
             it.after = 0.0
             it.error = ""
             it.report_id = ""
+            info = dict(it.info or {}) if isinstance(it.info, dict) else {}
+            info.pop("download", None)
+            info.pop("relay", None)
+            it.info = info
         self._event(batch.id, "", "retry", f"重试 {len(failed)} 条", actor.id)
         await self.session.commit()
         return await self.start(batch.id, actor)
@@ -519,11 +520,30 @@ class TeardownBatchesService:
         item.last_failure = message
         item.lease = ""
         info = dict(item.info or {}) if isinstance(item.info, dict) else {}
+        had_source_task = bool(info.get("download") or info.get("relay"))
         info.pop("relay", None)
-        info.pop("download", None)
+        if had_source_task:
+            info["download"] = "failed"
+        else:
+            info.pop("download", None)
         item.info = info
         self._event(batch.id, video_id, "source_failed", message, actor_id)
         self._recompute_status(batch, await self._items(batch_id))
+        await self.session.commit()
+
+    async def mark_downloading(self, batch_id: str, video_id: str) -> None:
+        """服务端下载 worker 开始处理：把批次条目来源状态标为下载校验中。"""
+        if not batch_id or not video_id:
+            return
+        try:
+            item = await self._item(batch_id, video_id)
+        except NotFound:
+            return
+        info = dict(item.info or {}) if isinstance(item.info, dict) else {}
+        if info.get("download") == "failed":
+            return
+        info["download"] = "downloading"
+        item.info = info
         await self.session.commit()
 
     @staticmethod

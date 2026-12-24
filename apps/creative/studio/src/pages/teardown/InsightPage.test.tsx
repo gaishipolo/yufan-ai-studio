@@ -9,6 +9,7 @@ import type {
   AgentMessage,
   AgentThread,
   AgentThreadSummary,
+  CreativeItemView,
   InsightOverview,
   InsightStats,
 } from '@app/entities/teardown/model/types';
@@ -27,6 +28,7 @@ const spies = vi.hoisted(() => ({
   askAgentMutate: vi.fn(),
   createAgentPending: { current: false },
   askAgentPending: { current: false },
+  creativeItems: { current: [] as CreativeItemView[] },
 }));
 
 vi.mock('@/entities/model/api/model.queries', () => ({
@@ -64,6 +66,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
     isPending: spies.askAgentPending.current,
   }),
   useProducts: () => ({ data: [{ id: 'p-1', name: '夜钓灯', note: '' }] }),
+  useCreativeItems: () => ({ data: spies.creativeItems.current }),
   useCompetitors: () => ({ data: [{ id: 'c-1', name: '竞品甲', status: 'active' }] }),
   useReportScripts: () => ({ data: [], isLoading: false, isError: false }),
   useCreateScript: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -122,12 +125,12 @@ function LocationProbe() {
   return <div data-testid="location">{loc.pathname + loc.search}</div>;
 }
 
-function renderPage(permissions: string[] = ['*']) {
+function renderPage(permissions: string[] = ['*'], initialEntry = '/teardown/ai-insight') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <AccessProvider subject={{ ...GUEST_SUBJECT, permissions }}>
-        <MemoryRouter initialEntries={['/teardown/ai-insight']}>
+        <MemoryRouter initialEntries={[initialEntry]}>
           <Routes>
             <Route path="/teardown/ai-insight" element={<InsightPage />} />
             <Route path="/teardown/items/:itemId" element={<LocationProbe />} />
@@ -224,6 +227,7 @@ describe('AI 洞察页面', () => {
     spies.askAgentMutate.mockReset();
     spies.createAgentPending.current = false;
     spies.askAgentPending.current = false;
+    spies.creativeItems.current = [];
     setOverview();
   });
 
@@ -430,10 +434,15 @@ describe('AI 洞察页面', () => {
     spies.agentThreadMap.current = { 't-2': mismatched };
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: /其他范围对话/ }));
-    expect(screen.getByText('筛选范围已变化，发送会开启新对话')).toBeInTheDocument();
+    // 点击历史对话会恢复它当时的范围，不再提示范围变化
+    expect(screen.getByText('产品：p-other')).toBeInTheDocument();
+    expect(screen.queryByText('对话范围已变化，发送会开启新对话')).toBeNull();
+    fireEvent.change(screen.getByLabelText('按产品筛选'), { target: { value: 'p-1' } });
+    expect(screen.getByText('对话范围已变化，发送会开启新对话')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('向 AI 洞察助手提问'), { target: { value: '新问题' } });
     fireEvent.click(screen.getByRole('button', { name: '提问' }));
     expect(spies.createAgentMutate).toHaveBeenCalledTimes(1);
+    expect(spies.createAgentMutate.mock.calls[0][0]).toMatchObject({ productId: 'p-1', question: '新问题' });
     expect(spies.askAgentMutate).not.toHaveBeenCalled();
   });
 
@@ -460,5 +469,45 @@ describe('AI 洞察页面', () => {
     expect(screen.getByText('夜钓共性')).toBeInTheDocument();
     expect(screen.queryByLabelText('向 AI 洞察助手提问')).toBeNull();
     expect(screen.getByText(/需要拆解权限才能提问/)).toBeInTheDocument();
+  });
+
+  it('勾选素材范围：范围条展示、提问带 itemIds', () => {
+    spies.creativeItems.current = [
+      { id: 'it-1', title: '夜钓实测' } as CreativeItemView,
+      { id: 'it-2', title: '露营开箱' } as CreativeItemView,
+    ];
+    renderPage(['*'], '/teardown/ai-insight?items=it-1,it-2');
+    expect(screen.getByText('已选 2 条素材')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('向 AI 洞察助手提问'), {
+      target: { value: '这几条开头有什么共性？' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '提问' }));
+    expect(spies.createAgentMutate).toHaveBeenCalledTimes(1);
+    expect(spies.createAgentMutate.mock.calls[0][0]).toEqual({
+      itemIds: ['it-1', 'it-2'],
+      question: '这几条开头有什么共性？',
+    });
+  });
+
+  it('历史对话点击后恢复勾选范围', () => {
+    spies.creativeItems.current = [
+      { id: 'it-1', title: '夜钓实测' } as CreativeItemView,
+      { id: 'it-2', title: '露营开箱' } as CreativeItemView,
+    ];
+    spies.agentThreads.current = [{ ...AGENT_THREAD_SUMMARY, scopeItemIds: ['it-2'] }];
+    spies.agentThreadMap.current = { 't-1': { ...AGENT_THREAD, scopeItemIds: ['it-2'] } };
+    renderPage();
+    expect(screen.getByText('全部已拆解视频')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /夜钓开场问题/ }));
+    expect(screen.getByText('已选 1 条素材')).toBeInTheDocument();
+  });
+
+  it('移除素材后范围条更新，全部移除回退到筛选范围', () => {
+    spies.creativeItems.current = [{ id: 'it-2', title: '露营开箱' } as CreativeItemView];
+    renderPage(['*'], '/teardown/ai-insight?items=it-2');
+    expect(screen.getByText('已选 1 条素材')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '移除素材 露营开箱' }));
+    expect(screen.queryByText('已选 1 条素材')).toBeNull();
+    expect(screen.getByText('全部已拆解视频')).toBeInTheDocument();
   });
 });

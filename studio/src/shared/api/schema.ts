@@ -246,6 +246,25 @@ export interface AssetPatchIn {
   expectedVersion?: number | null;
 }
 
+/** BatchClassificationIn */
+export interface BatchClassificationIn {
+  items: BatchClassificationItemIn[];
+  productId?: string | null;
+  ownershipKind?: string;
+  competitorId?: string | null;
+}
+
+/** BatchClassificationItemIn */
+export interface BatchClassificationItemIn {
+  itemId: string;
+  revision: number;
+}
+
+/** BatchClassificationOut */
+export interface BatchClassificationOut {
+  updated?: number;
+}
+
 /** 批量写。**逐条判定、逐条提交**：一批里 3 条已共享就返回 7 成功 + 3 条明细。 */
 export interface BulkIn {
   ids: string[];
@@ -275,6 +294,7 @@ export interface ClassificationIn {
   productId?: string | null;
   ownershipKind?: string;
   competitorId?: string | null;
+  revision?: number | null;
 }
 
 /** ComparisonBlockDiffOut */
@@ -488,6 +508,11 @@ export interface CreativeItemOut {
   period?: string;
   yytVideoId?: string;
   matchStatus?: string;
+  revision?: number;
+  openingPattern?: string;
+  manualEdited?: boolean;
+  cost?: number | null;
+  roi?: number | null;
 }
 
 /** CreativeTagSummaryOut */
@@ -3778,6 +3803,7 @@ export interface TeardownAgentInsightOut {
   scopeProductId?: string;
   scopeCompetitorId?: string;
   scopeOwnershipKind?: string;
+  scopeItemIds?: string[];
   model?: string;
   createdAt: string;
 }
@@ -3816,6 +3842,7 @@ export interface TeardownAgentThreadCreateIn {
   productId?: string;
   competitorId?: string;
   ownershipKind?: string;
+  itemIds?: string[];
   question?: string;
 }
 
@@ -3826,6 +3853,7 @@ export interface TeardownAgentThreadOut {
   scopeProductId?: string;
   scopeCompetitorId?: string;
   scopeOwnershipKind?: string;
+  scopeItemIds?: string[];
   createdAt: string;
   updatedAt: string;
   messages?: TeardownAgentMessageOut[];
@@ -3838,6 +3866,7 @@ export interface TeardownAgentThreadSummaryOut {
   scopeProductId?: string;
   scopeCompetitorId?: string;
   scopeOwnershipKind?: string;
+  scopeItemIds?: string[];
   turnCount?: number;
   running?: boolean;
   createdAt: string;
@@ -4256,6 +4285,9 @@ export interface TeardownJobListOut {
 export interface TeardownJobOut {
   id: string;
   itemId: string;
+  kind?: string;
+  batchId?: string;
+  videoId?: string;
   title?: string;
   status: string;
   stage?: string;
@@ -6574,12 +6606,16 @@ export interface EndpointData {
   "GET /api/v1/teardown/batches/{batch_id}": TeardownBatchDetailOut;
   /** 领取一条待取址条目（租约 95 秒） */
   "POST /api/v1/teardown/batches/{batch_id}/claim": TeardownBatchClaimOut;
+  /** 导出批次 JSONL 台账 */
+  "GET /api/v1/teardown/batches/{batch_id}/export.jsonl": unknown;
   /** 回报条目失败（每轮最多 3 次，失败退避） */
   "POST /api/v1/teardown/batches/{batch_id}/items/{video_id}/fail": TeardownBatchItemStateOut;
   /** 条目转插件中转（租约延长 600 秒） */
   "POST /api/v1/teardown/batches/{batch_id}/items/{video_id}/transfer": TeardownBatchItemStateOut;
   /** 暂停批次（停止领取新条目） */
   "POST /api/v1/teardown/batches/{batch_id}/pause": TeardownBatchDetailOut;
+  /** 导出批次四表 Excel（xlsx） */
+  "GET /api/v1/teardown/batches/{batch_id}/report.xlsx": unknown;
   /** 换规则重拆（新建批次，引用统计区间 / 原表 / 原片 / 归类） */
   "POST /api/v1/teardown/batches/{batch_id}/rerun": TeardownBatchDetailOut;
   /** 重试失败项（清零失败次数并重新处理） */
@@ -6650,6 +6686,8 @@ export interface EndpointData {
   "POST /api/v1/teardown/competitors/{competitor_id}/collect": TeardownUpdatedOut;
   /** 创意库列表 */
   "GET /api/v1/teardown/creative/items": CreativeItemOut[];
+  /** 批量更新创意视频归类（1–200 条，乐观锁） */
+  "PUT /api/v1/teardown/creative/items/classification/batch": BatchClassificationOut;
   /** 删除创意视频 */
   "DELETE /api/v1/teardown/creative/items/{item_id}": OkOut;
   /** 创意视频详情 */
@@ -6766,6 +6804,8 @@ export interface EndpointData {
   "POST /api/v1/teardown/reports/batch": TeardownBatchReportOut;
   /** 拆解报告状态与结果 */
   "GET /api/v1/teardown/reports/{report_id}": ReportOut;
+  /** 导出单报告四表 Excel（xlsx） */
+  "GET /api/v1/teardown/reports/{report_id}/export.xlsx": unknown;
   /** 取消本人对这份拆解结果的点踩与评价 */
   "DELETE /api/v1/teardown/reports/{report_id}/feedback": ReportFeedbackListOut;
   /** 拆解报告反馈：点赞/点踩与评价列表 */

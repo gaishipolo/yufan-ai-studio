@@ -427,6 +427,15 @@ export interface CreativeItemView {
   latestReportStatus: ReportStatus | null;
   tags: CreativeTagSummary;
   structureFormula: string;
+  /** 归类乐观锁版本（批量归类回传） */
+  revision?: number;
+  /** 常见开场：结构段落前两段标签拼接（缺段落时退回前两镜首个功能标签） */
+  openingPattern?: string;
+  /** 是否有人工修订记录 */
+  manualEdited?: boolean;
+  /** 最新有效投放快照的消耗与 ROI（未匹配为 null/缺省） */
+  cost?: number | null;
+  roi?: number | null;
 }
 
 export type ReportFeedbackKind = 'like' | 'dislike';
@@ -834,6 +843,8 @@ export interface AgentThreadSummary {
   scopeProductId: string;
   scopeCompetitorId: string;
   scopeOwnershipKind: string;
+  /** 勾选的具体素材范围（1–30 条）；非空表示按勾选范围对话 */
+  scopeItemIds?: string[];
   turnCount: number;
   running: boolean;
   createdAt: string;
@@ -846,6 +857,7 @@ export interface AgentThread {
   scopeProductId: string;
   scopeCompetitorId: string;
   scopeOwnershipKind: string;
+  scopeItemIds?: string[];
   createdAt: string;
   updatedAt: string;
   messages: AgentMessage[];
@@ -861,6 +873,32 @@ export interface AgentInsight {
   scopeProductId: string;
   scopeCompetitorId: string;
   scopeOwnershipKind: string;
+  scopeItemIds?: string[];
   model: string;
   createdAt: string;
+}
+
+export interface TeardownJob {
+  id: string;
+  itemId: string;
+  kind: 'analyze' | 'download' | string;
+  batchId?: string;
+  videoId?: string;
+  title: string;
+  status: 'queued' | 'running' | 'failed' | string;
+  stage: string;
+  progressPct: number;
+  shotsDone: number;
+  shotsTotal: number;
+  errorMessage: string;
+  templateId?: string;
+  templateName?: string;
+  createdAt: string;
+  updatedAt: string;
+  finishedAt?: string | null;
+}
+
+export interface TeardownJobList {
+  items: TeardownJob[];
+  counts: Record<string, number>;
 }

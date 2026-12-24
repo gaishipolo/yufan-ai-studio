@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Film, Layers, ListOrdered, Send, Sparkles, Tags, Wand2 } from 'lucide-react';
 import {
   Button,
@@ -25,6 +25,7 @@ import {
   useAskAgentThread,
   useCompetitors,
   useCreateAgentThread,
+  useCreativeItems,
   useGenerateInsight,
   useInsightOverview,
   useProducts,
@@ -38,6 +39,7 @@ import {
 import type {
   AgentCiteCard,
   AgentMessage,
+  AgentThreadSummary,
   InsightFilter,
   InsightStats,
   InsightSummary,
@@ -463,6 +465,17 @@ export default function InsightPage() {
   const [threadId, setThreadId] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
   const [agentError, setAgentError] = useState('');
+  const [params] = useSearchParams();
+  const itemsParam = params.get('items') ?? '';
+  const [itemsScope, setItemsScope] = useState<string[] | null>(() => {
+    const ids = [...new Set(itemsParam.split(',').map((s) => s.trim()).filter(Boolean))];
+    return ids.length ? ids : null;
+  });
+  useEffect(() => {
+    const ids = [...new Set(itemsParam.split(',').map((s) => s.trim()).filter(Boolean))];
+    setItemsScope(ids.length ? ids : null);
+  }, [itemsParam]);
+  const itemsQ = useCreativeItems();
   const threadsQ = useAgentThreads();
   const savedInsightsQ = useAgentSavedInsights();
   const agentThreadQ = useAgentThread(threadId ?? undefined);
@@ -477,11 +490,24 @@ export default function InsightPage() {
     createAgentThread.isPending ||
     askAgent.isPending ||
     Boolean(agentThread?.messages.some((m) => m.status === 'running'));
+  const scopeItemIds = itemsScope ?? [];
+  const scopeIsItems = scopeItemIds.length > 0;
+  const itemTitles = new Map((itemsQ.data ?? []).map((i) => [i.id, i.title] as const));
+  const sameIds = (a: string[], b: string[]) =>
+    a.length === b.length && [...a].sort().join(',') === [...b].sort().join(',');
+  const threadScopeItems = agentThread?.scopeItemIds ?? [];
   const scopeMatches =
     agentThread !== null &&
-    agentThread.scopeProductId === (filter.productId ?? '') &&
-    agentThread.scopeCompetitorId === (filter.competitorId ?? '') &&
-    agentThread.scopeOwnershipKind === (filter.ownershipKind ?? '');
+    (scopeIsItems
+      ? threadScopeItems.length > 0 &&
+        sameIds(threadScopeItems, scopeItemIds) &&
+        !agentThread.scopeProductId &&
+        !agentThread.scopeCompetitorId &&
+        !agentThread.scopeOwnershipKind
+      : threadScopeItems.length === 0 &&
+        agentThread.scopeProductId === (filter.productId ?? '') &&
+        agentThread.scopeCompetitorId === (filter.competitorId ?? '') &&
+        agentThread.scopeOwnershipKind === (filter.ownershipKind ?? ''));
 
   useEffect(() => {
     if (!lastAgentState || lastAgentState.endsWith(':running')) return;
@@ -494,9 +520,40 @@ export default function InsightPage() {
     navigate(`/teardown/items/${card.itemId}?${query.toString()}`);
   };
 
+  const removeScopeItem = (id: string) => {
+    setItemsScope((prev) => {
+      const next = (prev ?? []).filter((x) => x !== id);
+      return next.length ? next : null;
+    });
+  };
+
+  const applyThreadScope = (
+    scope: Pick<
+      AgentThreadSummary,
+      'scopeProductId' | 'scopeCompetitorId' | 'scopeOwnershipKind' | 'scopeItemIds'
+    >,
+  ) => {
+    const ids = scope.scopeItemIds ?? [];
+    if (ids.length) {
+      setFilter({});
+      setItemsScope(ids);
+      return;
+    }
+    setItemsScope(null);
+    setFilter({
+      productId: scope.scopeProductId || undefined,
+      competitorId: scope.scopeCompetitorId || undefined,
+      ownershipKind: (scope.scopeOwnershipKind || undefined) as InsightFilter['ownershipKind'],
+    });
+  };
+
   const submitQuestion = () => {
     const text = question.trim();
     if (!text || agentBusy || !canAnalyze) return;
+    if (scopeIsItems && scopeItemIds.length > 30) {
+      setAgentError('AI 洞察一次最多选 30 条素材');
+      return;
+    }
     setAgentError('');
     const onError = (err: unknown) => {
       const message = err instanceof Error && err.message ? err.message : '提问失败，请稍后重试';
@@ -514,12 +571,14 @@ export default function InsightPage() {
       return;
     }
     createAgentThread.mutate(
-      {
-        productId: filter.productId,
-        competitorId: filter.competitorId,
-        ownershipKind: filter.ownershipKind,
-        question: text,
-      },
+      scopeIsItems
+        ? { itemIds: scopeItemIds, question: text }
+        : {
+            productId: filter.productId,
+            competitorId: filter.competitorId,
+            ownershipKind: filter.ownershipKind,
+            question: text,
+          },
       {
         onSuccess: (thread) => {
           setThreadId(thread.id);
@@ -529,6 +588,23 @@ export default function InsightPage() {
       },
     );
   };
+
+  const scopeFilterParts: string[] = [];
+  if (filter.productId) {
+    scopeFilterParts.push(
+      '产品：' + ((productsQ.data ?? []).find((p) => p.id === filter.productId)?.name ?? filter.productId),
+    );
+  }
+  if (filter.competitorId) {
+    scopeFilterParts.push(
+      '竞品：' +
+        ((competitorsQ.data ?? []).find((c) => c.id === filter.competitorId)?.name ?? filter.competitorId),
+    );
+  }
+  if (filter.ownershipKind) {
+    scopeFilterParts.push('归属：' + (filter.ownershipKind === 'self' ? '自制' : '竞品'));
+  }
+  const scopeFilterLabel = scopeFilterParts.join(' · ');
 
   const stats = overviewQ.data?.stats;
   const summary = overviewQ.data?.summary ?? null;
@@ -794,6 +870,35 @@ export default function InsightPage() {
                 ) : undefined
               }
             />
+            <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-line-soft bg-panel-soft/40 px-3 py-2">
+              <span className="text-meta text-ink-mute">对话范围</span>
+              {scopeIsItems ? (
+                <>
+                  <span className="text-xs text-ink">已选 {scopeItemIds.length} 条素材</span>
+                  {scopeItemIds.slice(0, 3).map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      title="移除这条素材"
+                      aria-label={'移除素材 ' + (itemTitles.get(id) || id)}
+                      onClick={() => removeScopeItem(id)}
+                      className="inline-flex max-w-[180px] items-center gap-1 rounded-pill border border-line bg-panel px-2 py-0.5 text-meta text-ink-soft transition hover:border-primary-line hover:text-ink"
+                    >
+                      <span className="truncate">{itemTitles.get(id) || id}</span>
+                      <span aria-hidden>×</span>
+                    </button>
+                  ))}
+                  {scopeItemIds.length > 3 && (
+                    <span className="text-meta text-ink-mute">等共 {scopeItemIds.length} 条</span>
+                  )}
+                  <Button size="sm" variant="ghost" onClick={() => setItemsScope(null)}>
+                    改用筛选范围
+                  </Button>
+                </>
+              ) : (
+                <span className="text-xs text-ink">{scopeFilterLabel || '全部已拆解视频'}</span>
+              )}
+            </div>
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-[220px_minmax(0,1fr)]">
               <aside className="flex min-w-0 flex-col gap-3 lg:border-r lg:border-line-soft lg:pr-3">
                 <div>
@@ -809,6 +914,7 @@ export default function InsightPage() {
                           onClick={() => {
                             setThreadId(t.id);
                             setAgentError('');
+                            applyThreadScope(t);
                           }}
                           className={cn(
                             'flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-meta transition',
@@ -834,7 +940,12 @@ export default function InsightPage() {
                         <button
                           key={s.id}
                           type="button"
-                          onClick={() => setThreadId(s.threadId)}
+                          onClick={() => {
+                            setThreadId(s.threadId);
+                            setAgentError('');
+                            const summary = threads.find((t) => t.id === s.threadId);
+                            if (summary) applyThreadScope(summary);
+                          }}
                           className="rounded-md border border-line-soft bg-panel-soft/40 px-2 py-1.5 text-left transition hover:border-primary-line focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
                         >
                           <span className="block truncate text-meta text-ink">{s.title}</span>
@@ -875,7 +986,11 @@ export default function InsightPage() {
                       rows={2}
                       maxLength={2000}
                       disabled={agentBusy}
-                      placeholder="按当前筛选范围提问，例如：这批视频开头有什么共性？"
+                      placeholder={
+                        scopeIsItems
+                          ? '针对已选素材提问，例如：这几条的开头有什么共性？'
+                          : '按当前筛选范围提问，例如：这批视频开头有什么共性？'
+                      }
                       onChange={(e) => setQuestion(e.target.value)}
                       onKeyDown={(e) => {
                         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') submitQuestion();
@@ -895,7 +1010,7 @@ export default function InsightPage() {
                       </Button>
                       {agentThread && !scopeMatches && (
                         <span className="text-meta text-ink-mute">
-                          筛选范围已变化，发送会开启新对话
+                          对话范围已变化，发送会开启新对话
                         </span>
                       )}
                     </div>

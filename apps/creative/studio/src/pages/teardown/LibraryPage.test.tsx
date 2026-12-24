@@ -16,6 +16,8 @@ const spies = vi.hoisted(() => ({
   rejectCaptureMutate: vi.fn(),
   revokeCaptureMutate: vi.fn(),
   createYouyouLinkMutate: vi.fn(),
+  batchClassifyMutate: vi.fn(),
+  itemsParams: { value: undefined as { q?: string } | undefined },
   captureRequest: {
     value: {
       requestId: 'req-1',
@@ -46,12 +48,16 @@ const spies = vi.hoisted(() => ({
 vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
   const store = await import('@app/entities/teardown/model/mockStore');
   return {
-    useCreativeItems: () => ({
-      data: spies.itemsOverride.value ?? store.listCreativeItems(),
-      isLoading: false,
-      isError: false,
-      refetch: vi.fn(),
-    }),
+    useCreativeItems: (params?: { q?: string }) => {
+      spies.itemsParams.value = params;
+      return {
+        data: spies.itemsOverride.value ?? store.listCreativeItems(),
+        isLoading: false,
+        isError: false,
+        refetch: vi.fn(),
+      };
+    },
+    useBatchClassifyCreative: () => ({ mutate: spies.batchClassifyMutate, isPending: false }),
     useProducts: () => ({ data: store.listProducts() }),
     useCompetitors: () => ({ data: store.listCompetitors() }),
     useTagGroups: () => ({ data: store.listTagGroups() }),
@@ -116,6 +122,8 @@ describe('创意库页面（mock）', () => {
     spies.rejectCaptureMutate.mockReset();
     spies.revokeCaptureMutate.mockReset();
     spies.createYouyouLinkMutate.mockReset();
+    spies.batchClassifyMutate.mockReset();
+    spies.itemsParams.value = undefined;
     spies.itemsOverride.value = null;
   });
 
@@ -320,5 +328,74 @@ it('单条采集：输入柚柚兔详情链接并建单条批次', async () => {
     await waitFor(() =>
       expect(spies.createYouyouLinkMutate).toHaveBeenCalledWith('https://demo.douyoyo.com/videoDetails?key=123456', expect.anything()),
     );
+  });
+
+  it('搜索输入防抖后以 q 参数重新查询', async () => {
+    renderPage();
+    expect(spies.itemsParams.value).toBeUndefined();
+    fireEvent.change(screen.getByLabelText('搜索创意'), { target: { value: '海盐' } });
+    await waitFor(() => expect(spies.itemsParams.value).toEqual({ q: '海盐' }), { timeout: 1500 });
+  });
+
+  it('批量归类：多选后提交带 revision 的批量请求', () => {
+    renderPage();
+    const boxes = screen.getAllByLabelText(/^选择视频 /);
+    fireEvent.click(boxes[0]);
+    fireEvent.click(boxes[1]);
+    fireEvent.click(screen.getByRole('button', { name: /批量归类/ }));
+    const dialog = screen.getByRole('dialog', { name: /批量归类/ });
+    const productSelect = within(dialog).getByLabelText('批量归类-产品');
+    const productOption = (within(productSelect).getAllByRole('option') as HTMLOptionElement[]).find(
+      (o) => o.value !== '',
+    );
+    expect(productOption).toBeTruthy();
+    fireEvent.change(productSelect, { target: { value: productOption!.value } });
+    fireEvent.change(within(dialog).getByLabelText('批量归类-内容归属'), { target: { value: 'competitor' } });
+    const compSelect = within(dialog).getByLabelText('批量归类-竞品');
+    const compOption = (within(compSelect).getAllByRole('option') as HTMLOptionElement[]).find(
+      (o) => o.value !== '',
+    );
+    expect(compOption).toBeTruthy();
+    fireEvent.change(compSelect, { target: { value: compOption!.value } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '应用到 2 条' }));
+    expect(spies.batchClassifyMutate).toHaveBeenCalledTimes(1);
+    const payload = spies.batchClassifyMutate.mock.calls[0][0] as {
+      items: { itemId: string; revision: number }[];
+      productId: string | null;
+      ownershipKind: string;
+      competitorId: string | null;
+    };
+    expect(payload.items).toHaveLength(2);
+    expect(payload.items[0].revision).toBe(1);
+    expect(payload.productId).toBe(productOption!.value);
+    expect(payload.ownershipKind).toBe('competitor');
+    expect(payload.competitorId).toBe(compOption!.value);
+  });
+
+  it('对比面板：展开后按当前筛选结果展示分组统计', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: '展开对比' }));
+    expect(screen.getByText(/当前筛选结果 13 条/)).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '对比分组方式' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: '视频数' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: '常见开场（前两段）' })).toBeInTheDocument();
+  });
+
+  it('已选超过 30 条时禁用交给 AI 洞察并提示', async () => {
+    const store = await import('@app/entities/teardown/model/mockStore');
+    const base = store.listCreativeItems()[0];
+    spies.itemsOverride.value = Array.from({ length: 31 }, (_, i) => ({
+      ...base,
+      id: 'many-' + i,
+      title: '多选视频 ' + i,
+      ownerId: 'u-demo',
+      ownerName: '演示管理员',
+    }));
+    renderPage();
+    const boxes = screen.getAllByLabelText(/^选择视频 /);
+    expect(boxes).toHaveLength(31);
+    boxes.forEach((box) => fireEvent.click(box));
+    expect(screen.getByRole('button', { name: '交给 AI 洞察（31）' })).toBeDisabled();
+    expect(screen.getByText('AI 洞察最多选 30 条')).toBeInTheDocument();
   });
 });

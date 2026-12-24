@@ -54,6 +54,7 @@ from modules.teardown.schema import (
     TeardownYouyouSubmitIn,
     TeardownYouyouSubmitOut,
 )
+from modules.teardown.search import refresh_item_search_text_from_db
 from modules.teardown.service import TeardownService
 
 logger = get_logger(__name__)
@@ -97,9 +98,7 @@ def validate_detail_link(value: Any, vid: str) -> str:
         or parts.port not in (None, 443)
     ):
         raise ValueError("详情站点、链接与视频 ID 不一致")
-    query = dict(
-        pair.split("=", 1) for pair in parts.query.split("&") if "=" in pair
-    )
+    query = dict(pair.split("=", 1) for pair in parts.query.split("&") if "=" in pair)
     if query.get("key") != vid:
         raise ValueError("详情站点、链接与视频 ID 不一致")
     return f"https://{parts.netloc}/videoDetails?key={vid}"
@@ -240,9 +239,7 @@ async def check_host_resolution(
 async def _need_relay(media_url: str, detail_url: str) -> bool:
     limits = get_limits()
     if not is_inner_host(media_url):
-        await check_host_resolution(
-            media_url, allow_private=False, allow_private_cidrs=()
-        )
+        await check_host_resolution(media_url, allow_private=False, allow_private_cidrs=())
         return False
     if not limits.youyou_lan_fetch:
         return True
@@ -439,9 +436,7 @@ async def _download_once(
                 raise DownloadError("原片为空")
             return size, digest.hexdigest()
         if total > max_bytes:
-            raise DownloadError(
-                f"原片超过 {max_bytes // (1024 * 1024)}MB 上限", permanent=True
-            )
+            raise DownloadError(f"原片超过 {max_bytes // (1024 * 1024)}MB 上限", permanent=True)
         if total <= 0:
             raise DownloadError("原片为空")
         part_count = math.ceil(total / segment_bytes)
@@ -468,9 +463,7 @@ async def _download_once(
                             if part_resp.status_code == 200:
                                 raise _RangeIgnored()
                             if part_resp.status_code != 206:
-                                raise DownloadError(
-                                    f"分段下载失败（HTTP {part_resp.status_code}）"
-                                )
+                                raise DownloadError(f"分段下载失败（HTTP {part_resp.status_code}）")
                             data = await part_resp.aread()
                         finally:
                             await part_resp.aclose()
@@ -779,9 +772,7 @@ class TeardownYouyouService:
         raw_fields = observation.get("fields")
         fields: dict[str, Any] = raw_fields if isinstance(raw_fields, dict) else {}
         title = (
-            payload.title.strip()
-            or str(observation.get("title") or "").strip()
-            or f"柚柚兔 {vid}"
+            payload.title.strip() or str(observation.get("title") or "").strip() or f"柚柚兔 {vid}"
         )[:120]
         author = payload.author.strip()[:80]
         media_url = ""
@@ -794,9 +785,7 @@ class TeardownYouyouService:
                 )
                 media_version = "原片"
             if payload.backup_url.strip():
-                backup_url = validate_media_url(
-                    payload.backup_url.strip(), detail, transcode=True
-                )
+                backup_url = validate_media_url(payload.backup_url.strip(), detail, transcode=True)
             if not media_url:
                 if backup_url:
                     media_url = backup_url
@@ -902,6 +891,7 @@ class TeardownYouyouService:
             }
         )
         item.source_meta = meta
+        await refresh_item_search_text_from_db(self.session, item)
         if not existing_ready:
             item.import_status = "pending"
             item.import_error = ""
@@ -1046,9 +1036,7 @@ class TeardownYouyouService:
                 )
             )
         except Exception as exc:  # noqa: BLE001
-            await batches.intake_failure(
-                batch_id, vid, f"下载任务入队失败：{exc}", actor.id
-            )
+            await batches.intake_failure(batch_id, vid, f"下载任务入队失败：{exc}", actor.id)
             raise BadRequest("下载任务入队失败，请稍后重试") from exc
         return TeardownYouyouSubmitOut(
             item_id=item.id,
@@ -1112,8 +1100,12 @@ class TeardownYouyouService:
         if item.import_status == "ready" and item.storage_key:
             await self.session.commit()
             return TeardownYouyouSubmitOut(
-                item_id=item.id, batch_id=batch_id, existing=True, queued=False,
-                message="素材已有原片", title=item.title,
+                item_id=item.id,
+                batch_id=batch_id,
+                existing=True,
+                queued=False,
+                message="素材已有原片",
+                title=item.title,
             )
         try:
             actual_duration, sha = await asyncio.to_thread(probe_media_file, local_path)
@@ -1191,6 +1183,8 @@ async def process_youyou_download(session: AsyncSession, payload: dict[str, Any]
         return
     limits = get_limits()
     batches = TeardownBatchesService(session)
+    if batch_id:
+        await batches.mark_downloading(batch_id, video_id)
 
     def fail(message: str) -> None:
         item.import_error = message[:300]

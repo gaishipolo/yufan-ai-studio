@@ -13,7 +13,7 @@ import json
 import re
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -103,6 +103,7 @@ class AgentScope:
     ownership_kind: str
     videos: list[dict[str, Any]]
     vocab: dict[str, Any]
+    item_ids: list[str] = field(default_factory=list)
 
 
 async def load_agent_scope(
@@ -111,17 +112,22 @@ async def load_agent_scope(
     product_id: str = "",
     competitor_id: str = "",
     ownership_kind: str = "",
+    item_ids: Sequence[str] = (),
 ) -> AgentScope:
-    """按产品/竞品/归属筛选，每条创意取最新成功报告，并带上当前词表。"""
+    """按产品/竞品/归属筛选或按勾选素材，每条创意取最新成功报告，并带上当前词表。"""
     if ownership_kind not in ("", "self", "competitor"):
         raise BadRequest("归属筛选不合法")
+    picked_ids = list(dict.fromkeys(i.strip() for i in item_ids if i and i.strip()))
     item_stmt = select(TeardownItem)
-    if product_id:
-        item_stmt = item_stmt.where(TeardownItem.product_id == product_id)
-    if competitor_id:
-        item_stmt = item_stmt.where(TeardownItem.competitor_id == competitor_id)
-    if ownership_kind:
-        item_stmt = item_stmt.where(TeardownItem.ownership_kind == ownership_kind)
+    if picked_ids:
+        item_stmt = item_stmt.where(TeardownItem.id.in_(picked_ids))
+    else:
+        if product_id:
+            item_stmt = item_stmt.where(TeardownItem.product_id == product_id)
+        if competitor_id:
+            item_stmt = item_stmt.where(TeardownItem.competitor_id == competitor_id)
+        if ownership_kind:
+            item_stmt = item_stmt.where(TeardownItem.ownership_kind == ownership_kind)
     item_rows = list(await session.scalars(item_stmt))
     items: dict[str, TeardownItem] = {item.id: item for item in item_rows}
     picked: list[TeardownReport] = []
@@ -174,21 +180,25 @@ async def load_agent_scope(
     )
     vocab: dict[str, Any] = {
         "tags": {
-            tag.id: {"name": tag.name, "stage": tag.stage, "group_id": tag.group_id}
-            for tag in tags
+            tag.id: {"name": tag.name, "stage": tag.stage, "group_id": tag.group_id} for tag in tags
         },
         "groups": {group.id: group.name for group in groups},
     }
+    if picked_ids:
+        order = {item_id: idx for idx, item_id in enumerate(picked_ids)}
+        videos.sort(key=lambda v: order.get(str(v["item_id"]), len(order)))
     return AgentScope(
         product_id=product_id,
         competitor_id=competitor_id,
         ownership_kind=ownership_kind,
+        item_ids=picked_ids,
         videos=videos,
         vocab=vocab,
     )
 
 
 # ---------------- 读取辅助 ----------------
+
 
 def _vocab_tags(vocab: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     raw = _dict(vocab.get("tags"))
@@ -299,9 +309,7 @@ def _video_shot_rows(
                 "transcript": _text(shot.get("transcript_zh"))
                 or _text(shot.get("transcript_original")),
                 "proven_selling_points": _text(shot.get("proven_selling_points")),
-                "on_screen_text": [
-                    _text(t) for t in _list(shot.get("on_screen_text")) if _text(t)
-                ],
+                "on_screen_text": [_text(t) for t in _list(shot.get("on_screen_text")) if _text(t)],
                 "function_tags": tags,
             }
         )
@@ -330,9 +338,7 @@ def _video_tag_names(
         for tag in _list(group.get("tags")):
             if not isinstance(tag, dict):
                 continue
-            name = _resolve_tag_name(
-                _text(tag.get("name")), _text(tag.get("tag_id")), vocab_tags
-            )
+            name = _resolve_tag_name(_text(tag.get("name")), _text(tag.get("tag_id")), vocab_tags)
             if name and name not in names:
                 names.append(name)
     return names
@@ -364,9 +370,7 @@ def _video_formula(video: Mapping[str, Any], vocab_tags: Mapping[str, dict[str, 
     return " → ".join(parts)
 
 
-def _video_search_text(
-    video: Mapping[str, Any], vocab_tags: Mapping[str, dict[str, Any]]
-) -> str:
+def _video_search_text(video: Mapping[str, Any], vocab_tags: Mapping[str, dict[str, Any]]) -> str:
     chunks: list[str] = [_text(video.get("title"))]
     chunks.extend(f["label"] + " " + f["value"] for f in _video_fields(video))
     chunks.extend(_video_tag_names(video, vocab_tags))
@@ -416,6 +420,7 @@ def _video_row(
 
 
 # ---------------- 工具实现 ----------------
+
 
 def _tool_list_videos(ctx: AgentTurnContext, args: Mapping[str, Any]) -> dict[str, Any]:
     rows = _filter_videos(
@@ -586,9 +591,7 @@ def _segment_clips(
                 if tag not in tags:
                     tags.append(tag)
         transcripts = " ".join(s["transcript"] for s in seg_shots if s["transcript"])
-        screen = " / ".join(
-            t for shot in seg_shots for t in shot["on_screen_text"] if t
-        )
+        screen = " / ".join(t for shot in seg_shots for t in shot["on_screen_text"] if t)
         proven = "；".join(
             dict.fromkeys(
                 s["proven_selling_points"] for s in seg_shots if s["proven_selling_points"]
@@ -688,12 +691,8 @@ def _group_payload(
         for g in stats["video_tags"]
         for t in g["tags"]
     ][:30]
-    func_list = [
-        {"name": t["name"], "count": t["count"]} for t in stats["function_tags"][:20]
-    ]
-    struct_list = [
-        {"formula": s["formula"], "count": s["count"]} for s in stats["structures"][:8]
-    ]
+    func_list = [{"name": t["name"], "count": t["count"]} for t in stats["function_tags"][:20]]
+    struct_list = [{"formula": s["formula"], "count": s["count"]} for s in stats["structures"][:8]]
     payload = {
         "label": label,
         "count": len(rows),
@@ -1040,6 +1039,7 @@ def tool_steps(calls: Sequence[LlmToolCall]) -> list[dict[str, Any]]:
 
 # ---------------- 引用校验 ----------------
 
+
 def _reason_of(line: str) -> str:
     text = CITE_RE.sub("", line)
     for ch in "|*#>`":
@@ -1177,6 +1177,7 @@ def validate_citations(
 
 # ---------------- 问答主流程 ----------------
 
+
 @dataclass(slots=True)
 class AgentTurnResult:
     answer: str
@@ -1204,6 +1205,7 @@ def build_agent_messages(
             "productId": scope.product_id,
             "competitorId": scope.competitor_id,
             "ownershipKind": scope.ownership_kind,
+            "itemIds": scope.item_ids,
             "totalVideos": len(scope.videos),
         },
         ensure_ascii=False,

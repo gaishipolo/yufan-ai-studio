@@ -23,6 +23,7 @@ import type {
   ScriptDraft,
   ScriptBrief,
   TagStage,
+  TeardownJobList,
   TeardownReportView,
   TemplateSpec,
   YoumiSearchMode,
@@ -60,6 +61,8 @@ export const teardownKeys = {
   insightAgentThreads: ['teardown', 'insight-agent', 'threads'] as const,
   insightAgentThread: (id: string) => ['teardown', 'insight-agent', 'thread', id] as const,
   insightAgentSaved: ['teardown', 'insight-agent', 'saved'] as const,
+  jobsRoot: ['teardown', 'jobs'] as const,
+  jobs: (status: string) => ['teardown', 'jobs', status] as const,
   insight: (filter?: InsightFilter) =>
     [
       'teardown',
@@ -72,10 +75,11 @@ export const teardownKeys = {
 
 /* ---------------- 创意库 ---------------- */
 
-export function useCreativeItems() {
+export function useCreativeItems(params?: { q?: string }) {
+  const q = params?.q?.trim() ?? '';
   return useQuery({
-    queryKey: teardownKeys.items,
-    queryFn: teardownApi.creative.list,
+    queryKey: [...teardownKeys.items, q] as const,
+    queryFn: () => teardownApi.creative.list(q ? { q } : undefined),
     refetchInterval: (query) =>
       (query.state.data ?? []).some(
         (i) =>
@@ -197,6 +201,29 @@ export function useClassifyCreative() {
       void qc.invalidateQueries({ queryKey: teardownKeys.item(data.id) });
       void qc.invalidateQueries({ queryKey: teardownKeys.products });
       void qc.invalidateQueries({ queryKey: teardownKeys.competitors });
+    },
+  });
+}
+
+export function useBatchClassifyCreative() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: {
+      items: { itemId: string; revision: number }[];
+      productId: string | null;
+      ownershipKind: OwnershipKind;
+      competitorId: string | null;
+    }) => teardownApi.creative.batchClassify(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+      void qc.invalidateQueries({ queryKey: teardownKeys.products });
+      void qc.invalidateQueries({ queryKey: teardownKeys.competitors });
+      void qc.invalidateQueries({ queryKey: teardownKeys.insightRoot });
+      void qc.invalidateQueries({ queryKey: teardownKeys.remake });
+    },
+    onError: () => {
+      // 冲突 / 校验失败时把列表刷新到最新版本，便于用户按新 revision 重新提交
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
     },
   });
 }
@@ -803,6 +830,7 @@ export function useCreateAgentThread() {
       productId?: string;
       competitorId?: string;
       ownershipKind?: string;
+      itemIds?: string[];
       question?: string;
     }) => teardownApi.insightAgent.createThread(body),
     onSuccess: (data: AgentThread) => {
@@ -989,6 +1017,22 @@ export function useCreateYouyouLink() {
     mutationFn: (detailUrl: string) => teardownApi.youyou.linkBatch({ detailUrl }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: performanceKeys.root });
+    },
+  });
+}
+
+/* ---------------- 任务进度（Phase 5.6） ---------------- */
+
+export function useJobs(status = '') {
+  const wanted = status.trim();
+  return useQuery<TeardownJobList>({
+    queryKey: teardownKeys.jobs(wanted),
+    queryFn: () => teardownApi.jobs.list(wanted || undefined),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      return data && data.items.some((j) => j.status === 'queued' || j.status === 'running')
+        ? 3000
+        : false;
     },
   });
 }
