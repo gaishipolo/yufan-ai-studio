@@ -3,6 +3,8 @@
 把**你自己已登录**的抖音视频页、抖音罗盘、巨量千川、巨量创意页面里选中的视频采集到创意拆解库。
 浏览器登录态不出本机：扩展不申请 `cookies` / `debugger` / `webRequest` 权限，不读取或转发请求头、Cookie 与完整响应；服务端也不会按任意 URL 下载视频。
 
+面向使用者的图文安装与使用说明（截图位待补）：[docs/CAPTURE_EXTENSION_GUIDE.md](../../../docs/CAPTURE_EXTENSION_GUIDE.md)
+
 ## 支持的来源
 
 - 抖音视频页：`https://www.douyin.com/*`、`https://douyin.com/*`

@@ -1,0 +1,355 @@
+# tang-studio 合并方案与实施计划（2026-12-24）
+
+> 对象：`unzipped/tang-studio/`（源：192.168.77.47 `/home/tang-studio/app`，唐老师拆解工作台的雨范实例，2026-12-23 同版，64 个文件）。
+> 基线：当前仓库 main（含未提交文档改动）。本方案不含「不搬」项；「已有不用搬」只作对照，不进入计划。
+> 用途：后续新对话问混剪 / 拆解待办时先读 `docs/TODO.md`，再读本文；转成 TODO 行时引用本文编号（MB-* / P1-* / P2-* / G-* / H-*）。
+
+## 0. 结论速览
+
+| 分类 | 编号 | 内容 | 计划阶段 |
+| --- | --- | --- | --- |
+| 必搬 | MB-1 | 表现分析看板（达标口径、排行、阈值复盘、元素透视、素材明细、元素复核、相似片段对照） | Phase 3 |
+| 必搬 | MB-2 | 投放数据与拆解打通（素材级指标、统计区间、视频匹配、Excel 兜底） | Phase 1 |
+| 可搬 P1 | P1-1 | 拆解规则参数化、按商品默认规则、换规则重拆继承、同条件复用 | Phase 2 |
+| 可搬 P1 | P1-2 | 批量归类 + 产品与竞品对比面板 | Phase 5 |
+| 可搬 P1 | P1-3 | 柚柚兔单条采集 + 原片服务端下载（校验 / 转码兜底 / 内网中转） | Phase 4 |
+| 可搬 P1 | P1-4 | 浏览器分块直传对象存储（续传、收件箱、清理） | Phase 4 |
+| 可搬 P1 | P1-5 | 批次 / 单报告导出（JSONL 台账 + 四张工作表 xlsx） | Phase 5 |
+| 可搬 P1 | P1-6 | 任意勾选 1–30 条交给 AI 洞察 | Phase 5 |
+| 可搬 P2 | P2-1 | 创意库搜索 / 已人工修改筛选 / 排序 / 详情摘要 | Phase 5 |
+| 可搬 P2 | P2-2 | 拆解任务 / 进度页 | Phase 5 |
+| 可搬 P2 | P2-3 | 扩展「我的批次」页 + 后台批次 worker | Phase 4 |
+| 可搬 P2 | P2-4 | 云端 ASR 回退本地 + 临时音频清理 + 词级时间戳 | Phase 6 |
+| 可搬 P2 | P2-5 | 自定义 Python 适配器机制 | Phase 6 |
+| 可搬 P2 | P2-6 | 邀请链接与一次性工作台入口 | Phase 6 |
+| 查漏补缺 | G-1 … G-11 | 见 `3.1，已分配到各 Phase | 分散 |
+| 健壮性横切 | H-1 … H-3 | 见 `3.2，已分配到各 Phase | 分散 |
+| 已有 | — | 见 `4（对照清单，不搬） | — |
+| 不搬 | — | 见 `5（架构 / 体系差异） | — |
+
+## 1. 对象、架构差异与合并原则
+
+- tang-studio：每公司一实例；Python 标准库 `http.server` + SQLite + JSON 文件 + 本机落盘（可选阿里云 OSS 同步）；环境变量配置模型 / ASR / OSS；设备指纹 + 公司口令 + 邀请链接进入工作台；原生 JS 单页工作台（`workbench/studio.js` 91KB、`workbench/performance/` 约 100KB）。
+- 当前工作台：FastAPI + PostgreSQL + Alembic + 队列 + S3（boto3）+ 账号 / 角色 / 权限 + React studio + MV3 采集扩展；拆解模块在 `apps/creative/api/src/modules/teardown/`，路由前缀 `/teardown`（对外 `/api/v1/teardown/...`），页面在 `apps/creative/studio/src/pages/teardown/`。
+- 合并原则：
+  1. 只把能力搬进当前体系（FastAPI / PG / 现有队列与存储 / 现有权限 / React studio / MV3 扩展），不引入 tang 的运行架构。
+  2. 所有「必搬 + 可搬 + 查漏补缺」都进入实施计划，不按实施成本裁剪；判断标准是是否让工作台更完整、更健壮。
+  3. 不破坏已有能力与数据：旧报告、旧模板、已有采集设备配对、现有前端导出全部保留兼容。
+  4. 每项给出：tang 做法 / 当前差距 / 落点 / 验收；编号在实施计划与 TODO 中复用。
+
+## 2. 关键证据（tang 源码 ↔ 当前仓库）
+
+### 2.1 MB-1 表现分析看板
+
+- tang 后端 `performance.py`：
+  - `:21-25` 九个元素维度（NAMES）与硬编码词表（POINTS / SPEECH / OPTIONS，女性内衣卖点、口播句式）、`UNKNOWN='待确认'`；
+  - `:45 tag()` 读取 `note['elements']` + 关键词兜底归类；
+  - `:74 evidence_for()` 校验档案路径 / 实例 / 视频 / `source_sha256` / 镜头编号，防止过期或错配档案进入统计；
+  - `:88 visible_rows()` 只对 `yufan`/`yf12231424` 实例 + 共享库开放；`:97 dataset()` 组装「拆解 + 投放 + 复用」数据集（其中 `duplicate=False` 恒为假，见 G-5）；
+  - `:135-185` 元素复核：`element_reviews.sqlite3`，按 (task, 镜头, version) 追加版本，`rev` 不匹配即冲突。
+- tang 接口：`studio.py:525` `POST /studio/performance/review`、`:568` `GET /studio/performance/data`。
+- tang 前端：
+  - `workbench/performance/index.html:13` 四个页签「表现分析 / 元素透视 / 阈值复盘 / 素材明细」，`:14`「数据口径」，`:45`「ROI 底线」，`:53` `#pivot`；
+  - `dashboard.js:66` 初始状态（底线 `cut=250` 即 2.50、`basis=pay`、`scope=normal`、时长三档、分组样本下限、排序）；`:201 rank()` 排行、`:236 movies()` 看原片、`:293 comparison()` 两组对比；
+  - `metrics.js`（约 16 行）口径函数：`roi = 金额/消耗`、`pass = 金额×100 ≥ 底线×消耗`、整组 ROI / 去头部 ROI / 中位数 / 达标率；
+  - `pivot.js:3 createElementPivot`、`:161`「只看已复核镜头」、`:202`「同步对照两段原片」、`:287 reuseHTML`（相似片段复用列表）。
+- 当前缺口：`apps/creative/api/src/modules/teardown/` 无 performance 模块，全仓无 ROI / 达标率 / 元素透视实现；`builtin.py:151-164` 内置模板逐镜头字段是自由文本（画面 / 景别 / 运镜 / 动作 / 道具 / 场景 / 人物），没有 `elements`；`pipeline.py:59-72` 镜头与抽帧参数写死。
+
+### 2.2 MB-2 投放数据与拆解打通
+
+- tang：`batch.py:23 parse()` 解析柚柚兔导出表（表头别名、`消耗` 别名、正消耗筛片、ID 与详情链接匹配、单一站点、12000 行 / 160 列 / 8MiB 上限见 README）；`:107 Batches`、`:128 create()`（按设备+文件摘要+plan+来源生成批次 ID、幂等）、`:170 finalize()`、`:225 action()`、`:355 export()`；`service.py:858` `/v1/batches`；`studio.py:206` 记录 `metric_source = 柚柚兔日表 · period` 等来源。
+- tang 另有 `yyt-list` 批次来源，但本包内没有写入实现：只在 `job_monitor.py:96`、`studio.py:206`、`workbench/studio.js:1926/2015/2031`、`dashboard.js:40` 被读取（由外部「剪辑机」服务生成）——方案不依赖该外部服务。
+- 当前已有可复用底座：`apps/creative/api/src/modules/yyt/router.py:136` `GET /yyt/materials`（按团队 / 小组 / 成员 + 日期区间分页），入参 `author_type 1-3 / author_id / start_date / end_date`；`schema.py:134 MaterialRowOut` 已含 `video_id / file_name / link_url / category / tags / author_name / stat_cost / pay_order_amount / pay_order_count / roi / show_count / click_count / click_rate / convert_* / total_play / play_over_rate / like_count / comment_count`；`service.py:788 get_materials()`、`:695 _material_row()`。
+- 当前缺口：yyt 前端只有「投放报表 / 任务与审核」两页（`apps/creative/studio/src/modules/yyt/module.ts:11,17`），素材接口未露出；teardown 与 yyt 之间无关联、无统计区间字段、无素材级投放快照表；yyt 素材接口无「净成交金额」字段。
+
+### 2.3 P1-1 规则参数化、默认规则、重拆继承、同条件复用
+
+- tang：`settings.py:123 plan()` 合并「本次显式 → 商品默认 → 公司默认」；`service.py:174 new_plan()`；`service.py:434 rerun()` 换规则重拆（继承 `period`、原表硬链接、原片硬链接、继承归类、另存新批次，旧批次保留）；`:489 reuse_or_analyze()` 同文件 + 同规则复用原结果；`analysis.py:40 boundaries(duration, cuts, profile)` 读取 `scene_threshold / min_seconds / max_seconds / frame_position / anchors`；`adapters/structure.py` 用 `anchors`（示例 2/3/5/10 秒）；`settings.py:110 ready()` 缺视觉模型时该规则不可选。
+- 当前：`pipeline.py:57-72` 固定 `MAX_DURATION_SEC=180 / MIN_DURATION_SEC=1 / MAX_SHOTS=24 / MIN_SHOT_SEC=0.8 / SPLIT_LONG_SHOT_SEC=5.0 / STRIP_FRAME_POSITIONS=(0.15, 0.5, 0.85)`；`models.py:56 TeardownTemplate` 有 `spec`（提示词 / 自定义字段）与 `revision`；`service.py:2148 create_report()`；`ItemDetailPage.tsx:411` openAnalyze 默认沿用当前报告模板、`:666` 历史报告切换、`:703` 重新拆解（另建报告，旧报告保留）。
+- 差距：参数不可配、无锚点、无「按商品默认模板」、重拆不继承统计区间 / 原表 / 归类、无同条件复用。
+
+### 2.4 P1-2 批量归类 + 产品与竞品对比
+
+- tang：`classification.py:9 MAX_BATCH=200`；`:39 update()` 批量归类（`owner / product / brand / rival_item`，校验 `revision` 乐观锁冲突，改归属不改原件与拆解）；`:92 inherit()` 重拆继承归类；`workbench/studio.js:2260 renderClassCompare()` 按「产品 / 归属 / 品牌」分组显示视频数、平均时长、常见开场（前两段）与条数。
+- 当前：`router.py` 有单条 `PUT /creative/items/{item_id}/classification`；`LibraryPage.tsx:95` 已有多选集合（用于 `:420` 批量开始拆解、加入翻拍片单、`:413` 固定 2 条拆片对比），无批量归类、无归类对比面板。
+
+### 2.5 P1-3 柚柚兔单条采集 + 原片服务端下载
+
+- tang：`build/yufan/extension/manifest.json` 含 `https://*.douyoyo.com/*` + `detail.js`；`extension/background.js:200 stepBatch()`（逐条取址）、`:232 importExcel()`；`service.py:222 receive_merchant_clip()`（内网原片经插件中转，`/v1/youyou-file`）、`:898 /v1/youyou-local`（局域网直取）、`:259 submit()`（客户端取址后提交任务与观察值）；`media.py verify_media()` 校验。
+- 当前：`capture-extension/manifest.json:5` Chrome ≥111，仅四个平台站点；`capture.js:11 MAX_BYTES = 200MB`；`router.py:116 /creative/upload`、`:139 /creative/links`（链接解析登记 + 手工补片）；无柚柚兔详情采集、无服务端原片下载 / 校验 / 转码兜底 / 插件中转。
+- 限制差异：柚柚兔原片 1GiB / 10 分钟（README）对比当前拆解 `MAX_DURATION_SEC=180`、上传 200MB → 见 `8 D-1。
+
+### 2.6 P1-4 浏览器分块直传对象存储
+
+- tang：`workbench/direct.js:3 StudioDirect`（共享给工作台与扩展页：start / 分块 PUT / done / abort，按文件 + 修改时间 + 大小续传，已传块本地记住）；`oss.py:207 initiate`、`:215 sign_part`、`:240 complete`（分块签名地址）；`inbox.py:109 take`、`:146 sweep`（过期清理）、`:165 control`（`/v1/upload` 与 `/studio/upload` 三个操作）；README：每块 8 MiB、CORS 直连否则经服务器、建议生命周期规则清未完成分块。
+- 当前：`api/pyproject.toml` 已有 `boto3>=1.35`、`httpx`、`pillow`，无 `openpyxl`；上传为单请求（`router.py:116`、`capture_router.py` items/source）；无 multipart 会话表与清理任务。
+
+### 2.7 P1-5 导出（台账 + 四张工作表）
+
+- tang：`batch.py:355 export()`（JSONL 台账：状态、尝试次数、`source_observation`、归档相对路径、`sha256`）；`studio.py:733 report()` + `service.py:637 report()`（导出该报告所在批次 Excel，四张工作表：原表与出处 / 详情与创意指标 / 镜头与口播 / 规则与解读，README）；导出文件里带服务器相对路径供管理员查档。
+- 当前：`ItemDetailPage.tsx:632/647/658`「导出表格」为前端直出 `.xls` / `.csv`（按模板字段顺序，`entities/teardown/model/format.ts:235` 起）；无后端导出、无批次台账、无四表工作簿。
+
+### 2.8 P1-6 任意勾选 1–30 条交给 AI 洞察
+
+- tang：`studio.py:365` 校验 `1 <= len(ids) <= 30`，`:649` `POST /studio/threads` 以所选 ids 建对话；`studio.py:358 answer()`；`agent/tools.cjs:313 / 329 / 354 / 370 / 414` 五个工具（list_videos / read_breakdown / tag_stats / find_segments / compare_groups）。
+- 当前：`router.py:894 / 939` 已支持对话与已存洞察；`insights_agent.py:420 / 438 / 525 / 620 / 743 / 811 / 847` 已有 7 个工具（多 compare_videos、save_insight）；`InsightPage.tsx:482` 对话范围 = 筛选（`scopeProductId / scopeCompetitorId / scopeOwnershipKind`），不能任意勾选；`LibraryPage.tsx:413` 拆片对比固定 2 条。
+
+### 2.9 P2 各项
+
+- P2-1 搜索 / 筛选 / 排序：tang `workbench/studio.js` 搜索命中标题、编号、台词（`movies()` 中 `[x.title, x.vid, ...x.frame, ...x.shots.map(t => t[4])]`）；库内可排序 cost / roi（`renderLibrary` 中 `f.sort === 'cost' | 'roi'`）；有「已修改」筛选。当前 `selectors.ts:3-24 LibraryFilter` 只有 product / competitor / ownership / origin / owner / 三组标签，无关键词与 edited；`LibraryPage.tsx:90` 无搜索框。
+- P2-2 任务 / 进度页：tang `studio.py:562` `/studio/jobs(/:id)?`、`job_monitor.py` progress / snapshot；工作台有「拆解任务」入口与 `renderQueue`（拆片中 / 下载校验中 / 排队 / 失败）。当前无 jobs 路由与页面，状态只在列表与详情展示。
+- P2-3 扩展「我的批次」：tang `batch.py:20 LEASE=95` 秒、`:225` action（claim / fail / transfer / retry / pause）、`:260` 超时未回报 → `attempts>=3` 判解析失败、`:308` 退避 `min(30, 5×attempts)` 秒、transfer 中转延长 600 秒；`extension/page.html` 有「我的批次」面板（开始 / 继续、暂停取址、重试失败项、换规则重拆、导出 Excel、下载台账）。当前扩展无批次页与后台 worker（`capture.js` 单条采集）。
+- P2-4 ASR 健壮性：tang `analysis.py:104 dashscope()` 限流 / 临时错误退避重试（每次 +5 秒）、`:168 transcribe_cloud()`（云端按文件转写、临时音频放对象存储、完成后删除，失败回退本地）、`:160 spoken_in()` 用字级时间取每镜台词、`:238 last_frame_time()`、`:99 brief()` 错误说明去掉签名地址并截断 160 字。当前 `api/src/infra/asr/http_provider.py`（通用 HTTP 转写，同步 / 异步 / 模板字段）+ `studio/src/pages/asr/AsrConfigPage.tsx` 配置页；自动回退本地与临时音频清理未见实现（G-7）。
+- P2-5 自定义适配器：tang `adapters/vision.py:3`（每组最多 6 帧）、`:73 inspect`、`:143 whole`；`adapters/structure.py`（anchors 统计 + 复核问题）；`settings.py:110 ready / digest`。当前模板可自定义 shot / video 字段与提示词（`builtin.py:151-198`、LLM 配置页），无外部脚本适配器。
+- P2-6 邀请链接 / 一次性入口：tang `studio.py:61 grant()`（`ticket` 60 秒一次作废 / `invite` 默认 30 天可重复打开）、`:74 exchange()`、`setup_client.py:97 invite()`、`plugin_access.py:53 enroll()`（公司连接密码首次接入）。当前是账号 + 角色 + 权限 + 采集设备 Web 配对（`capture_router.py:133-200`），无邀请 / 票据表。
+
+### 2.10 健壮性横切证据
+
+- 租约 / 重试 / 退避：`batch.py:20 / :260 / :308`；中转延长：`:290` 附近 `transfer` 设 `now+600`；批次事件流水：`batch_events`（`:107 init`）。
+- 同条件复用：`service.py:489 reuse_or_analyze()`；重拆继承：`service.py:434 rerun()`、`classification.py:92 inherit()`。
+- 档案绑定：`performance.py:74 evidence_for()`（instance / id / sha256 / 镜头编号与连续性）；`batch.py evidence()` 校验 `id` 与 `source_sha256`。
+- 启动校验与规则就绪：`settings.py:23 check_settings`、`:61 check_vocabulary`、`:110 ready`。
+- 错误脱敏：`analysis.py:99 brief()`；`service.py dispatch` 按异常类型映射 400 / 404 / 502 / 500 并截断消息。
+- 乐观锁：`classification.py:39 update()`（revision 不匹配整批不保存）；`performance.py:151 review()`（rev 不匹配提示刷新）。
+- 当前侧：已有 `pipeline.py:224 detect_boundaries / :1128 run_pipeline / :134 select_models`、`models.py:33/56/87/244`、模板 / 报告快照与人工修订（`router.py:381/409/423/435`）；新增能力需要按同套规范接入（鉴权、限流、分页、契约导出、迁移）。
+
+## 3. 查漏补缺（对上一轮结论的修订与新增）
+
+### 3.1 功能缺口（G）
+
+| 编号 | 发现 | 影响 | 计划归属 |
+| --- | --- | --- | --- |
+| G-1 | 批次租约 / 重试 / 退避 / 暂停 / 失败项 / 事件流水（`batch.py:20/225/260/308`）；插件「中转」可延长 600 秒 | 没有它，交互式取址和原片下载会卡死或重复处理 | P1-3、P2-3、Phase 2.3 / 4.2 |
+| G-2 | 同条件复用（文件 SHA + 规则摘要 → 原批次 / 原结果，`service.py:489`）与换规则重拆继承（`:434`：period、原表、原片硬链接、归类继承、旧档案保留） | 当前重拆不继承、不避免重复计算；批次换规则后会丢失统计区间语义 | P1-1、Phase 2.2 |
+| G-3 | 相似片段扫描器不在本包：`element_index.json` 只有读取（`performance.py:100/132`），未见写入实现；前端「同步对照两段原片」（`pivot.js:202`）依赖它 | 不补扫描器，「相似片段复用 / 对照」就没有数据 | MB-1、Phase 3.5 |
+| G-4 | 元素复核与现有「人工修订」是两套：tang 复核存 `element_reviews.sqlite3`（`performance.py:135-185`），不改模型结果；当前修订是 `revision / originals / restore`（`router.py:409/423/435`） | 两套口径并存会打架；需明确复核值只覆盖表现分析的「元素」，报告仍走现有修订，另在详情标注已复核 | MB-1、Phase 3.1 / 3.3 |
+| G-5 | 「严格样本」的 `duplicate` 在 tang 里恒为 False（`performance.py dataset` 写死 `duplicate=False`，`dashboard.js:93` 严格样本依赖它） | 照搬会让该开关名不副实 | MB-1、Phase 3.6（补真实重片判定：同文件 SHA / 同 video_id 多任务 / 相似片段对） |
+| G-6 | 阈值复盘与「底线 +0.1 预览」是两套：`dashboard.js:113-114` 用 `previous / cut` 比较两档；`:171-172` 即时显示「底线提高至 X → 达标消耗减少 / n 条掉线」 | 只做排行榜会缺「底线变化影响谁」的决策能力 | MB-1、Phase 3.2 / 3.4 |
+| G-7 | 错误脱敏（`analysis.py:99`）、启动校验（`settings.py:23/61`）、规则就绪（`:110`）是独立健壮性项 | 直接关系到故障可定位、不泄露签名 URL / 密钥 | H-1、Phase 2.1 / 6.4 |
+| G-8 | 九维元素的来源是 `interpretation.shots[].elements`（`performance.py:45`），而当前内置模板只有自由文本字段（`builtin.py:151-164`），且 tang 的词表 / 关键词（`performance.py:21-24`）硬编码为雨范女性内衣 | 只搬看板不补元素抽取会得到大量「待确认」；直接照搬词表会绑死业务 | MB-1、Phase 3.1 |
+| G-9 | yyt 素材接口要按维度（`author_type 1-3 + author_id`）+ 日期区间分页遍历，且无净成交金额字段（`schema.py:134` 有 `pay_order_amount`、`roi`，无 `net`） | 决定「支付 ROI」能做、「净成交 ROI」要另取数或降级 | MB-2、Phase 1.1 / 1.4，决策 D-2 / D-6 |
+| G-10 | 柚柚兔视频编号与当前采集编号口径可能不同（当前 `source_meta.videoId` 来自平台；yyt `video_id` 是柚柚兔素材编号）；tang 靠批次链接 / 详情 key 绑定 | 不核对映射会匹配不上（大量「待匹配」进不了分母） | MB-2、Phase 1.3 |
+| G-11 | 时长 / 大小上限冲突：tang 柚柚兔原片 1GiB / 10 分钟，当前拆解 `MAX_DURATION_SEC=180`（`pipeline.py:57`）、采集 `MAX_BYTES=200MB`（`capture.js:11`） | 直接搬下载会让下游拒收；需统一护栏与提示 | P1-3、Phase 4.5，决策 D-1 |
+
+补充的小项（并入对应条目，不单列编号）：
+- 单报告四表导出（`studio.py:733`）并入 P1-5。
+- 详情摘要（字数、节奏、平均镜头时长：`library.py:171 summarize`）并入 P2-1。
+- 元素透视的「同片 / 同镜」两种模式、格间重叠不可相加、样本少于 3 条复核提示、消耗集中提示、固定对照与两组对比、只看已复核（`pivot.js:161 / 171 / 197-208`）全部并入 MB-1。
+- 列表排序（消耗 / ROI）与「产品与竞品对比」的分组统计（视频数 / 平均时长 / 常见开场）并入 P1-2 / P2-1。
+- 柚柚兔详情页 15 项广告指标读取并入 P1-3。
+- tang 的 `yyt-list` 外部批次来源不重现；统一用 yyt 素材接口 / Excel 导入（见 `2.2）。
+
+### 3.2 健壮性横切（H）
+
+| 编号 | 内容 | 依据 | 落点 |
+| --- | --- | --- | --- |
+| H-1 | 外部调用统一护栏：超时 / 退避重试 / 错误脱敏截断 / 下载大小与时长校验 / 来源白名单（SSRF）；规则与词表启动校验、规则就绪校验 | `analysis.py:99/104`、`settings.py:23/61/110`、`media.py verify_media` | 新增规则 / 下载 / 适配器 / ASR 路径；Phase 2.1 / 4.2 / 6.4 |
+| H-2 | 数据契约版本化：模板 / 规则 / 元素词表 / 相似扫描都带版本摘要（digest）随批次与结果冻结；档案 ↔ 报告 ↔ 素材 sha 绑定；复核 / 归类用乐观锁 | `settings.py digest`、`performance.py:74`、`classification.py:39`、`performance.py:151` | Phase 1.3 / 2.1 / 3.1 / 6.4 |
+| H-3 | 迁移与契约：新表走 Alembic 单 head，过 `api/tests/test_migrations.py` 的 upgrade + metadata 对比；接口变更后导出 OpenAPI 契约；新页面在 `modules/teardown/__init__.py` 注册权限（参考现有 `page:teardown-*`）并在 creative studio 注册导航 | `apps/creative/api/src/modules/teardown/__init__.py`、`api/pyproject.toml` | Phase 0.2；每个 Phase 收尾 |
+
+## 4. 已有不用搬（对照清单）
+
+| tang 能力 | 当前实现（证据） | 说明 |
+| --- | --- | --- |
+| 四平台页面采集（抖音 / 罗盘 / 千川 / 巨量创意）+ 候选 + 页面指标 + 待补片 | `apps/creative/capture-extension/`（`manifest.json:5` Chrome ≥111）、`capture_router.py:133-242`、`capture.js:11` | 当前是 Web 审批设备；tang 是 CLI allow/revoke + 公司密码（不搬） |
+| 拆解主链：ASR、翻译、镜头切分、三帧拼图、逐镜头 + 综合、失败占位 / 补跑 / 继续 | `teardown/pipeline.py:224 / :1128`、`router.py:281 / :294`、`llm_settings.py` | 当前可配多供应商模型与提示词；tang 用环境变量 |
+| 口播原文 / 中文对照 / 逐句跳转 / 结构公式 / 段落色带 / 逐镜头表 | `ItemDetailPage.tsx`（口播对照、段落色带、逐镜头）、`router.py:107` | 当前详情页已具备 |
+| 人工修订：逐镜头 / 整条标签、段落、卖点、画面文字，留 AI 原值并可恢复 | `router.py:381 / :409 / :423 / :435`、`models.py:56` 模板 / 报告快照 | 比 tang `edits.json`（`library.py:237/262`）更全；元素复核按 G-4 另设 |
+| 创意库筛选、批量选、翻拍片单、批量拆解、拆片对比 2 条 + 历史 | `router.py:107 / :395 / :754`、`LibraryPage.tsx:95/413/420`、`ComparePage.tsx:342` | 缺搜索 / 批量归类 / 任意范围洞察，分别在 P2-1 / P1-2 / P1-6 |
+| AI 洞察对话、出处校验、引用卡片、存成洞察、对话历史；2 条报告 AI 对比 | `router.py:894 / :939`、`insights_agent.py:420-894`（7 工具） | 工具比 tang 多 `compare_videos / save_insight`；缺任意勾选范围（P1-6） |
+| 模板 / 词表 / 产品 / 竞品管理 UI；模板修订号 | `models.py:33 / :56`、`builtin.py:151-198` | tang 用 `customer.json` 配置（不搬），规则参数化见 P1-1 |
+| 对象存储 + 签名直链（原片 / 关键帧 / 转码副本） | `api/pyproject.toml` boto3、`router.py` 预签名 | tang 是本地落盘 + 后台上传 OSS（`oss.py:200/298`）；等价能力已在当前体系；缺浏览器直传（P1-4） |
+| 模型 / 用量 / 权限：LLM 配置页、备用模型、单价与用量、ASR 配置、角色权限 | `llm_settings.py`、`studio/src/pages/asr/AsrConfigPage.tsx`、`teardown/__init__.py` | 比 tang 环境变量 + 每实例配置更完整 |
+| 单报告导出（前端 xls / csv） | `ItemDetailPage.tsx:632/647/658`、`format.ts:235` | 保留；后端四表导出见 P1-5 |
+| 拆解→混剪框架草稿、脚本草稿、反馈 / 点踩、对比、重试失败镜头、C8 费用 | `router.py:260 / :294 / :344 起` | tang 没有或更弱 |
+
+## 5. 不搬（架构 / 体系差异）
+
+- 每客户一实例、`customer.json`、SQLite + JSON 文件、标准库 `http.server`、环境变量配置模型 / OSS / ASR（tang `service.py` 顶层、`settings.py`）。
+- 设备指纹 CLI（`setup_client.py allow / revoke`）+ 公司连接密码（`plugin_access.py:53`）+ `shared_library` 开关：当前是账号 / 角色 / 权限 + Web 设备审批；共享由「全部用户 / 归属范围」实现。只借「邀请链接 / 一次性入口」概念（P2-6，按当前权限体系重做）。
+- noVNC `workbench/desk.js`（190KB）+ `window_bridge.py` 远程窗口：只是柚柚兔登录与内网原片中转配套，不搬整套。
+- 雨范硬编码九维词表 / 关键词（`performance.py:21-24`）、实例白名单 `visible_rows`（`:88`）、原生 JS 单文件前端（`workbench/`）。
+- `yyt-list` 外部「剪辑机」队列机制（本包无写入实现）；改用当前 yyt 素材接口或 Excel 导入。
+- tang 的旧版 `/studio/history` + `insights` 表（与 threads 并存的两套洞察）：当前已有 threads + saved 统一模型，不引入旧套路。
+
+## 6. 合并方案（目标设计）
+
+### 6.1 模块落点
+
+| 能力 | 后端落点（`apps/creative/api/src/modules/teardown/`） | 前端落点（`apps/creative/studio/src/`） | 扩展 / 其他 |
+| --- | --- | --- | --- |
+| MB-1 看板 | 新增 `performance.py`（元素抽取、口径、数据集、透视）、`performance_router.py`（`/teardown/performance/*`）、`similarity.py`（扫描 worker） | 新增 `pages/teardown/PerformancePage.tsx` + `features/teardown/performance/`（总览、排行、阈值复盘、素材明细、透视、复核抽屉、口径弹层）；路由与导航注册 | — |
+| MB-2 投放数据 | 新增 `metrics.py`（快照 / 匹配 / 导入）、`metrics_router.py`（`/teardown/performance/metrics/*`）；调用 `modules/yyt/service.py:788 get_materials`；Excel 解析（新依赖 `openpyxl`） | 投放数据导入 / 状态 / 匹配修正界面（放在 Performance 或独立「投放数据」子页 / 弹窗） | — |
+| P1-1 规则与批次 | 扩展 `TeardownTemplate.spec`（`params`：`scene_threshold / min_seconds / max_seconds / frame_position / frame_positions / anchors / asr / language / questions / adapter`）、新增 `rule_bindings` 支持按商品默认；扩展 `pipeline.py` 读取规则参数；`reuse_or_analyze` 等价函数；新增 `batches.py` + `batch_router.py` | 模板编辑表单（参数、锚点、抽帧位）；批量拆解 / 重拆选择规则与继承提示；「重新拆解」沿用历史报告；新建拆解弹窗 | — |
+| P1-2 批量归类 / 对比 | `service.py` 新增批量归类接口（≤200、乐观锁）；归类对比可前端聚合或后端聚合 | `LibraryPage.tsx` 批量归类弹窗；产品与竞品对比面板 | — |
+| P1-3 柚柚兔采集 | `youyou_capture.py`（详情解析 / 校验 / 下载 worker / 转码兜底 / 插件中转）接入现有 `worker.py` 队列 | 条目详情展示柚柚兔详情指标 / 来源 | 扩展新增 `detail.js`（`douyoyo.com`）与取址流程 |
+| P1-4 分块直传 | `uploads.py` 扩展 multipart 会话 + `upload_router.py`；S3 `create_multipart_upload / upload_part presign / complete / abort`；`maintenance.py` 挂过期清理 | 共享 `StudioDirect` 等价前端模块（`features/teardown/lib/directUpload.ts`） | 扩展采集页接入分块上传 |
+| P1-5 导出 | 新增 `exports.py` + 路由（批次 / 报告 / 台账）：xlsx 四表（`openpyxl`）、JSONL；对象存储保存原始快照与导出文件 | 批次页 / 详情页导出入口；保留现有前端导出 | — |
+| P1-6 任意范围洞察 | 扩展 `insights_agent.py` / `service.py` threads：`scope = {filter | itemIds}`（1–30）；兼容已有按筛选会话 | `InsightPage.tsx` 勾选范围、范围条、超限提示；创意库「交给 AI 洞察」入口 | — |
+| P2-1 … P2-6 | 见 `7 各 Phase；新表与接口见 `6.2 / `6.3 | 搜索框、edited 筛选、排序；任务页；邀请 / 票据管理；适配器注册校验 | 扩展「我的批次」页 |
+
+### 6.2 数据模型（新增迁移，Alembic 单 head；均在 `api/migrations/versions/` 下）
+
+| 表 | 关键字段 | 说明 |
+| --- | --- | --- |
+| `teardown_metric_snapshots` | id、video_id、source（`yyt / excel / page`）、`period_start / period_end`、维度（`author_type / author_id / author_name`，可空）、`metrics JSONB`、`fields JSONB`（Excel 原行 / 页面指标）、`raw_key`（原始表对象存储 key）、`source_sha256`、`batch_id`、`fetched_at` | 素材级投放快照；同来源+同区间+同视频+同批次唯一；支持「同一视频多条观察行」（保留多行，不累加） |
+| `teardown_batches` | id、name、source（`excel / yyt / detail / creative / rerun`）、`parent_batch_id`、`plan JSONB`（product / template_id / template_digest / period / rule 参数 / include_unspent）、status、counts、`report_key`、created_by、created_at | 批次；同设备（账号）+ 文件摘要 + plan 摘要 + 来源生成幂等 ID |
+| `teardown_batch_items` | batch_id、video_id、item_id、report_id、state、attempts、total_attempts、lease、after、error、last_failure、info JSONB、record JSONB（原行字段）、cache JSONB | 批次行；唯一 (batch_id, video_id)；状态：待解析 / 解析中 / 待处理 / 已复用 / 失败等 |
+| `teardown_batch_events` | batch_id、video_id、event、at、note | 事件流水（领取 / 失败 / 中转 / 重试 / 重拆） |
+| `teardown_metric_imports`（可选并入 batches） | id、filename、sha256、raw_key、created_by、created_at、row_count / excluded / invalid | Excel 原始快照登记 |
+| `teardown_rule_bindings` | product_id（可空 = 公司默认）、template_id、updated_by、updated_at | 按商品默认规则；选择次序：本次显式 → 商品默认 → 公司默认 |
+| `teardown_performance_reviews` | id、report_id、shot_index、`element_version`（报告元素 / 证据摘要）、rev、values JSONB、note、created_by、created_at；唯一 (report_id, shot_index, element_version, rev) | 元素复核版本；与现有 `report revision`（改报告）分开，见 G-4 |
+| `teardown_similarity_matches` | id、item_a、item_b、shot_a、shot_b、score、`scanner_version`、scanned_at、evidence JSONB | 相似片段对（Phase 3.5 扫描器产出）；reuse 展示与双片对照 |
+| `teardown_share_links` | id、token_hash、label、scope JSONB（页面 / 数据范围 / 只读或可写）、expires_at、revoked_at、created_by、last_used_at | 邀请链接（P2-6）；只存哈希，撤销即失效，留审计 |
+| `teardown_entry_tickets` | id、token_hash、user_id / device_id、expires_at（60 秒）、consumed_at | 一次性工作台入口（P2-6，可由当前采集扩展 / 工作台生成） |
+| `teardown_upload_sessions` | id、owner_id、filename、size、sha256、part_size、s3_upload_id、`key / inbox_key`、state、created_at、expires_at | 分块直传收件箱（P1-4）；过期由 maintenance 清理并 abort |
+
+另：`teardown_items` 增加 `period` / 统计区间字段（文本，随批次冻结）与 `match_status / yyt_video_id`（或放 `source_meta`，迁移时确认）；`teardown_templates` 无需新列，规则参数放 `spec.params` 并加 `spec_digest` 计算字段（结果里存摘要）；`teardown_reports` 记录 `template_digest / result_version`（用于复核版本）。
+
+### 6.3 接口清单（沿用 `/api/v1/teardown` 前缀；新增页面都要注册权限点）
+
+- 投放数据与批次：`GET/POST /performance/metrics`（yyt 拉取快照 / 导入 Excel 兜底）、`GET /performance/metrics/summary`、`POST /batches`、`GET /batches`、`GET /batches/{id}`、`POST /batches/{id}/start|pause|retry|rerun`、`GET /batches/{id}/export.jsonl`、`GET /batches/{id}/report.xlsx`、`POST /batches/{id}/items/{video_id}/claim|fail|transfer`、`GET /batches/{id}/items/{video_id}/evidence`、`POST /items/{id}/match`（手动关联投放记录）。
+- 规则 / 模板：扩展 `POST/PUT /templates`（接收 `params`）、`GET /templates` 返回 `ready / ready_reason`；`PUT /products/{id}/default-template` 或通用 `rule-bindings` 接口。
+- 看板：`GET /performance/data`（筛选参数：`basis / duration / scope / structure / product / owner / brand / threshold`）、`GET /performance/pivot`（或由 data 返回前端计算）、`POST /performance/review`、`GET /performance/reviews`、`GET /performance/methodology`（口径文案 / 版本）、`GET /performance/reuse`。
+- 洞察：`POST /insights/threads` 支持 `itemIds`（1–30）或筛选 scope；`POST /insights/threads/{id}/messages` 不变。
+- 创意库：`GET /creative/items?q=`（标题 / 编号 / 台词搜索）、`?edited=1` 筛选、`GET /creative/items/class-compare`（或前端聚合）、`PUT /creative/items/classification/batch`（≤200，带 revision）。
+- 任务：`GET /jobs`、`GET /jobs/{id}`（队列快照 + 进度 + 失败项）。
+- 上传：`POST /uploads/multipart/start`、`POST /uploads/multipart/{id}/part-urls`（或每次请求返回该块签名）、`POST /uploads/multipart/{id}/complete`、`POST /uploads/multipart/{id}/abort`。
+- 入口：`POST /share-links`、`GET /share-links`、`DELETE /share-links/{id}`、`POST /entry-tickets`；公开入口（链接 / 票据换会话或受限访问）挂在现有登录与鉴权层旁路。
+- 导出：`GET /reports/{report_id}/export.xlsx`（四表）、批次 JSONL。
+
+### 6.4 口径与关键设计决策
+
+1. 达标口径照 `metrics.js`：`roi = 金额 / 消耗`（消耗 > 0 才算有效）；`pass : 金额 × 100 ≥ 底线 × 消耗`；达标消耗仅合计达标片；单片达标率 = 达标数 / 有效片数；整组 ROI = 全组成交 ÷ 全组消耗；去头部 ROI 剔除组内消耗最高一条；最大单片占比 = 最大达标片消耗 ÷ 达标消耗；中位数（成本）保留；默认只做支付 ROI，净成交流程位预留（D-2）。
+2. 分母：有效素材 = 有消耗且有 ROI；未匹配投放的素材不进达标率分母（G-6 口径）；页面指标兜底作为「来源=页面快照」参与，但明确标记口径。
+3. 筛选与展示：时长三档（<25s / 25–40s / >40s）、标准 / 严格样本（严格样本剔除重复片，需真实 `duplicate`，G-5）、结构条件（首镜 / 中段 / 末镜功能标签，预设「固定实测和直播间，比较开头」）、素材归类（产品 / 归属 / 竞品品牌）、分组样本下限、按框架组合 / 首镜 / 中段 / 末镜排行；格间可重叠不可相加；历史消耗不能预测新增预算的免责声明显示在方法论与页脚。
+4. 元素抽取（G-8）：九维 = 出镜主体、拍摄场景、展示动作、卖点、口播讲法、景别、运镜、画面文字、人物细分。首选在模板 `shot_fields` 增加结构化 `elements`（或专用元素字段），视觉输出写入；次选由现有自由文本字段 + 关键词规则映射；所有选项、关键词（POINTS / SPEECH / OPTIONS）进租户级配置（系统设置 / 词表），不再硬编码雨范；未识别统一「待确认」/「未标卖点」/「无口播记录」/「其他」单选约束；每条元素带 `version`（= 报告结果摘要 + 元素词表版本），复核按月 G-4 存版本。
+5. 复核 vs 修正：报告修改继续走现有 `revision / originals / restore`；元素复核（表现分析专用）存独立表，数据集按最新复核值覆盖自动元素，不改报告正文；详情页可显示「已复核」。两者都用版本摘要 + 乐观锁。
+6. 视频匹配（G-10）：按 `yyt video_id == item.source_meta.videoId` 或 `awemeId` / `materialId` / 标题规范化自动尝试；未匹配可手动关联（写入 `match` 字段 / 映射表）；匹配后统计区间随快照区间；跨区间数据不混用。
+7. 统计区间：批次与素材快照都带 `period_start / period_end`（以及展示文本 `period`），报告与导出带入 `metric_source` 标签（「柚柚兔日表 · 区间」「原表首条观察」「页面快照」）。
+8. 上传与存储：沿用现有 S3 / MinIO，不引入阿里云 OSS 专用代码；分块 8 MiB、每块预签名 6 小时、总过期 24 小时清理；支持 CORS 直连与经服务器回退；收件箱对象完成取回后从临时位置移入正式存储（与现有对象布局兼容）。
+9. 扩展：继续用 MV3 + 现有设备配对（`capture_router`）；新增后台 service worker 的批次步骤，设备密钥仍只存本机；请求带 `X-Studio` 等现有鉴权头替换为当前设备 Bearer；不引入公司口令。
+10. 洞察范围：会话 scope 支持 `{kind:'filter', ...}` 与 `{kind:'items', ids:[...]}`（1–30，去重、必须已完成报告）；第一问定范围；历史恢复选片；超限提示。
+11. 入口与分享（P2-6）：所有入口仍以当前账号权限为上限；邀请链接只存 token 哈希，可设只读页面 / 数据范围 / 过期 / 撤销 / 审计；60 秒 ticket 只对当前登录用户 / 已配对设备一次性换会话，复用现有会话服务。
+12. 适配器（P2-5）：适配器放固定目录（后端部署目录），由管理员放置；注册表 / 白名单 + 脚本摘要校验（sha256）+ 子进程超时 + 只读工作目录 + 输出 JSON Schema 校验；规则 `spec.params.adapter` 引用；不开放通过 UI 上传 py 文件（除非另立安全评审）。
+13. 错误与校验（H-1 / H-2）：外调错误统一脱敏（去 URL 签名 / 密钥 / 长参数，截断 160–200 字）；下载校验大小 / 时长 / sha256；启动校验模板参数、词表、适配器、yyt 配置；同条件复用按 `content_sha256 + plan_digest`；旧报告无 `elements` 时按文本映射兜底。
+
+### 6.5 与现有系统边界
+
+- 不新增应用、不建每客户实例；所有能力在 `modules/teardown` 与 creative studio 内；采集扩展保持 `apps/creative/capture-extension` 一个包。
+- 权限：新页面 / 接口注册权限点（参考 `modules/teardown/__init__.py` 的 `page:teardown-*` 与 `teardown:read / manage / analyze`）；上传 / 邀请 / 复核等写接口按 `require("teardown:manage")` 或新增权限点。
+- 队列：批次取址 / 下载 / 相似扫描 / 同步等耗时动作复用现有 worker + 队列（新增 job kind，带重试与恢复）；交互式领取（扩展 claim）用 `lease / attempts / after` 状态机，不引入 tang 的锁文件与线程。
+- 迁移：新增字段对旧数据给默认值（`period=''`、`match_status='unmatched'` 等）；回滚按迁移 down 或 feature flag（新增能力开关放 runtime settings，便于灰度）。
+
+## 7. 实施计划（覆盖所有必搬 + 可搬，不考虑实施成本）
+
+> 原则：每个 Phase 自成一组可提交改动；后端迁移在 Phase 内一次到位并更新 `api/tests/test_migrations.py` 守卫；接口变更后重新导出 OpenAPI 契约；前端、扩展、共享 studio 按项目现有测试与覆盖率要求跑对应范围测试。
+
+### Phase 0 · 准备与基线
+
+| 任务 | 内容 | 验收 |
+| --- | --- | --- |
+| 0.1 依赖与迁移骨架 | `api/pyproject.toml` 加 `openpyxl`（Excel 导入 / 导出）；确认 boto3 multipart 能力；新增 `teardown` 迁移文件与模型；扩展 `tests/test_migrations.py` 覆盖 | 空库 `upgrade head` + `compare_metadata` 通过；单 head |
+| 0.2 权限 / 导航 / 路由骨架 | 在 `modules/teardown/__init__.py` 注册新权限（`page:teardown-performance`、`page:teardown-jobs` 等）与角色默认；creative studio 模块注册新页面；OpenAPI 契约重导 | 契约检查通过；权限在角色中生效 |
+| 0.3 评估文档与 TODO 挂号 | 本方案入库；`docs/TODO.md` 入口与速览表增加 tang-studio 合并方案行 | 新对话可从 TODO 找到本方案 |
+
+### Phase 1 · 投放数据底座（MB-2；G-9 / G-10 / H-2）
+
+1.1 模型与拉取：建 `teardown_metric_snapshots` / `teardown_metric_imports` / `teardown_batches` / `teardown_batch_items` / `teardown_batch_events`（表结构见 `6.2）；实现 yyt 素材拉取（遍历 `author_type 1–3` + `author_id` 分页、区间、`refresh`、限流与缓存），落快照（保留来源、区间、维度、原始字段）。
+1.2 Excel 兜底导入：`openpyxl` 解析（表头别名、`消耗` / `总消耗` / `整体消耗`、阈值与规模限制、正消耗筛选、`include_unspent`、视频 ID 与详情链接校验、单站点、按视频去重、保留全部观察行不累加、原始表存对象存储）。
+1.3 统计区间与匹配：为条目 / 快照增设 `period`；实现视频匹配（`video_id` 与 `source_meta.videoId / awemeId / materialId`、标题规范化、手动关联接口）；未匹配状态「待匹配」；页面指标快照作为来源之一。
+1.4 查询与口径元数据：`/performance/metrics/*` 查询、刷新、导入状态；方法论文案与口径版本字段；错误脱敏与大小限制。
+1.5 旧数据兼容：旧报告无投放数据时按「待匹配」处理，不影响现有页面。
+
+**验收**：给定区间能从 yyt 拉到素材指标并落库；Excel 导入符合校验规则（错误行有原因并保留）；同视频多行不累加；同一批重复导入幂等；匹配正确率抽检；未匹配不计分母；刷新 / 分页 / 限流测试通过。
+
+### Phase 2 · 规则、批次与任务底座（P1-1、G-1、G-2、G-7 部分；H-1 / H-2）
+
+2.1 规则参数化：扩展 `TeardownTemplate.spec`（`params`：`scene_threshold / min_seconds / max_seconds / frame_position / frame_positions / anchors / asr / language / questions`），`spec_digest` 计算；`pipeline.py` 的 `detect_boundaries / build_shots / 抽帧` 读取参数（默认值保持当前常量，向后兼容）；支持锚点强制切点（优先于最短间隔）；支持每组帧数与位置（默认三帧）；启动校验参数合法性。
+2.2 模板选择与规则就绪：`teardown_rule_bindings`（公司默认 / 商品默认）；`create_report` 解析「本次显式 → 商品默认 → 公司默认」；模板返回 `ready / ready_reason`（缺视觉模型、ASR 未配置、适配器不可用等）；现有「重新拆解」沿用当前模板并允许选择规则。
+2.3 批次与重拆：建 `batches` 服务（来源：`excel / yyt / detail / creative / rerun`；幂等建批；状态机：待开始 / 进行中 / 已暂停 / 已完成 / 部分失败；`start / pause / retry / rerun`）；`rerun` 继承 `period`、原表（对象存储复制 / 引用）、原片（引用或复制）、归类继承、旧批次与人工修订保留；同条件复用：`content_sha256 + plan_digest + product` 命中现有归档则标 `已复用`。
+2.4 交互式领取：`claim / fail / transfer`（`lease=95s`、`attempts>=3` 判失败、退避 `min(30, 5×attempts)`、transfer 延长 600 秒、事件流水写 `batch_events`）；扩展回报校验（`video_id`、`lease`、`after`）；租约回收任务（后台定时或领取时惰性回收）。
+2.5 任务 / 进度 API 与恢复：`/jobs`、`/jobs/{id}`（队列快照、拆解中 / 下载校验中 / 排队 / 失败、进度、失败原因）；重启恢复挂到现有 worker 的 `recover_interrupted`（参考 `modules/teardown/__init__.py` 的既有钩子）；单任务进度。
+
+**验收**：修改模板参数 / 锚点后拆解结果按新参数产出且旧报告不变；按商品默认模板生效；换规则重拆生成新批次 / 新报告并保留旧数据；同条件再次提交命中复用；领取超时、失败、重试、退避、暂停 / 继续 / 重拆行为与单测一致。
+
+### Phase 3 · 表现分析看板（MB-1；G-3 / G-4 / G-5 / G-6 / G-8；H-2）
+
+3.1 元素抽取：在视觉提示词与结果 schema 增加结构化 `elements`（九维：出镜主体、拍摄场景、展示动作、卖点、口播讲法、景别、运镜、画面文字、人物细分）；旧报告回退到自由文本 + 规则映射（景别 / 运镜 / 场景 / 人物 / 卖点 / 台词 / 画面文字字段）；维度、选项、关键词配置化（不再硬编码雨范）；未知 / 其他单选约束；元素版本摘要（报告结果摘要 + 词表版本）。
+3.2 口径引擎：实现 `metrics` 等价计算（ROI、达标、达标消耗、单片达标率、达标组 ROI、去头部 ROI、最大单片占比、中位数、点击率、达标 / 待匹配 / 未达标）；达标占比与聚合按去重任务；`duplicate` 真实计算（同文件 SHA、同 `video_id` 多任务、相似片段对，G-5）；严格样本剔除重复；阈值复盘（两档底线切换素材）与「底线 +0.1」预览数据。
+3.3 数据集接口：`/performance/data`（筛选参数、排序、分页）、`/performance/pivot`（维度交叉、同片 / 同镜、指标、已复核过滤、固定对照）、`/performance/reuse`、`/performance/methodology`；错误脱敏；大结果集分页 / 懒加载。
+3.4 复核：`/performance/review` / `/performance/reviews`（九维值校验，卖点 / 口播可多选且未知 / 其他单选约束；`rev` 乐观锁冲突 409；历史版本次序）；与现有报告修订分离（G-4）。
+3.5 相似片段扫描：新增 worker（可基于镜头关键帧 / 抽帧指纹 + 口播文本指纹，阈值可配），产出 `teardown_similarity_matches`（版本化；增量扫描新片，未扫描不推断）；为 reuse 与「同步对照两段原片」供数。
+3.6 前端 PerformancePage：四个页签（表现分析 / 元素透视 / 阈值复盘 / 素材明细）+ 数据口径；总览（ROI 底线步进 0.05、达标素材消耗、单片达标率、达标组 ROI、最大单片占比、底线 - 达标消耗曲线、底线上调预览、达标消耗第一框架、消耗集中提示）；筛选（口径 / 时长 / 样本 / 结构条件 / 素材归类）、排行（框架组合 / 首镜 / 中段 / 末镜、样本下限、列说明、看原片、选两组对比）；阈值复盘；素材明细（搜索、达标筛选、卡片、点击抽屉）；元素透视（矩阵、同片 / 同镜、指标切换、只看已复核、固定对照、两组对比、格子抽屉含命中镜头 / 关键帧跳播 / 逐镜明细 / 复核历史与编辑）；相似片段列表与双片同步播放对照。
+3.7 导航与权限：`/teardown/performance` 页面 + 菜单项；只读角色可看不可复核；写操作需 `teardown:manage`（或新权限点）。
+
+**验收**：口径函数单测与 metrics.js 公式逐条对应；给定样例数据所有页面数字一致；复核冲突、历史记录、严格样本去重可验证；旧报告（无 elements）可用关键词兜底且显示「待确认」；reuse 对照可播放两段原片；方法论与免责声明可查看。
+
+### Phase 4 · 采集、上传与扩展（P1-3、P1-4、P2-3、G-1、G-11）
+
+4.1 柚柚兔单条采集：扩展新增 `detail.js`（`*.douyoyo.com` 详情页解析 15 项广告指标 + 视频 ID 核对）；采集页 / 工作台新增单条链接直送；校验链接与 ID 一致；单条自成批次（来源 `detail`）。
+4.2 原片服务端下载 worker：按详情 / 列表页取原片地址（白名单站点 + 协议 + 私网地址拦截，SSRF 防护）；分段下载（Range、并发可控）、超时重试与退避、大小 / 时长校验（按统一护栏，见 4.5）、sha256 校验、无效 / 失效地址重试与来源标识变化重下；`转码版` 兜底；内网原片经扩展中转（`/v1/youyou-file` 等价物：扩展上传到当前 API，校验批次 / 文件编号）；LAN 直取仅白名单并可配。
+4.3 分块直传：`teardown_upload_sessions` + S3 multipart（`create_multipart_upload / presigned upload_part / complete / abort`）；`start`（按文件 / 修改时间 / 大小幂等续传）、`part-urls`、`complete`（校验 ETag 列表与大小 / sha256）、`abort`；收件箱 key 与正式 key 前缀；`maintenance` 定时清理过期会话与未完成分块；CORS 能力探测，不支持时回退到服务器中转；大小上限与现有采集 / 上传一致按配置。
+4.4 扩展「我的批次」与后台 worker：扩展新页面（批次列表、Excel 导入、开始 / 继续、暂停取址、重试失败项、换规则重拆、导出入口、批次行状态 / 失败原因 / 失败项列表）；service worker `stepBatch`（`claim` → 打开 / 读取详情页 → 提交 / 回报 → `fail / transfer`；慢插件提示；`lease` 超时处理）；扩展页与工作台共用 `StudioDirect` 等价上传模块。
+4.5 上限统一（D-1 落地）：拆解 `MAX_DURATION_SEC` / 上传 200MB / 柚柚兔 1GiB·10 分钟的上限做成配置并在 API 错误、前端提示、规则校验处统一引用。
+
+**验收**：柚柚兔单条采集链路（解析 → 下载 → 校验 → 入库）通过；内网原片中转通过；失效地址重试与转码版兜底生效；>200MB 文件分块续传（关页重开续传）通过；过期会话与分块清理可测；批次页所有按钮行为与状态机一致；「我的批次」在扩展重启后恢复。
+
+### Phase 5 · 工作台交互与导出（P1-2、P1-5、P1-6、P2-1、P2-2；G-9）
+
+5.1 批量归类：`PUT /creative/items/classification/batch`（1–200 条、`revision` 乐观锁、字段映射到当前 product / competitor / ownership_kind；不改原件与报告；重拆继承归类）；前端多选工具条加「批量归类」弹窗与冲突提示。
+5.2 产品与竞品对比面板：创意库「产品与竞品对比」展开面板，按产品 / 归属 / 竞品分组显示视频数、平均时长、常见开场（前两段）及条数（数据来自当前筛选结果 / 或后端聚合接口）。
+5.3 搜索 / 筛选 / 排序 / 摘要：创意库搜索框（标题 / 编号 / 台词，防抖；后端 `q` 参数 + 索引，PG `pg_trgm` 或 `ILIKE` 加索引）；「已人工修改」筛选；排序（默认 / 消耗 / ROI，依赖 Phase 1 数据）；详情摘要（字数、节奏快 / 正常 / 慢、平均镜头时长：由 `summarize` 等价逻辑后端返回）。
+5.4 任意范围洞察：`POST /insights/threads` 支持 `itemIds`（1–30）或筛选 scope；对话 scope 兼容两种模式并持久化；前端 InsightPage 范围条 / 勾选入口；创意库多选「交给 AI 洞察」（≤30，超限禁用并提示）；历史对话恢复范围；工具复用现有 7 个（不移植 tang 5 工具）。
+5.5 导出：`GET /reports/{report_id}/export.xlsx` 与 `GET /batches/{id}/report.xlsx`（四张工作表：原表与出处 / 详情与创意指标 / 镜头与口播 / 规则与解读；含服务器相对路径、sha256、来源观察）；`GET /batches/{id}/export.jsonl` 台账；导出文件写对象存储并登记；保留现有前端 `.xls` / `.csv` 导出。
+5.6 任务 / 进度页：新增 `JobsPage`（对应 `/teardown/jobs`）：队列快照（拆解中 / 下载校验中 / 排队 / 失败）、进度条、失败原因、轮询与自动刷新；从创意库与详情页可跳转。
+
+**验收**：批量归类冲突整批不保存、成功后列表与报告归类一致且重拆继承；对比面板数字与筛选结果一致；搜索命中标题 / 编号 / 台词且防抖正常；任意勾选创建对话并在历史中恢复；四表 xlsx / JSONL 可由脚本回读、字段齐全；任务页能看到进行中与失败任务。
+
+### Phase 6 · 健壮性、适配器与入口（P2-4、P2-5、P2-6；G-7；H-1）
+
+6.1 ASR 健壮性：云端转写失败（限流 / 临时错误 / 超时）按退避重试（+5 秒递增）后自动回退本地模型，结果标记 `degraded`；词级 / 字级时间戳优先用于每镜台词（`spoken_in` 等价）；临时音频（对象存储 / 本地）在成功 / 失败后清理，失败重试清理并记账；错误消息脱敏（去签名 URL / 密钥编号，截断）。
+6.2 适配器机制：`adapters` 注册表（固定目录 + 管理员放置）；`spec.params.adapter` 引用；输入 `base.json` / `input.json`（只读证据目录）、输出 JSON 校验（`summary` / `shots` / `segment` / `vision` / `function_tag` / `selling_point` / `answers`）；`sha256` 摘要校验（已领取 / 已建批次脚本变化即拒绝或换新版本名）；子进程超时、内存 / 输出上限、只读工作目录；适配器就绪状态影响模板可用性；提供 `structure`（anchors 统计）与 `vision`（6 帧）两个等价示例（仅管理员启用）。
+6.3 入口与分享：`teardown_share_links`（token 哈希、范围、只读 / 可写、过期、撤销、审计、最近使用）；`teardown_entry_tickets`（60 秒一次性，只能换当前账号 / 已配对设备会话）；公开访问路由按链接 token 解析范围并复用现有鉴权 / 审计中间件；不引入公司口令与设备指纹 CLI。
+6.4 校验横切：启动时校验模板 `params`、词表、适配器、yyt 配置（`check_settings / check_vocabulary` 等价物），错误写入启动日志 / 健康检查；所有外调（yyt、下载 CDN、ASR、视觉、适配器）统一超时 / 重试 / 脱敏；数据契约摘要落在报告 / 批次 / 快照上，旧数据缺省可读。
+
+**验收**：断网 / 模拟云端 ASR 失败时仍能回退本地完成转写并标记 `degraded`；临时音频不残留；适配器样例通过且摘要不匹配会被拒；邀请链接过期 / 撤销立即失效并留审计，60 秒 ticket 二次使用失败；启动校验能报出配置错误。
+
+### Phase 7 · 全量验证与交付
+
+- 后端：`pytest -q -n auto --cov=src --cov-fail-under=80`、`ruff check src tests migrations`、`mypy --platform win32 src`；Alembic 迁移 head 守卫；OpenAPI 契约 `export-openapi --check`。
+- 前端：`apps/creative/studio` 的 vitest / lint / tsc / build；触及共享 `studio` 时跑覆盖率闸门；新页面组件与逻辑单测。
+- 扩展：`node --test test/core.test.cjs` 等现有测试 + 新增 batch / detail / 上传逻辑测试；模拟页面联调。
+- 契约与部署检查：局域网创意服务迁移与前端产物更新、`/api/v1/health`、关键接口 401/200 抽查；文档（README、本方案、TODO）同步。
+- 覆盖核对：对照 `0` 表逐项打勾，确认 MB-1、MB-2、P1-1…P1-6、P2-1…P2-6、G-1…G-11、H-1…H-3 全部有实现与验收证据。
+
+## 8. 待拍板与风险（产品 / 安全决策；不阻塞方案，计划内已含默认处理）
+
+| 编号 | 事项 | 选项 / 默认建议 |
+| --- | --- | --- |
+| D-1 | 视频大小 / 时长上限（当前拆解 1–180 秒、上传 200MB；tang 柚柚兔 1GiB / 10 分钟） | 统一为配置项；默认保持现有护栏，柚柚兔原片单独配置上限并同步放开拆解时长（或保留 180 秒并提示）；需产品确认 |
+| D-2 | 「净成交 ROI」数据源 — **2026-12-24 已拍板：本期不做，留痕** | 原因：yyt 素材接口只有支付口径（消耗 / 成交金额 / ROI），没有净成交金额字段，不臆造数据；痕迹：`metrics.py` 的 `DEFERRED_METRICS`、`GET /teardown/performance/metrics/methodology` 的 `deferred` 字段、Excel 模板「填写说明」与接口注释；计划：**Phase 3 表现分析看板接入前再评估**——yyt 素材接口或 Excel 导入能提供「净成交金额」就启用净成交 ROI 与支付 / 净成交口径切换，否则看板只提供支付 ROI 并在数据口径页标注 |
+| D-3 | 相似片段扫描算法与阈值 | 镜头关键帧指纹 / 口播文本指纹 / 混合；先做可配置阈值与人工复核，不直接用未复核结果下结论 |
+| D-4 | 适配器安全边界 | 默认只允许管理员在服务器目录放置；不开放 UI 上传可执行脚本；如要开放需另做沙箱与审批 |
+| D-5 | 邀请链接 / 入口范围 | 默认只读、限定页面与数据范围、最长 30 天、可随时撤销，全部记审计；对外分享需确认 |
+| D-6 | yyt 素材维度口径 | 按团队 / 小组 / 成员遍历落快照（默认团队 + 可选成员）；若要「全部素材」聚合需推动 yyt 接口或缓存合并 |
+| D-7 | 严格样本的「重复」定义 | 同文件 SHA（已有） + 同 `video_id` 多任务 + 相似片段对；默认三者合并去重并在方法论中写明 |
+
+## 9. 维护约定
+
+- 新对话问「混剪 / 拆解待办」：先读 `docs/TODO.md`，再读本方案；本方案管 tang-studio 这一来源，`docs/MIXCUT_TEARDOWN_UNPORTED_2026-12-24.md` 管「拆解与剪辑-源码-1.0」那一来源。
+- 决定实施某项时，在 `docs/TODO.md` 转一行（带本文编号与落点 / 验收）；完成后在本方案对应条目标注「已落地（提交号）」。
+- 单项拆成 TODO 时请保留 `MB-* / P1-* / P2-* / G-* / H-*` 编号，便于本文与补充的代码与证据保持可追溯。
+
+## 10. 进展记录
+
+### 2026-12-24 · Phase 0 + Phase 1 已落地（本地已提交，未推送）
+
+- **数据模型 / 迁移**：`api/migrations/versions/b7e4c2a9d6f1_teardown_metrics_batches.py`（down_revision `f3a7c2b9e6d1`）新增 `teardown_metric_snapshots`、`teardown_batches`、`teardown_batch_items`、`teardown_batch_events`，并给 `teardown_items` 加 `period / yyt_video_id / match_status`；`api/tests/test_migrations.py` 的 head 断言同步为 `b7e4c2a9d6f1`。
+- **后端服务**：`apps/creative/api/src/modules/teardown/metrics.py`（yyt 拉取 / Excel 解析与模板 / 匹配 / 手动关联 / 口径 / 批次查询）；`metrics_router.py` 挂到 teardown 主路由，接口：`GET/POST /teardown/performance/metrics*`（列表、`methodology`、`template.xlsx`、`pull-yyt`、`import-excel`、`match`）、`GET/DELETE /teardown/creative/items/{id}/metrics`、`POST/DELETE /teardown/creative/items/{id}/metric-link`、`GET /teardown/batches`、`GET /teardown/batches/{id}`。
+- **依赖**：`api/pyproject.toml` 新增 `openpyxl>=3.1`（Excel 解析与模板生成）。
+- **Excel 兜底**：解析规则对齐 tang `batch.parse`（表头别名、正消耗筛选 / 可勾选未投放、视频 ID 与详情链接校验、单站点、12000 行 / 160 列 / 8MiB、zip 体积上限、同视频多行不累加、同内容+同区间幂等）；原始表入对象存储 `teardown/metric-imports/<batch_id>/source.xlsx`；模板 `GET /teardown/performance/metrics/template.xlsx`（表头 + 填写说明，含净成交 ROI 暂缓说明）。
+- **匹配**：自动按 `source_meta` 的 videoId / awemeId / materialId 与快照 `video_id` 比对，其次规范化标题唯一命中；其余 `unmatched`；手动 `/metric-link` 记 `manual` 并保留。命中时条目 `period` 取最新快照区间展示文本。
+- **净成交 ROI**：本期未做；留痕见 D-2（代码 `DEFERRED_METRICS`、`methodology` 的 `deferred`、模板「填写说明」）；计划 Phase 3 看板接入前评估数据源后启用。
+- **测试 / 检查**：`api/tests/test_teardown_metrics.py` 10 条通过；`tests/test_migrations.py` 22 条通过；`test_openapi_contract.py` 21 条通过（契约已重新导出 `api/docs/openapi.json`、`api/docs/API.md`、`studio/src/shared/api/schema.ts`）；ruff（CI 口径）与 mypy（creative src）通过。
+- **未做**：前端界面（导入 / 批次列表 / 匹配入口等）留给 Phase 3 看板或 Phase 5 页面；统计区间目前由导入时头字段 / yyt 拉取参数写入，条目 `period` 随匹配带出，暂无手动编辑接口。
