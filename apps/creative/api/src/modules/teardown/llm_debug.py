@@ -104,7 +104,6 @@ def _feature_out(spec_key: str, state: FeatureState) -> TeardownLlmFeatureOut:
         fallback_model=state.settings.fallback_model,
         system_prompt=state.settings.system_prompt,
         user_prompt_template=state.settings.user_prompt_template,
-        thinking=state.settings.thinking,
         temperature=state.settings.temperature,
         max_tokens=state.settings.max_tokens,
         concurrency=state.settings.concurrency or spec.default_concurrency,
@@ -196,7 +195,6 @@ async def save_feature(
         max_tokens=payload.max_tokens,
         concurrency=payload.concurrency,
         fallback_model=payload.fallback_model,
-        thinking=payload.thinking,
         actor=actor,
     )
     return _feature_out(feature, state)
@@ -740,8 +738,6 @@ async def run_debug(
         "temperature": payload.temperature,
         "max_tokens": payload.max_tokens,
     }
-    if not payload.thinking:
-        debug_params["enable_thinking"] = False
     try:
         response = await llm_complete(
             LlmRequest(

@@ -195,11 +195,15 @@ function ModelChainPanel({
 function CapabilityPicker({
   modelIndex,
   value,
+  thinking,
   onChange,
+  onThinkingChange,
 }: {
   modelIndex: number;
   value: string[];
+  thinking: boolean;
   onChange: (capabilities: string[]) => void;
+  onThinkingChange: (thinking: boolean) => void;
 }) {
   const caps = normalizeCapabilities(value);
   const options = [
@@ -241,6 +245,19 @@ function CapabilityPicker({
           </label>
         );
       })}
+      <label
+        title="勾选启用模型思考；关闭后请求带 enable_thinking=false（适用于通义千问 / DashScope 等支持该参数的服务）"
+        className="flex cursor-pointer items-center gap-1 text-micro text-ink-soft"
+      >
+        <input
+          type="checkbox"
+          className="h-3 w-3 accent-primary"
+          checked={thinking}
+          aria-label={`模型 ${modelIndex + 1} 思考`}
+          onChange={() => onThinkingChange(!thinking)}
+        />
+        思考
+      </label>
     </div>
   );
 }
@@ -355,6 +372,7 @@ function ProviderEditor({
           <legend className="text-meta text-ink-soft">模型映射</legend>
           <p className="-mt-1 text-micro text-ink-mute">
             能力默认「文本」；只有勾了「视频」的模型能用于素材分类，至少保留一种能力。
+            思考默认开启，关闭后该模型请求带 enable_thinking=false。
           </p>
           <div className="flex flex-col gap-1.5 rounded-md border border-line-soft bg-panel-soft p-2">
             <div className="flex items-center justify-between gap-2">
@@ -429,7 +447,9 @@ function ProviderEditor({
               <CapabilityPicker
                 modelIndex={index}
                 value={capabilitiesOf(model)}
+                thinking={model.thinking !== false}
                 onChange={(capabilities) => setModel(index, { capabilities })}
+                onThinkingChange={(thinking) => setModel(index, { thinking })}
               />
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-1">
                 <span className="text-micro text-ink-mute">每百万 token 单价</span>
@@ -580,6 +600,7 @@ function ProviderCard({
                 <span className="text-ink-mute">→</span>
                 <code className="font-mono text-ink-soft">{model.upstream}</code>
                 <Chip className="shrink-0">{capabilities.map(capabilityLabel).join(' · ')}</Chip>
+                {model.thinking === false && <Chip className="shrink-0">关闭思考</Chip>}
                 {(model.inputPricePerMtok != null || model.outputPricePerMtok != null) && (
                   <span className="text-micro text-ink-mute">
                     输入 {model.inputPricePerMtok ?? '—'} · 输出 {model.outputPricePerMtok ?? '—'} / 百万 token

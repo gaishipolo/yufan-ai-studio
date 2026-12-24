@@ -5768,7 +5768,6 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number` | 否 |  |
 | `concurrency` | `number` | 否 |  |
-| `thinking` | `boolean` | 否 |  |
 
 **响应** `ApiResponse<TeardownLlmFeatureOut>`（前端取 `res.data`）
 
@@ -5788,7 +5787,6 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `defaultConcurrency` | `number` | 否 |  |
 | `model` | `string` | 否 |  |
 | `fallbackModel` | `string` | 否 |  |
-| `thinking` | `boolean` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 是 |  |
@@ -5819,7 +5817,6 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `feature` | `string` | 是 |  |
 | `model` | `string` | 否 |  |
-| `thinking` | `boolean` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
@@ -12556,6 +12553,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `capabilities` | `string[]` | 否 | 模型能力：text / image / video；省略为 text |
 | `inputPricePerMtok` | `number \| null` | 否 | 每百万输入 token 单价；不填表示未配置 |
 | `outputPricePerMtok` | `number \| null` | 否 | 每百万输出 token 单价；不填表示未配置 |
+| `thinking` | `boolean` | 否 | 是否启用模型思考；关闭时请求带 enable_thinking=false |
 
 ### `LlmProviderOut`
 
@@ -15872,7 +15870,6 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `feature` | `string` | 是 |  |
 | `model` | `string` | 否 |  |
-| `thinking` | `boolean` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 否 |  |
@@ -15978,7 +15975,6 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `defaultConcurrency` | `number` | 否 |  |
 | `model` | `string` | 否 |  |
 | `fallbackModel` | `string` | 否 |  |
-| `thinking` | `boolean` | 否 |  |
 | `systemPrompt` | `string` | 是 |  |
 | `userPromptTemplate` | `string` | 是 |  |
 | `temperature` | `number` | 是 |  |
@@ -16004,7 +16000,6 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `temperature` | `number` | 否 |  |
 | `maxTokens` | `number` | 否 |  |
 | `concurrency` | `number` | 否 |  |
-| `thinking` | `boolean` | 否 |  |
 
 ### `TeardownLlmStageUsageOut`
 

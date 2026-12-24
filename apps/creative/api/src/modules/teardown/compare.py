@@ -362,7 +362,6 @@ async def generate_conclusion(
         max_tokens=cfg.max_tokens,
         deadline=time.monotonic() + 600,
         temperature=cfg.temperature,
-        thinking=cfg.thinking,
         fallback_models=cfg.fallbacks,
         backup_model=cfg.fallback_model,
     )

@@ -150,10 +150,11 @@ def normalize_price(raw: object, *, label: str) -> float | None:
 
 @dataclass(frozen=True, slots=True)
 class ModelSpec:
-    """一个模型：平台 id、上游 model 名、能力标记、输入/输出单价（每百万 token）。
+    """一个模型：平台 id、上游 model 名、能力标记、输入/输出单价、思考开关。
 
     构造即校验：能力在这里统一收敛（小写、去重、规范顺序），单价也在这里
-    收敛（缺省为 None = 未配置），所以落盘、出参、运行时读到的是同一份形状。
+    收敛（缺省为 None = 未配置），思考开关必须是布尔值，所以落盘、出参、
+    运行时读到的是同一份形状。
     """
 
     id: str
@@ -161,6 +162,8 @@ class ModelSpec:
     capabilities: tuple[str, ...] = DEFAULT_CAPABILITIES
     input_price_per_mtok: float | None = None
     output_price_per_mtok: float | None = None
+    #: 是否启用模型思考；关闭时请求带 enable_thinking=false。默认开启，历史配置行为不变。
+    thinking: bool = True
 
     def __post_init__(self) -> None:
         caps = normalize_capabilities(
@@ -181,6 +184,8 @@ class ModelSpec:
                 self.output_price_per_mtok, label=f"模型 {self.id} 的输出单价"
             ),
         )
+        if not isinstance(self.thinking, bool):
+            raise ValueError(f"模型 {self.id} 的思考开关必须是布尔值")
 
     def cost_of(self, prompt_tokens: int, completion_tokens: int) -> float | None:
         """按输入/输出 token 数算一次调用费用；任一单价未配置时返回 None（费用未知）。"""
@@ -225,6 +230,7 @@ def parse_model_specs(raw: str) -> tuple[ModelSpec, ...]:
         if not isinstance(upstream, str) or not upstream.strip():
             raise ValueError(f"模型 {model_id.strip()} 的上游名不能为空")
         raw_caps = item.get("capabilities")
+        raw_thinking = item.get("thinking")
         specs.append(
             ModelSpec(
                 model_id.strip(),
@@ -232,6 +238,7 @@ def parse_model_specs(raw: str) -> tuple[ModelSpec, ...]:
                 DEFAULT_CAPABILITIES if raw_caps is None else raw_caps,
                 item.get("input_price_per_mtok"),
                 item.get("output_price_per_mtok"),
+                True if raw_thinking is None else raw_thinking,
             )
         )
     return tuple(specs)
@@ -451,6 +458,7 @@ def model_specs_of(config: ProviderConfig) -> tuple[ModelSpec, ...]:
                 spec.capabilities,
                 spec.input_price_per_mtok,
                 spec.output_price_per_mtok,
+                spec.thinking,
             )
         )
     return tuple(specs)

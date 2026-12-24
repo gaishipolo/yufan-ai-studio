@@ -40,6 +40,10 @@ class LlmModelOut(CamelModel):
     output_price_per_mtok: float | None = Field(
         default=None, ge=0, description="每百万输出 token 单价；不填表示未配置"
     )
+    #: 是否启用模型思考；关闭时请求带 enable_thinking=false（通义千问 / DashScope 等兼容服务）。
+    thinking: bool = Field(
+        default=True, description="是否启用模型思考；关闭时请求带 enable_thinking=false"
+    )
 
 
 class LlmProviderOut(CamelModel):

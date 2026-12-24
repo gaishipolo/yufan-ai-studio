@@ -194,7 +194,6 @@ describe('创意拆解调试面板', () => {
         userPromptTemplate: '已保存翻译模板 {{lines_json}}',
         temperature: 0.5,
         maxTokens: 1200,
-        thinking: true,
         lines: ['hello', 'world'],
       }),
     );
@@ -222,7 +221,6 @@ describe('创意拆解调试面板', () => {
         temperature: 0.7,
         maxTokens: 1200,
         concurrency: 1,
-        thinking: true,
       }),
     );
     expect(await screen.findByText('配置已保存')).toBeInTheDocument();
@@ -254,7 +252,6 @@ describe('创意拆解调试面板', () => {
         userPromptTemplate: '视觉模板 {{shot_fields}}',
         temperature: 0.2,
         maxTokens: 2400,
-        thinking: true,
         reportId: 'rep-1',
         shotIndex: 2,
       }),
@@ -283,7 +280,6 @@ describe('创意拆解调试面板', () => {
         userPromptTemplate: '默认模板 {{shots_json}}',
         temperature: 0.2,
         maxTokens: 8000,
-        thinking: true,
         scriptId: 'sc-1',
       }),
     );
@@ -338,7 +334,6 @@ describe('创意拆解调试面板', () => {
         temperature: 0.2,
         maxTokens: 2400,
         concurrency: 2,
-        thinking: true,
       }),
     );
 
@@ -351,31 +346,6 @@ describe('创意拆解调试面板', () => {
     expect(saveMock).not.toHaveBeenCalled();
   });
 
-
-  it('思考开关可关闭并随保存/调试提交', async () => {
-    const user = userEvent.setup();
-    saveMock.mockResolvedValue({ ...FEATURES[0], thinking: false });
-    renderPanel();
-    await waitFor(() => expect(screen.getByLabelText('System prompt')).toHaveValue('已保存翻译提示词'));
-    const toggle = screen.getByRole('checkbox', { name: /启用思考/ });
-    expect(toggle).toBeChecked();
-    await user.click(toggle);
-    expect(screen.getByRole('checkbox', { name: /关闭思考/ })).not.toBeChecked();
-    await user.click(screen.getByRole('button', { name: /保存为生产配置/ }));
-    await waitFor(() =>
-      expect(saveMock).toHaveBeenCalledWith(
-        'translate',
-        expect.objectContaining({ thinking: false }),
-      ),
-    );
-    await user.type(screen.getByLabelText('待翻译台词（一行一句）'), 'hello');
-    await user.click(screen.getByRole('button', { name: /运行调试/ }));
-    await waitFor(() =>
-      expect(runMock).toHaveBeenCalledWith(
-        expect.objectContaining({ feature: 'translate', thinking: false }),
-      ),
-    );
-  });
 
   it('备用模型随生产配置保存：视觉功能只列具备图片能力的模型', async () => {
     const user = userEvent.setup();

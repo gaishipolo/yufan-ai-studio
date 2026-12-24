@@ -1267,8 +1267,6 @@ async def run_agent_turn(
     )
     started = time.monotonic()
     agent_params: dict[str, Any] = {"temperature": cfg.temperature, "max_tokens": cfg.max_tokens}
-    if not cfg.thinking:
-        agent_params["enable_thinking"] = False
     request = LlmRequest(
         model=cfg.model,
         messages=tuple(messages),

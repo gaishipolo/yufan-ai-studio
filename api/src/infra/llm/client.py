@@ -46,6 +46,7 @@ from infra.llm.providers.openai_compatible import (
 )
 from infra.llm.providers.source import (
     MODEL_CHAIN_KEY,
+    ModelSpec,
     effective,
     parse_model_chain,
     provider_of,
@@ -145,11 +146,14 @@ class OpenAICompatibleClient:
         model_map: dict[str, str] | None = None,
         api_key_env: str = "LLM_API_KEY",
         vendor: str = "LLM",
+        model_specs: Mapping[str, ModelSpec] | None = None,
     ) -> None:
         self.settings = settings or get_llm_settings()
         self.transport = transport
         # 页面配的「平台 id → 上游模型名」映射；不进 LLMSettings（那是 env 字段）
         self.model_map = model_map
+        # 平台 id → 模型规格；模型映射里关闭了思考时，请求自动带 enable_thinking=false。
+        self.model_specs = dict(model_specs or {})
         # 具名供应商的密钥键不同；错误文案必须指向用户真正要配的那个键。
         self.api_key_env = api_key_env
         self.vendor = vendor
@@ -344,8 +348,15 @@ class OpenAICompatibleClient:
             "messages": [self._wire_message(m) for m in request.messages],
         }
         # params 透传（temperature / max_tokens / tools / ...），与生图一致；
-# 但 model/messages/stream 是结构字段，不允许从 params 覆盖。
-        payload.update(_checked_params(request.params))
+        # 但 model/messages/stream 是结构字段，不允许从 params 覆盖。
+        params = _checked_params(request.params)
+        spec = self.model_specs.get(request.model)
+        if spec is not None and not spec.thinking:
+            # 模型映射里关闭了思考：统一在这里下发 enable_thinking=false，并去掉
+            # reasoning_effort（两者同时出现可能被部分上游拒绝）。
+            params["enable_thinking"] = False
+            params.pop("reasoning_effort", None)
+        payload.update(params)
 
         async with self._client() as client:
             # 不重试：chat 是 POST，重复提交等于重复计费（infra/http.py 同一纪律）。
@@ -573,6 +584,7 @@ async def _complete_one(
         model_map=runtime.model_map,
         api_key_env=runtime.api_key_env,
         vendor=runtime.label,
+        model_specs=runtime.model_specs,
     )
     return await client.complete(
         replace(request, model=platform_id),

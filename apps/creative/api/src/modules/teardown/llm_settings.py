@@ -605,8 +605,6 @@ class FeatureSettings:
     concurrency: int = 0
     #: 备用模型：主模型这一轮失败后再试一轮；空串表示不配置
     fallback_model: str = ""
-    #: 是否允许模型思考；关闭时请求带 enable_thinking=false（通义千问/DashScope 等兼容服务）
-    thinking: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -633,8 +631,6 @@ class FeatureRuntime:
     fallbacks: tuple[str, ...] = ()
     #: 显式配置的备用模型（主模型这一轮失败后再试一轮）；空串表示不配置
     fallback_model: str = ""
-    #: 是否允许模型思考；关闭时请求带 enable_thinking=false，且不附加 reasoning_effort
-    thinking: bool = True
 
 
 def defaults_for(key: str) -> FeatureSettings:
@@ -646,7 +642,6 @@ def defaults_for(key: str) -> FeatureSettings:
         temperature=spec.default_temperature,
         max_tokens=spec.default_max_tokens,
         concurrency=spec.default_concurrency,
-        thinking=True,
     )
 
 
@@ -678,7 +673,6 @@ def _parse_state(key: str, raw: Any, version: int | None = None) -> FeatureState
     prompt = raw.get("system_prompt")
     template = raw.get("user_prompt_template")
     raw_fallback = raw.get("fallback_model")
-    raw_thinking = raw.get("thinking")
     settings = FeatureSettings(
         model=model.strip() if isinstance(model, str) else "",
         system_prompt=(
@@ -708,7 +702,6 @@ def _parse_state(key: str, raw: Any, version: int | None = None) -> FeatureState
             if isinstance(raw_fallback, str)
             else ""
         ),
-        thinking=raw_thinking if isinstance(raw_thinking, bool) else True,
     )
     return FeatureState(settings, True, version)
 
@@ -808,7 +801,6 @@ async def save_feature_state(
     actor: str,
     concurrency: int | None = None,
     fallback_model: str = "",
-    thinking: bool = True,
 ) -> FeatureState:
     """校验并保存一项功能的生产配置；CAS 落败 409，成功返回保存后的生效值。"""
     spec = feature_spec(key)
@@ -843,7 +835,6 @@ async def save_feature_state(
         max_tokens=int(max_tokens),
         concurrency=int(effective_concurrency),
         fallback_model=canonical_fallback,
-        thinking=bool(thinking),
     )
     meta_key = feature_meta_key(key)
     entry = await read_entry(session, meta_key)
@@ -854,7 +845,6 @@ async def save_feature_state(
         "temperature": settings.temperature,
         "max_tokens": settings.max_tokens,
         "concurrency": settings.concurrency,
-        "thinking": settings.thinking,
     }
     if canonical_fallback:
         stored["fallback_model"] = canonical_fallback
@@ -946,7 +936,6 @@ def runtime_config(
         concurrency=_concurrency(settings.concurrency, spec.default_concurrency),
         fallbacks=fallbacks,
         fallback_model=fallback_model,
-        thinking=settings.thinking,
     )
 
 

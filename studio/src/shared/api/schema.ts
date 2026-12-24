@@ -1392,6 +1392,8 @@ export interface LlmModelOut {
   inputPricePerMtok?: number | null;
   /** 每百万输出 token 单价；不填表示未配置 */
   outputPricePerMtok?: number | null;
+  /** 是否启用模型思考；关闭时请求带 enable_thinking=false */
+  thinking?: boolean;
 }
 
 /** LlmProviderOut */
@@ -4409,7 +4411,6 @@ export interface TeardownLlmCallUsageOut {
 export interface TeardownLlmDebugIn {
   feature: string;
   model?: string;
-  thinking?: boolean;
   systemPrompt: string;
   userPromptTemplate: string;
   temperature?: number;
@@ -4508,7 +4509,6 @@ export interface TeardownLlmFeatureOut {
   defaultConcurrency?: number;
   model?: string;
   fallbackModel?: string;
-  thinking?: boolean;
   systemPrompt: string;
   userPromptTemplate: string;
   temperature: number;
@@ -4532,7 +4532,6 @@ export interface TeardownLlmSettingsIn {
   temperature?: number;
   maxTokens?: number;
   concurrency?: number;
-  thinking?: boolean;
 }
 
 /** TeardownLlmStageUsageOut */

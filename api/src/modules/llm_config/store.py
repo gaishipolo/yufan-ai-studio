@@ -149,6 +149,7 @@ def parse_models(raw: str, provider_name: str) -> tuple[ModelMapping, ...]:
                 spec.capabilities,
                 spec.input_price_per_mtok,
                 spec.output_price_per_mtok,
+                spec.thinking,
             )
         )
     return tuple(result)
@@ -167,7 +168,7 @@ def _normalize_models(
         if model_id in seen:
             raise ValueError(f"模型 id 重复：{model_id}")
         seen.add(model_id)
-        # 能力与单价已在 `ModelSpec` 构造时校验过；这里只保留它们，别在保存路径丢掉。
+        # 能力、单价与思考开关已在 `ModelSpec` 构造时校验过；这里只保留它们，别在保存路径丢掉。
         result.append(
             ModelMapping(
                 model_id,
@@ -175,6 +176,7 @@ def _normalize_models(
                 model.capabilities,
                 model.input_price_per_mtok,
                 model.output_price_per_mtok,
+                model.thinking,
             )
         )
     return tuple(result)
@@ -232,12 +234,13 @@ def read_model_chain(values: Mapping[str, str]) -> tuple[str, ...]:
 
 
 def encode_models(models: Sequence[ModelMapping]) -> str:
-    """模型表落盘形状：``[{id, upstream, capabilities?, 单价字段?}]``。
+    """模型表落盘形状：``[{id, upstream, capabilities?, 单价字段?, thinking?}]``。
 
     单价字段为 ``input_price_per_mtok`` / ``output_price_per_mtok``。
 
-    能力就是默认的「文本」时不写这个字段、单价未配置时不写，历史配置与默认配置
-    落盘后字节不变，页面保存一次也不会因为补了个默认值而产生无意义的 diff。
+    能力就是默认的「文本」时不写这个字段、单价未配置时不写、思考开关为默认开启
+    时不写，历史配置与默认配置落盘后字节不变，页面保存一次也不会因为补了个默认值
+    而产生无意义的 diff。
     """
     items: list[dict[str, object]] = []
     for model in models:
@@ -248,6 +251,8 @@ def encode_models(models: Sequence[ModelMapping]) -> str:
             item["input_price_per_mtok"] = model.input_price_per_mtok
         if model.output_price_per_mtok is not None:
             item["output_price_per_mtok"] = model.output_price_per_mtok
+        if not model.thinking:
+            item["thinking"] = False
         items.append(item)
     return json.dumps(items, ensure_ascii=False, separators=(",", ":"))
 

@@ -66,6 +66,7 @@ def test_put_then_get_reads_database(client: TestClient, api: str) -> None:
             "capabilities": ["text"],
             "inputPricePerMtok": None,
             "outputPricePerMtok": None,
+            "thinking": True,
         }
     ]
     # 明文不进任何出参
@@ -101,6 +102,7 @@ def test_模型能力可保存并读回(client: TestClient, api: str) -> None:
             "capabilities": ["text"],
             "inputPricePerMtok": None,
             "outputPricePerMtok": None,
+            "thinking": True,
         },
         {
             "id": "primary/video",
@@ -108,6 +110,7 @@ def test_模型能力可保存并读回(client: TestClient, api: str) -> None:
             "capabilities": ["text", "video"],
             "inputPricePerMtok": None,
             "outputPricePerMtok": None,
+            "thinking": True,
         },
     ]
 
@@ -117,6 +120,27 @@ def test_模型能力可保存并读回(client: TestClient, api: str) -> None:
         "primary/text": ["text"],
         "primary/video": ["text", "video"],
     }
+
+
+def test_思考开关可保存并读回(client: TestClient, api: str) -> None:
+    response = client.put(
+        f"{api}/llm-config/providers",
+        json={
+            **_SAVE,
+            "models": [
+                {"id": "primary/fast", "upstream": "qwen3.7-flash", "thinking": False},
+                {"id": "primary/pro", "upstream": "qwen3.8-pro"},
+            ],
+        },
+    )
+    assert response.status_code == 200, response.text
+    models = {m["id"]: m for m in response.json()["data"]["models"]}
+    assert models["primary/fast"]["thinking"] is False
+    assert models["primary/pro"]["thinking"] is True
+    (provider,) = client.get(f"{api}/llm-config/providers").json()["data"]["providers"]
+    by_id = {m["id"]: m for m in provider["models"]}
+    assert by_id["primary/fast"]["thinking"] is False
+    assert by_id["primary/pro"]["thinking"] is True
 
 
 def test_未知或空模型能力是400(client: TestClient, api: str) -> None:

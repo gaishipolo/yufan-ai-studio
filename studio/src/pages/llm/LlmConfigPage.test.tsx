@@ -286,6 +286,47 @@ describe('LLM 配置页', () => {
     );
   });
 
+  it('模型思考默认勾选，取消后随保存提交并在列表显示关闭思考', async () => {
+    const user = userEvent.setup();
+    listMock.mockResolvedValue({ providers: [provider] });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: '编辑' }));
+
+    const toggle = screen.getByLabelText('模型 1 思考');
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    expect(toggle).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          models: [
+            {
+              id: 'minimax/flash',
+              upstream: 'MiniMax-M3.1-Flash',
+              capabilities: ['text'],
+              thinking: false,
+            },
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('已关闭思考的模型在供应商卡片上标出', async () => {
+    listMock.mockResolvedValue({
+      providers: [
+        {
+          ...provider,
+          models: [{ ...provider.models[0], thinking: false }],
+        },
+      ],
+    });
+    renderPage();
+    expect(await screen.findByText('关闭思考')).toBeInTheDocument();
+  });
+
   it('取消文本后保留其它能力，不会提交空能力', async () => {
     const user = userEvent.setup();
     listMock.mockResolvedValue({ providers: [provider] });

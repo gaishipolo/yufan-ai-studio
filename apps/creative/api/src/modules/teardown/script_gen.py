@@ -322,7 +322,6 @@ async def generate_script(
         deadline=deadline,
         retry_hint="请只输出一个 JSON 对象，不要代码围栏或解释；分镜描述从简，确保 JSON 完整结束。",
         temperature=script_cfg.temperature,
-        thinking=script_cfg.thinking,
         fallback_models=script_cfg.fallbacks,
         backup_model=script_cfg.fallback_model,
     )
@@ -351,7 +350,6 @@ async def generate_script(
                 "referenceSlots 的 note 用短句，确保 JSON 完整结束。"
             ),
             temperature=prompt_cfg.temperature,
-            thinking=prompt_cfg.thinking,
             fallback_models=prompt_cfg.fallbacks,
             backup_model=prompt_cfg.fallback_model,
         )

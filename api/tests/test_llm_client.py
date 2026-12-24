@@ -669,9 +669,11 @@ class _FakeClient:
         model_map: dict[str, str] | None = None,
         api_key_env: str = "",
         vendor: str = "",
+        model_specs: dict[str, object] | None = None,
     ) -> None:
         self.base_url = settings.base_url
         self.model_map = model_map or {}
+        self.model_specs = model_specs or {}
 
     async def complete(
         self,

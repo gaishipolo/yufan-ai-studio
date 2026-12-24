@@ -398,6 +398,32 @@ async def test_改名会保留模型能力() -> None:
     )
 
 
+async def test_思考开关落库读回并随改名保留() -> None:
+    """模型级思考开关：默认开启不写字段，关闭时落盘并在读回/改名后保持。"""
+    await save(
+        "minimax",
+        api_key="k",
+        models=(
+            ModelMapping("minimax/fast", "qwen3.7-flash", thinking=False),
+            ModelMapping("minimax/pro", "qwen3.8-pro"),
+        ),
+    )
+    raw = await _raw_row("LLM_MINIMAX_MODELS")
+    assert raw is not None
+    assert json.loads(raw.value) == [
+        {"id": "minimax/fast", "upstream": "qwen3.7-flash", "thinking": False},
+        {"id": "minimax/pro", "upstream": "qwen3.8-pro"},
+    ]
+    by_id = {model.id: model for model in listed().providers[0].models}
+    assert by_id["minimax/fast"].thinking is False
+    assert by_id["minimax/pro"].thinking is True
+
+    async with get_session_factory()() as session:
+        result = await rename_provider(session, "minimax", "minimax2", actor=ACTOR)
+    assert result.provider.models[0].thinking is False
+    assert result.provider.models[1].thinking is True
+
+
 async def test_私网网关需要LLM_ALLOWED_HOSTS(monkeypatch: pytest.MonkeyPatch) -> None:
     from infra.env_settings import clear_cache
 

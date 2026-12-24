@@ -82,8 +82,8 @@ def _renamed_models(
             raise ValueError(f"模型 id 不属于供应商 {old_name}：{model.id}")
         new_id = new_prefix + model.id[len(old_prefix) :]
         mapping[model.id] = new_id
-        # 能力标记跟着模型走；改名顺手把「视频/图片」抹成默认文本，
-        # 会让分类任务在改名后突然找不到视频模型。
+        # 能力标记与思考开关跟着模型走；改名顺手把「视频/图片」抹成默认文本、
+        # 把思考重置回开启，会让分类或调用行为在改名后突然变化。
         renamed.append(
             ModelMapping(
                 new_id,
@@ -91,6 +91,7 @@ def _renamed_models(
                 model.capabilities,
                 model.input_price_per_mtok,
                 model.output_price_per_mtok,
+                model.thinking,
             )
         )
     return tuple(renamed), mapping

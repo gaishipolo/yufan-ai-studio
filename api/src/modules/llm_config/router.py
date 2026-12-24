@@ -181,6 +181,7 @@ def _provider_out(item) -> LlmProviderOut:
                 capabilities=list(m.capabilities),
                 input_price_per_mtok=m.input_price_per_mtok,
                 output_price_per_mtok=m.output_price_per_mtok,
+                thinking=m.thinking,
             )
             for m in item.models
         ],
@@ -215,6 +216,7 @@ async def put_provider(
                     tuple(m.capabilities),
                     m.input_price_per_mtok,
                     m.output_price_per_mtok,
+                    m.thinking,
                 )
                 for m in payload.models
             ),

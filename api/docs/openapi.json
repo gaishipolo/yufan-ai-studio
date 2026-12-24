@@ -34678,6 +34678,12 @@
             ],
             "title": "Outputpricepermtok",
             "description": "每百万输出 token 单价；不填表示未配置"
+          },
+          "thinking": {
+            "type": "boolean",
+            "title": "Thinking",
+            "description": "是否启用模型思考；关闭时请求带 enable_thinking=false",
+            "default": true
           }
         },
         "type": "object",
@@ -47121,11 +47127,6 @@
             "title": "Model",
             "default": ""
           },
-          "thinking": {
-            "type": "boolean",
-            "title": "Thinking",
-            "default": true
-          },
           "systemPrompt": {
             "type": "string",
             "maxLength": 20000,
@@ -47584,11 +47585,6 @@
             "title": "Fallbackmodel",
             "default": ""
           },
-          "thinking": {
-            "type": "boolean",
-            "title": "Thinking",
-            "default": true
-          },
           "systemPrompt": {
             "type": "string",
             "title": "Systemprompt"
@@ -47695,11 +47691,6 @@
             "minimum": 1.0,
             "title": "Concurrency",
             "default": 1
-          },
-          "thinking": {
-            "type": "boolean",
-            "title": "Thinking",
-            "default": true
           }
         },
         "type": "object",

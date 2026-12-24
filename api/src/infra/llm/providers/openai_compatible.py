@@ -30,6 +30,7 @@ from infra.llm.base import (
 )
 from infra.llm.providers.source import (
     MAX_CHAIN,
+    ModelSpec,
     load_provider_profile,
     normalize_model_chain,
     parse_model_chain,
@@ -111,6 +112,8 @@ class ProviderRuntime:
     model_map: dict[str, str]
     api_key_env: str
     label: str
+    #: 平台模型 id → 规格（能力、思考开关等），调用时按模型决定是否禁用思考。
+    model_specs: dict[str, ModelSpec]
 
 
 def load_provider(name: str) -> ProviderRuntime:
@@ -134,6 +137,7 @@ def load_provider(name: str) -> ProviderRuntime:
         model_map={spec.id: spec.upstream for spec in profile.specs},
         api_key_env=config.api_key_env,
         label=f"LLM {config.name}",
+        model_specs={spec.id: spec for spec in profile.specs},
     )
 
 
