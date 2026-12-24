@@ -17,9 +17,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 
-from api.deps import SessionDep
+from api.deps import SessionDep, rate_limit_by_subject
 from core.response import ApiResponse
-from modules.teardown.auth import TeardownManageActor, TeardownReadActor
+from modules.teardown.auth import TeardownManageActor, TeardownReadActor, teardown_rate_subject
 from modules.teardown.limits import get_limits
 from modules.teardown.multipart import TeardownUploadService
 from modules.teardown.schema import (
@@ -48,7 +48,18 @@ async def get_teardown_limits(actor: TeardownReadActor) -> ApiResponse[TeardownL
     return ApiResponse.ok(TeardownLimitsOut.model_validate(get_limits().out()))
 
 
-@router.post("/uploads/multipart/start", status_code=201, summary="开始或续传分块上传")
+@router.post(
+    "/uploads/multipart/start",
+    status_code=201,
+    summary="开始或续传分块上传",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject(
+                "teardown.upload_session.start", teardown_rate_subject, limit=30
+            )
+        )
+    ],
+)
 async def start_multipart_upload(
     payload: TeardownUploadStartIn,
     service: UploadServiceDep,
@@ -57,7 +68,17 @@ async def start_multipart_upload(
     return ApiResponse.ok(await service.start(actor, payload))
 
 
-@router.post("/uploads/multipart/{session_id}/part-urls", summary="取分块预签名地址 / 已传分块")
+@router.post(
+    "/uploads/multipart/{session_id}/part-urls",
+    summary="取分块预签名地址 / 已传分块",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject(
+                "teardown.upload_session.part_urls", teardown_rate_subject, limit=120
+            )
+        )
+    ],
+)
 async def get_multipart_part_urls(
     session_id: str,
     payload: TeardownUploadPartUrlIn,
@@ -70,6 +91,13 @@ async def get_multipart_part_urls(
 @router.put(
     "/uploads/multipart/{session_id}/parts/{part_number}",
     summary="服务器中转：上传一块",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject(
+                "teardown.upload_session.part", teardown_rate_subject, limit=300
+            )
+        )
+    ],
 )
 async def put_multipart_relay_part(
     session_id: str,
@@ -83,7 +111,17 @@ async def put_multipart_relay_part(
     )
 
 
-@router.post("/uploads/multipart/{session_id}/fallback", summary="直传不可用时切换服务器中转")
+@router.post(
+    "/uploads/multipart/{session_id}/fallback",
+    summary="直传不可用时切换服务器中转",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject(
+                "teardown.upload_session.fallback", teardown_rate_subject, limit=30
+            )
+        )
+    ],
+)
 async def fallback_multipart_relay(
     session_id: str,
     service: UploadServiceDep,
@@ -92,7 +130,17 @@ async def fallback_multipart_relay(
     return ApiResponse.ok(await service.fallback_relay(actor, session_id))
 
 
-@router.post("/uploads/multipart/{session_id}/complete", summary="完成分块上传并校验")
+@router.post(
+    "/uploads/multipart/{session_id}/complete",
+    summary="完成分块上传并校验",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject(
+                "teardown.upload_session.complete", teardown_rate_subject, limit=60
+            )
+        )
+    ],
+)
 async def complete_multipart_upload(
     session_id: str,
     payload: TeardownUploadCompleteIn,
@@ -102,7 +150,17 @@ async def complete_multipart_upload(
     return ApiResponse.ok(await service.complete(actor, session_id, payload))
 
 
-@router.post("/uploads/multipart/{session_id}/abort", summary="取消分块上传")
+@router.post(
+    "/uploads/multipart/{session_id}/abort",
+    summary="取消分块上传",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject(
+                "teardown.upload_session.abort", teardown_rate_subject, limit=60
+            )
+        )
+    ],
+)
 async def abort_multipart_upload(
     session_id: str,
     service: UploadServiceDep,

@@ -6,11 +6,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
 
-from api.deps import SessionDep, rate_limit, require
+from api.deps import (
+    SessionDep,
+    rate_limit,
+    rate_limit_by_ip,
+    rate_limit_by_subject,
+    require,
+)
 from core.context import CurrentUser
 from core.net import client_ip
 from core.response import ApiResponse
-from modules.teardown.auth import teardown_actor
+from modules.teardown.auth import teardown_actor, teardown_rate_subject
 from modules.teardown.schema import (
     ClassificationIn,
     CreativeItemOut,
@@ -64,7 +70,11 @@ async def get_share_link(
     return ApiResponse.ok(await TeardownShareService(session).get_link(link_id))
 
 
-@router.post("/share-links/{link_id}/revoke", summary="撤销分享链接")
+@router.post(
+    "/share-links/{link_id}/revoke",
+    summary="撤销分享链接",
+    dependencies=[Depends(rate_limit("teardown.share.manage", limit=30))],
+)
 async def revoke_share_link(
     link_id: str,
     session: SessionDep,
@@ -90,6 +100,13 @@ async def create_entry_ticket(
 @router.post(
     "/entry-tickets/exchange",
     summary="兑换一次性入口票据（票据放请求体，仅创建账号或其已配对设备，二次使用失败）",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject(
+                "teardown.ticket.exchange", teardown_rate_subject, limit=30
+            )
+        )
+    ],
 )
 async def exchange_entry_ticket(
     payload: TeardownEntryTicketExchangeIn,
@@ -104,7 +121,7 @@ async def exchange_entry_ticket(
 @router.get(
     "/shared",
     summary="分享链接公开访问：按查询参数 token 解析范围返回素材列表",
-    dependencies=[Depends(rate_limit("teardown.share.view", limit=120))],
+    dependencies=[Depends(rate_limit_by_ip("teardown.share.view", limit=120))],
 )
 async def shared_view(
     token: Annotated[str, Query(min_length=1, max_length=256)],
@@ -119,7 +136,7 @@ async def shared_view(
 @router.get(
     "/shared/items/{item_id}",
     summary="分享链接公开访问：范围内的素材详情（token 走查询参数）",
-    dependencies=[Depends(rate_limit("teardown.share.view", limit=120))],
+    dependencies=[Depends(rate_limit_by_ip("teardown.share.view", limit=120))],
 )
 async def shared_item(
     item_id: str,
@@ -135,7 +152,7 @@ async def shared_item(
 @router.put(
     "/shared/items/{item_id}/classification",
     summary="分享链接公开访问：可写链接范围内修改素材归类（token 走查询参数）",
-    dependencies=[Depends(rate_limit("teardown.share.write", limit=60))],
+    dependencies=[Depends(rate_limit_by_ip("teardown.share.write", limit=60))],
 )
 async def shared_classify(
     item_id: str,

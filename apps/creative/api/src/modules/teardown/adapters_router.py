@@ -52,6 +52,7 @@ async def list_adapters(
 @router.post(
     "/adapters/samples",
     summary="安装自带示例适配器（structure / vision，默认不启用）",
+    dependencies=[Depends(rate_limit("teardown.adapter.samples", limit=10))],
 )
 async def install_sample_adapters(
     actor: AdapterAdminDep,
@@ -60,7 +61,11 @@ async def install_sample_adapters(
     return ApiResponse.ok({"created": created})
 
 
-@router.put("/adapters/{name}/enabled", summary="启用 / 停用适配器（仅管理员）")
+@router.put(
+    "/adapters/{name}/enabled",
+    summary="启用 / 停用适配器（仅管理员）",
+    dependencies=[Depends(rate_limit("teardown.adapter.toggle", limit=30))],
+)
 async def set_adapter_enabled(
     name: str,
     payload: TeardownAdapterToggleIn,

@@ -17,9 +17,9 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Header, Query, Request
 from sqlalchemy import select
 
-from api.deps import SessionDep
+from api.deps import SessionDep, rate_limit_by_subject
 from core.response import ApiResponse
-from modules.teardown.auth import TeardownManageActor
+from modules.teardown.auth import TeardownManageActor, teardown_rate_subject
 from modules.teardown.limits import get_limits
 from modules.teardown.models import TeardownTemplate
 from modules.teardown.multipart import TeardownUploadService
@@ -49,7 +49,16 @@ YouyouServiceDep = Annotated[TeardownYouyouService, Depends(get_youyou_service)]
 YouyouUploadDep = Annotated[TeardownUploadService, Depends(get_upload_service)]
 
 
-@router.post("/youyou/links", status_code=201, summary="粘贴柚柚兔详情链接建单条批次")
+@router.post(
+    "/youyou/links",
+    status_code=201,
+    summary="粘贴柚柚兔详情链接建单条批次",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject("teardown.youyou.link", teardown_rate_subject, limit=30)
+        )
+    ],
+)
 async def create_youyou_link_batch(
     payload: TeardownYouyouLinkIn,
     service: YouyouServiceDep,
@@ -58,7 +67,15 @@ async def create_youyou_link_batch(
     return ApiResponse.ok(await service.create_link_batch(actor, payload))
 
 
-@router.post("/youyou/items", summary="提交柚柚兔详情解析结果（服务端下载或返回需中转）")
+@router.post(
+    "/youyou/items",
+    summary="提交柚柚兔详情解析结果（服务端下载或返回需中转）",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject("teardown.youyou.submit", teardown_rate_subject, limit=60)
+        )
+    ],
+)
 async def submit_youyou_detail(
     payload: TeardownYouyouSubmitIn,
     service: YouyouServiceDep,
@@ -67,7 +84,15 @@ async def submit_youyou_detail(
     return ApiResponse.ok(await service.submit_detail(actor, payload))
 
 
-@router.post("/youyou/items/{item_id}/source", summary="扩展中转上传柚柚兔原片")
+@router.post(
+    "/youyou/items/{item_id}/source",
+    summary="扩展中转上传柚柚兔原片",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject("teardown.youyou.relay", teardown_rate_subject, limit=30)
+        )
+    ],
+)
 async def relay_youyou_source(
     item_id: str,
     request: Request,

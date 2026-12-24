@@ -3,7 +3,41 @@
 from api.module import ModuleSpec
 from core.pages import PageSpec
 from core.permissions import PermissionSpec, register_role_permissions
+from core.ports.yyt_materials import YytMaterialsPage, register_yyt_materials_source
+from modules.yyt import service as yyt_service
 from modules.yyt.router import router
+
+
+class _YytMaterialsSource:
+    """把 `get_materials` 的出参转成跨模块只读注入口的纯字典形态。"""
+
+    async def get_materials(
+        self,
+        *,
+        author_type: int,
+        author_id: str,
+        start_date: str,
+        end_date: str,
+        page: int = 1,
+        page_size: int = 20,
+        refresh: bool = False,
+    ) -> YytMaterialsPage:
+        result = await yyt_service.get_materials(
+            author_type=author_type,
+            author_id=author_id,
+            start_date=start_date,
+            end_date=end_date,
+            page=page,
+            page_size=page_size,
+            refresh=refresh,
+        )
+        return YytMaterialsPage(
+            rows=[row.model_dump(mode="json", by_alias=True) for row in result.rows],
+            total_pages=result.total_pages,
+        )
+
+
+register_yyt_materials_source(_YytMaterialsSource())
 
 # 全部登录用户可看：内置编辑/只读角色默认获得只读权限与两个页面码（超管 * 自动可见）。
 register_role_permissions(

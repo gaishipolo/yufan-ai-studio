@@ -440,6 +440,7 @@ cd D:\PythonFile\yufan-ai-studio\api
 | [api/docs/LIBTV_API.md](api/docs/LIBTV_API.md) | LibTV 上游接口（逆向实抓）：账号额度、排队位次、消费明细、批量估价 |
 | [api/docs/PARALLEL_WORK.md](api/docs/PARALLEL_WORK.md) | 多人并行时怎么切分、怎么避免迁移冲突 |
 | [docs/FRONTEND_EXTENSION.md](docs/FRONTEND_EXTENSION.md) | 前端目录职责、模块注册、新增页面 |
+| [docs/TANG_STUDIO_MERGE_PLAN_2026-12-24.md](docs/TANG_STUDIO_MERGE_PLAN_2026-12-24.md) | tang-studio 合并方案：Phase 0–7 落点、覆盖对账与进展记录 |
 | [docs/CODE_STYLE.md](docs/CODE_STYLE.md) | 命名、分层、异常与日志约定 |
 
 ## 质量门禁

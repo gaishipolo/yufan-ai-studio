@@ -405,3 +405,53 @@
 - **校验横切（6.4）**：新增 `selfcheck.py` 启动校验（模板 params / 模板引用词表 / 词表非空与重名 / 适配器就绪 / yyt-cli），结果写启动日志 + `app_meta`（`teardown.selfcheck`），`ModuleSpec.doctor` 输出 `teardown.selfcheck.*` 条目；启动恢复时顺带安装示例适配器并执行校验；报告 / 批次 / 快照新增 `contract_digest` 列（`contracts.py`，版本 `2026-12-24.1`），成功报告、批次创建、快照创建 / 刷新时写入，旧数据空串可读；出参 `ReportOut` / `TeardownBatchOut` / `TeardownMetricSnapshotOut` 带 `contractDigest`；外调错误脱敏与超时 / 重试沿用现有链路并补齐 ASR / 适配器 / 下载失败口。
 - **测试与检查**：新增 `api/tests/test_teardown_phase6.py` 14 条通过；相关后端测试 132 passed；`tests/test_migrations.py` 22 + `test_openapi_contract.py` 21 共 43 passed（head `b6e2f4a8c1d3`）；ruff（CI 口径）与 mypy（creative 92 文件）通过；creative studio `tsc --noEmit`、改动文件 eslint、相关 vitest 58 passed（含 ShareLinksModal）；共享 studio `endpoints.test.ts` 5 passed；`npm run build:creative` 构建通过。
 - **边界说明**：适配器内存上限仅在 POSIX 生效（Windows 仅超时与输出上限）；公开分享本期为 API 地址（返回范围内素材 JSON / 可写归类），未做独立匿名前端页面；入口票据本期末做前端 UI（API 可用）；启动校验在 worker 实例的启动恢复里执行，纯只读 API 实例由 `app doctor` 读取最近一次结果。
+
+
+### 2026-12-24 · Phase 7 已落地（全量验证与交付）
+
+- **后端收尾修复**：
+  - 架构守卫：新增只读注入口 `core/ports/yyt_materials.py`（`YytMaterialsSource` / `YytMaterialsPage`，`PORT_CATALOG` 登记 `yyt-materials`，未注册 fail-closed 503），`modules/yyt/__init__.py` import 期注册实现（`get_materials` 出参转 camelCase 纯字典），`teardown/metrics.py` 改为经注入口取数，去掉对 `modules.yyt` 的横向 import；`test_teardown_metrics.py` 打桩点随迁。
+  - 写路由限流守卫：补齐 21 条写路由（扩展批次 8、分块上传 6、柚柚兔采集 3、分享撤销/票据兑换 2、适配器 2）。混合鉴权（用户令牌或设备密钥）路由统一用 `rate_limit_by_subject` + `auth.teardown_rate_subject`（设备密钥取 SHA-256 指纹，登录令牌取令牌摘要，不把凭证原文当缓存键；取不到时回落 IP）；公开分享接口 `/teardown/shared*` 由 `rate_limit` 改 `rate_limit_by_ip`，修掉生产匿名访问被 `ActorDep` 拦成 401 的问题；`capture_router` 复用同一主体函数。
+  - 指标上限：`api/instrumentation.py` 的 `_HTTP_SERIES_LIMIT` 3000 → 6000（覆盖当前 418 操作 × 8 状态码并留余量）。
+  - 配置守卫：`adapters.py` / `infra/asr/__init__.py` 改为直接读 `settings.teardown_adapter_dir`、`settings.asr_retry_attempts`、`settings.asr_retry_backoff_sec`；`api/.env.example` 补齐 11 个键（拆解上传/时长/柚柚兔/分块/内网/适配器目录 + ASR 重试次数与退避基数）。
+  - 测试夹具：`api/tests/library_support.py` 的 `_mixcut_test_video` 改为对象已存在时不重写（缺失才写回）；避免 Windows 上重复 `os.replace` 覆盖 `mixcut-tests/sample.mp4` 时因只读句柄占用报 WinError 5（首轮串行全量唯一失败点），被孤儿清理删掉后仍会重新写回，语义不变。
+- **后端全量验证**：`pytest -q --cov=src --cov-report=term:skip-covered --cov-fail-under=80`（串行）**4292 passed / 19 skipped / 0 failed**，耗时 23:33，覆盖率 **82.98%**（≥80% 门槛通过）。说明：本机 Windows 上用 `-n 4` 并发时出现过 sqlite `database is locked`、`sample.mp4` 原子替换 `WinError 5` 与事件循环停顿阈值等资源竞争失败（对应用例单独复跑均通过）；其中测试夹具重复覆盖 `sample.mp4` 的问题已改为「对象存在时不重写」（见「后端收尾修复」），并以串行全量 0 failed 验证。
+- **静态与契约**：ruff（CI 口径：`src tests migrations ../apps/workbench/api/src ../apps/creative/api/src` + `scripts`）全过；mypy（`src` 285 文件、workbench 81 文件、creative 92 文件）全过；`tests/test_migrations.py` 22 passed（head `b6e2f4a8c1d3`）；重导 OpenAPI 契约（`openapi.json` / `API.md` 更新，`schema.ts` / `permissions.ts` 无变化），`tests/test_openapi_contract.py` 全过；契约变化仅为 3 条公开分享接口去掉 `bearerAuth`（公开访问不再要求登录）。
+- **前端验证**：creative studio `tsc --noEmit`、全量 `eslint src --max-warnings 0`、全量 `vitest run`（79 files / 751 tests）通过，`npm run build:creative` 构建通过；共享 studio `vitest run --coverage` 通过（statements ≥75 / branches ≥76 闸门）；`VocabModal.tsx` 去掉品牌字标硬编码（改为「tang-studio 参考实例」）。
+- **扩展验证**：`detail.js` 导出 `CreativeDetail`（`METRIC_KEYS / FIELD_NAMES / observations / mediaKind`，无 `chrome.runtime` 时提前返回不改页面行为）；新增 `test/detail.test.cjs`（3 条：15 项指标解析与标题/发布时间、非法值忽略、mediaKind 分类）与 `test/batch.test.cjs`（4 条：vm 模拟 chrome/fetch/tabs/alarms/storage，覆盖 claim→详情解析→提交→清理、needRelay 中转、详情 ID 不一致 fail 回报、onStartup 恢复批次）；`node --test` 四个文件 15 passed；`dist/capture-extension` 与 zip 已重建（公网 origin）；扩展 README 测试命令同步。
+- **本地服务抽查**（127.0.0.1:8099，关闭 worker/调度器、强制登录）：`/api/v1/health` 200、`/health/ready` 200；未登录 `GET /teardown/creative/items` 401；公开分享 `GET /teardown/shared?token=bogus` 404（非 401）；admin 登录 200 后 `creative/items`、`adapters`、`jobs`、`share-links`、`performance/vocab`、`limits` 均 200。临时服务已停止、端口释放。
+- **文档同步**：README 文档导航加入本方案；TODO 条目更新为「Phase 0–7 已落地（本地提交，未推送；部署待确认）」。
+- **边界说明**：部署到局域网实例（192.168.77.47:8080）按确认暂缓，待单独确认；扩展真实页面抽查按确认暂缓；扩展 `dist/` 不入库。
+
+#### 覆盖对账清单（对第 2 节总表逐项核对）
+
+| 编号 | 实现落点 | 验收证据 |
+| --- | --- | --- |
+| MB-1 | `performance.py` / `performance_math.py` / `performance_router.py` / `similarity.py`；迁移 `e9b2d4c7a1f3`；前端 `pages/teardown/PerformancePage.tsx` + `features/teardown/performance/`（总览、排行、阈值复盘、素材明细、透视、复核抽屉、口径弹层、词表弹窗） | `test_teardown_performance.py` 11 条；creative vitest 全量含 PerformancePage / VocabModal / ReviewEditorModal / PivotPanel 等 |
+| MB-2 | `metrics.py` / `metrics_router.py`（yyt 主路经 `yyt-materials` 注入口 + Excel 兜底、快照匹配与手动关联）；迁移 `b7e4c2a9d6f1` | `test_teardown_metrics.py`（模板 / 校验 / 导入 / 分页 upsert-prune / 匹配 / 手动关联）；Phase 7 注入口改造后复跑全过 |
+| P1-1 | `rules.py` / `batches.py` / `batch_router.py` / `jobs.py`；模板 `spec.params` 与规则绑定、`reuse_or_analyze`；迁移 `c3f8a1d6e2b4` | `test_teardown_phase2.py` + `test_teardown.py` 相关用例 |
+| P1-2 | `service.batch_classify_items`（≤200、乐观锁）；前端 `LibraryComparePanel.tsx` / `BatchClassifyModal.tsx` | `test_teardown_phase5.py`；`LibraryPage.test.tsx` 等 vitest |
+| P1-3 | `youyou_capture.py` / `youyou_router.py`；扩展 `detail.js`（15 项广告指标） | `test_teardown_phase4.py`；扩展 `test/detail.test.cjs` |
+| P1-4 | `multipart.py` / `upload_router.py` / S3 multipart；扩展 `upload.js`、前端 `directUpload.ts`；迁移 `f1c3a7d9e2b5` | `test_teardown_phase4.py`；真实本地 MinIO + 浏览器直传已人工验证；扩展 `test/upload.test.cjs` |
+| P1-5 | `exports.py` + 导出路由（批次 / 报告 / 台账，xlsx 四表 + JSONL）；迁移 `a5d8c2e4f6b7`（`teardown_exports`） | `test_teardown_phase5.py`；前端导出入口与测试 |
+| P1-6 | `scope_item_ids` / `load_agent_scope` itemIds（1–30）；`InsightPage` 范围条、创意库「交给 AI 洞察」入口 | `test_teardown_phase5.py`；`InsightPage.test.tsx` / `LibraryPage.test.tsx` |
+| P2-1 | `search.py`（`search_text` 维护与回填、ILIKE 转义、pg_trgm 优先无权限降级）；`manualEdited / cost / roi` 出参；前端搜索 / 已人工修改筛选 / 排序 / 摘要 | `test_teardown_phase5.py`；`LibraryPage.test.tsx` 等 |
+| P2-2 | `jobs.py` / 路由 `/teardown/jobs`；前端 `JobsPage.tsx` + 导航与入口 | `test_teardown_phase5.py`；`JobsPage.test.tsx` |
+| P2-3 | 扩展 `batches.js/html/css`、`background.js` 批次 runner、`upload.js` | 扩展 `test/batch.test.cjs`（4 条）；`node --test` 15 passed |
+| P2-4 | ASR 重试 / 降级、词级时间戳、临时音频清理、错误脱敏（`infra/asr/*`、`core/redact.py`、`pipeline.py`） | `test_teardown_phase6.py` 14 条；ASR 相关测试 |
+| P2-5 | `adapters.py` / `adapters_router.py` / `adapter_samples/{structure,vision}`；`rules.py` template_ready；pipeline `adapter_outputs` | `test_teardown_phase6.py` |
+| P2-6 | `share.py` / `share_router.py` / 迁移 `b6e2f4a8c1d3`；前端 `ShareLinksModal.tsx`；入口票据 API | `test_teardown_phase6.py`；`ShareLinksModal.test.tsx`；本地 401/200 抽查 |
+| G-1 | 批次租约 / 重试 / 退避 / 暂停 / 失败 / 事件流水；扩展 claim / fail / transfer（中转可延长 600 秒） | `test_teardown_phase2.py` / `test_teardown_phase4.py` / 扩展 `batch.test.cjs` |
+| G-2 | 同条件复用（内容 SHA + 规则摘要 → 原批次 / 原结果）与换规则重拆继承（period、原表、原片硬链接、归类、旧档案保留） | `test_teardown_phase2.py` / `test_teardown_phase4.py` / `test_teardown_phase5.py` |
+| G-3 | `similarity.py` 相似片段扫描（写入 `element_index`，供 pivot 对照） | `test_teardown_performance.py`；PerformancePage 透视测试 |
+| G-4 | 元素复核独立表（`teardown_performance_reviews`），只覆盖表现分析元素、不改报告正文，复核值保守旧版本与乐观锁 | `test_teardown_performance.py`；ReviewEditorModal 测试 |
+| G-5 | 真实重片判定（同文件 SHA / 同 video_id 多任务 / 相似片段对）驱动严格样本 `duplicate` | `test_teardown_performance.py` |
+| G-6 | 阈值复盘 + 「底线 +0.1」预览（达标消耗减少 / n 条掉线） | `test_teardown_performance.py`；PerformancePage 测试 |
+| G-7 | 错误脱敏（`core/redact.py`）、启动校验 `selfcheck.py`、规则就绪 `template_ready` | `test_teardown_phase6.py`；启动日志 + `app_meta teardown.selfcheck` |
+| G-8 | 九维元素结构化抽取 + 可配词表（`app_meta teardown.performance.vocab`，`GET/PUT /performance/vocab`，reset 恢复默认）；前端 `VocabModal` | `test_teardown_performance.py`；`VocabModal` 相关 vitest |
+| G-9 | yyt 维度分页（`author_type 1–3` + 日期区间）；净成交 ROI 留痕暂缓（`DEFERRED_METRICS` + methodology 说明） | `test_teardown_metrics.py`；Phase 7 经注入口分页拉取复测通过 |
+| G-10 | 视频编号匹配 + 手动关联 / 取消关联（matched / manual / unmatched） | `test_teardown_metrics.py` |
+| G-11 | 上传 / 时长 / 柚柚兔原片 / 分块 / 适配器目录统一配置（`core/config.py` + `GET /teardown/limits` + `.env.example`） | `test_teardown_phase4.py`；配置守卫测试通过 |
+| H-1 | 外部调用护栏：超时 / 退避重试 / 错误脱敏截断 / 下载大小与时长校验 / 来源白名单；规则与词表启动校验、规则就绪 | `test_teardown_phase6.py`、`selfcheck.py`、`test_config_guard.py` |
+| H-2 | 数据契约版本化：`contracts.py`（`2026-12-24.1`），报告 / 批次 / 快照 `contract_digest`；档案-报告-素材 sha 绑定；复核 / 归类乐观锁 | `test_teardown_phase6.py`、`test_teardown_performance.py` |
+| H-3 | Alembic 单 head 迁移与 `test_migrations.py` 守卫；接口变更后重导 OpenAPI 契约；新页面在 `modules/teardown/__init__.py` 注册权限并在 creative studio 注册导航 | `test_migrations.py` 22 passed（head `b6e2f4a8c1d3`）；`test_openapi_contract.py` 全过；本地抽查 200/401 |

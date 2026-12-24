@@ -82,7 +82,7 @@ class AdapterInfo:
 
 
 def adapter_root() -> Path:
-    raw = str(getattr(get_settings(), "teardown_adapter_dir", "") or "").strip()
+    raw = str(get_settings().teardown_adapter_dir or "").strip()
     return Path(raw) if raw else Path("var/teardown-adapters")
 
 

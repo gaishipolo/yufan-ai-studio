@@ -160,7 +160,12 @@ def _mixcut_test_video() -> tuple[str, int]:
             )
             _MIXCUT_VIDEO_BYTES = path.read_bytes()
     data = _MIXCUT_VIDEO_BYTES
-    key = put_blob("mixcut-tests/sample.mp4", data, "video/mp4")
+    key = "mixcut-tests/sample.mp4"
+    # 对象还在就不重写：每次覆盖同一个 key 时，Windows 上若前面的用例/后台线程仍
+    # 以只读句柄持有它，os.replace 会报 WinError 5（拒绝访问，全量运行时出现过）。
+    # 被孤儿清理删掉时再写回，语义与之前一致。
+    if not blob_exists(key):
+        put_blob(key, data, "video/mp4")
     return key, len(data)
 
 

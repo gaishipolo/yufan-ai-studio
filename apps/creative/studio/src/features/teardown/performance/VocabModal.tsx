@@ -139,7 +139,7 @@ export function VocabModal({
           ) : (
             <>
               <p className="text-meta leading-relaxed text-ink-mute">
-                九维默认选项与卖点 / 口播关键词以 tang-studio 雨范实例为准；修改后元素版本摘要随之变化，旧复核不会覆盖新版本。版本 {version}
+                九维默认选项与卖点 / 口播关键词以 tang-studio 参考实例为准；修改后元素版本摘要随之变化，旧复核不会覆盖新版本。版本 {version}
                 {q.data?.isDefault ? ' · 当前为默认' : ' · 已自定义'}。
               </p>
               <div className="flex flex-col gap-2.5">

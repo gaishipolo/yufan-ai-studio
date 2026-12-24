@@ -30,6 +30,7 @@ from core.context import CurrentUser
 from core.exceptions import Forbidden, Unauthorized
 from core.response import ApiResponse
 from db.base import utcnow
+from modules.teardown.auth import teardown_rate_subject
 from modules.teardown.capture import fingerprint_for_key, is_valid_device_key
 from modules.teardown.models import TeardownCaptureDevice
 from modules.teardown.multipart import TeardownUploadService
@@ -121,14 +122,6 @@ async def require_capture_device(
 
 CaptureAnyDep = Annotated[TeardownCaptureDevice, Depends(get_capture_device_any)]
 CaptureAuthDep = Annotated[CaptureDeviceAuth, Depends(require_capture_device)]
-
-
-def _device_token_subject(credentials: HTTPAuthorizationCredentials | None) -> str:
-    """设备凭证的限流主体：密钥有效时用其 SHA-256 指纹，否则回落到客户端 IP。"""
-    if credentials is None or (credentials.scheme or "").lower() != "bearer":
-        return ""
-    token = (credentials.credentials or "").strip()
-    return fingerprint_for_key(token) if is_valid_device_key(token) else ""
 
 
 @router.post(
@@ -227,7 +220,7 @@ async def capture_options(
     dependencies=[
         Depends(
             rate_limit_by_subject(
-                "teardown.capture.items", _device_token_subject, limit=60
+                "teardown.capture.items", teardown_rate_subject, limit=60
             )
         )
     ],
@@ -246,7 +239,7 @@ async def create_capture_item(
     dependencies=[
         Depends(
             rate_limit_by_subject(
-                "teardown.capture.upload", _device_token_subject, limit=10
+                "teardown.capture.upload", teardown_rate_subject, limit=10
             )
         )
     ],

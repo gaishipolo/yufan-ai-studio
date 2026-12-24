@@ -17,6 +17,7 @@ import io
 import json
 import re
 import zipfile
+from collections.abc import Mapping
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -31,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
 from core.exceptions import BadRequest, NotFound
+from core.ports.yyt_materials import get_yyt_materials_source
 from db.base import utcnow
 from infra import get_storage
 from modules.teardown.contracts import batch_contract_digest, snapshot_contract_digest
@@ -57,8 +59,6 @@ from modules.teardown.schema import (
     TeardownMetricSnapshotListOut,
     TeardownMetricSnapshotOut,
 )
-from modules.yyt import service as yyt_service
-from modules.yyt.schema import MaterialRowOut
 
 LINK_HEADER = "柚柚兔素材链接（详情页链接）"
 EXCEL_MAX_BYTES = 8 * 1024 * 1024
@@ -377,24 +377,24 @@ def excel_metrics(fields: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def yyt_metrics(row: MaterialRowOut) -> dict[str, Any]:
-    """把 yyt 素材行归一化为与 Excel 同一套指标键（支付口径）。"""
+def yyt_metrics(row: Mapping[str, Any]) -> dict[str, Any]:
+    """把 yyt 素材行（camelCase 字段字典）归一化为与 Excel 同一套指标键（支付口径）。"""
     return {
-        "cost": row.stat_cost,
-        "pay": row.pay_order_amount,
-        "orders": row.pay_order_count,
-        "roi": row.roi,
-        "shows": row.show_count,
-        "clicks": row.click_count,
-        "click_rate": row.click_rate,
-        "converts": row.convert_count,
-        "convert_rate": row.convert_rate,
-        "convert_cost": row.convert_cost,
-        "pay_order_cost": row.pay_order_cost,
-        "play": row.total_play,
-        "play_over_rate": row.play_over_rate,
-        "likes": row.like_count,
-        "comments": row.comment_count,
+        "cost": row.get("statCost"),
+        "pay": row.get("payOrderAmount"),
+        "orders": row.get("payOrderCount"),
+        "roi": row.get("roi"),
+        "shows": row.get("showCount"),
+        "clicks": row.get("clickCount"),
+        "click_rate": row.get("clickRate"),
+        "converts": row.get("convertCount"),
+        "convert_rate": row.get("convertRate"),
+        "convert_cost": row.get("convertCost"),
+        "pay_order_cost": row.get("payOrderCost"),
+        "play": row.get("totalPlay"),
+        "play_over_rate": row.get("playOverRate"),
+        "likes": row.get("likeCount"),
+        "comments": row.get("commentCount"),
     }
 
 
@@ -701,11 +701,12 @@ class TeardownMetricsService:
         start, end = validate_period(payload.start_date, payload.end_date)
         if not start or not end:
             raise BadRequest("从柚柚兔接口拉取时必须填写开始日期和结束日期")
-        collected: dict[str, MaterialRowOut] = {}
+        collected: dict[str, Mapping[str, Any]] = {}
         author_name = ""
+        source = get_yyt_materials_source()
         page = 1
         while page <= YTT_MAX_PAGES:
-            result = await yyt_service.get_materials(
+            result = await source.get_materials(
                 author_type=payload.author_type,
                 author_id=payload.author_id,
                 start_date=start,
@@ -715,9 +716,12 @@ class TeardownMetricsService:
                 refresh=payload.refresh,
             )
             for row in result.rows:
-                collected[row.video_id] = row
-                if not author_name and row.author_name:
-                    author_name = row.author_name
+                video_id = str(row.get("videoId") or "")
+                if not video_id:
+                    continue
+                collected[video_id] = row
+                if not author_name and row.get("authorName"):
+                    author_name = str(row["authorName"])
             if not result.rows or page >= (result.total_pages or 1):
                 break
             page += 1
@@ -758,9 +762,9 @@ class TeardownMetricsService:
                 created += 1
             else:
                 updated += 1
-            snapshot.title = (material.file_name or f"柚柚兔 {video_id}")[:255]
-            snapshot.author_name = (material.author_name or author_name)[:80]
-            snapshot.fields = material.model_dump(mode="json", by_alias=True)
+            snapshot.title = str(material.get("fileName") or f"柚柚兔 {video_id}")[:255]
+            snapshot.author_name = str(material.get("authorName") or author_name)[:80]
+            snapshot.fields = dict(material)
             snapshot.metrics = yyt_metrics(material)
             snapshot.contract_digest = snapshot_contract_digest(
                 "yyt", snapshot.fields, snapshot.metrics

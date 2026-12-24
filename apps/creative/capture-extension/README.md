@@ -54,7 +54,7 @@ node build.mjs --api-origin http://192.168.77.47:8080 --web-origin http://192.16
 ## 开发与测试
 
 ```sh
-node --test test/core.test.cjs test/upload.test.cjs
+node --test test/core.test.cjs test/upload.test.cjs test/detail.test.cjs test/batch.test.cjs
 node build.mjs --api-origin https://8.148.228.101 --web-origin https://8.148.228.101
 ```
 

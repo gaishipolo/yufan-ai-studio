@@ -17,7 +17,6 @@ from sqlalchemy import delete
 from core.exceptions import BadRequest
 from db.session import get_session_factory
 from infra import get_storage
-from modules.teardown import metrics as metrics_mod
 from modules.teardown.metrics import (
     LINK_HEADER,
     parse_excel_workbook,
@@ -30,6 +29,7 @@ from modules.teardown.models import (
     TeardownItem,
     TeardownMetricSnapshot,
 )
+from modules.yyt import service as yyt_service
 from modules.yyt.schema import MaterialRowOut, MaterialsOut
 
 
@@ -391,7 +391,7 @@ def test_pull_yyt_paging_upsert_prune_and_match(
             rows=[_material(vid_2, cost=90, pay=450, roi=5.0, title="新标题")],
         )
 
-    monkeypatch.setattr(metrics_mod.yyt_service, "get_materials", fake_get_materials)
+    monkeypatch.setattr(yyt_service, "get_materials", fake_get_materials)
     body = {
         "startDate": "2026-12-01",
         "endDate": "2026-12-07",

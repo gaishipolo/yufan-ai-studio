@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -66,3 +67,20 @@ def teardown_actor(permission: str):
 
 TeardownManageActor = Annotated[CurrentUser, Depends(teardown_actor("teardown:manage"))]
 TeardownReadActor = Annotated[CurrentUser, Depends(teardown_actor("teardown:read"))]
+
+
+def teardown_rate_subject(credentials: HTTPAuthorizationCredentials | None) -> str:
+    """混合鉴权接口的限流主体：设备密钥用其 SHA-256 指纹，登录令牌用令牌摘要。
+
+    取不到凭证或凭证为空时返回 ""（`rate_limit_by_subject` 会回落到客户端 IP）。
+    不能直接对令牌原文做键：限流计数落缓存，缓存键不该出现可用凭证。
+    """
+    if credentials is None or (credentials.scheme or "").lower() != "bearer":
+        return ""
+    token = (credentials.credentials or "").strip()
+    if not token:
+        return ""
+    if is_valid_device_key(token):
+        return fingerprint_for_key(token)
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    return f"user:{digest}"

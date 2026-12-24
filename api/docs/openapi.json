@@ -7840,11 +7840,6 @@
         ],
         "summary": "分享链接公开访问：按查询参数 token 解析范围返回素材列表",
         "operationId": "shared_view_api_v1_teardown_shared_get",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "parameters": [
           {
             "name": "token",
@@ -7890,11 +7885,6 @@
         ],
         "summary": "分享链接公开访问：范围内的素材详情（token 走查询参数）",
         "operationId": "shared_item_api_v1_teardown_shared_items__item_id__get",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "parameters": [
           {
             "name": "item_id",
@@ -7949,11 +7939,6 @@
         ],
         "summary": "分享链接公开访问：可写链接范围内修改素材归类（token 走查询参数）",
         "operationId": "shared_classify_api_v1_teardown_shared_items__item_id__classification_put",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "parameters": [
           {
             "name": "item_id",

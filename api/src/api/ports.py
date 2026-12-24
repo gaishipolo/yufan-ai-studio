@@ -88,6 +88,7 @@ from core.ports.task_external_ids import has_task_external_id_lookup
 from core.ports.template_catalog import has_template_catalog
 from core.ports.template_usage import has_template_usage
 from core.ports.usage_metrics import has_usage_metrics
+from core.ports.yyt_materials import has_yyt_materials_source
 
 __all__ = ["PORT_CATALOG", "PortSpec", "port_status"]
 
@@ -313,6 +314,15 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         when_unregistered="fail-closed：带 frameSelections / frameReferenceIds 的编译与任务"
         "返回 503，不静默丢弃参考帧",
         is_registered=has_frame_reference_resolver,
+    ),
+    PortSpec(
+        name="yyt-materials",
+        module="core.ports.yyt_materials",
+        protocol="YytMaterialsSource",
+        implementer="modules/yyt（`modules.yyt.service.get_materials` 的只读适配，import 期注册）",
+        when_unregistered="fail-closed：抛 503。拆解侧拉取柚柚兔素材表现没有「空结果」这个"
+        "安全的中性值——返回 0 条会让用户以为柚柚兔真的没有数据",
+        is_registered=has_yyt_materials_source,
     ),
 )
 

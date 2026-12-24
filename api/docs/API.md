@@ -3620,9 +3620,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/share-links` | 创建分享链接（指定素材 1–30 条或全部已拆解；只读/可写） | 🔒 |
 | `GET` | `/api/v1/teardown/share-links/{link_id}` | 分享链接详情与审计流水 | 🔒 |
 | `POST` | `/api/v1/teardown/share-links/{link_id}/revoke` | 撤销分享链接 | 🔒 |
-| `GET` | `/api/v1/teardown/shared` | 分享链接公开访问：按查询参数 token 解析范围返回素材列表 | 🔒 |
-| `GET` | `/api/v1/teardown/shared/items/{item_id}` | 分享链接公开访问：范围内的素材详情（token 走查询参数） | 🔒 |
-| `PUT` | `/api/v1/teardown/shared/items/{item_id}/classification` | 分享链接公开访问：可写链接范围内修改素材归类（token 走查询参数） | 🔒 |
+| `GET` | `/api/v1/teardown/shared` | 分享链接公开访问：按查询参数 token 解析范围返回素材列表 | 公开 |
+| `GET` | `/api/v1/teardown/shared/items/{item_id}` | 分享链接公开访问：范围内的素材详情（token 走查询参数） | 公开 |
+| `PUT` | `/api/v1/teardown/shared/items/{item_id}/classification` | 分享链接公开访问：可写链接范围内修改素材归类（token 走查询参数） | 公开 |
 | `GET` | `/api/v1/teardown/tag-groups` | 拆解标签词表（按组） | 🔒 |
 | `POST` | `/api/v1/teardown/tag-groups/{group_id}/tags` | 新增标签 | 🔒 |
 | `PUT` | `/api/v1/teardown/tags/{tag_id}` | 编辑标签 | 🔒 |

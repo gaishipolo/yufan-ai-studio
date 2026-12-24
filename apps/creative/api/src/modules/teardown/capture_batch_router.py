@@ -11,10 +11,10 @@ from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, Header, Request
 
-from api.deps import SessionDep
+from api.deps import SessionDep, rate_limit_by_subject
 from core.exceptions import BadRequest
 from core.response import ApiResponse
-from modules.teardown.auth import TeardownManageActor
+from modules.teardown.auth import TeardownManageActor, teardown_rate_subject
 from modules.teardown.batches import TeardownBatchesService
 from modules.teardown.metrics import EXCEL_MAX_BYTES, TeardownMetricsService
 from modules.teardown.schema import (
@@ -59,7 +59,15 @@ async def capture_get_batch(
     return ApiResponse.ok(await service.get_batch(batch_id))
 
 
-@router.post("/batches/{batch_id}/start", summary="扩展：开始 / 继续批次")
+@router.post(
+    "/batches/{batch_id}/start",
+    summary="扩展：开始 / 继续批次",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject("teardown.capture_batch.ops", teardown_rate_subject, limit=60)
+        )
+    ],
+)
 async def capture_start_batch(
     batch_id: str,
     service: BatchesDep,
@@ -68,7 +76,15 @@ async def capture_start_batch(
     return ApiResponse.ok(await service.start(batch_id, actor))
 
 
-@router.post("/batches/{batch_id}/pause", summary="扩展：暂停批次")
+@router.post(
+    "/batches/{batch_id}/pause",
+    summary="扩展：暂停批次",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject("teardown.capture_batch.ops", teardown_rate_subject, limit=60)
+        )
+    ],
+)
 async def capture_pause_batch(
     batch_id: str,
     service: BatchesDep,
@@ -77,7 +93,15 @@ async def capture_pause_batch(
     return ApiResponse.ok(await service.pause(batch_id, actor))
 
 
-@router.post("/batches/{batch_id}/retry", summary="扩展：重试失败项")
+@router.post(
+    "/batches/{batch_id}/retry",
+    summary="扩展：重试失败项",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject("teardown.capture_batch.ops", teardown_rate_subject, limit=60)
+        )
+    ],
+)
 async def capture_retry_batch(
     batch_id: str,
     service: BatchesDep,
@@ -86,7 +110,15 @@ async def capture_retry_batch(
     return ApiResponse.ok(await service.retry(batch_id, actor))
 
 
-@router.post("/batches/{batch_id}/rerun", summary="扩展：换规则重拆")
+@router.post(
+    "/batches/{batch_id}/rerun",
+    summary="扩展：换规则重拆",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject("teardown.capture_batch.ops", teardown_rate_subject, limit=60)
+        )
+    ],
+)
 async def capture_rerun_batch(
     batch_id: str,
     service: BatchesDep,
@@ -97,7 +129,15 @@ async def capture_rerun_batch(
     return ApiResponse.ok(await service.rerun(batch_id, actor, template_id))
 
 
-@router.post("/batches/{batch_id}/claim", summary="扩展：领取一条待取址条目")
+@router.post(
+    "/batches/{batch_id}/claim",
+    summary="扩展：领取一条待取址条目",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject("teardown.capture_batch.claim", teardown_rate_subject, limit=120)
+        )
+    ],
+)
 async def capture_claim_batch(
     batch_id: str,
     service: BatchesDep,
@@ -106,7 +146,15 @@ async def capture_claim_batch(
     return ApiResponse.ok(await service.claim(batch_id))
 
 
-@router.post("/batches/{batch_id}/items/{video_id}/fail", summary="扩展：回报条目失败")
+@router.post(
+    "/batches/{batch_id}/items/{video_id}/fail",
+    summary="扩展：回报条目失败",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject("teardown.capture_batch.item", teardown_rate_subject, limit=120)
+        )
+    ],
+)
 async def capture_fail_batch_item(
     batch_id: str,
     video_id: str,
@@ -119,7 +167,15 @@ async def capture_fail_batch_item(
     )
 
 
-@router.post("/batches/{batch_id}/items/{video_id}/transfer", summary="扩展：条目转插件中转")
+@router.post(
+    "/batches/{batch_id}/items/{video_id}/transfer",
+    summary="扩展：条目转插件中转",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject("teardown.capture_batch.item", teardown_rate_subject, limit=120)
+        )
+    ],
+)
 async def capture_transfer_batch_item(
     batch_id: str,
     video_id: str,
@@ -130,7 +186,15 @@ async def capture_transfer_batch_item(
     return ApiResponse.ok(await service.transfer(batch_id, video_id, payload.lease, actor))
 
 
-@router.post("/batches/import-excel", summary="扩展：导入柚柚兔报表 Excel（原始 xlsx 字节流）")
+@router.post(
+    "/batches/import-excel",
+    summary="扩展：导入柚柚兔报表 Excel（原始 xlsx 字节流）",
+    dependencies=[
+        Depends(
+            rate_limit_by_subject("teardown.capture_batch.import", teardown_rate_subject, limit=10)
+        )
+    ],
+)
 async def capture_import_excel(
     request: Request,
     service: MetricsDep,

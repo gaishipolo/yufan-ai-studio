@@ -34,9 +34,9 @@ logger = get_logger(__name__)
 # 那些接口没人用。
 #
 # 留足余量而不是精确计算：路由会随模块增加，状态码集合也会变（新增 409/422 等）。
-# 3000 覆盖当前 290 × 8 = 2320 并留出约 29% 余量（可容纳 375 个操作 × 8 状态码）。
+# 6000 覆盖当前 418 × 8 = 3344 并留出约 79% 余量（可容纳 750 个操作 × 8 状态码）。
 # 真撞上了 `app_metrics_series_dropped_total` 会显示出来，不用靠猜。
-_HTTP_SERIES_LIMIT = 3000
+_HTTP_SERIES_LIMIT = 6000
 
 REQUESTS = METRICS.counter(
     "http_requests_total",

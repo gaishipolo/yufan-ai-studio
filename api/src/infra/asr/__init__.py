@@ -108,8 +108,8 @@ def _call_with_retry(name: str, transcriber: Transcriber, path: Path, language: 
     if name == LOCAL_PROVIDER:
         return transcriber.transcribe(path, language)
     settings = get_settings()
-    attempts = max(1, int(getattr(settings, "asr_retry_attempts", 3) or 1))
-    backoff = max(0.0, float(getattr(settings, "asr_retry_backoff_sec", 5.0) or 0.0))
+    attempts = max(1, int(settings.asr_retry_attempts or 1))
+    backoff = max(0.0, float(settings.asr_retry_backoff_sec or 0.0))
     for attempt in range(1, attempts + 1):
         try:
             return transcriber.transcribe(path, language)

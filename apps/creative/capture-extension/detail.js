@@ -261,6 +261,10 @@
     };
   }
 
+  // 纯解析函数导出：供单元测试 / 其他脚本复用（不改变页面行为）
+  globalThis.CreativeDetail = { METRIC_KEYS, FIELD_NAMES, observations, mediaKind };
+  if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.onMessage) return;
+
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
     if (message.type === 'CREATIVE_CAPTURE_GET') {
