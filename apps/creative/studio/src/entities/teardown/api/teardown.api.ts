@@ -1,4 +1,21 @@
 import { api } from '@/shared/api/http';
+import type {
+  TeardownBatchDetailOut,
+  TeardownMetricMatchOut,
+  TeardownMetricPullYytIn,
+  TeardownMetricPullYytOut,
+  TeardownPerformanceDataOut,
+  TeardownPerformanceMethodologyOut,
+  TeardownPerformancePivotDetailOut,
+  TeardownPerformancePivotOut,
+  TeardownPerformanceReuseListOut,
+  TeardownPerformanceReviewIn,
+  TeardownPerformanceReviewListOut,
+  TeardownPerformanceReviewOut,
+  TeardownPerformanceScanOut,
+  TeardownPerformanceVocabIn,
+  TeardownPerformanceVocabOut,
+} from '@/shared/api/schema';
 import { USE_MOCK } from '@/shared/api/mock-adapter-loader';
 import { teardownPaths as p } from './teardown.paths';
 import type {
@@ -229,6 +246,46 @@ export const teardownApi = {
         params: insightParams(filter),
         timeout: 180_000,
       }),
+  },
+  performance: {
+    data: (params: Record<string, unknown>) =>
+      api.get<TeardownPerformanceDataOut>(p.performance.data, params),
+    pivot: (params: Record<string, unknown>) =>
+      api.get<TeardownPerformancePivotOut>(p.performance.pivot, params),
+    pivotCell: (params: Record<string, unknown>) =>
+      api.get<TeardownPerformancePivotDetailOut>(p.performance.pivotCell, params),
+    reuse: () => api.get<TeardownPerformanceReuseListOut>(p.performance.reuse),
+    methodology: () =>
+      api.get<TeardownPerformanceMethodologyOut>(p.performance.methodology),
+    vocab: () => api.get<TeardownPerformanceVocabOut>(p.performance.vocab),
+    saveVocab: (body: TeardownPerformanceVocabIn) =>
+      api.put<TeardownPerformanceVocabOut>(p.performance.vocab, body),
+    review: (body: TeardownPerformanceReviewIn) =>
+      api.post<TeardownPerformanceReviewOut>(p.performance.review, body),
+    reviews: (params: { reportId: string; shotIndex: number; version?: string }) =>
+      api.get<TeardownPerformanceReviewListOut>(p.performance.reviews, params),
+    scan: () => api.post<TeardownPerformanceScanOut>(p.performance.scan, {}),
+    metricsTemplate: () =>
+      api.get<Blob>(p.performance.metricsTemplate, undefined, { responseType: 'blob' }),
+    importMetricsExcel: (
+      file: File,
+      meta: { periodStart: string; periodEnd: string; period?: string; includeUnspent?: boolean },
+    ) =>
+      api.post<TeardownBatchDetailOut>(p.performance.metricsImport, file, {
+        headers: {
+          'Content-Type':
+            file.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'X-File-Name': encodeURIComponent(file.name),
+          'X-Period-Start': meta.periodStart,
+          'X-Period-End': meta.periodEnd,
+          ...(meta.period ? { 'X-Period': encodeURIComponent(meta.period) } : {}),
+          ...(meta.includeUnspent ? { 'X-Include-Unspent': '1' } : {}),
+        },
+        timeout: 120_000,
+      }),
+    pullMetrics: (body: TeardownMetricPullYytIn) =>
+      api.post<TeardownMetricPullYytOut>(p.performance.metricsPull, body),
+    matchMetrics: () => api.post<TeardownMetricMatchOut>(p.performance.metricsMatch, {}),
   },
   insightAgent: {
     threads: () => api.get<AgentThreadSummary[]>(p.insightAgent.threads),

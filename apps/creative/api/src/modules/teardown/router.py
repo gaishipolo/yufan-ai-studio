@@ -15,6 +15,7 @@ from modules.teardown import llm_debug
 from modules.teardown.batch_router import router as batch_router
 from modules.teardown.capture_router import router as capture_router
 from modules.teardown.metrics_router import router as metrics_router
+from modules.teardown.performance_router import router as performance_router
 from modules.teardown.rules_router import router as rules_router
 from modules.teardown.schema import (
     ClassificationIn,
@@ -93,6 +94,7 @@ router.include_router(capture_router)
 router.include_router(metrics_router)
 router.include_router(rules_router)
 router.include_router(batch_router)
+router.include_router(performance_router)
 
 
 def get_teardown_service(session: SessionDep) -> TeardownService:

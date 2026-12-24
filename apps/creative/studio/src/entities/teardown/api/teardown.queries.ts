@@ -1,4 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  TeardownMetricPullYytIn,
+  TeardownPerformanceReviewIn,
+  TeardownPerformanceVocabIn,
+} from '@/shared/api/schema';
 import { teardownApi } from './teardown.api';
 import type {
   AgentMessage,
@@ -815,6 +820,165 @@ export function useAskAgentThread() {
     onSuccess: (data: AgentMessage) => {
       void qc.invalidateQueries({ queryKey: teardownKeys.insightAgentThread(data.threadId) });
       void qc.invalidateQueries({ queryKey: teardownKeys.insightAgentThreads });
+    },
+  });
+}
+
+/* ---------------- 表现分析看板（Phase 3） ---------------- */
+
+export const performanceKeys = {
+  root: ['teardown', 'performance'] as const,
+  data: (params: Record<string, unknown>) =>
+    ['teardown', 'performance', 'data', params] as const,
+  pivot: (params: Record<string, unknown>) =>
+    ['teardown', 'performance', 'pivot', params] as const,
+  pivotCell: (params: Record<string, unknown>) =>
+    ['teardown', 'performance', 'pivot-cell', params] as const,
+  reuse: ['teardown', 'performance', 'reuse'] as const,
+  methodology: ['teardown', 'performance', 'methodology'] as const,
+  vocab: ['teardown', 'performance', 'vocab'] as const,
+  reviews: (reportId: string, shotIndex: number, version: string) =>
+    ['teardown', 'performance', 'reviews', reportId, shotIndex, version] as const,
+};
+
+export function usePerformanceData(params: Record<string, unknown>, enabled = true) {
+  return useQuery({
+    queryKey: performanceKeys.data(params),
+    queryFn: () => teardownApi.performance.data(params),
+    enabled,
+  });
+}
+
+export function usePerformancePivot(params: Record<string, unknown>, enabled = true) {
+  return useQuery({
+    queryKey: performanceKeys.pivot(params),
+    queryFn: () => teardownApi.performance.pivot(params),
+    enabled,
+  });
+}
+
+export function usePerformancePivotCell(
+  params: Record<string, unknown>,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: performanceKeys.pivotCell(params),
+    queryFn: () => teardownApi.performance.pivotCell(params),
+    enabled,
+  });
+}
+
+export function usePerformanceReuse(enabled = true) {
+  return useQuery({
+    queryKey: performanceKeys.reuse,
+    queryFn: () => teardownApi.performance.reuse(),
+    enabled,
+  });
+}
+
+export function usePerformanceMethodology(enabled = true) {
+  return useQuery({
+    queryKey: performanceKeys.methodology,
+    queryFn: () => teardownApi.performance.methodology(),
+    enabled,
+  });
+}
+
+export function usePerformanceVocab(enabled = true) {
+  return useQuery({
+    queryKey: performanceKeys.vocab,
+    queryFn: () => teardownApi.performance.vocab(),
+    enabled,
+  });
+}
+
+export function useSavePerformanceVocab() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: TeardownPerformanceVocabIn) =>
+      teardownApi.performance.saveVocab(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: performanceKeys.root });
+    },
+  });
+}
+
+export function usePerformanceReviews(
+  params: { reportId: string; shotIndex: number; version: string } | null,
+) {
+  return useQuery({
+    queryKey: performanceKeys.reviews(
+      params?.reportId ?? '',
+      params?.shotIndex ?? 0,
+      params?.version ?? '',
+    ),
+    queryFn: () =>
+      teardownApi.performance.reviews({
+        reportId: params?.reportId ?? '',
+        shotIndex: params?.shotIndex ?? 0,
+        version: params?.version ?? '',
+      }),
+    enabled: Boolean(params?.reportId && params?.shotIndex && params?.version),
+  });
+}
+
+export function useCreatePerformanceReview() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: TeardownPerformanceReviewIn) =>
+      teardownApi.performance.review(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: performanceKeys.root });
+    },
+  });
+}
+
+export function useScanSimilarity() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => teardownApi.performance.scan(),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: performanceKeys.root });
+    },
+  });
+}
+
+export function useImportMetricsExcel() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: {
+      file: File;
+      periodStart: string;
+      periodEnd: string;
+      period?: string;
+      includeUnspent?: boolean;
+    }) => teardownApi.performance.importMetricsExcel(vars.file, vars),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: performanceKeys.root });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+
+export function usePullMetrics() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: TeardownMetricPullYytIn) =>
+      teardownApi.performance.pullMetrics(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: performanceKeys.root });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+
+export function useMatchMetrics() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => teardownApi.performance.matchMetrics(),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: performanceKeys.root });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
     },
   });
 }

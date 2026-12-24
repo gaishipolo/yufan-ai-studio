@@ -31,6 +31,7 @@ register_role_permissions(
     "page:teardown-ai-insight",
     "page:teardown-remake",
     "page:teardown-templates",
+    "page:teardown-performance",
 )
 register_role_permissions(
     "viewer",
@@ -42,6 +43,7 @@ register_role_permissions(
     "page:teardown-ai-insight",
     "page:teardown-remake",
     "page:teardown-templates",
+    "page:teardown-performance",
 )
 
 module = ModuleSpec(
@@ -65,6 +67,7 @@ module = ModuleSpec(
                 "page:teardown-ai-insight",
                 "page:teardown-remake",
                 "page:teardown-templates",
+                "page:teardown-performance",
             ),
         ),
         PermissionSpec(
@@ -96,6 +99,12 @@ module = ModuleSpec(
         PageSpec(code="page:teardown-ai-insight", name="AI 洞察", route="/teardown/ai-insight"),
         PageSpec(code="page:teardown-remake", name="翻拍片单", route="/teardown/remake"),
         PageSpec(code="page:teardown-templates", name="拆解模板", route="/teardown/templates"),
+        PageSpec(
+            code="page:teardown-performance",
+            name="表现分析",
+            route="/teardown/performance",
+            description="表现分析看板：达标口径、排行、元素透视、阈值复盘与素材明细",
+        ),
     ),
     bootstrap=bootstrap,
     startup=recover_interrupted,
@@ -106,6 +115,7 @@ module = ModuleSpec(
         "teardown.script",
         "teardown.transcode",
         "teardown.insight_agent",
+        "teardown.similarity",
     ),
     periodic=("teardown.gc",),
 )

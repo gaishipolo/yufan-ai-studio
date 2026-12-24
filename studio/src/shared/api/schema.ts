@@ -2948,6 +2948,7 @@ export interface ReportShotOut {
   provenSellingPoints?: string;
   functionTags?: TagRefOut[];
   fields?: Record<string, string>;
+  elements?: Record<string, string>;
   keyframeSeed?: string;
   keyframeUrl?: string;
   visionFailed?: boolean;
@@ -4573,6 +4574,339 @@ export interface TeardownOriginalShotOut {
 export interface TeardownOriginalVideoFieldOut {
   value?: string | string[] | null;
   badge?: string;
+}
+
+/** TeardownPerformanceCurvePointOut */
+export interface TeardownPerformanceCurvePointOut {
+  threshold: number;
+  qualified?: number;
+}
+
+/** TeardownPerformanceDataOut */
+export interface TeardownPerformanceDataOut {
+  version?: string;
+  generatedAt: string;
+  vocabVersion?: string;
+  dimensions?: string[];
+  terms?: string[][];
+  threshold?: number;
+  basis?: string;
+  stats?: TeardownPerformanceStatsOut;
+  groups?: TeardownPerformanceGroupOut[];
+  curve?: TeardownPerformanceCurvePointOut[];
+  outlook?: TeardownPerformanceOutlookOut | null;
+  items?: TeardownPerformanceItemOut[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  facets?: TeardownPerformanceFacetsOut;
+  scanned?: boolean;
+  scannerVersion?: string;
+  scannedAt?: string | null;
+  notices?: string[];
+}
+
+/** TeardownPerformanceFacetsOut */
+export interface TeardownPerformanceFacetsOut {
+  products?: Record<string, string>[];
+  brands?: string[];
+  owners?: string[];
+  firstTags?: string[];
+  midTags?: string[];
+  lastTags?: string[];
+  periods?: string[];
+}
+
+/** TeardownPerformanceGroupOut */
+export interface TeardownPerformanceGroupOut {
+  count?: number;
+  valid?: number;
+  hits?: number;
+  hit?: number | null;
+  cost?: number | null;
+  qualified?: number | null;
+  weighted?: number | null;
+  all?: number | null;
+  trim?: number | null;
+  net?: number | null;
+  ctr?: number | null;
+  ratio?: number | null;
+  after?: number | null;
+  median?: number | null;
+  bigId?: string;
+  bigN?: number | null;
+  bigTitle?: string;
+  bigCost?: number | null;
+  topId?: string;
+  key?: string;
+  frame?: string[];
+}
+
+/** TeardownPerformanceItemOut */
+export interface TeardownPerformanceItemOut {
+  id: string;
+  reportId: string;
+  n: number;
+  title?: string;
+  vid?: string;
+  productId?: string;
+  product?: string;
+  owner?: string;
+  brand?: string;
+  period?: string;
+  source?: string;
+  duplicate?: boolean;
+  dur?: number;
+  cost?: number | null;
+  pay?: number | null;
+  net?: number | null;
+  shows?: number | null;
+  clicks?: number | null;
+  roi?: number | null;
+  status?: string;
+  frame?: string[];
+  images?: string[];
+  playbackUrl?: string;
+  shots?: TeardownPerformanceShotOut[];
+  reportUpdatedAt?: string | null;
+}
+
+/** TeardownPerformanceKeywordOut */
+export interface TeardownPerformanceKeywordOut {
+  label: string;
+  pattern: string;
+}
+
+/** TeardownPerformanceMethodologyOut */
+export interface TeardownPerformanceMethodologyOut {
+  version?: string;
+  title?: string;
+  sections?: Record<string, string>[];
+  formulas?: Record<string, string>[];
+  disclaimer?: string;
+  deferred?: TeardownDeferredMetricOut[];
+  params?: Record<string, unknown>;
+}
+
+/** TeardownPerformanceOutlookItemOut */
+export interface TeardownPerformanceOutlookItemOut {
+  itemId: string;
+  reportId?: string;
+  n: number;
+  title?: string;
+  cost?: number | null;
+  pay?: number | null;
+  roi?: number | null;
+  status?: string;
+}
+
+/** TeardownPerformanceOutlookOut */
+export interface TeardownPerformanceOutlookOut {
+  threshold?: number;
+  qualified?: number;
+  loss?: number;
+  count?: number;
+  items?: TeardownPerformanceOutlookItemOut[];
+}
+
+/** TeardownPerformancePivotCellOut */
+export interface TeardownPerformancePivotCellOut {
+  r: string;
+  c: string;
+  events?: number;
+  length?: number;
+  itemIds?: string[];
+  metrics?: TeardownPerformanceStatsOut;
+}
+
+/** TeardownPerformancePivotDetailOut */
+export interface TeardownPerformancePivotDetailOut {
+  r: string;
+  c: string;
+  metrics?: TeardownPerformanceStatsOut;
+  events?: number;
+  length?: number;
+  items?: TeardownPerformancePivotHitOut[];
+}
+
+/** TeardownPerformancePivotHitOut */
+export interface TeardownPerformancePivotHitOut {
+  itemId: string;
+  reportId: string;
+  n: number;
+  title?: string;
+  vid?: string;
+  product?: string;
+  owner?: string;
+  brand?: string;
+  dur?: number;
+  cost?: number | null;
+  pay?: number | null;
+  roi?: number | null;
+  status?: string;
+  playbackUrl?: string;
+  images?: string[];
+  shots?: TeardownPerformanceShotOut[];
+}
+
+/** TeardownPerformancePivotOut */
+export interface TeardownPerformancePivotOut {
+  dimensions?: string[];
+  rowDim?: number;
+  colDim?: number;
+  rowName?: string;
+  colName?: string;
+  rows?: string[];
+  cols?: string[];
+  cells?: TeardownPerformancePivotCellOut[];
+  rowTotals?: TeardownPerformancePivotCellOut[];
+  totalShots?: number;
+  seen?: number;
+  reviewCount?: number;
+  minCount?: number;
+  mode?: string;
+  metric?: string;
+  threshold?: number;
+  periodRange?: string;
+}
+
+/** TeardownPerformanceReuseListOut */
+export interface TeardownPerformanceReuseListOut {
+  scanned?: boolean;
+  scannerVersion?: string;
+  scannedAt?: string | null;
+  items?: TeardownPerformanceReuseOut[];
+  total?: number;
+}
+
+/** TeardownPerformanceReuseOut */
+export interface TeardownPerformanceReuseOut {
+  id: string;
+  a: TeardownPerformanceReuseSideOut;
+  b: TeardownPerformanceReuseSideOut;
+  shotA?: number;
+  shotB?: number;
+  startA?: number;
+  endA?: number;
+  startB?: number;
+  endB?: number;
+  score?: number;
+  scannerVersion?: string;
+  scannedAt: string;
+  evidence?: Record<string, unknown>;
+}
+
+/** TeardownPerformanceReuseSideOut */
+export interface TeardownPerformanceReuseSideOut {
+  itemId: string;
+  reportId?: string;
+  n?: number;
+  title?: string;
+  vid?: string;
+  dur?: number;
+  playbackUrl?: string;
+  cover?: string;
+}
+
+/** TeardownPerformanceReviewIn */
+export interface TeardownPerformanceReviewIn {
+  reportId: string;
+  shotIndex: number;
+  version: string;
+  rev: number;
+  values: unknown[];
+  note?: string;
+}
+
+/** TeardownPerformanceReviewListOut */
+export interface TeardownPerformanceReviewListOut {
+  items?: TeardownPerformanceReviewOut[];
+  latestRev?: number;
+}
+
+/** TeardownPerformanceReviewOut */
+export interface TeardownPerformanceReviewOut {
+  id?: string;
+  reportId: string;
+  shotIndex: number;
+  elementVersion?: string;
+  rev: number;
+  values?: unknown[];
+  note?: string;
+  createdBy?: string;
+  createdAt: string;
+}
+
+/** TeardownPerformanceScanOut */
+export interface TeardownPerformanceScanOut {
+  queued?: boolean;
+  scanned?: boolean;
+  items?: number;
+  matches?: number;
+  scannerVersion?: string;
+  scannedAt?: string | null;
+  note?: string;
+}
+
+/** TeardownPerformanceShotOut */
+export interface TeardownPerformanceShotOut {
+  index: number;
+  startSec?: number;
+  endSec?: number;
+  segment?: string;
+  functionTags?: string[];
+  sellingPoint?: string;
+  line?: string;
+  caption?: string;
+  values?: unknown[];
+  base?: unknown[];
+  version?: string;
+  reviewed?: boolean;
+  history?: Record<string, unknown>[];
+  keyframeUrl?: string;
+}
+
+/** TeardownPerformanceStatsOut */
+export interface TeardownPerformanceStatsOut {
+  count?: number;
+  valid?: number;
+  hits?: number;
+  hit?: number | null;
+  cost?: number | null;
+  qualified?: number | null;
+  weighted?: number | null;
+  all?: number | null;
+  trim?: number | null;
+  net?: number | null;
+  ctr?: number | null;
+  ratio?: number | null;
+  after?: number | null;
+  median?: number | null;
+  bigId?: string;
+  bigN?: number | null;
+  bigTitle?: string;
+  bigCost?: number | null;
+  topId?: string;
+}
+
+/** TeardownPerformanceVocabIn */
+export interface TeardownPerformanceVocabIn {
+  options?: string[][] | null;
+  points?: TeardownPerformanceKeywordOut[] | null;
+  speech?: TeardownPerformanceKeywordOut[] | null;
+  reset?: boolean;
+}
+
+/** TeardownPerformanceVocabOut */
+export interface TeardownPerformanceVocabOut {
+  dimensions?: string[];
+  derivedDimensions?: string[];
+  options?: string[][];
+  terms?: string[][];
+  points?: TeardownPerformanceKeywordOut[];
+  speech?: TeardownPerformanceKeywordOut[];
+  version?: string;
+  isDefault?: boolean;
 }
 
 /** TeardownProductIn */
@@ -6217,6 +6551,10 @@ export interface EndpointData {
   "GET /api/v1/teardown/llm-debug/options": TeardownLlmDebugOptionsOut;
   /** LLM 配置页：用样例运行一次创意拆解某项功能（不创建任务、不改生产配置） */
   "POST /api/v1/teardown/llm-debug/run": TeardownLlmDebugOut;
+  /** 表现分析数据集（口径聚合、排行、素材明细） */
+  "GET /api/v1/teardown/performance/data": TeardownPerformanceDataOut;
+  /** 表现分析口径与免责声明 */
+  "GET /api/v1/teardown/performance/methodology": TeardownPerformanceMethodologyOut;
   /** 投放素材表现快照列表 */
   "GET /api/v1/teardown/performance/metrics": TeardownMetricSnapshotListOut;
   /** 导入柚柚兔报表 Excel（原始 xlsx 字节流） */
@@ -6229,6 +6567,22 @@ export interface EndpointData {
   "POST /api/v1/teardown/performance/metrics/pull-yyt": TeardownMetricPullYytOut;
   /** 下载柚柚兔投放数据导入模板（xlsx） */
   "GET /api/v1/teardown/performance/metrics/template.xlsx": unknown;
+  /** 元素透视矩阵 */
+  "GET /api/v1/teardown/performance/pivot": TeardownPerformancePivotOut;
+  /** 元素透视：某个格子的命中素材与镜头 */
+  "GET /api/v1/teardown/performance/pivot/cell": TeardownPerformancePivotDetailOut;
+  /** 疑似复用：相似片段对（两段原片对照） */
+  "GET /api/v1/teardown/performance/reuse": TeardownPerformanceReuseListOut;
+  /** 元素复核（追加版本，rev 乐观锁；需管理权限） */
+  "POST /api/v1/teardown/performance/review": TeardownPerformanceReviewOut;
+  /** 元素复核历史 */
+  "GET /api/v1/teardown/performance/reviews": TeardownPerformanceReviewListOut;
+  /** 发起相似片段近似扫描（关键帧 + 口播，后台任务；需管理权限） */
+  "POST /api/v1/teardown/performance/similarity/scan": TeardownPerformanceScanOut;
+  /** 九维元素词表（选项与关键词） */
+  "GET /api/v1/teardown/performance/vocab": TeardownPerformanceVocabOut;
+  /** 保存九维元素词表（选项 / 关键词，需管理权限） */
+  "PUT /api/v1/teardown/performance/vocab": TeardownPerformanceVocabOut;
   /** 产品列表（含创意数） */
   "GET /api/v1/teardown/products": TeardownProductWithCountOut[];
   /** 新建产品 */

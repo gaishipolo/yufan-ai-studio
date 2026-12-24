@@ -5321,6 +5321,1047 @@
         }
       }
     },
+    "/api/v1/teardown/performance/data": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·表现分析"
+        ],
+        "summary": "表现分析数据集（口径聚合、排行、素材明细）",
+        "operationId": "get_performance_data_api_v1_teardown_performance_data_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "threshold",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 999,
+              "minimum": 0,
+              "default": 2.5,
+              "title": "Threshold"
+            }
+          },
+          {
+            "name": "basis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^pay$",
+              "default": "pay",
+              "title": "Basis"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(all|pass|fail|pending)$",
+              "default": "all",
+              "title": "Status"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(frame|start|mid|end)$",
+              "default": "frame",
+              "title": "By"
+            }
+          },
+          {
+            "name": "minSample",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 1,
+              "title": "Minsample"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Pagesize"
+            }
+          },
+          {
+            "name": "duration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 8,
+              "default": "all",
+              "title": "Duration"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 8,
+              "default": "normal",
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "productId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Productid"
+            }
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16,
+              "default": "",
+              "title": "Owner"
+            }
+          },
+          {
+            "name": "brand",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "default": "",
+              "title": "Brand"
+            }
+          },
+          {
+            "name": "firstTag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "default": "",
+              "title": "Firsttag"
+            }
+          },
+          {
+            "name": "midTag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "default": "",
+              "title": "Midtag"
+            }
+          },
+          {
+            "name": "lastTag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "default": "",
+              "title": "Lasttag"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownPerformanceDataOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/performance/pivot": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·表现分析"
+        ],
+        "summary": "元素透视矩阵",
+        "operationId": "get_performance_pivot_api_v1_teardown_performance_pivot_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "duration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 8,
+              "default": "all",
+              "title": "Duration"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 8,
+              "default": "normal",
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "productId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Productid"
+            }
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16,
+              "default": "",
+              "title": "Owner"
+            }
+          },
+          {
+            "name": "brand",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "default": "",
+              "title": "Brand"
+            }
+          },
+          {
+            "name": "firstTag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "default": "",
+              "title": "Firsttag"
+            }
+          },
+          {
+            "name": "midTag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "default": "",
+              "title": "Midtag"
+            }
+          },
+          {
+            "name": "lastTag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "default": "",
+              "title": "Lasttag"
+            }
+          },
+          {
+            "name": "rowDim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 12,
+              "minimum": 0,
+              "default": 2,
+              "title": "Rowdim"
+            }
+          },
+          {
+            "name": "colDim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 12,
+              "minimum": 0,
+              "default": 0,
+              "title": "Coldim"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(shot|video)$",
+              "default": "shot",
+              "title": "Mode"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:qualified|hit|count|all|trim|median|ratio|events|length|ctr)$",
+              "default": "qualified",
+              "title": "Metric"
+            }
+          },
+          {
+            "name": "threshold",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 999,
+              "minimum": 0,
+              "default": 2.5,
+              "title": "Threshold"
+            }
+          },
+          {
+            "name": "minCount",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Mincount"
+            }
+          },
+          {
+            "name": "reviewedOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Reviewedonly"
+            }
+          },
+          {
+            "name": "whereDim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 12,
+              "minimum": -1,
+              "default": -1,
+              "title": "Wheredim"
+            }
+          },
+          {
+            "name": "whereTerm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "default": "",
+              "title": "Whereterm"
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(all|first|last|opening|middle|ending|head3|custom)$",
+              "default": "all",
+              "title": "Range"
+            }
+          },
+          {
+            "name": "fromSec",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 100000,
+              "minimum": 0,
+              "default": 0.0,
+              "title": "Fromsec"
+            }
+          },
+          {
+            "name": "toSec",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 100000,
+              "minimum": 0,
+              "default": 5.0,
+              "title": "Tosec"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownPerformancePivotOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/performance/pivot/cell": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·表现分析"
+        ],
+        "summary": "元素透视：某个格子的命中素材与镜头",
+        "operationId": "get_performance_pivot_cell_api_v1_teardown_performance_pivot_cell_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "row",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "title": "Row"
+            }
+          },
+          {
+            "name": "col",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "title": "Col"
+            }
+          },
+          {
+            "name": "duration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 8,
+              "default": "all",
+              "title": "Duration"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 8,
+              "default": "normal",
+              "title": "Scope"
+            }
+          },
+          {
+            "name": "productId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Productid"
+            }
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16,
+              "default": "",
+              "title": "Owner"
+            }
+          },
+          {
+            "name": "brand",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "default": "",
+              "title": "Brand"
+            }
+          },
+          {
+            "name": "firstTag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "default": "",
+              "title": "Firsttag"
+            }
+          },
+          {
+            "name": "midTag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "default": "",
+              "title": "Midtag"
+            }
+          },
+          {
+            "name": "lastTag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "default": "",
+              "title": "Lasttag"
+            }
+          },
+          {
+            "name": "rowDim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 12,
+              "minimum": 0,
+              "default": 2,
+              "title": "Rowdim"
+            }
+          },
+          {
+            "name": "colDim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 12,
+              "minimum": 0,
+              "default": 0,
+              "title": "Coldim"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(shot|video)$",
+              "default": "shot",
+              "title": "Mode"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:qualified|hit|count|all|trim|median|ratio|events|length|ctr)$",
+              "default": "qualified",
+              "title": "Metric"
+            }
+          },
+          {
+            "name": "threshold",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 999,
+              "minimum": 0,
+              "default": 2.5,
+              "title": "Threshold"
+            }
+          },
+          {
+            "name": "minCount",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Mincount"
+            }
+          },
+          {
+            "name": "reviewedOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Reviewedonly"
+            }
+          },
+          {
+            "name": "whereDim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 12,
+              "minimum": -1,
+              "default": -1,
+              "title": "Wheredim"
+            }
+          },
+          {
+            "name": "whereTerm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "default": "",
+              "title": "Whereterm"
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(all|first|last|opening|middle|ending|head3|custom)$",
+              "default": "all",
+              "title": "Range"
+            }
+          },
+          {
+            "name": "fromSec",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 100000,
+              "minimum": 0,
+              "default": 0.0,
+              "title": "Fromsec"
+            }
+          },
+          {
+            "name": "toSec",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 100000,
+              "minimum": 0,
+              "default": 5.0,
+              "title": "Tosec"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownPerformancePivotDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/performance/reuse": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·表现分析"
+        ],
+        "summary": "疑似复用：相似片段对（两段原片对照）",
+        "operationId": "get_performance_reuse_api_v1_teardown_performance_reuse_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownPerformanceReuseListOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/performance/methodology": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·表现分析"
+        ],
+        "summary": "表现分析口径与免责声明",
+        "operationId": "get_performance_methodology_api_v1_teardown_performance_methodology_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownPerformanceMethodologyOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/performance/vocab": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·表现分析"
+        ],
+        "summary": "九维元素词表（选项与关键词）",
+        "operationId": "get_performance_vocab_api_v1_teardown_performance_vocab_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownPerformanceVocabOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·表现分析"
+        ],
+        "summary": "保存九维元素词表（选项 / 关键词，需管理权限）",
+        "operationId": "put_performance_vocab_api_v1_teardown_performance_vocab_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownPerformanceVocabIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownPerformanceVocabOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/performance/review": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·表现分析"
+        ],
+        "summary": "元素复核（追加版本，rev 乐观锁；需管理权限）",
+        "operationId": "post_performance_review_api_v1_teardown_performance_review_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownPerformanceReviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownPerformanceReviewOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/performance/reviews": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·表现分析"
+        ],
+        "summary": "元素复核历史",
+        "operationId": "get_performance_reviews_api_v1_teardown_performance_reviews_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "reportId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32,
+              "title": "Reportid"
+            }
+          },
+          {
+            "name": "shotIndex",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Shotindex"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "default": "",
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownPerformanceReviewListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/performance/similarity/scan": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·表现分析"
+        ],
+        "summary": "发起相似片段近似扫描（关键帧 + 口播，后台任务；需管理权限）",
+        "operationId": "post_performance_similarity_scan_api_v1_teardown_performance_similarity_scan_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownPerformanceScanOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/teardown/creative/items": {
       "get": {
         "tags": [
@@ -23597,6 +24638,249 @@
         "type": "object",
         "title": "ApiResponse[TeardownMixcutDraftOut]"
       },
+      "ApiResponse_TeardownPerformanceDataOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownPerformanceDataOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownPerformanceDataOut]"
+      },
+      "ApiResponse_TeardownPerformanceMethodologyOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownPerformanceMethodologyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownPerformanceMethodologyOut]"
+      },
+      "ApiResponse_TeardownPerformancePivotDetailOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownPerformancePivotDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownPerformancePivotDetailOut]"
+      },
+      "ApiResponse_TeardownPerformancePivotOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownPerformancePivotOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownPerformancePivotOut]"
+      },
+      "ApiResponse_TeardownPerformanceReuseListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownPerformanceReuseListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownPerformanceReuseListOut]"
+      },
+      "ApiResponse_TeardownPerformanceReviewListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownPerformanceReviewListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownPerformanceReviewListOut]"
+      },
+      "ApiResponse_TeardownPerformanceReviewOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownPerformanceReviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownPerformanceReviewOut]"
+      },
+      "ApiResponse_TeardownPerformanceScanOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownPerformanceScanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownPerformanceScanOut]"
+      },
+      "ApiResponse_TeardownPerformanceVocabOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownPerformanceVocabOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownPerformanceVocabOut]"
+      },
       "ApiResponse_TeardownProductOut_": {
         "properties": {
           "code": {
@@ -37354,6 +38638,13 @@
             "type": "object",
             "title": "Fields"
           },
+          "elements": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Elements"
+          },
           "keyframeSeed": {
             "type": "string",
             "title": "Keyframeseed",
@@ -44007,6 +45298,1754 @@
         },
         "type": "object",
         "title": "TeardownOriginalVideoFieldOut"
+      },
+      "TeardownPerformanceCurvePointOut": {
+        "properties": {
+          "threshold": {
+            "type": "number",
+            "title": "Threshold"
+          },
+          "qualified": {
+            "type": "number",
+            "title": "Qualified",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "threshold"
+        ],
+        "title": "TeardownPerformanceCurvePointOut"
+      },
+      "TeardownPerformanceDataOut": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "default": "2026-12-24"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generatedat"
+          },
+          "vocabVersion": {
+            "type": "string",
+            "title": "Vocabversion",
+            "default": ""
+          },
+          "dimensions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dimensions"
+          },
+          "terms": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Terms"
+          },
+          "threshold": {
+            "type": "number",
+            "title": "Threshold",
+            "default": 2.5
+          },
+          "basis": {
+            "type": "string",
+            "title": "Basis",
+            "default": "pay"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/TeardownPerformanceStatsOut"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownPerformanceGroupOut"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "curve": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownPerformanceCurvePointOut"
+            },
+            "type": "array",
+            "title": "Curve"
+          },
+          "outlook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownPerformanceOutlookOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownPerformanceItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 100
+          },
+          "facets": {
+            "$ref": "#/components/schemas/TeardownPerformanceFacetsOut"
+          },
+          "scanned": {
+            "type": "boolean",
+            "title": "Scanned",
+            "default": false
+          },
+          "scannerVersion": {
+            "type": "string",
+            "title": "Scannerversion",
+            "default": ""
+          },
+          "scannedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scannedat"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notices"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generatedAt"
+        ],
+        "title": "TeardownPerformanceDataOut"
+      },
+      "TeardownPerformanceFacetsOut": {
+        "properties": {
+          "products": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Products"
+          },
+          "brands": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Brands"
+          },
+          "owners": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Owners"
+          },
+          "firstTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Firsttags"
+          },
+          "midTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Midtags"
+          },
+          "lastTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Lasttags"
+          },
+          "periods": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Periods"
+          }
+        },
+        "type": "object",
+        "title": "TeardownPerformanceFacetsOut"
+      },
+      "TeardownPerformanceGroupOut": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 0
+          },
+          "valid": {
+            "type": "integer",
+            "title": "Valid",
+            "default": 0
+          },
+          "hits": {
+            "type": "integer",
+            "title": "Hits",
+            "default": 0
+          },
+          "hit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hit"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "qualified": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qualified"
+          },
+          "weighted": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weighted"
+          },
+          "all": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "All"
+          },
+          "trim": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trim"
+          },
+          "net": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "ctr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ctr"
+          },
+          "ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median"
+          },
+          "bigId": {
+            "type": "string",
+            "title": "Bigid",
+            "default": ""
+          },
+          "bigN": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bign"
+          },
+          "bigTitle": {
+            "type": "string",
+            "title": "Bigtitle",
+            "default": ""
+          },
+          "bigCost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bigcost"
+          },
+          "topId": {
+            "type": "string",
+            "title": "Topid",
+            "default": ""
+          },
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "default": ""
+          },
+          "frame": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Frame"
+          }
+        },
+        "type": "object",
+        "title": "TeardownPerformanceGroupOut"
+      },
+      "TeardownPerformanceItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "n": {
+            "type": "integer",
+            "title": "N"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "vid": {
+            "type": "string",
+            "title": "Vid",
+            "default": ""
+          },
+          "productId": {
+            "type": "string",
+            "title": "Productid",
+            "default": ""
+          },
+          "product": {
+            "type": "string",
+            "title": "Product",
+            "default": ""
+          },
+          "owner": {
+            "type": "string",
+            "title": "Owner",
+            "default": "unknown"
+          },
+          "brand": {
+            "type": "string",
+            "title": "Brand",
+            "default": ""
+          },
+          "period": {
+            "type": "string",
+            "title": "Period",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "待匹配"
+          },
+          "duplicate": {
+            "type": "boolean",
+            "title": "Duplicate",
+            "default": false
+          },
+          "dur": {
+            "type": "number",
+            "title": "Dur",
+            "default": 0.0
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "pay": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pay"
+          },
+          "net": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "shows": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shows"
+          },
+          "clicks": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clicks"
+          },
+          "roi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roi"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "pending"
+          },
+          "frame": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Frame"
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Images"
+          },
+          "playbackUrl": {
+            "type": "string",
+            "title": "Playbackurl",
+            "default": ""
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownPerformanceShotOut"
+            },
+            "type": "array",
+            "title": "Shots"
+          },
+          "reportUpdatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportupdatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "reportId",
+          "n"
+        ],
+        "title": "TeardownPerformanceItemOut"
+      },
+      "TeardownPerformanceKeywordOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "pattern": {
+            "type": "string",
+            "title": "Pattern"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "pattern"
+        ],
+        "title": "TeardownPerformanceKeywordOut"
+      },
+      "TeardownPerformanceMethodologyOut": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "default": "2026-12-24"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": "表现分析口径"
+          },
+          "sections": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Sections"
+          },
+          "formulas": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Formulas"
+          },
+          "disclaimer": {
+            "type": "string",
+            "title": "Disclaimer",
+            "default": ""
+          },
+          "deferred": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownDeferredMetricOut"
+            },
+            "type": "array",
+            "title": "Deferred"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params"
+          }
+        },
+        "type": "object",
+        "title": "TeardownPerformanceMethodologyOut"
+      },
+      "TeardownPerformanceOutlookItemOut": {
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "title": "Itemid"
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid",
+            "default": ""
+          },
+          "n": {
+            "type": "integer",
+            "title": "N"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "pay": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pay"
+          },
+          "roi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roi"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "itemId",
+          "n"
+        ],
+        "title": "TeardownPerformanceOutlookItemOut"
+      },
+      "TeardownPerformanceOutlookOut": {
+        "properties": {
+          "threshold": {
+            "type": "number",
+            "title": "Threshold",
+            "default": 2.6
+          },
+          "qualified": {
+            "type": "number",
+            "title": "Qualified",
+            "default": 0.0
+          },
+          "loss": {
+            "type": "number",
+            "title": "Loss",
+            "default": 0.0
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 0
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownPerformanceOutlookItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "title": "TeardownPerformanceOutlookOut"
+      },
+      "TeardownPerformancePivotCellOut": {
+        "properties": {
+          "r": {
+            "type": "string",
+            "title": "R"
+          },
+          "c": {
+            "type": "string",
+            "title": "C"
+          },
+          "events": {
+            "type": "integer",
+            "title": "Events",
+            "default": 0
+          },
+          "length": {
+            "type": "number",
+            "title": "Length",
+            "default": 0.0
+          },
+          "itemIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Itemids"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/TeardownPerformanceStatsOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "r",
+          "c"
+        ],
+        "title": "TeardownPerformancePivotCellOut"
+      },
+      "TeardownPerformancePivotDetailOut": {
+        "properties": {
+          "r": {
+            "type": "string",
+            "title": "R"
+          },
+          "c": {
+            "type": "string",
+            "title": "C"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/TeardownPerformanceStatsOut"
+          },
+          "events": {
+            "type": "integer",
+            "title": "Events",
+            "default": 0
+          },
+          "length": {
+            "type": "number",
+            "title": "Length",
+            "default": 0.0
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownPerformancePivotHitOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "r",
+          "c"
+        ],
+        "title": "TeardownPerformancePivotDetailOut"
+      },
+      "TeardownPerformancePivotHitOut": {
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "title": "Itemid"
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "n": {
+            "type": "integer",
+            "title": "N"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "vid": {
+            "type": "string",
+            "title": "Vid",
+            "default": ""
+          },
+          "product": {
+            "type": "string",
+            "title": "Product",
+            "default": ""
+          },
+          "owner": {
+            "type": "string",
+            "title": "Owner",
+            "default": "unknown"
+          },
+          "brand": {
+            "type": "string",
+            "title": "Brand",
+            "default": ""
+          },
+          "dur": {
+            "type": "number",
+            "title": "Dur",
+            "default": 0.0
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "pay": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pay"
+          },
+          "roi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roi"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "pending"
+          },
+          "playbackUrl": {
+            "type": "string",
+            "title": "Playbackurl",
+            "default": ""
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Images"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownPerformanceShotOut"
+            },
+            "type": "array",
+            "title": "Shots"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itemId",
+          "reportId",
+          "n"
+        ],
+        "title": "TeardownPerformancePivotHitOut"
+      },
+      "TeardownPerformancePivotOut": {
+        "properties": {
+          "dimensions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dimensions"
+          },
+          "rowDim": {
+            "type": "integer",
+            "title": "Rowdim",
+            "default": 0
+          },
+          "colDim": {
+            "type": "integer",
+            "title": "Coldim",
+            "default": 0
+          },
+          "rowName": {
+            "type": "string",
+            "title": "Rowname",
+            "default": ""
+          },
+          "colName": {
+            "type": "string",
+            "title": "Colname",
+            "default": ""
+          },
+          "rows": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "cols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cols"
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownPerformancePivotCellOut"
+            },
+            "type": "array",
+            "title": "Cells"
+          },
+          "rowTotals": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownPerformancePivotCellOut"
+            },
+            "type": "array",
+            "title": "Rowtotals"
+          },
+          "totalShots": {
+            "type": "integer",
+            "title": "Totalshots",
+            "default": 0
+          },
+          "seen": {
+            "type": "integer",
+            "title": "Seen",
+            "default": 0
+          },
+          "reviewCount": {
+            "type": "integer",
+            "title": "Reviewcount",
+            "default": 0
+          },
+          "minCount": {
+            "type": "integer",
+            "title": "Mincount",
+            "default": 1
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode",
+            "default": "shot"
+          },
+          "metric": {
+            "type": "string",
+            "title": "Metric",
+            "default": "qualified"
+          },
+          "threshold": {
+            "type": "number",
+            "title": "Threshold",
+            "default": 2.5
+          },
+          "periodRange": {
+            "type": "string",
+            "title": "Periodrange",
+            "default": "all"
+          }
+        },
+        "type": "object",
+        "title": "TeardownPerformancePivotOut"
+      },
+      "TeardownPerformanceReuseListOut": {
+        "properties": {
+          "scanned": {
+            "type": "boolean",
+            "title": "Scanned",
+            "default": false
+          },
+          "scannerVersion": {
+            "type": "string",
+            "title": "Scannerversion",
+            "default": ""
+          },
+          "scannedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scannedat"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownPerformanceReuseOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TeardownPerformanceReuseListOut"
+      },
+      "TeardownPerformanceReuseOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "a": {
+            "$ref": "#/components/schemas/TeardownPerformanceReuseSideOut"
+          },
+          "b": {
+            "$ref": "#/components/schemas/TeardownPerformanceReuseSideOut"
+          },
+          "shotA": {
+            "type": "integer",
+            "title": "Shota",
+            "default": 0
+          },
+          "shotB": {
+            "type": "integer",
+            "title": "Shotb",
+            "default": 0
+          },
+          "startA": {
+            "type": "number",
+            "title": "Starta",
+            "default": 0.0
+          },
+          "endA": {
+            "type": "number",
+            "title": "Enda",
+            "default": 0.0
+          },
+          "startB": {
+            "type": "number",
+            "title": "Startb",
+            "default": 0.0
+          },
+          "endB": {
+            "type": "number",
+            "title": "Endb",
+            "default": 0.0
+          },
+          "score": {
+            "type": "number",
+            "title": "Score",
+            "default": 0.0
+          },
+          "scannerVersion": {
+            "type": "string",
+            "title": "Scannerversion",
+            "default": ""
+          },
+          "scannedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Scannedat"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Evidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "a",
+          "b",
+          "scannedAt"
+        ],
+        "title": "TeardownPerformanceReuseOut"
+      },
+      "TeardownPerformanceReuseSideOut": {
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "title": "Itemid"
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid",
+            "default": ""
+          },
+          "n": {
+            "type": "integer",
+            "title": "N",
+            "default": 0
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "vid": {
+            "type": "string",
+            "title": "Vid",
+            "default": ""
+          },
+          "dur": {
+            "type": "number",
+            "title": "Dur",
+            "default": 0.0
+          },
+          "playbackUrl": {
+            "type": "string",
+            "title": "Playbackurl",
+            "default": ""
+          },
+          "cover": {
+            "type": "string",
+            "title": "Cover",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "itemId"
+        ],
+        "title": "TeardownPerformanceReuseSideOut"
+      },
+      "TeardownPerformanceReviewIn": {
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Reportid"
+          },
+          "shotIndex": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Shotindex"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Version"
+          },
+          "rev": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Rev"
+          },
+          "values": {
+            "items": {},
+            "type": "array",
+            "maxItems": 9,
+            "minItems": 1,
+            "title": "Values"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "reportId",
+          "shotIndex",
+          "version",
+          "rev",
+          "values"
+        ],
+        "title": "TeardownPerformanceReviewIn"
+      },
+      "TeardownPerformanceReviewListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownPerformanceReviewOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "latestRev": {
+            "type": "integer",
+            "title": "Latestrev",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TeardownPerformanceReviewListOut"
+      },
+      "TeardownPerformanceReviewOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "default": ""
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "shotIndex": {
+            "type": "integer",
+            "title": "Shotindex"
+          },
+          "elementVersion": {
+            "type": "string",
+            "title": "Elementversion",
+            "default": ""
+          },
+          "rev": {
+            "type": "integer",
+            "title": "Rev"
+          },
+          "values": {
+            "items": {},
+            "type": "array",
+            "title": "Values"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "createdBy": {
+            "type": "string",
+            "title": "Createdby",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reportId",
+          "shotIndex",
+          "rev",
+          "createdAt"
+        ],
+        "title": "TeardownPerformanceReviewOut"
+      },
+      "TeardownPerformanceScanOut": {
+        "properties": {
+          "queued": {
+            "type": "boolean",
+            "title": "Queued",
+            "default": false
+          },
+          "scanned": {
+            "type": "boolean",
+            "title": "Scanned",
+            "default": false
+          },
+          "items": {
+            "type": "integer",
+            "title": "Items",
+            "default": 0
+          },
+          "matches": {
+            "type": "integer",
+            "title": "Matches",
+            "default": 0
+          },
+          "scannerVersion": {
+            "type": "string",
+            "title": "Scannerversion",
+            "default": ""
+          },
+          "scannedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scannedat"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "TeardownPerformanceScanOut"
+      },
+      "TeardownPerformanceShotOut": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "startSec": {
+            "type": "number",
+            "title": "Startsec",
+            "default": 0.0
+          },
+          "endSec": {
+            "type": "number",
+            "title": "Endsec",
+            "default": 0.0
+          },
+          "segment": {
+            "type": "string",
+            "title": "Segment",
+            "default": ""
+          },
+          "functionTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Functiontags"
+          },
+          "sellingPoint": {
+            "type": "string",
+            "title": "Sellingpoint",
+            "default": ""
+          },
+          "line": {
+            "type": "string",
+            "title": "Line",
+            "default": ""
+          },
+          "caption": {
+            "type": "string",
+            "title": "Caption",
+            "default": ""
+          },
+          "values": {
+            "items": {},
+            "type": "array",
+            "title": "Values"
+          },
+          "base": {
+            "items": {},
+            "type": "array",
+            "title": "Base"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "default": ""
+          },
+          "reviewed": {
+            "type": "boolean",
+            "title": "Reviewed",
+            "default": false
+          },
+          "history": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "History"
+          },
+          "keyframeUrl": {
+            "type": "string",
+            "title": "Keyframeurl",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "index"
+        ],
+        "title": "TeardownPerformanceShotOut"
+      },
+      "TeardownPerformanceStatsOut": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 0
+          },
+          "valid": {
+            "type": "integer",
+            "title": "Valid",
+            "default": 0
+          },
+          "hits": {
+            "type": "integer",
+            "title": "Hits",
+            "default": 0
+          },
+          "hit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hit"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "qualified": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qualified"
+          },
+          "weighted": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weighted"
+          },
+          "all": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "All"
+          },
+          "trim": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trim"
+          },
+          "net": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "ctr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ctr"
+          },
+          "ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median"
+          },
+          "bigId": {
+            "type": "string",
+            "title": "Bigid",
+            "default": ""
+          },
+          "bigN": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bign"
+          },
+          "bigTitle": {
+            "type": "string",
+            "title": "Bigtitle",
+            "default": ""
+          },
+          "bigCost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bigcost"
+          },
+          "topId": {
+            "type": "string",
+            "title": "Topid",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "TeardownPerformanceStatsOut"
+      },
+      "TeardownPerformanceVocabIn": {
+        "properties": {
+          "options": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "points": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TeardownPerformanceKeywordOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points"
+          },
+          "speech": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TeardownPerformanceKeywordOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech"
+          },
+          "reset": {
+            "type": "boolean",
+            "title": "Reset",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "TeardownPerformanceVocabIn"
+      },
+      "TeardownPerformanceVocabOut": {
+        "properties": {
+          "dimensions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dimensions"
+          },
+          "derivedDimensions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Deriveddimensions"
+          },
+          "options": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Options"
+          },
+          "terms": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Terms"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownPerformanceKeywordOut"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "speech": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownPerformanceKeywordOut"
+            },
+            "type": "array",
+            "title": "Speech"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "default": ""
+          },
+          "isDefault": {
+            "type": "boolean",
+            "title": "Isdefault",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "TeardownPerformanceVocabOut"
       },
       "TeardownProductIn": {
         "properties": {

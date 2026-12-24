@@ -329,7 +329,7 @@
 | --- | --- | --- |
 | D-1 | 视频大小 / 时长上限（当前拆解 1–180 秒、上传 200MB；tang 柚柚兔 1GiB / 10 分钟） | 统一为配置项；默认保持现有护栏，柚柚兔原片单独配置上限并同步放开拆解时长（或保留 180 秒并提示）；需产品确认 |
 | D-2 | 「净成交 ROI」数据源 — **2026-12-24 已拍板：本期不做，留痕** | 原因：yyt 素材接口只有支付口径（消耗 / 成交金额 / ROI），没有净成交金额字段，不臆造数据；痕迹：`metrics.py` 的 `DEFERRED_METRICS`、`GET /teardown/performance/metrics/methodology` 的 `deferred` 字段、Excel 模板「填写说明」与接口注释；计划：**Phase 3 表现分析看板接入前再评估**——yyt 素材接口或 Excel 导入能提供「净成交金额」就启用净成交 ROI 与支付 / 净成交口径切换，否则看板只提供支付 ROI 并在数据口径页标注 |
-| D-3 | 相似片段扫描算法与阈值 | 镜头关键帧指纹 / 口播文本指纹 / 混合；先做可配置阈值与人工复核，不直接用未复核结果下结论 |
+| D-3 | 相似片段扫描算法与阈值 — **2026-12-24 已拍板** | tang-studio 源码包内没有扫描器（只读 `element_index.json` 的 `matches` 展示「每秒 6 帧、约 1.5 秒以上连续相似」）；经确认先用现有镜头关键帧（dHash）+ 口播 / 画面文字（二元组 Jaccard）做近似扫描（阈值可配、结果版本化、先人工复核不直接下结论），后续拿到 tang 扫描器源码再替换 |
 | D-4 | 适配器安全边界 | 默认只允许管理员在服务器目录放置；不开放 UI 上传可执行脚本；如要开放需另做沙箱与审批 |
 | D-5 | 邀请链接 / 入口范围 | 默认只读、限定页面与数据范围、最长 30 天、可随时撤销，全部记审计；对外分享需确认 |
 | D-6 | yyt 素材维度口径 | 按团队 / 小组 / 成员遍历落快照（默认团队 + 可选成员）；若要「全部素材」聚合需推动 yyt 接口或缓存合并 |
@@ -364,3 +364,14 @@
 - **前端界面本轮未做（按确认）**：原因——本轮只落规则 / 批次 / 任务底座与接口，先把状态机、租约、复用和测试做扎实，避免界面跟着未稳定接口返工；计划：**Phase 4** 接入扩展「我的批次」页（导入 / 开始暂停重试 / 重拆入口）；**Phase 5** 接入工作台模板参数与默认规则编辑、批次操作与任务进度页面；届时以本阶段接口为准。
 - **测试 / 检查**：新增 `api/tests/test_teardown_phase2.py` 11 条；全部 `tests/test_teardown*.py` 140 passed；`tests/test_migrations.py` 22 passed（新 head `c3f8a1d6e2b4`）；`tests/test_openapi_contract.py` 21 passed（契约已重导）；ruff（CI 口径）与 mypy（creative src 71 文件）通过；共享 studio 与 creative studio `tsc -b` 通过。
 - **边界说明**：`questions` 目前追加到模板分析指导占位符供模型填字段时参考（输出仍是模板字段；结构化问答留 Phase 6 适配器）；`rerun` 要求原批次至少一条已完成报告且至少一条已关联创意条目；批次界面与模板参数表单见上条计划。
+
+### 2026-12-24 · Phase 3 已落地（表现分析看板）
+
+- **元素抽取（3.1）**：`llm_settings.py` 视觉输出形状与默认提示词增加结构化 `elements`（主体 / 场景 / 动作 / 人物细分，旧提示词没给时自动忽略）；`pipeline._shot_from_parsed` 写入镜头 `elements`（最多 20 字），`ReportShotOut` 同步出参；`performance_math.py` 实现九维元素抽取：结构化值优先（非空但不合格直接「待确认」，不再回落关键词），旧报告回退字段 + 卖点 / 口播关键词；九维默认选项、卖点与口播关键词（含品牌词「雨范」）逐项对齐 tang `performance.py`；画面文字判定与 tang 一样用开头匹配 `re.match`；词表可经 `app_meta teardown.performance.vocab` 覆盖（`GET/PUT /performance/vocab`，`reset` 恢复默认）；镜头元素版本摘要 = 镜头证据 + 词表版本。
+- **口径引擎（3.2）**：`performance_math.aggregate` 逐条对齐 tang `metrics.js`（ROI / 达标 / 有效片数 / 单片达标率 / 达标组 ROI / 整组 ROI / 去头部 ROI / 最大单片占比 / 去头部达标消耗 / 中位数 / 点击率 / 净成交流程位）；金额单位元，底线为 ROI 倍数（2.5 = tang 250）；达标判定用 Decimal 避免边界误差；`duplicate` 真实计算（同投放 video_id、同文件对象、相似片段对较晚一方），严格样本剔除重复。
+- **数据集接口（3.3）**：`GET /teardown/performance/data` 支持口径 / 时长三档 / 标准·严格样本 / 产品 / 归属 / 竞品品牌 / 首镜·中段·末镜结构条件 / 搜索 / 达标筛选 / 分页，返回按去重任务聚合的 `stats`、排行 `groups`、底线-达标消耗 `curve`（2.00–3.30 步进 0.05）与底线 +0.1 预览 `outlook`（含受影响素材）；`GET /performance/pivot`（13 维交叉、同镜 / 同片、10 个指标、每格样本下限、限定元素、镜头范围、只看已复核）、`GET /performance/pivot/cell`（命中素材与镜头）、`GET /performance/reuse`、`GET /performance/methodology`（各口径说明、公式、暂缓项与免责声明）。
+- **元素复核（3.4）**：新增 `teardown_performance_reviews`（按 report_id + shot_index + element_version + rev 唯一）；`POST /performance/review` 校验版本、词表与「未知 / 其他只能单选」，rev 不匹配 409（含 IntegrityError 并发兜底）；`GET /performance/reviews` 查历史；复核不改报告正文，数据集按最新复核值覆盖自动值并保留 `base` 与 `history`。
+- **相似片段（3.5）**：新增 `similarity.py` + `teardown_similarity_matches` 表；tang 源码包无扫描器，按确认用镜头关键帧 dHash（纯色帧跳过）+ 口播 / 画面文字二元组 Jaccard 近似扫描，阈值 `VISUAL_MAX_DISTANCE=10`、`TEXT_MIN_SIMILARITY=0.45`、`MIN_MATCH_DURATION=1.5s`，连续相似镜头合并为区间；`POST /performance/similarity/scan` 入队后台任务 `teardown.similarity`（ModuleSpec.jobs 已登记）；结果写 `scanner_version`（阈值摘要）与 `scanned_at`，未扫描 / 版本变化不推断；`/performance/reuse` 供两段原片同步对照。
+- **前端（3.6 / 3.7）**：新增 `apps/creative/studio/src/features/teardown/performance/`（`PerformancePage` 四个页签：表现分析 / 元素透视 / 阈值复盘 / 素材明细；总览四卡、底线步进 0.05 与可点曲线、底线上调预览、达标消耗第一框架、排行与两组对比、素材搜索与卡片、原片复盘弹窗；`PivotPanel` 矩阵 / 格子抽屉 / 复核 / 疑似复用与双原片同步播放对照；`ReviewEditorModal`、`VocabModal`、`MethodologyModal`、`MetricsImportModal` 投放数据导入 / 拉取 / 重新匹配）；路由 `/teardown/performance` 菜单「表现分析」，页面码 `page:teardown-performance` 挂在 `teardown:read`（只读角色可看），复核 / 词表保存 / 发起扫描需 `teardown:manage`；契约已重导（openapi.json / API.md / schema.ts / permissions.ts）。
+- **测试与验收**：`api/tests/test_teardown_performance.py` 11 条通过（口径对齐、元素抽取含结构化优先级与画面文字开头匹配、词表增删改 / reset、数据筛选与曲线预览、透视与格子详情、复核校验 / 409 / 历史、相似扫描与复用、真实 viewer / editor 账号权限）；`tests/test_teardown.py` + `test_openapi_contract.py` 89 passed；`test_teardown_phase2.py` + `test_teardown_metrics.py` + 本文件 32 passed；`test_migrations.py` 22 passed（新 head `e9b2d4c7a1f3`）；ruff（CI 口径）与 mypy（creative 75 文件）通过；creative studio `tsc -b` 与 eslint（新增文件）通过；共享 studio `registry.test.ts` / `endpoints.test.ts` / `permission-catalog.test.ts` 通过；用临时 SQLite 库 + 5 条样例数据在桌面视口（1280×720）实机检查首屏与四个页签、投放数据弹窗，控制台无报错。
+- **边界说明**：相似片段不是 tang 原算法（源码不包含），按确认做关键帧 + 口播近似扫描；净成交 ROI 仍按 D-2 暂缓，看板只展示支付 ROI；投放数据导入 / 拉取界面为简化版（Excel 兜底 + 柚柚兔接口，手动关联条目仍走既有接口）。

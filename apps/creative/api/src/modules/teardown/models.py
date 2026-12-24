@@ -573,3 +573,63 @@ class TeardownRuleBinding(Base, TimestampMixin):
         String(32), default="", server_default="", nullable=False
     )
 
+
+class TeardownPerformanceReview(Base, UUIDMixin, TimestampMixin):
+    """表现分析的元素复核：按 (报告, 镜头, 元素版本) 追加版本，不改报告正文。"""
+
+    __tablename__ = "teardown_performance_reviews"
+    __table_args__ = (
+        UniqueConstraint(
+            "report_id",
+            "shot_index",
+            "element_version",
+            "rev",
+            name="uq_teardown_perf_review",
+        ),
+        Index("ix_teardown_perf_review_report", "report_id", "shot_index"),
+    )
+
+    report_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    shot_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 镜头元素证据摘要（镜头内容 + 元素词表版本），改报告后旧复核自然失效
+    element_version: Mapped[str] = mapped_column(
+        String(64), default="", server_default="", nullable=False
+    )
+    rev: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    values: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    note: Mapped[str] = mapped_column(String(300), default="", server_default="", nullable=False)
+    created_by: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
+    )
+
+
+class TeardownSimilarityMatch(Base, UUIDMixin, TimestampMixin):
+    """相似片段对（关键帧 + 口播近似扫描，Phase 3.5）：一行 = 一段连续相似区间。"""
+
+    __tablename__ = "teardown_similarity_matches"
+    __table_args__ = (
+        UniqueConstraint(
+            "item_a", "item_b", "shot_a", "shot_b", "scanner_version",
+            name="uq_teardown_similarity_match",
+        ),
+        Index("ix_teardown_similarity_item_a", "item_a"),
+        Index("ix_teardown_similarity_item_b", "item_b"),
+    )
+
+    item_a: Mapped[str] = mapped_column(String(32), nullable=False)
+    item_b: Mapped[str] = mapped_column(String(32), nullable=False)
+    shot_a: Mapped[int] = mapped_column(Integer, nullable=False)
+    shot_b: Mapped[int] = mapped_column(Integer, nullable=False)
+    start_a: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    end_a: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    start_b: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    end_b: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    scanner_version: Mapped[str] = mapped_column(
+        String(64), default="", server_default="", nullable=False
+    )
+    scanned_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    evidence: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+

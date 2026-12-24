@@ -55,6 +55,7 @@ from modules.teardown.playback import transcode_for_browser
 from modules.teardown.repair import RepairOutcome, run_repair_pipeline
 from modules.teardown.rules import stored_template_problems
 from modules.teardown.script_gen import generate_script, split_points
+from modules.teardown.similarity import run_similarity_scan
 from modules.teardown.usage import append_usage_run, build_usage_detail
 from workers import register_handler
 
@@ -547,6 +548,18 @@ async def transcode_item(job: Job) -> None:
             row.playback_status = "failed"
         row.updated_at = utcnow()
         await session.commit()
+
+
+@register_handler("teardown.similarity")
+async def similarity_scan(job: Job) -> None:
+    """表现分析：相似片段近似扫描（镜头关键帧 dHash + 口播 / 画面文字）。"""
+    async with get_session_factory()() as session:
+        result = await run_similarity_scan(session)
+    logger.info(
+        "相似片段扫描完成 items=%s matches=%s",
+        result.get("items"),
+        result.get("matches"),
+    )
 
 
 @register_handler("teardown.compare")

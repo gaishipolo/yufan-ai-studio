@@ -912,6 +912,25 @@ CheckpointFn = Callable[[dict[str, Any]], Awaitable[None]]
 StoreKeyframeFn = Callable[[int, bytes], Awaitable[str]]
 
 
+_ELEMENT_KEYS: tuple[str, ...] = ("主体", "场景", "动作", "人物细分")
+
+
+def _elements_from_parsed(parsed: Mapping[str, Any]) -> dict[str, str]:
+    """视觉输出里的结构化元素类别（最多 20 字）；旧提示词没给时返回空对象。"""
+
+    raw = parsed.get("elements")
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, str] = {}
+    for key in _ELEMENT_KEYS:
+        value = raw.get(key)
+        if isinstance(value, str):
+            text = value.strip()[:20]
+            if text:
+                out[key] = text
+    return out
+
+
 def _shot_from_parsed(
     span: ShotSpan,
     parsed: Mapping[str, Any],
@@ -951,6 +970,7 @@ def _shot_from_parsed(
         "proven_selling_points": _as_text(parsed.get("provenSellingPoints")),
         "function_tags": picked,
         "fields": fields,
+        "elements": _elements_from_parsed(parsed),
         "keyframe_seed": f"{coverage_id}-s{span.index}",
     }
 
@@ -972,6 +992,7 @@ def _placeholder_shot(
             str(field.get("key")): ""
             for field in template_spec.get("shot_fields") or []
         },
+        "elements": {},
         "keyframe_seed": f"{coverage_id}-s{span.index}",
         "vision_failed": True,
     }

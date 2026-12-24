@@ -55,7 +55,8 @@ _PLACEHOLDER_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}")
 
 VISUAL_OUTPUT_SHAPE = (
     '{"fields":{"visual":"...","scene":"...","character":"..."},'
-    '"provenSellingPoints":"...","onScreenText":["..."],"functionTags":["t-34"]}'
+    '"provenSellingPoints":"...","onScreenText":["..."],"functionTags":["t-34"],'
+    '"elements":{"主体":"...","场景":"...","动作":"...","人物细分":"..."}}'
 )
 MACRO_OUTPUT_SHAPE = (
     '{"structureSegments":[{"startSec":0,"endSec":3.2,"tagId":"t-02"}],'
@@ -100,6 +101,10 @@ _VISUAL_USER_TEMPLATE = "\n".join(
         "4. functionTags：只能从下列功能标签里选 1-3 个最贴切的标签 id（数组），"
         "不许自己造词或编造 id："
         "{{function_tags}}",
+        "5. elements：画面可复核的四项简短类别（主体 / 场景 / 动作 / 人物细分），"
+        "无法判断留空字符串。主体如 成人出镜、商品为主、环境画面；场景如 室内展示、户外；"
+        "动作如 真人讲述、侧面试穿、静态上身、手持展示、肩带调节、拉伸面料、细节展示；"
+        "人物细分为 单人 / 多人 / 手部展示 / 未见人物。不要从静帧推测人物身份。",
         "",
         "注意：只写给定画面真实可见的内容。三帧拼图可据此判断景别、运镜与动作变化；单帧无法判断的"
         "动作先后、速度、运镜变化或人物动机不要编造，看不清的写「未显示」或「无法判断」。",
@@ -377,7 +382,9 @@ FEATURES: tuple[FeatureSpec, ...] = (
             "2) 台词只作参考：口播提到但画面未显示的不算画面事实；卖点举证要区分「画面可见」"
             "与「口播提及」，都没有直接证据就写「无明确卖点证明」。"
             "3) onScreenText 只抄画面中真实可见的文字/字幕/贴纸原文；口播台词不是字幕。"
-            "4) 只输出一个合法 JSON 对象，不输出解释或代码围栏。"
+            "4) elements 只写画面可复核的简短类别（主体 / 场景 / 动作 / 人物细分），"
+            "无法判断留空字符串，不推测人物身份。"
+            "5) 只输出一个合法 JSON 对象，不输出解释或代码围栏。"
         ),
         default_user_prompt_template=_VISUAL_USER_TEMPLATE,
         placeholder_docs=(

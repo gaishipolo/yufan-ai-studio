@@ -122,6 +122,8 @@ class ReportShotOut(CamelModel):
     proven_selling_points: str = ""
     function_tags: list[TagRefOut] = Field(default_factory=list)
     fields: dict[str, str] = Field(default_factory=dict)
+    #: 视觉模型输出的结构化元素类别（主体 / 场景 / 动作 / 人物细分）；旧报告为空对象
+    elements: dict[str, str] = Field(default_factory=dict)
     keyframe_seed: str = ""
     keyframe_url: str = ""
     #: 单镜头视觉分析失败、字段为占位；可对报告发起「补跑失败镜头」
@@ -1472,3 +1474,295 @@ class TeardownMetricMethodologyOut(CamelModel):
     metrics: list[TeardownMetricDefinitionOut] = Field(default_factory=list)
     deferred: list[TeardownDeferredMetricOut] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
+
+
+# ---------------- 表现分析看板（Phase 3） ----------------
+class TeardownPerformanceKeywordOut(CamelModel):
+    label: str
+    pattern: str
+
+
+class TeardownPerformanceVocabOut(CamelModel):
+    dimensions: list[str] = Field(default_factory=list)
+    derived_dimensions: list[str] = Field(default_factory=list)
+    options: list[list[str]] = Field(default_factory=list)
+    terms: list[list[str]] = Field(default_factory=list)
+    points: list[TeardownPerformanceKeywordOut] = Field(default_factory=list)
+    speech: list[TeardownPerformanceKeywordOut] = Field(default_factory=list)
+    version: str = ""
+    is_default: bool = True
+
+
+class TeardownPerformanceVocabIn(CamelModel):
+    options: list[list[str]] | None = None
+    points: list[TeardownPerformanceKeywordOut] | None = None
+    speech: list[TeardownPerformanceKeywordOut] | None = None
+    #: 传 true 时恢复 tang 默认词表（忽略其余字段）
+    reset: bool = False
+
+
+class TeardownPerformanceReviewIn(CamelModel):
+    report_id: str = Field(min_length=1, max_length=32)
+    shot_index: int = Field(ge=1)
+    version: str = Field(min_length=1, max_length=64)
+    rev: int = Field(ge=0)
+    values: list[Any] = Field(min_length=1, max_length=9)
+    note: str = Field(default="", max_length=300)
+
+
+class TeardownPerformanceReviewOut(CamelModel):
+    id: str = ""
+    report_id: str
+    shot_index: int
+    element_version: str = ""
+    rev: int
+    values: list[Any] = Field(default_factory=list)
+    note: str = ""
+    created_by: str = ""
+    created_at: UtcDateTime
+
+
+class TeardownPerformanceReviewListOut(CamelModel):
+    items: list[TeardownPerformanceReviewOut] = Field(default_factory=list)
+    latest_rev: int = 0
+
+
+class TeardownPerformanceShotOut(CamelModel):
+    index: int
+    start_sec: float = 0.0
+    end_sec: float = 0.0
+    segment: str = ""
+    function_tags: list[str] = Field(default_factory=list)
+    selling_point: str = ""
+    line: str = ""
+    caption: str = ""
+    values: list[Any] = Field(default_factory=list)
+    base: list[Any] = Field(default_factory=list)
+    version: str = ""
+    reviewed: bool = False
+    history: list[dict[str, Any]] = Field(default_factory=list)
+    keyframe_url: str = ""
+
+
+class TeardownPerformanceItemOut(CamelModel):
+    id: str
+    report_id: str
+    n: int
+    title: str = ""
+    vid: str = ""
+    product_id: str = ""
+    product: str = ""
+    owner: str = "unknown"
+    brand: str = ""
+    period: str = ""
+    source: str = "待匹配"
+    duplicate: bool = False
+    dur: float = 0.0
+    cost: float | None = None
+    pay: float | None = None
+    net: float | None = None
+    shows: float | None = None
+    clicks: float | None = None
+    roi: float | None = None
+    status: str = "pending"
+    frame: list[str] = Field(default_factory=list)
+    images: list[str] = Field(default_factory=list)
+    playback_url: str = ""
+    shots: list[TeardownPerformanceShotOut] = Field(default_factory=list)
+    report_updated_at: UtcDateTime | None = None
+
+
+class TeardownPerformanceStatsOut(CamelModel):
+    count: int = 0
+    valid: int = 0
+    hits: int = 0
+    hit: float | None = None
+    cost: float | None = None
+    qualified: float | None = None
+    weighted: float | None = None
+    all: float | None = None
+    trim: float | None = None
+    net: float | None = None
+    ctr: float | None = None
+    ratio: float | None = None
+    after: float | None = None
+    median: float | None = None
+    big_id: str = ""
+    big_n: int | None = None
+    big_title: str = ""
+    big_cost: float | None = None
+    top_id: str = ""
+
+
+class TeardownPerformanceGroupOut(TeardownPerformanceStatsOut):
+    key: str = ""
+    frame: list[str] = Field(default_factory=list)
+
+
+class TeardownPerformanceFacetsOut(CamelModel):
+    products: list[dict[str, str]] = Field(default_factory=list)
+    brands: list[str] = Field(default_factory=list)
+    owners: list[str] = Field(default_factory=list)
+    first_tags: list[str] = Field(default_factory=list)
+    mid_tags: list[str] = Field(default_factory=list)
+    last_tags: list[str] = Field(default_factory=list)
+    periods: list[str] = Field(default_factory=list)
+
+
+class TeardownPerformanceCurvePointOut(CamelModel):
+    threshold: float
+    qualified: float = 0.0
+
+
+class TeardownPerformanceOutlookItemOut(CamelModel):
+    item_id: str
+    report_id: str = ""
+    n: int
+    title: str = ""
+    cost: float | None = None
+    pay: float | None = None
+    roi: float | None = None
+    status: str = ""
+
+
+class TeardownPerformanceOutlookOut(CamelModel):
+    threshold: float = 2.6
+    qualified: float = 0.0
+    loss: float = 0.0
+    count: int = 0
+    items: list[TeardownPerformanceOutlookItemOut] = Field(default_factory=list)
+
+
+class TeardownPerformanceDataOut(CamelModel):
+    version: str = "2026-12-24"
+    generated_at: UtcDateTime
+    vocab_version: str = ""
+    dimensions: list[str] = Field(default_factory=list)
+    terms: list[list[str]] = Field(default_factory=list)
+    threshold: float = 2.5
+    basis: str = "pay"
+    stats: TeardownPerformanceStatsOut = Field(default_factory=TeardownPerformanceStatsOut)
+    groups: list[TeardownPerformanceGroupOut] = Field(default_factory=list)
+    curve: list[TeardownPerformanceCurvePointOut] = Field(default_factory=list)
+    outlook: TeardownPerformanceOutlookOut | None = None
+    items: list[TeardownPerformanceItemOut] = Field(default_factory=list)
+    total: int = 0
+    page: int = 1
+    page_size: int = 100
+    facets: TeardownPerformanceFacetsOut = Field(default_factory=TeardownPerformanceFacetsOut)
+    scanned: bool = False
+    scanner_version: str = ""
+    scanned_at: UtcDateTime | None = None
+    notices: list[str] = Field(default_factory=list)
+
+
+class TeardownPerformancePivotCellOut(CamelModel):
+    r: str
+    c: str
+    events: int = 0
+    length: float = 0.0
+    item_ids: list[str] = Field(default_factory=list)
+    metrics: TeardownPerformanceStatsOut = Field(default_factory=TeardownPerformanceStatsOut)
+
+
+class TeardownPerformancePivotOut(CamelModel):
+    dimensions: list[str] = Field(default_factory=list)
+    row_dim: int = 0
+    col_dim: int = 0
+    row_name: str = ""
+    col_name: str = ""
+    rows: list[str] = Field(default_factory=list)
+    cols: list[str] = Field(default_factory=list)
+    cells: list[TeardownPerformancePivotCellOut] = Field(default_factory=list)
+    row_totals: list[TeardownPerformancePivotCellOut] = Field(default_factory=list)
+    total_shots: int = 0
+    seen: int = 0
+    review_count: int = 0
+    min_count: int = 1
+    mode: str = "shot"
+    metric: str = "qualified"
+    threshold: float = 2.5
+    period_range: str = "all"
+
+
+class TeardownPerformancePivotHitOut(CamelModel):
+    item_id: str
+    report_id: str
+    n: int
+    title: str = ""
+    vid: str = ""
+    product: str = ""
+    owner: str = "unknown"
+    brand: str = ""
+    dur: float = 0.0
+    cost: float | None = None
+    pay: float | None = None
+    roi: float | None = None
+    status: str = "pending"
+    playback_url: str = ""
+    images: list[str] = Field(default_factory=list)
+    shots: list[TeardownPerformanceShotOut] = Field(default_factory=list)
+
+
+class TeardownPerformancePivotDetailOut(CamelModel):
+    r: str
+    c: str
+    metrics: TeardownPerformanceStatsOut = Field(default_factory=TeardownPerformanceStatsOut)
+    events: int = 0
+    length: float = 0.0
+    items: list[TeardownPerformancePivotHitOut] = Field(default_factory=list)
+
+
+class TeardownPerformanceReuseSideOut(CamelModel):
+    item_id: str
+    report_id: str = ""
+    n: int = 0
+    title: str = ""
+    vid: str = ""
+    dur: float = 0.0
+    playback_url: str = ""
+    cover: str = ""
+
+
+class TeardownPerformanceReuseOut(CamelModel):
+    id: str
+    a: TeardownPerformanceReuseSideOut
+    b: TeardownPerformanceReuseSideOut
+    shot_a: int = 0
+    shot_b: int = 0
+    start_a: float = 0.0
+    end_a: float = 0.0
+    start_b: float = 0.0
+    end_b: float = 0.0
+    score: float = 0.0
+    scanner_version: str = ""
+    scanned_at: UtcDateTime
+    evidence: dict[str, Any] = Field(default_factory=dict)
+
+
+class TeardownPerformanceReuseListOut(CamelModel):
+    scanned: bool = False
+    scanner_version: str = ""
+    scanned_at: UtcDateTime | None = None
+    items: list[TeardownPerformanceReuseOut] = Field(default_factory=list)
+    total: int = 0
+
+
+class TeardownPerformanceMethodologyOut(CamelModel):
+    version: str = "2026-12-24"
+    title: str = "表现分析口径"
+    sections: list[dict[str, str]] = Field(default_factory=list)
+    formulas: list[dict[str, str]] = Field(default_factory=list)
+    disclaimer: str = ""
+    deferred: list[TeardownDeferredMetricOut] = Field(default_factory=list)
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class TeardownPerformanceScanOut(CamelModel):
+    queued: bool = False
+    scanned: bool = False
+    items: int = 0
+    matches: int = 0
+    scanner_version: str = ""
+    scanned_at: UtcDateTime | None = None
+    note: str = ""

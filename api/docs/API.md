@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **369** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **379** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -224,6 +224,7 @@ Authorization: Bearer <accessToken>
 | `page:teardown-compare` | 拆片对比 | 关联接口：teardown:analyze, teardown:read |
 | `page:teardown-competitors` | 竞品 | 关联接口：teardown:read |
 | `page:teardown-library` | 创意库 | 创意库列表与视频拆解详情 |
+| `page:teardown-performance` | 表现分析 | 表现分析看板：达标口径、排行、元素透视、阈值复盘与素材明细 |
 | `page:teardown-products` | 产品 | 关联接口：teardown:read |
 | `page:teardown-remake` | 翻拍片单 | 关联接口：teardown:read |
 | `page:teardown-templates` | 拆解模板 | 关联接口：teardown:read |
@@ -361,7 +362,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 104 | 见下方 `4.8` |
+| 创意拆解 | 114 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3485,7 +3486,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（104 个）
+### 4.8 创意拆解（114 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3550,12 +3551,22 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `PUT` | `/api/v1/teardown/llm-debug/features/{feature}` | LLM 配置页：保存创意拆解某项功能的生产配置 | 🔒 |
 | `GET` | `/api/v1/teardown/llm-debug/options` | LLM 配置页：创意拆解各功能的 LLM 配置与可调试样例 | 🔒 |
 | `POST` | `/api/v1/teardown/llm-debug/run` | LLM 配置页：用样例运行一次创意拆解某项功能（不创建任务、不改生产配置） | 🔒 |
+| `GET` | `/api/v1/teardown/performance/data` | 表现分析数据集（口径聚合、排行、素材明细） | 🔒 |
+| `GET` | `/api/v1/teardown/performance/methodology` | 表现分析口径与免责声明 | 🔒 |
 | `GET` | `/api/v1/teardown/performance/metrics` | 投放素材表现快照列表 | 🔒 |
 | `POST` | `/api/v1/teardown/performance/metrics/import-excel` | 导入柚柚兔报表 Excel（原始 xlsx 字节流） | 🔒 |
 | `POST` | `/api/v1/teardown/performance/metrics/match` | 重新匹配创意条目与投放快照 | 🔒 |
 | `GET` | `/api/v1/teardown/performance/metrics/methodology` | 投放数据口径与暂缓项说明 | 🔒 |
 | `POST` | `/api/v1/teardown/performance/metrics/pull-yyt` | 从柚柚兔素材接口拉取投放表现快照 | 🔒 |
 | `GET` | `/api/v1/teardown/performance/metrics/template.xlsx` | 下载柚柚兔投放数据导入模板（xlsx） | 🔒 |
+| `GET` | `/api/v1/teardown/performance/pivot` | 元素透视矩阵 | 🔒 |
+| `GET` | `/api/v1/teardown/performance/pivot/cell` | 元素透视：某个格子的命中素材与镜头 | 🔒 |
+| `GET` | `/api/v1/teardown/performance/reuse` | 疑似复用：相似片段对（两段原片对照） | 🔒 |
+| `POST` | `/api/v1/teardown/performance/review` | 元素复核（追加版本，rev 乐观锁；需管理权限） | 🔒 |
+| `GET` | `/api/v1/teardown/performance/reviews` | 元素复核历史 | 🔒 |
+| `POST` | `/api/v1/teardown/performance/similarity/scan` | 发起相似片段近似扫描（关键帧 + 口播，后台任务；需管理权限） | 🔒 |
+| `GET` | `/api/v1/teardown/performance/vocab` | 九维元素词表（选项与关键词） | 🔒 |
+| `PUT` | `/api/v1/teardown/performance/vocab` | 保存九维元素词表（选项 / 关键词，需管理权限） | 🔒 |
 | `GET` | `/api/v1/teardown/products` | 产品列表（含创意数） | 🔒 |
 | `POST` | `/api/v1/teardown/products` | 新建产品 | 🔒 |
 | `PUT` | `/api/v1/teardown/products/{product_id}` | 编辑产品 | 🔒 |
@@ -5240,6 +5251,70 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `usage` | `TeardownLlmDebugUsageOut` | 否 |  |
 | `latencyMs` | `number` | 否 |  |
 
+#### `GET /api/v1/teardown/performance/data`
+
+**表现分析数据集（口径聚合、排行、素材明细）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `threshold` | query | `number` | 否 |  |
+| `basis` | query | `string` | 否 |  |
+| `q` | query | `string` | 否 |  |
+| `status` | query | `string` | 否 |  |
+| `by` | query | `string` | 否 |  |
+| `minSample` | query | `number` | 否 |  |
+| `page` | query | `number` | 否 |  |
+| `pageSize` | query | `number` | 否 |  |
+| `duration` | query | `string` | 否 |  |
+| `scope` | query | `string` | 否 |  |
+| `productId` | query | `string` | 否 |  |
+| `owner` | query | `string` | 否 |  |
+| `brand` | query | `string` | 否 |  |
+| `firstTag` | query | `string` | 否 |  |
+| `midTag` | query | `string` | 否 |  |
+| `lastTag` | query | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownPerformanceDataOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `version` | `string` | 否 |  |
+| `generatedAt` | `string` | 是 |  |
+| `vocabVersion` | `string` | 否 |  |
+| `dimensions` | `string[]` | 否 |  |
+| `terms` | `string[][]` | 否 |  |
+| `threshold` | `number` | 否 |  |
+| `basis` | `string` | 否 |  |
+| `stats` | `TeardownPerformanceStatsOut` | 否 |  |
+| `groups` | `TeardownPerformanceGroupOut[]` | 否 |  |
+| `curve` | `TeardownPerformanceCurvePointOut[]` | 否 |  |
+| `outlook` | `TeardownPerformanceOutlookOut \| null` | 否 |  |
+| `items` | `TeardownPerformanceItemOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `facets` | `TeardownPerformanceFacetsOut` | 否 |  |
+| `scanned` | `boolean` | 否 |  |
+| `scannerVersion` | `string` | 否 |  |
+| `scannedAt` | `string \| null` | 否 |  |
+| `notices` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/performance/methodology`
+
+**表现分析口径与免责声明**
+
+**响应** `ApiResponse<TeardownPerformanceMethodologyOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `version` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `sections` | `Record<string, string>[]` | 否 |  |
+| `formulas` | `Record<string, string>[]` | 否 |  |
+| `disclaimer` | `string` | 否 |  |
+| `deferred` | `TeardownDeferredMetricOut[]` | 否 |  |
+| `params` | `Record<string, unknown>` | 否 |  |
+
 #### `GET /api/v1/teardown/performance/metrics`
 
 **投放素材表现快照列表**
@@ -5362,6 +5437,214 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 **下载柚柚兔投放数据导入模板（xlsx）**
 
 **响应** `ApiResponse<unknown>`（前端取 `res.data`）
+
+#### `GET /api/v1/teardown/performance/pivot`
+
+**元素透视矩阵**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `duration` | query | `string` | 否 |  |
+| `scope` | query | `string` | 否 |  |
+| `productId` | query | `string` | 否 |  |
+| `owner` | query | `string` | 否 |  |
+| `brand` | query | `string` | 否 |  |
+| `firstTag` | query | `string` | 否 |  |
+| `midTag` | query | `string` | 否 |  |
+| `lastTag` | query | `string` | 否 |  |
+| `rowDim` | query | `number` | 否 |  |
+| `colDim` | query | `number` | 否 |  |
+| `mode` | query | `string` | 否 |  |
+| `metric` | query | `string` | 否 |  |
+| `threshold` | query | `number` | 否 |  |
+| `minCount` | query | `number` | 否 |  |
+| `reviewedOnly` | query | `boolean` | 否 |  |
+| `whereDim` | query | `number` | 否 |  |
+| `whereTerm` | query | `string` | 否 |  |
+| `range` | query | `string` | 否 |  |
+| `fromSec` | query | `number` | 否 |  |
+| `toSec` | query | `number` | 否 |  |
+
+**响应** `ApiResponse<TeardownPerformancePivotOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `dimensions` | `string[]` | 否 |  |
+| `rowDim` | `number` | 否 |  |
+| `colDim` | `number` | 否 |  |
+| `rowName` | `string` | 否 |  |
+| `colName` | `string` | 否 |  |
+| `rows` | `string[]` | 否 |  |
+| `cols` | `string[]` | 否 |  |
+| `cells` | `TeardownPerformancePivotCellOut[]` | 否 |  |
+| `rowTotals` | `TeardownPerformancePivotCellOut[]` | 否 |  |
+| `totalShots` | `number` | 否 |  |
+| `seen` | `number` | 否 |  |
+| `reviewCount` | `number` | 否 |  |
+| `minCount` | `number` | 否 |  |
+| `mode` | `string` | 否 |  |
+| `metric` | `string` | 否 |  |
+| `threshold` | `number` | 否 |  |
+| `periodRange` | `string` | 否 |  |
+
+#### `GET /api/v1/teardown/performance/pivot/cell`
+
+**元素透视：某个格子的命中素材与镜头**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `row` | query | `string` | 是 |  |
+| `col` | query | `string` | 是 |  |
+| `duration` | query | `string` | 否 |  |
+| `scope` | query | `string` | 否 |  |
+| `productId` | query | `string` | 否 |  |
+| `owner` | query | `string` | 否 |  |
+| `brand` | query | `string` | 否 |  |
+| `firstTag` | query | `string` | 否 |  |
+| `midTag` | query | `string` | 否 |  |
+| `lastTag` | query | `string` | 否 |  |
+| `rowDim` | query | `number` | 否 |  |
+| `colDim` | query | `number` | 否 |  |
+| `mode` | query | `string` | 否 |  |
+| `metric` | query | `string` | 否 |  |
+| `threshold` | query | `number` | 否 |  |
+| `minCount` | query | `number` | 否 |  |
+| `reviewedOnly` | query | `boolean` | 否 |  |
+| `whereDim` | query | `number` | 否 |  |
+| `whereTerm` | query | `string` | 否 |  |
+| `range` | query | `string` | 否 |  |
+| `fromSec` | query | `number` | 否 |  |
+| `toSec` | query | `number` | 否 |  |
+
+**响应** `ApiResponse<TeardownPerformancePivotDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `r` | `string` | 是 |  |
+| `c` | `string` | 是 |  |
+| `metrics` | `TeardownPerformanceStatsOut` | 否 |  |
+| `events` | `number` | 否 |  |
+| `length` | `number` | 否 |  |
+| `items` | `TeardownPerformancePivotHitOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/performance/reuse`
+
+**疑似复用：相似片段对（两段原片对照）**
+
+**响应** `ApiResponse<TeardownPerformanceReuseListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `scanned` | `boolean` | 否 |  |
+| `scannerVersion` | `string` | 否 |  |
+| `scannedAt` | `string \| null` | 否 |  |
+| `items` | `TeardownPerformanceReuseOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+
+#### `POST /api/v1/teardown/performance/review`
+
+**元素复核（追加版本，rev 乐观锁；需管理权限）**
+
+**请求体** `TeardownPerformanceReviewIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reportId` | `string` | 是 |  |
+| `shotIndex` | `number` | 是 |  |
+| `version` | `string` | 是 |  |
+| `rev` | `number` | 是 |  |
+| `values` | `unknown[]` | 是 |  |
+| `note` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownPerformanceReviewOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 否 |  |
+| `reportId` | `string` | 是 |  |
+| `shotIndex` | `number` | 是 |  |
+| `elementVersion` | `string` | 否 |  |
+| `rev` | `number` | 是 |  |
+| `values` | `unknown[]` | 否 |  |
+| `note` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
+#### `GET /api/v1/teardown/performance/reviews`
+
+**元素复核历史**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `reportId` | query | `string` | 是 |  |
+| `shotIndex` | query | `number` | 是 |  |
+| `version` | query | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownPerformanceReviewListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `TeardownPerformanceReviewOut[]` | 否 |  |
+| `latestRev` | `number` | 否 |  |
+
+#### `POST /api/v1/teardown/performance/similarity/scan`
+
+**发起相似片段近似扫描（关键帧 + 口播，后台任务；需管理权限）**
+
+**响应** `ApiResponse<TeardownPerformanceScanOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `queued` | `boolean` | 否 |  |
+| `scanned` | `boolean` | 否 |  |
+| `items` | `number` | 否 |  |
+| `matches` | `number` | 否 |  |
+| `scannerVersion` | `string` | 否 |  |
+| `scannedAt` | `string \| null` | 否 |  |
+| `note` | `string` | 否 |  |
+
+#### `GET /api/v1/teardown/performance/vocab`
+
+**九维元素词表（选项与关键词）**
+
+**响应** `ApiResponse<TeardownPerformanceVocabOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `dimensions` | `string[]` | 否 |  |
+| `derivedDimensions` | `string[]` | 否 |  |
+| `options` | `string[][]` | 否 |  |
+| `terms` | `string[][]` | 否 |  |
+| `points` | `TeardownPerformanceKeywordOut[]` | 否 |  |
+| `speech` | `TeardownPerformanceKeywordOut[]` | 否 |  |
+| `version` | `string` | 否 |  |
+| `isDefault` | `boolean` | 否 |  |
+
+#### `PUT /api/v1/teardown/performance/vocab`
+
+**保存九维元素词表（选项 / 关键词，需管理权限）**
+
+**请求体** `TeardownPerformanceVocabIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `options` | `string[][] \| null` | 否 |  |
+| `points` | `TeardownPerformanceKeywordOut[] \| null` | 否 |  |
+| `speech` | `TeardownPerformanceKeywordOut[] \| null` | 否 |  |
+| `reset` | `boolean` | 否 |  |
+
+**响应** `ApiResponse<TeardownPerformanceVocabOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `dimensions` | `string[]` | 否 |  |
+| `derivedDimensions` | `string[]` | 否 |  |
+| `options` | `string[][]` | 否 |  |
+| `terms` | `string[][]` | 否 |  |
+| `points` | `TeardownPerformanceKeywordOut[]` | 否 |  |
+| `speech` | `TeardownPerformanceKeywordOut[]` | 否 |  |
+| `version` | `string` | 否 |  |
+| `isDefault` | `boolean` | 否 |  |
 
 #### `GET /api/v1/teardown/products`
 
@@ -12868,6 +13151,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `provenSellingPoints` | `string` | 否 |  |
 | `functionTags` | `TagRefOut[]` | 否 |  |
 | `fields` | `Record<string, string>` | 否 |  |
+| `elements` | `Record<string, string>` | 否 |  |
 | `keyframeSeed` | `string` | 否 |  |
 | `keyframeUrl` | `string` | 否 |  |
 | `visionFailed` | `boolean` | 否 |  |
@@ -14652,6 +14936,363 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `value` | `string \| string[] \| null` | 否 |  |
 | `badge` | `string` | 否 |  |
+
+### `TeardownPerformanceCurvePointOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `threshold` | `number` | 是 |  |
+| `qualified` | `number` | 否 |  |
+
+### `TeardownPerformanceDataOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `version` | `string` | 否 |  |
+| `generatedAt` | `string` | 是 |  |
+| `vocabVersion` | `string` | 否 |  |
+| `dimensions` | `string[]` | 否 |  |
+| `terms` | `string[][]` | 否 |  |
+| `threshold` | `number` | 否 |  |
+| `basis` | `string` | 否 |  |
+| `stats` | `TeardownPerformanceStatsOut` | 否 |  |
+| `groups` | `TeardownPerformanceGroupOut[]` | 否 |  |
+| `curve` | `TeardownPerformanceCurvePointOut[]` | 否 |  |
+| `outlook` | `TeardownPerformanceOutlookOut \| null` | 否 |  |
+| `items` | `TeardownPerformanceItemOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `facets` | `TeardownPerformanceFacetsOut` | 否 |  |
+| `scanned` | `boolean` | 否 |  |
+| `scannerVersion` | `string` | 否 |  |
+| `scannedAt` | `string \| null` | 否 |  |
+| `notices` | `string[]` | 否 |  |
+
+### `TeardownPerformanceFacetsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `products` | `Record<string, string>[]` | 否 |  |
+| `brands` | `string[]` | 否 |  |
+| `owners` | `string[]` | 否 |  |
+| `firstTags` | `string[]` | 否 |  |
+| `midTags` | `string[]` | 否 |  |
+| `lastTags` | `string[]` | 否 |  |
+| `periods` | `string[]` | 否 |  |
+
+### `TeardownPerformanceGroupOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `count` | `number` | 否 |  |
+| `valid` | `number` | 否 |  |
+| `hits` | `number` | 否 |  |
+| `hit` | `number \| null` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `qualified` | `number \| null` | 否 |  |
+| `weighted` | `number \| null` | 否 |  |
+| `all` | `number \| null` | 否 |  |
+| `trim` | `number \| null` | 否 |  |
+| `net` | `number \| null` | 否 |  |
+| `ctr` | `number \| null` | 否 |  |
+| `ratio` | `number \| null` | 否 |  |
+| `after` | `number \| null` | 否 |  |
+| `median` | `number \| null` | 否 |  |
+| `bigId` | `string` | 否 |  |
+| `bigN` | `number \| null` | 否 |  |
+| `bigTitle` | `string` | 否 |  |
+| `bigCost` | `number \| null` | 否 |  |
+| `topId` | `string` | 否 |  |
+| `key` | `string` | 否 |  |
+| `frame` | `string[]` | 否 |  |
+
+### `TeardownPerformanceItemOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `reportId` | `string` | 是 |  |
+| `n` | `number` | 是 |  |
+| `title` | `string` | 否 |  |
+| `vid` | `string` | 否 |  |
+| `productId` | `string` | 否 |  |
+| `product` | `string` | 否 |  |
+| `owner` | `string` | 否 |  |
+| `brand` | `string` | 否 |  |
+| `period` | `string` | 否 |  |
+| `source` | `string` | 否 |  |
+| `duplicate` | `boolean` | 否 |  |
+| `dur` | `number` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `pay` | `number \| null` | 否 |  |
+| `net` | `number \| null` | 否 |  |
+| `shows` | `number \| null` | 否 |  |
+| `clicks` | `number \| null` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
+| `status` | `string` | 否 |  |
+| `frame` | `string[]` | 否 |  |
+| `images` | `string[]` | 否 |  |
+| `playbackUrl` | `string` | 否 |  |
+| `shots` | `TeardownPerformanceShotOut[]` | 否 |  |
+| `reportUpdatedAt` | `string \| null` | 否 |  |
+
+### `TeardownPerformanceKeywordOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `label` | `string` | 是 |  |
+| `pattern` | `string` | 是 |  |
+
+### `TeardownPerformanceMethodologyOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `version` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `sections` | `Record<string, string>[]` | 否 |  |
+| `formulas` | `Record<string, string>[]` | 否 |  |
+| `disclaimer` | `string` | 否 |  |
+| `deferred` | `TeardownDeferredMetricOut[]` | 否 |  |
+| `params` | `Record<string, unknown>` | 否 |  |
+
+### `TeardownPerformanceOutlookItemOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 是 |  |
+| `reportId` | `string` | 否 |  |
+| `n` | `number` | 是 |  |
+| `title` | `string` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `pay` | `number \| null` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
+| `status` | `string` | 否 |  |
+
+### `TeardownPerformanceOutlookOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `threshold` | `number` | 否 |  |
+| `qualified` | `number` | 否 |  |
+| `loss` | `number` | 否 |  |
+| `count` | `number` | 否 |  |
+| `items` | `TeardownPerformanceOutlookItemOut[]` | 否 |  |
+
+### `TeardownPerformancePivotCellOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `r` | `string` | 是 |  |
+| `c` | `string` | 是 |  |
+| `events` | `number` | 否 |  |
+| `length` | `number` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+| `metrics` | `TeardownPerformanceStatsOut` | 否 |  |
+
+### `TeardownPerformancePivotDetailOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `r` | `string` | 是 |  |
+| `c` | `string` | 是 |  |
+| `metrics` | `TeardownPerformanceStatsOut` | 否 |  |
+| `events` | `number` | 否 |  |
+| `length` | `number` | 否 |  |
+| `items` | `TeardownPerformancePivotHitOut[]` | 否 |  |
+
+### `TeardownPerformancePivotHitOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 是 |  |
+| `reportId` | `string` | 是 |  |
+| `n` | `number` | 是 |  |
+| `title` | `string` | 否 |  |
+| `vid` | `string` | 否 |  |
+| `product` | `string` | 否 |  |
+| `owner` | `string` | 否 |  |
+| `brand` | `string` | 否 |  |
+| `dur` | `number` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `pay` | `number \| null` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
+| `status` | `string` | 否 |  |
+| `playbackUrl` | `string` | 否 |  |
+| `images` | `string[]` | 否 |  |
+| `shots` | `TeardownPerformanceShotOut[]` | 否 |  |
+
+### `TeardownPerformancePivotOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `dimensions` | `string[]` | 否 |  |
+| `rowDim` | `number` | 否 |  |
+| `colDim` | `number` | 否 |  |
+| `rowName` | `string` | 否 |  |
+| `colName` | `string` | 否 |  |
+| `rows` | `string[]` | 否 |  |
+| `cols` | `string[]` | 否 |  |
+| `cells` | `TeardownPerformancePivotCellOut[]` | 否 |  |
+| `rowTotals` | `TeardownPerformancePivotCellOut[]` | 否 |  |
+| `totalShots` | `number` | 否 |  |
+| `seen` | `number` | 否 |  |
+| `reviewCount` | `number` | 否 |  |
+| `minCount` | `number` | 否 |  |
+| `mode` | `string` | 否 |  |
+| `metric` | `string` | 否 |  |
+| `threshold` | `number` | 否 |  |
+| `periodRange` | `string` | 否 |  |
+
+### `TeardownPerformanceReuseListOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `scanned` | `boolean` | 否 |  |
+| `scannerVersion` | `string` | 否 |  |
+| `scannedAt` | `string \| null` | 否 |  |
+| `items` | `TeardownPerformanceReuseOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+
+### `TeardownPerformanceReuseOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `a` | `TeardownPerformanceReuseSideOut` | 是 |  |
+| `b` | `TeardownPerformanceReuseSideOut` | 是 |  |
+| `shotA` | `number` | 否 |  |
+| `shotB` | `number` | 否 |  |
+| `startA` | `number` | 否 |  |
+| `endA` | `number` | 否 |  |
+| `startB` | `number` | 否 |  |
+| `endB` | `number` | 否 |  |
+| `score` | `number` | 否 |  |
+| `scannerVersion` | `string` | 否 |  |
+| `scannedAt` | `string` | 是 |  |
+| `evidence` | `Record<string, unknown>` | 否 |  |
+
+### `TeardownPerformanceReuseSideOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 是 |  |
+| `reportId` | `string` | 否 |  |
+| `n` | `number` | 否 |  |
+| `title` | `string` | 否 |  |
+| `vid` | `string` | 否 |  |
+| `dur` | `number` | 否 |  |
+| `playbackUrl` | `string` | 否 |  |
+| `cover` | `string` | 否 |  |
+
+### `TeardownPerformanceReviewIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reportId` | `string` | 是 |  |
+| `shotIndex` | `number` | 是 |  |
+| `version` | `string` | 是 |  |
+| `rev` | `number` | 是 |  |
+| `values` | `unknown[]` | 是 |  |
+| `note` | `string` | 否 |  |
+
+### `TeardownPerformanceReviewListOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `TeardownPerformanceReviewOut[]` | 否 |  |
+| `latestRev` | `number` | 否 |  |
+
+### `TeardownPerformanceReviewOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 否 |  |
+| `reportId` | `string` | 是 |  |
+| `shotIndex` | `number` | 是 |  |
+| `elementVersion` | `string` | 否 |  |
+| `rev` | `number` | 是 |  |
+| `values` | `unknown[]` | 否 |  |
+| `note` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
+### `TeardownPerformanceScanOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `queued` | `boolean` | 否 |  |
+| `scanned` | `boolean` | 否 |  |
+| `items` | `number` | 否 |  |
+| `matches` | `number` | 否 |  |
+| `scannerVersion` | `string` | 否 |  |
+| `scannedAt` | `string \| null` | 否 |  |
+| `note` | `string` | 否 |  |
+
+### `TeardownPerformanceShotOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `index` | `number` | 是 |  |
+| `startSec` | `number` | 否 |  |
+| `endSec` | `number` | 否 |  |
+| `segment` | `string` | 否 |  |
+| `functionTags` | `string[]` | 否 |  |
+| `sellingPoint` | `string` | 否 |  |
+| `line` | `string` | 否 |  |
+| `caption` | `string` | 否 |  |
+| `values` | `unknown[]` | 否 |  |
+| `base` | `unknown[]` | 否 |  |
+| `version` | `string` | 否 |  |
+| `reviewed` | `boolean` | 否 |  |
+| `history` | `Record<string, unknown>[]` | 否 |  |
+| `keyframeUrl` | `string` | 否 |  |
+
+### `TeardownPerformanceStatsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `count` | `number` | 否 |  |
+| `valid` | `number` | 否 |  |
+| `hits` | `number` | 否 |  |
+| `hit` | `number \| null` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `qualified` | `number \| null` | 否 |  |
+| `weighted` | `number \| null` | 否 |  |
+| `all` | `number \| null` | 否 |  |
+| `trim` | `number \| null` | 否 |  |
+| `net` | `number \| null` | 否 |  |
+| `ctr` | `number \| null` | 否 |  |
+| `ratio` | `number \| null` | 否 |  |
+| `after` | `number \| null` | 否 |  |
+| `median` | `number \| null` | 否 |  |
+| `bigId` | `string` | 否 |  |
+| `bigN` | `number \| null` | 否 |  |
+| `bigTitle` | `string` | 否 |  |
+| `bigCost` | `number \| null` | 否 |  |
+| `topId` | `string` | 否 |  |
+
+### `TeardownPerformanceVocabIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `options` | `string[][] \| null` | 否 |  |
+| `points` | `TeardownPerformanceKeywordOut[] \| null` | 否 |  |
+| `speech` | `TeardownPerformanceKeywordOut[] \| null` | 否 |  |
+| `reset` | `boolean` | 否 |  |
+
+### `TeardownPerformanceVocabOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `dimensions` | `string[]` | 否 |  |
+| `derivedDimensions` | `string[]` | 否 |  |
+| `options` | `string[][]` | 否 |  |
+| `terms` | `string[][]` | 否 |  |
+| `points` | `TeardownPerformanceKeywordOut[]` | 否 |  |
+| `speech` | `TeardownPerformanceKeywordOut[]` | 否 |  |
+| `version` | `string` | 否 |  |
+| `isDefault` | `boolean` | 否 |  |
 
 ### `TeardownProductIn`
 
