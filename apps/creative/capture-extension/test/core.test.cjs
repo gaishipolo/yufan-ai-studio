@@ -146,3 +146,16 @@ test('manifest 只注入白名单站点且不申请 Cookie/调试权限', () => 
     assert.ok(matches.includes(host), '缺少注入站点 ' + host);
   }
 });
+
+
+test('柚柚兔详情页识别与媒体地址', () => {
+  const detail = 'https://yf12231424.douyoyo.com/videoDetails?key=777000001';
+  assert.equal(core.platform(detail), 'youyou');
+  assert.equal(core.pageURL(detail + '&utm=x#hash'), detail);
+  assert.equal(core.pageURL('https://yf12231424.douyoyo.com/other?key=777000001'), '');
+  assert.equal(core.pageId(detail), '777000001');
+  assert.equal(core.pageId('https://yf12231424.douyoyo.com/videoDetails?key=abc'), '');
+  assert.ok(core.mediaURL('https://yf12231424.douyoyo.com/sucai/video/a.mp4'));
+  assert.ok(core.mediaURL('https://yf12231424-sucai.douyoyo.com/sucai/video/a.mp4'));
+  assert.equal(core.mediaURL('http://yf12231424.douyoyo.com/sucai/video/a.mp4'), '');
+});

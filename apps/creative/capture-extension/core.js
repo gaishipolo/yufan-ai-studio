@@ -45,6 +45,7 @@
     },
     qianchuan: { label: '巨量千川', hosts: ['qianchuan.jinritemai.com'] },
     oceanengine: { label: '巨量创意', hosts: ['cc.oceanengine.com'] },
+    youyou: { label: '柚柚兔详情', hosts: [] },
   };
   const MEDIA_DOMAINS = [
     'douyinvod.com',
@@ -58,6 +59,7 @@
     'bytedance.com',
     'jinritemai.com',
     'oceanengine.com',
+    'douyoyo.com',
   ];
   const ID_KEYS = [
     'modal_id',
@@ -70,7 +72,7 @@
     'materialId',
   ];
   // 只保留用于白名单展示的来源参数；取视频编号仍只用 ID_KEYS，避免把 video_shop_id 当视频。
-  const KEEP_KEYS = [...ID_KEYS, 'video_ref', 'video_shop_id'];
+  const KEEP_KEYS = [...ID_KEYS, 'video_ref', 'video_shop_id', 'key'];
   function scalar(v, limit) {
     const max = limit || 200;
     if (typeof v === 'string') return v.trim().slice(0, max);
@@ -94,12 +96,14 @@
       return '';
     }
   }
+  const YY_TENANT = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.douyoyo\.com$/;
   function platform(url) {
     try {
       const h = new URL(url).hostname.toLowerCase();
       for (const [key, def] of Object.entries(PLATFORMS)) {
         if (def.hosts.includes(h)) return key;
       }
+      if (YY_TENANT.test(h)) return 'youyou';
     } catch {}
     return '';
   }
@@ -107,6 +111,7 @@
     try {
       const u = new URL(value);
       if (!platform(value) || u.protocol !== 'https:' || u.username || u.password) return '';
+      if (platform(value) === 'youyou' && u.pathname !== '/videoDetails') return '';
       for (const k of [...u.searchParams.keys()]) if (!KEEP_KEYS.includes(k)) u.searchParams.delete(k);
       u.hash = '';
       return u.href;
@@ -118,10 +123,16 @@
     try {
       const u = new URL(url);
       const p = platform(url);
+      if (p === 'youyou') {
+        const ykey = u.searchParams.get('key') || '';
+        return /^[0-9]{1,20}$/.test(ykey) ? ykey : '';
+      }
       const order =
-        p === 'qianchuan' || p === 'compass'
-          ? ['material_id', 'materialId', 'aweme_id', 'awemeId', 'video_id', 'videoId', 'modal_id', 'modalId']
-          : ID_KEYS;
+        p === 'youyou'
+          ? ['key']
+          : p === 'qianchuan' || p === 'compass'
+            ? ['material_id', 'materialId', 'aweme_id', 'awemeId', 'video_id', 'videoId', 'modal_id', 'modalId']
+            : ID_KEYS;
       for (const k of order) {
         const v = id(u.searchParams.get(k));
         if (v) return v;

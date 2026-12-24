@@ -1,4 +1,5 @@
 import { api } from '@/shared/api/http';
+import { uploadBlobChunked } from './chunkUpload';
 import type {
   TeardownBatchDetailOut,
   TeardownMetricMatchOut,
@@ -15,6 +16,13 @@ import type {
   TeardownPerformanceScanOut,
   TeardownPerformanceVocabIn,
   TeardownPerformanceVocabOut,
+  TeardownUploadCompleteIn,
+  TeardownUploadPartOut,
+  TeardownUploadPartUrlOut,
+  TeardownUploadSessionOut,
+  TeardownUploadStartIn,
+  TeardownUploadStartOut,
+  TeardownYouyouLinkIn,
 } from '@/shared/api/schema';
 import { USE_MOCK } from '@/shared/api/mock-adapter-loader';
 import { teardownPaths as p } from './teardown.paths';
@@ -80,29 +88,32 @@ export const teardownApi = {
     remove: (id: string) => api.delete<{ ok: boolean }>(p.creative.item(id)),
     classify: (id: string, body: { productId: string | null; ownershipKind: OwnershipKind; competitorId: string | null }) =>
       api.put<CreativeItemView>(p.creative.classify(id), body),
-    upload: (body: { title: string; durationSec?: number; file?: File }) => {
-      /* 真实后端：上传原始视频字节流（后端不走 multipart，避免额外依赖）；
-         纯 mock 模式保持原来的 JSON 体。 */
+    upload: async (body: { title: string; durationSec?: number; file?: File }) => {
+      /* 真实后端：分块上传（可续传、>单请求上限时由配置决定；CORS 不可用回退中转），
+         完成后用 uploadId 领取入创意库；纯 mock 模式保持 JSON 体。 */
       if (!USE_MOCK && body.file) {
-        return api.post<CreativeItemView>(p.creative.upload, body.file, {
-          params: { title: body.title },
-          headers: {
-            'Content-Type': body.file.type || 'video/mp4',
-            'X-File-Name': encodeURIComponent(body.file.name),
-          },
+        const up = await uploadBlobChunked(teardownApi.uploads, body.file, {
+          filename: body.file.name || 'upload.mp4',
+          purpose: 'creative',
+        });
+        return api.post<CreativeItemView>(p.creative.upload, undefined, {
+          params: { title: body.title, uploadId: up.sessionId },
           timeout: 120_000,
         });
       }
       return api.post<CreativeItemView>(p.creative.upload, { title: body.title, durationSec: body.durationSec });
     },
     createLinks: (text: string) => api.post<CreativeLinksResult>(p.creative.links, { text }),
-    backfill: (id: string, body: { title?: string; file: File }) => {
+    backfill: async (id: string, body: { title?: string; file: File }) => {
       if (!USE_MOCK && body.file) {
-        return api.post<CreativeItemView>(p.creative.source(id), body.file, {
-          params: body.title ? { title: body.title } : undefined,
-          headers: {
-            'Content-Type': body.file.type || 'video/mp4',
-            'X-File-Name': encodeURIComponent(body.file.name),
+        const up = await uploadBlobChunked(teardownApi.uploads, body.file, {
+          filename: body.file.name || 'upload.mp4',
+          purpose: 'capture',
+        });
+        return api.post<CreativeItemView>(p.creative.source(id), undefined, {
+          params: {
+            ...(body.title ? { title: body.title } : {}),
+            uploadId: up.sessionId,
           },
           timeout: 180_000,
         });
@@ -246,6 +257,27 @@ export const teardownApi = {
         params: insightParams(filter),
         timeout: 180_000,
       }),
+  },
+  uploads: {
+    start: (body: TeardownUploadStartIn) =>
+      api.post<TeardownUploadStartOut>(p.uploads.start, body),
+    partUrls: (sessionId: string, partNumbers: number[]) =>
+      api.post<TeardownUploadPartUrlOut>(p.uploads.partUrls(sessionId), { partNumbers }),
+    relayPart: (sessionId: string, partNumber: number, chunk: Blob) =>
+      api.put<TeardownUploadPartOut>(p.uploads.relayPart(sessionId, partNumber), chunk, {
+        headers: { 'Content-Type': 'application/octet-stream' },
+        timeout: 120_000,
+      }),
+    fallback: (sessionId: string) =>
+      api.post<TeardownUploadStartOut>(p.uploads.fallback(sessionId), {}),
+    complete: (sessionId: string, body: TeardownUploadCompleteIn) =>
+      api.post<TeardownUploadSessionOut>(p.uploads.complete(sessionId), body),
+    abort: (sessionId: string) =>
+      api.post<TeardownUploadSessionOut>(p.uploads.abort(sessionId), {}),
+  },
+  youyou: {
+    linkBatch: (body: TeardownYouyouLinkIn) =>
+      api.post<TeardownBatchDetailOut>(p.youyou.links, body),
   },
   performance: {
     data: (params: Record<string, unknown>) =>

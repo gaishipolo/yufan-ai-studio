@@ -13,8 +13,10 @@ from core.context import CurrentUser
 from core.response import ApiResponse
 from modules.teardown import llm_debug
 from modules.teardown.batch_router import router as batch_router
+from modules.teardown.capture_batch_router import router as capture_batch_router
 from modules.teardown.capture_router import router as capture_router
 from modules.teardown.metrics_router import router as metrics_router
+from modules.teardown.multipart import TeardownUploadService
 from modules.teardown.performance_router import router as performance_router
 from modules.teardown.rules_router import router as rules_router
 from modules.teardown.schema import (
@@ -87,7 +89,9 @@ from modules.teardown.schema import (
     TemplateOut,
 )
 from modules.teardown.service import TeardownService
+from modules.teardown.upload_router import router as upload_router
 from modules.teardown.uploads import save_upload_stream, upload_meta
+from modules.teardown.youyou_router import router as youyou_router
 
 router = APIRouter(prefix="/teardown", tags=["创意拆解"])
 router.include_router(capture_router)
@@ -95,6 +99,9 @@ router.include_router(metrics_router)
 router.include_router(rules_router)
 router.include_router(batch_router)
 router.include_router(performance_router)
+router.include_router(capture_batch_router)
+router.include_router(upload_router)
+router.include_router(youyou_router)
 
 
 def get_teardown_service(session: SessionDep) -> TeardownService:
@@ -102,6 +109,15 @@ def get_teardown_service(session: SessionDep) -> TeardownService:
 
 
 TeardownServiceDep = Annotated[TeardownService, Depends(get_teardown_service)]
+
+
+def get_teardown_upload_service(session: SessionDep) -> TeardownUploadService:
+    return TeardownUploadService(session)
+
+
+TeardownUploadServiceDep = Annotated[
+    TeardownUploadService, Depends(get_teardown_upload_service)
+]
 
 TeardownReadDep = Annotated[CurrentUser, Depends(require("teardown:read"))]
 TeardownManageDep = Annotated[CurrentUser, Depends(require("teardown:manage"))]
@@ -129,17 +145,24 @@ async def list_creative_items(
 async def upload_creative(
     request: Request,
     service: TeardownServiceDep,
+    uploads: TeardownUploadServiceDep,
     actor: TeardownManageDep,
     title: Annotated[str, Query(max_length=120)] = "",
+    upload_id: Annotated[str, Query(alias="uploadId", max_length=32)] = "",
     x_file_name: Annotated[str, Header(alias="X-File-Name", max_length=512)] = "",
 ) -> ApiResponse[CreativeItemOut]:
     file_name, content_type = upload_meta(request, x_file_name)
     with tempfile.TemporaryDirectory(prefix="teardown-upload-") as folder:
         path = Path(folder) / "upload.bin"
-        await save_upload_stream(request, path)
+        if upload_id:
+            file_name, content_type, _, _ = await uploads.download_to_temp(actor, upload_id, path)
+        else:
+            await save_upload_stream(request, path)
         data = await service.register_upload(
             actor, local_path=path, file_name=file_name, title=title, content_type=content_type
         )
+    if upload_id:
+        await uploads.mark_consumed(actor, upload_id)
     return ApiResponse.ok(data)
 
 
@@ -166,14 +189,19 @@ async def backfill_creative_source(
     item_id: str,
     request: Request,
     service: TeardownServiceDep,
+    uploads: TeardownUploadServiceDep,
     actor: TeardownManageDep,
     title: Annotated[str, Query(max_length=120)] = "",
+    upload_id: Annotated[str, Query(alias="uploadId", max_length=32)] = "",
     x_file_name: Annotated[str, Header(alias="X-File-Name", max_length=512)] = "",
 ) -> ApiResponse[CreativeItemOut]:
     file_name, content_type = upload_meta(request, x_file_name)
     with tempfile.TemporaryDirectory(prefix="teardown-backfill-") as folder:
         path = Path(folder) / "upload.bin"
-        await save_upload_stream(request, path)
+        if upload_id:
+            file_name, content_type, _, _ = await uploads.download_to_temp(actor, upload_id, path)
+        else:
+            await save_upload_stream(request, path)
         data = await service.backfill_item_source(
             actor,
             item_id,
@@ -182,6 +210,8 @@ async def backfill_creative_source(
             title=title,
             content_type=content_type,
         )
+    if upload_id:
+        await uploads.mark_consumed(actor, upload_id)
     return ApiResponse.ok(data)
 
 

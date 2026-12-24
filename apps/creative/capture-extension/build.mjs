@@ -49,9 +49,14 @@ const FILES = [
   'core.js',
   'hook.js',
   'content.js',
+  'detail.js',
+  'upload.js',
   'capture.html',
   'capture.css',
   'capture.js',
+  'batches.html',
+  'batches.css',
+  'batches.js',
 ];
 for (const name of FILES) cpSync(join(HERE, name), join(distDir, name));
 

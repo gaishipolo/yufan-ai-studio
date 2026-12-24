@@ -59,8 +59,17 @@ from modules.teardown.usage import build_usage_run
 
 logger = get_logger(__name__)
 
+#: 兼容旧引用；实际时长上限按 `get_limits().max_duration_sec`（默认 180 秒，可配）
 MAX_DURATION_SEC = 180.0
 MIN_DURATION_SEC = 1.0
+
+
+def max_duration_limit() -> float:
+    """拆解时长上限（统一配置出口；测试可直接改环境变量）。"""
+
+    from modules.teardown.limits import get_limits
+
+    return float(get_limits().max_duration_sec)
 MAX_SHOTS = 24
 MIN_SHOT_SEC = 0.8
 #: 检测不到切点时，按最长 5 秒把长镜头拆成若干分析段
@@ -1374,9 +1383,10 @@ async def run_pipeline(
         meta = await asyncio.to_thread(probe_video, video_path)
     if meta.duration_sec < MIN_DURATION_SEC:
         raise PipelineError("视频时长过短，无法拆解")
-    if meta.duration_sec > MAX_DURATION_SEC:
+    max_duration = max_duration_limit()
+    if meta.duration_sec > max_duration:
         raise PipelineError(
-            f"视频时长 {meta.duration_sec:.0f} 秒超过当前上限 {MAX_DURATION_SEC:.0f} 秒"
+            f"视频时长 {meta.duration_sec:.0f} 秒超过当前上限 {max_duration:.0f} 秒"
         )
     duration = meta.duration_sec
     rule = resolve_rule_params(template_spec)

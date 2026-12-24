@@ -281,7 +281,7 @@ def _as_utc(value: datetime | None) -> datetime | None:
 def _awaits_source(row: TeardownItem) -> bool:
     """条目是否还在等待视频补片（链接登记 / 浏览器采集未取到媒体）。"""
     return (
-        row.origin in ("link", "extension")
+        row.origin in ("link", "extension", "youyou")
         and not row.storage_key
         and row.import_status == "pending"
     )
@@ -1041,9 +1041,13 @@ class TeardownService:
                 .order_by(TeardownCompetitor.name, TeardownCompetitor.id)
             )
         )
+        from modules.teardown.limits import get_limits
+        from modules.teardown.schema import TeardownLimitsOut
+
         return TeardownCaptureOptionsOut(
             products=[TeardownCaptureOptionOut(id=p.id, name=p.name) for p in products],
             competitors=[TeardownCaptureOptionOut(id=c.id, name=c.name) for c in competitors],
+            limits=TeardownLimitsOut.model_validate(get_limits().out()),
         )
 
     async def create_capture_item(

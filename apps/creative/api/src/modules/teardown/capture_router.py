@@ -12,7 +12,7 @@ from datetime import UTC
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,6 +32,7 @@ from core.response import ApiResponse
 from db.base import utcnow
 from modules.teardown.capture import fingerprint_for_key, is_valid_device_key
 from modules.teardown.models import TeardownCaptureDevice
+from modules.teardown.multipart import TeardownUploadService
 from modules.teardown.schema import (
     CreativeItemOut,
     OkOut,
@@ -255,12 +256,19 @@ async def upload_capture_source(
     request: Request,
     service: CaptureServiceDep,
     auth: CaptureAuthDep,
+    upload_id: Annotated[str, Query(alias="uploadId", max_length=32)] = "",
     x_file_name: Annotated[str, Header(alias="X-File-Name", max_length=512)] = "",
 ) -> ApiResponse[CreativeItemOut]:
+    uploads = TeardownUploadService(service.session)
     file_name, content_type = upload_meta(request, x_file_name)
     with tempfile.TemporaryDirectory(prefix="teardown-capture-") as folder:
         path = Path(folder) / "upload.bin"
-        await save_upload_stream(request, path)
+        if upload_id:
+            file_name, content_type, _, _ = await uploads.download_to_temp(
+                auth.actor, upload_id, path
+            )
+        else:
+            await save_upload_stream(request, path)
         data = await service.backfill_item_source(
             auth.actor,
             item_id,
@@ -269,4 +277,6 @@ async def upload_capture_source(
             title="",
             content_type=content_type,
         )
+    if upload_id:
+        await uploads.mark_consumed(auth.actor, upload_id)
     return ApiResponse.ok(data)

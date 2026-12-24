@@ -464,6 +464,68 @@ class TeardownBatchesService:
         await self.session.commit()
         return self._item_state(item)
 
+    async def intake_success(
+        self, batch_id: str, video_id: str, item_id: str, actor_id: str = ""
+    ) -> None:
+        """原片就绪（下载 / 中转 / 详情提交）后把条目挂到创意条目并进入拆解或复用。
+
+        批次待开始 / 进行中 / 部分失败时自动 start；已暂停时只挂条目等用户继续。
+        """
+
+        if not batch_id:
+            return
+        batch = await self._batch(batch_id)
+        item = await self._item(batch_id, video_id)
+        item.item_id = item_id
+        item.state = "pending"
+        item.lease = ""
+        item.error = ""
+        item.attempts = 0
+        item.after = 0.0
+        info = dict(item.info or {}) if isinstance(item.info, dict) else {}
+        info.pop("relay", None)
+        info.pop("download", None)
+        item.info = info
+        self._event(batch.id, video_id, "source_ready", f"条目 {item_id}", actor_id)
+        await self.session.commit()
+        if batch.status in ("pending", "running", "partial_failed"):
+            actor = CurrentUser(
+                id=actor_id or batch.created_by,
+                name="",
+                roles=(),
+                permissions=frozenset(),
+            )
+            try:
+                await self.start(batch_id, actor)
+            except BadRequest as exc:
+                await self.intake_failure(batch_id, video_id, str(exc), actor_id)
+
+    async def intake_failure(
+        self, batch_id: str, video_id: str, error: str, actor_id: str = ""
+    ) -> None:
+        """原片下载 / 中转失败：条目判失败并清空条目关联，重试后可由扩展重新领取。"""
+
+        if not batch_id:
+            return
+        try:
+            batch = await self._batch(batch_id)
+            item = await self._item(batch_id, video_id)
+        except NotFound:
+            return
+        message = _truncate(error) or "原片获取失败"
+        item.item_id = ""
+        item.state = "failed"
+        item.error = message
+        item.last_failure = message
+        item.lease = ""
+        info = dict(item.info or {}) if isinstance(item.info, dict) else {}
+        info.pop("relay", None)
+        info.pop("download", None)
+        item.info = info
+        self._event(batch.id, video_id, "source_failed", message, actor_id)
+        self._recompute_status(batch, await self._items(batch_id))
+        await self.session.commit()
+
     @staticmethod
     def _check_lease(item: TeardownBatchItem, lease: str, now: float) -> None:
         if (

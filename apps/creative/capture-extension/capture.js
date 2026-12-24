@@ -8,8 +8,14 @@
   const query = new URLSearchParams(location.search);
   const sourceTabId = Number(query.get('tab') || '');
   const initialSourceUrl = query.get('source') || '';
-  const MAX_BYTES = 200 * 1024 * 1024;
   const KEY_SLOT = 'creativeCapture.deviceKey';
+  const DEFAULT_LIMITS = {
+    maxUploadMb: 200,
+    maxUploadBytes: 200 * 1024 * 1024,
+    youyouMaxOriginalMb: 200,
+    youyouMaxBytes: 200 * 1024 * 1024,
+    youyouMaxDurationSec: 180,
+  };
   const state = {
     key: '',
     approved: false,
@@ -20,6 +26,7 @@
     pollTimer: null,
     optionsLoaded: false,
     sourcePage: '',
+    limits: Object.assign({}, DEFAULT_LIMITS),
   };
 
   function randomHex(bytes) {
@@ -233,6 +240,7 @@
     if (state.optionsLoaded) return;
     try {
       const data = await api('/teardown/capture/options');
+      state.limits = Object.assign({}, DEFAULT_LIMITS, data.limits || {});
       const product = $('product-select');
       for (const p of data.products || []) {
         if (![...product.options].some((o) => o.value === p.id)) {
@@ -357,7 +365,12 @@
     }
   }
 
-  async function downloadMedia(url) {
+  function mbText(bytes) {
+    return String(Math.max(1, Math.round(bytes / 1024 / 1024)));
+  }
+
+  async function downloadMedia(url, maxBytes) {
+    const limit = maxBytes || state.limits.maxUploadBytes;
     const res = await fetch(url, {
       credentials: 'omit',
       redirect: 'error',
@@ -370,7 +383,7 @@
       throw new Error('返回的不是视频文件，请回原页重新播放后重试');
     }
     const length = Number(res.headers.get('content-length'));
-    if (Number.isFinite(length) && length > MAX_BYTES) throw new Error('视频超过 200MB 上限');
+    if (Number.isFinite(length) && length > limit) throw new Error('视频超过 ' + mbText(limit) + 'MB 上限');
     const reader = res.body.getReader();
     const chunks = [];
     let total = 0;
@@ -380,9 +393,9 @@
         const { done, value } = await reader.read();
         if (done) break;
         total += value.length;
-        if (total > MAX_BYTES) {
+        if (total > limit) {
           await reader.cancel();
-          throw new Error('视频超过 200MB 上限');
+          throw new Error('视频超过 ' + mbText(limit) + 'MB 上限');
         }
         chunks.push(value);
         if (total - lastShown > 2 * 1024 * 1024) {
@@ -395,6 +408,86 @@
     }
     if (!total) throw new Error('视频为空');
     return new Blob(chunks, { type: contentType.startsWith('video/') ? contentType : 'video/mp4' });
+  }
+
+  async function uploadBlobChunked(blob, filename, purpose, fingerprint) {
+    const key = await ensureKey();
+    return globalThis.CreativeUpload.uploadBlob({
+      apiOrigin: CFG.apiOrigin,
+      headers: { Authorization: 'Bearer ' + key },
+      blob,
+      filename,
+      purpose,
+      fingerprint,
+      onProgress: (p) => setProgress('正在上传视频… ' + p.uploaded + '/' + p.total + ' 块'),
+    });
+  }
+
+  async function collectYouyou(cand, title) {
+    const detailUrl = cand.page_url || state.sourcePage || initialSourceUrl;
+    const originalUrl = core.mediaURL(cand.original_url || cand.media_url || '');
+    const backupUrl = core.mediaURL(cand.backup_url || '');
+    if (!originalUrl && !backupUrl) {
+      throw new Error('详情页还没确认原片地址，请播放原片后重新读取');
+    }
+    const ownerValue = $('owner-select').value;
+    setProgress('正在提交详情…');
+    const out = await api('/teardown/youyou/items', {
+      method: 'POST',
+      body: {
+        videoId: cand.video_id,
+        detailUrl,
+        title: (title || cand.title || '柚柚兔 ' + cand.video_id).slice(0, 120),
+        author: (cand.author || '').slice(0, 80),
+        originalUrl,
+        backupUrl,
+        duration: cand.duration != null ? Number(cand.duration) : null,
+        durationSource: cand.duration_source || '',
+        switchClicks: 0,
+        capturedAt: cand.captured_at || new Date().toISOString(),
+        observation: cand.observation || {},
+        productId: $('product-select').value || '',
+        ownershipKind: ownerValue === 'self' ? 'self' : ownerValue ? 'competitor' : '',
+        competitorId: ownerValue && ownerValue !== 'self' ? ownerValue : '',
+      },
+    });
+    if (out.needRelay) {
+      setProgress('正在读取内网原片…');
+      const blob = await downloadMedia(originalUrl || backupUrl, state.limits.youyouMaxBytes);
+      setProgress('正在中转上传…');
+      const up = await uploadBlobChunked(
+        blob,
+        ((title || 'youyoutou-' + cand.video_id).slice(0, 80)) + '.mp4',
+        'youyou',
+        [cand.video_id, detailUrl, dataIdentity(originalUrl || backupUrl), blob.size].join(':'),
+      );
+      const qs = new URLSearchParams({
+        uploadId: up.sessionId,
+        batchId: out.batchId,
+        videoId: cand.video_id,
+        detailUrl,
+        sourceVersion: originalUrl ? '原片' : '转码版',
+      });
+      setProgress('正在入库…');
+      await api(
+        '/teardown/youyou/items/' + encodeURIComponent(out.itemId) + '/source?' + qs.toString(),
+        { method: 'POST', body: {} },
+      );
+      setProgress('');
+      showResult('单条采集成功（扩展中转入库），已进入批次拆解队列。', { id: out.itemId }, false);
+      return;
+    }
+    setProgress('');
+    showResult('已提交服务端下载原片并进入批次队列：' + (out.message || ''), { id: out.itemId }, false);
+  }
+
+  function dataIdentity(url) {
+    try {
+      const u = new URL(url);
+      return u.hostname + u.pathname;
+    } catch {
+      return '';
+    }
   }
 
   async function collect() {
@@ -412,6 +505,21 @@
       $('title-input').value.trim() ||
       cand.title ||
       (cand.platform_label || '视频') + ' ' + cand.video_id;
+    if (cand.platform === 'youyou') {
+      state.busy = true;
+      $('result').hidden = true;
+      updateCollectButton();
+      try {
+        await collectYouyou(cand, title);
+      } catch (error) {
+        setProgress(error.message || '柚柚兔单条采集失败');
+        if (error.status === 401) await refreshStatus();
+      } finally {
+        state.busy = false;
+        updateCollectButton();
+      }
+      return;
+    }
     const metrics = {};
     for (const input of $('metrics').querySelectorAll('input[data-key]')) {
       const value = input.value.trim();
@@ -459,14 +567,17 @@
       setProgress('正在上传视频…');
       let uploaded;
       try {
-        uploaded = await api('/teardown/capture/items/' + encodeURIComponent(item.id) + '/source', {
-          method: 'POST',
-          body: blob,
-          headers: {
-            'Content-Type': blob.type || 'video/mp4',
-            'X-File-Name': encodeURIComponent((title || 'capture').slice(0, 80) + '.mp4'),
-          },
-        });
+        const up = await uploadBlobChunked(
+          blob,
+          (title || 'capture').slice(0, 80) + '.mp4',
+          'capture',
+          [cand.video_id, blob.size, dataIdentity(mediaUrl)].join(':'),
+        );
+        uploaded = await api(
+          '/teardown/capture/items/' + encodeURIComponent(item.id) + '/source?uploadId=' +
+            encodeURIComponent(up.sessionId),
+          { method: 'POST' },
+        );
       } catch (error) {
         setProgress('');
         showResult('视频已登记但上传失败：' + (error.message || '上传失败') + '。可在创意库上传视频补片。', item, true);
@@ -489,6 +600,36 @@
     $('reset-btn').addEventListener('click', resetDevice);
     $('refresh-btn').addEventListener('click', loadCandidates);
     $('collect-btn').addEventListener('click', collect);
+    const linkBtn = $('youyou-link-btn');
+    if (linkBtn) {
+      linkBtn.addEventListener('click', async () => {
+        const input = $('youyou-link');
+        const box = $('youyou-link-result');
+        const url = input ? input.value.trim() : '';
+        box.hidden = false;
+        if (!url) {
+          box.className = 'result warn';
+          box.textContent = '请粘贴柚柚兔详情链接';
+          return;
+        }
+        try {
+          const detail = await api('/teardown/youyou/links', {
+            method: 'POST',
+            body: { detailUrl: url },
+          });
+          box.className = 'result';
+          box.textContent = '已建单条批次：' + (detail.name || detail.id) + '，请到「我的批次」点开始。';
+          const link = document.createElement('a');
+          link.href = 'batches.html?batch=' + encodeURIComponent(detail.id);
+          link.textContent = '打开我的批次';
+          box.appendChild(link);
+          input.value = '';
+        } catch (error) {
+          box.className = 'result warn';
+          box.textContent = error.message || '建批失败';
+        }
+      });
+    }
     buildMetricInputs();
     await refreshStatus();
     await loadCandidates();

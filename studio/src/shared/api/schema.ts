@@ -4006,6 +4006,7 @@ export interface TeardownCaptureOptionOut {
 export interface TeardownCaptureOptionsOut {
   products?: TeardownCaptureOptionOut[];
   competitors?: TeardownCaptureOptionOut[];
+  limits?: TeardownLimitsOut;
 }
 
 /** TeardownCaptureRequestCreatedOut */
@@ -4031,6 +4032,17 @@ export interface TeardownCaptureRequestOut {
   status?: string;
   expiresAt?: string | null;
   createdAt?: string | null;
+}
+
+/** TeardownCaptureTemplateOut */
+export interface TeardownCaptureTemplateOut {
+  id: string;
+  name?: string;
+}
+
+/** TeardownCaptureTemplatesOut */
+export interface TeardownCaptureTemplatesOut {
+  items?: TeardownCaptureTemplateOut[];
 }
 
 /** TeardownCollectIn */
@@ -4262,6 +4274,19 @@ export interface TeardownJobOut {
 export interface TeardownLanAddressOut {
   url?: string;
   candidates?: string[];
+}
+
+/** TeardownLimitsOut */
+export interface TeardownLimitsOut {
+  maxUploadMb?: number;
+  maxUploadBytes?: number;
+  maxDurationSec?: number;
+  youyouMaxOriginalMb?: number;
+  youyouMaxBytes?: number;
+  youyouMaxDurationSec?: number;
+  uploadPartMb?: number;
+  uploadPartBytes?: number;
+  uploadSessionTtlHours?: number;
 }
 
 /** TeardownLlmCallUsageOut */
@@ -5137,6 +5162,81 @@ export interface TeardownUpdatedOut {
   updated?: number;
 }
 
+/** TeardownUploadCompleteIn */
+export interface TeardownUploadCompleteIn {
+  parts?: TeardownUploadPartOut[];
+  sha256?: string;
+  filename?: string;
+}
+
+/** TeardownUploadPartOut */
+export interface TeardownUploadPartOut {
+  partNumber: number;
+  etag?: string;
+  size?: number;
+}
+
+/** TeardownUploadPartUrlIn */
+export interface TeardownUploadPartUrlIn {
+  partNumbers: number[];
+}
+
+/** TeardownUploadPartUrlItemOut */
+export interface TeardownUploadPartUrlItemOut {
+  partNumber: number;
+  url?: string;
+  uploaded?: boolean;
+  etag?: string;
+  size?: number;
+}
+
+/** TeardownUploadPartUrlOut */
+export interface TeardownUploadPartUrlOut {
+  sessionId: string;
+  mode?: string;
+  partSize: number;
+  totalParts: number;
+  urls?: TeardownUploadPartUrlItemOut[];
+}
+
+/** TeardownUploadSessionOut */
+export interface TeardownUploadSessionOut {
+  sessionId: string;
+  state?: string;
+  mode?: string;
+  filename?: string;
+  sizeBytes?: number;
+  partSize?: number;
+  totalParts?: number;
+  sha256?: string;
+  parts?: TeardownUploadPartOut[];
+  expiresAt?: string | null;
+  error?: string;
+}
+
+/** TeardownUploadStartIn */
+export interface TeardownUploadStartIn {
+  filename: string;
+  sizeBytes: number;
+  contentType?: string;
+  fingerprint?: string;
+  purpose?: "creative" | "capture" | "youyou";
+  itemId?: string;
+  direct?: boolean;
+}
+
+/** TeardownUploadStartOut */
+export interface TeardownUploadStartOut {
+  sessionId: string;
+  mode?: string;
+  partSize: number;
+  totalParts: number;
+  filename?: string;
+  resumed?: boolean;
+  expiresAt: string;
+  parts?: TeardownUploadPartOut[];
+}
+
 /** TeardownYoumiImportIn */
 export interface TeardownYoumiImportIn {
   items?: TeardownYoumiImportItemIn[];
@@ -5218,6 +5318,45 @@ export interface TeardownYoumiStatusIn {
 /** TeardownYoumiStatusOut */
 export interface TeardownYoumiStatusOut {
   status?: string;
+}
+
+/** TeardownYouyouLinkIn */
+export interface TeardownYouyouLinkIn {
+  detailUrl: string;
+  title?: string;
+  productId?: string;
+}
+
+/** TeardownYouyouSubmitIn */
+export interface TeardownYouyouSubmitIn {
+  videoId: string;
+  detailUrl: string;
+  title?: string;
+  author?: string;
+  originalUrl?: string;
+  backupUrl?: string;
+  duration?: number | null;
+  durationSource?: string;
+  switchClicks?: number;
+  capturedAt?: string;
+  observation?: Record<string, unknown>;
+  productId?: string;
+  ownershipKind?: string;
+  competitorId?: string;
+  batchId?: string;
+  lease?: string;
+}
+
+/** TeardownYouyouSubmitOut */
+export interface TeardownYouyouSubmitOut {
+  itemId?: string;
+  batchId?: string;
+  needRelay?: boolean;
+  existing?: boolean;
+  queued?: boolean;
+  message?: string;
+  title?: string;
+  maxBytes?: number;
 }
 
 /** TemplateCaseCreateIn */
@@ -6447,6 +6586,26 @@ export interface EndpointData {
   "POST /api/v1/teardown/batches/{batch_id}/retry": TeardownBatchDetailOut;
   /** 开始 / 继续批次 */
   "POST /api/v1/teardown/batches/{batch_id}/start": TeardownBatchDetailOut;
+  /** 扩展：批次列表 */
+  "GET /api/v1/teardown/capture/batches": TeardownBatchOut[];
+  /** 扩展：导入柚柚兔报表 Excel（原始 xlsx 字节流） */
+  "POST /api/v1/teardown/capture/batches/import-excel": TeardownBatchDetailOut;
+  /** 扩展：批次详情（含条目与事件） */
+  "GET /api/v1/teardown/capture/batches/{batch_id}": TeardownBatchDetailOut;
+  /** 扩展：领取一条待取址条目 */
+  "POST /api/v1/teardown/capture/batches/{batch_id}/claim": TeardownBatchClaimOut;
+  /** 扩展：回报条目失败 */
+  "POST /api/v1/teardown/capture/batches/{batch_id}/items/{video_id}/fail": TeardownBatchItemStateOut;
+  /** 扩展：条目转插件中转 */
+  "POST /api/v1/teardown/capture/batches/{batch_id}/items/{video_id}/transfer": TeardownBatchItemStateOut;
+  /** 扩展：暂停批次 */
+  "POST /api/v1/teardown/capture/batches/{batch_id}/pause": TeardownBatchDetailOut;
+  /** 扩展：换规则重拆 */
+  "POST /api/v1/teardown/capture/batches/{batch_id}/rerun": TeardownBatchDetailOut;
+  /** 扩展：重试失败项 */
+  "POST /api/v1/teardown/capture/batches/{batch_id}/retry": TeardownBatchDetailOut;
+  /** 扩展：开始 / 继续批次 */
+  "POST /api/v1/teardown/capture/batches/{batch_id}/start": TeardownBatchDetailOut;
   /** 已配对的采集设备列表 */
   "GET /api/v1/teardown/capture/devices": TeardownCaptureDeviceOut[];
   /** 发起采集设备配对申请（扩展未登录可调） */
@@ -6467,6 +6626,8 @@ export interface EndpointData {
   "GET /api/v1/teardown/capture/me": TeardownCaptureMeOut;
   /** 采集时可选的归一化产品与竞品 */
   "GET /api/v1/teardown/capture/options": TeardownCaptureOptionsOut;
+  /** 采集扩展可用的拆解模板列表 */
+  "GET /api/v1/teardown/capture/templates": TeardownCaptureTemplatesOut;
   /** 拆片对比历史（可按报告对筛选） */
   "GET /api/v1/teardown/compare": TeardownComparisonHistoryOut[];
   /** 创建拆片对比（异步生成结论） */
@@ -6545,6 +6706,8 @@ export interface EndpointData {
   "GET /api/v1/teardown/jobs/{report_id}": TeardownJobOut;
   /** 手机看片局域网地址 */
   "GET /api/v1/teardown/lan-address": TeardownLanAddressOut;
+  /** 拆解上传 / 时长 / 柚柚兔原片上限配置 */
+  "GET /api/v1/teardown/limits": TeardownLimitsOut;
   /** LLM 配置页：保存创意拆解某项功能的生产配置 */
   "PUT /api/v1/teardown/llm-debug/features/{feature}": TeardownLlmFeatureOut;
   /** LLM 配置页：创意拆解各功能的 LLM 配置与可调试样例 */
@@ -6657,6 +6820,26 @@ export interface EndpointData {
   "PUT /api/v1/teardown/templates/{template_id}": TemplateOut;
   /** 复制拆解模板 */
   "POST /api/v1/teardown/templates/{template_id}/duplicate": TemplateOut;
+  /** 开始或续传分块上传 */
+  "POST /api/v1/teardown/uploads/multipart/start": TeardownUploadStartOut;
+  /** 查看分块上传会话 */
+  "GET /api/v1/teardown/uploads/multipart/{session_id}": TeardownUploadSessionOut;
+  /** 取消分块上传 */
+  "POST /api/v1/teardown/uploads/multipart/{session_id}/abort": TeardownUploadSessionOut;
+  /** 完成分块上传并校验 */
+  "POST /api/v1/teardown/uploads/multipart/{session_id}/complete": TeardownUploadSessionOut;
+  /** 直传不可用时切换服务器中转 */
+  "POST /api/v1/teardown/uploads/multipart/{session_id}/fallback": TeardownUploadStartOut;
+  /** 取分块预签名地址 / 已传分块 */
+  "POST /api/v1/teardown/uploads/multipart/{session_id}/part-urls": TeardownUploadPartUrlOut;
+  /** 服务器中转：上传一块 */
+  "PUT /api/v1/teardown/uploads/multipart/{session_id}/parts/{part_number}": TeardownUploadPartOut;
+  /** 提交柚柚兔详情解析结果（服务端下载或返回需中转） */
+  "POST /api/v1/teardown/youyou/items": TeardownYouyouSubmitOut;
+  /** 扩展中转上传柚柚兔原片 */
+  "POST /api/v1/teardown/youyou/items/{item_id}/source": TeardownYouyouSubmitOut;
+  /** 粘贴柚柚兔详情链接建单条批次 */
+  "POST /api/v1/teardown/youyou/links": TeardownBatchDetailOut;
   /** 案例列表（library=公共案例库 / mine=我发布的 / trash=回收站） */
   "GET /api/v1/template-cases": TemplateCaseListOut;
   /** 把模板发布为案例（快照当前草稿） */

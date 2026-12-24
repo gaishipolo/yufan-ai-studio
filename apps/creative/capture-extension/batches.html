@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>我的批次 · 创意采集助手</title>
+    <link rel="stylesheet" href="capture.css" />
+    <link rel="stylesheet" href="batches.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div>
+          <h1>我的批次</h1>
+          <p id="connection" class="status">正在检查设备连接…</p>
+        </div>
+        <div class="top-actions">
+          <a class="btn ghost" href="capture.html">单条采集</a>
+          <a id="open-library" class="btn ghost" target="_blank" rel="noreferrer">打开创意库</a>
+        </div>
+      </header>
+
+      <main>
+        <section class="card">
+          <div class="section-head">
+            <h2>1. 新建 / 导入</h2>
+            <button id="refresh-btn" class="btn ghost small" type="button">刷新</button>
+          </div>
+          <div class="row">
+            <label class="field grow">
+              <span>柚柚兔详情链接</span>
+              <input id="youyou-link" maxlength="2000" placeholder="https://xxx.douyoyo.com/videoDetails?key=视频ID" />
+            </label>
+            <button id="youyou-link-btn" class="btn" type="button">建单条批次</button>
+          </div>
+          <div class="row">
+            <label class="field grow">
+              <span>柚柚兔报表 Excel（xlsx，≤8MB）</span>
+              <input id="excel-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+            </label>
+            <label class="field">
+              <span>开始日期</span>
+              <input id="period-start" type="date" />
+            </label>
+            <label class="field">
+              <span>结束日期</span>
+              <input id="period-end" type="date" />
+            </label>
+          </div>
+          <div class="actions">
+            <label class="checkline"><input id="include-unspent" type="checkbox" /> 也采集未投放素材</label>
+            <button id="excel-import-btn" class="btn" type="button">导入 Excel</button>
+            <span id="import-progress" class="progress"></span>
+          </div>
+          <div id="import-result" class="result" hidden></div>
+        </section>
+
+        <section class="card">
+          <div class="section-head">
+            <h2>2. 批次列表</h2>
+            <span id="batch-status" class="progress"></span>
+          </div>
+          <div id="batches" class="batches"></div>
+        </section>
+
+        <section class="card" id="detail-card" hidden>
+          <div class="section-head">
+            <h2 id="detail-title">批次详情</h2>
+            <div class="top-actions">
+              <button id="detail-refresh" class="btn ghost small" type="button">刷新详情</button>
+              <button id="detail-close" class="btn ghost small" type="button">关闭</button>
+            </div>
+          </div>
+          <div id="detail-body"></div>
+        </section>
+
+        <section class="card">
+          <h2>使用说明</h2>
+          <ul class="help">
+            <li>开始 / 继续批次后，扩展会在后台领取条目，自动打开详情页确认原片、提交给服务端下载，或把内网原片中转上传。</li>
+            <li>关闭弹窗或重启浏览器后，后台会按后端批次状态恢复未完成的处理；扩展内存储只保存当前批次编号，不保存登录态。</li>
+            <li>「换规则重拆」会新建批次并保留旧批次与原报告；导出为当前批次详情 JSON（完整 xlsx / JSONL 台账在后续版本提供）。</li>
+          </ul>
+        </section>
+      </main>
+    </div>
+    <script src="config.js"></script>
+    <script src="batches.js"></script>
+  </body>
+</html>

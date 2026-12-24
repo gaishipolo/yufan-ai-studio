@@ -633,3 +633,53 @@ class TeardownSimilarityMatch(Base, UUIDMixin, TimestampMixin):
     )
     evidence: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 
+
+class TeardownUploadSession(Base, UUIDMixin, TimestampMixin):
+    """分块上传会话（Phase 4.3）：直传 multipart 或服务器中转，支持同名同大小续传与过期清理。"""
+
+    __tablename__ = "teardown_upload_sessions"
+    __table_args__ = (
+        Index("ix_teardown_upload_session_owner_state", "owner_id", "state"),
+    )
+
+    owner_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    filename: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    content_type: Mapped[str] = mapped_column(
+        String(80), default="application/octet-stream", nullable=False
+    )
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    part_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_parts: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 客户端文件指纹（文件名 + 大小 + 修改时间等摘要），用于同文件续传
+    fingerprint: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    #: creative（工作台）/ capture（浏览器采集）/ youyou（柚柚兔原片中转）
+    purpose: Mapped[str] = mapped_column(
+        String(24), default="creative", server_default="creative", nullable=False
+    )
+    #: direct（对象存储 multipart 预签名直传）/ relay（经服务器中转分块）
+    mode: Mapped[str] = mapped_column(
+        String(16), default="relay", server_default="relay", nullable=False
+    )
+    #: 收件箱对象 key（完成校验后作为提交凭据，由业务接口领取并移入正式目录）
+    storage_key: Mapped[str] = mapped_column(
+        String(512), default="", server_default="", nullable=False
+    )
+    upload_id: Mapped[str] = mapped_column(
+        String(256), default="", server_default="", nullable=False
+    )
+    #: 已上传分块 [{partNumber, etag, size}]
+    parts: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    #: active / completed / aborted / expired
+    state: Mapped[str] = mapped_column(
+        String(16), default="active", server_default="active", nullable=False
+    )
+    sha256: Mapped[str] = mapped_column(
+        String(64), default="", server_default="", nullable=False
+    )
+    error: Mapped[str] = mapped_column(
+        String(300), default="", server_default="", nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+

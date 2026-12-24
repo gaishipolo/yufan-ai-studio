@@ -1,0 +1,17 @@
+/* 我的批次页补充样式（沿用 capture.css 的变量与按钮） */
+.batches { display: flex; flex-direction: column; gap: 10px; }
+.batch-row { border: 1px solid var(--line, #e1dcd3); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.batch-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.batch-head strong { font-size: 14px; }
+.batch-meta { font-size: 12px; color: var(--muted, #6f6b64); }
+.batch-tag { font-size: 11px; border-radius: 4px; padding: 2px 6px; border: 1px solid var(--line, #e1dcd3); }
+.batch-tag.running { color: #3f6a48; border-color: #8fae8a; }
+.batch-tag.failed { color: #c93a24; border-color: #eab7ad; }
+.batch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.batch-actions select { height: 30px; border-radius: 8px; border: 1px solid var(--line, #e1dcd3); background: #fff; font-size: 12px; padding: 0 6px; }
+.batch-items { width: 100%; border-collapse: collapse; font-size: 12px; }
+.batch-items th, .batch-items td { border-bottom: 1px solid #eee7dc; padding: 6px 4px; text-align: left; vertical-align: top; word-break: break-all; }
+.batch-events { font-size: 11px; color: var(--muted, #6f6b64); max-height: 160px; overflow: auto; }
+.batch-empty { font-size: 12px; color: var(--muted, #6f6b64); }
+.field.grow { flex: 1 1 260px; }
+.checkline { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted, #6f6b64); }

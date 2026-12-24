@@ -392,6 +392,121 @@ class S3Storage:
             # 客户端断开 / 生成器被 close 时都要释放连接，否则连接池会被慢慢耗尽
             await asyncio.to_thread(body.close)
 
+    # ------------------------------------------------------------------ 分块直传（Phase 4.3）
+    async def create_multipart_upload(
+        self, key: str, *, content_type: str = "application/octet-stream"
+    ) -> str:
+        key = self._key(key)
+
+        def _create() -> str:
+            response = self._client.create_multipart_upload(
+                Bucket=self.settings.bucket, Key=key, ContentType=content_type
+            )
+            return str(response["UploadId"])
+
+        try:
+            return await asyncio.to_thread(_create)
+        except (ClientError, BotoCoreError) as exc:
+            raise StorageError(f"S3 初始化分块上传失败（{key}）：{exc}") from exc
+
+    async def presigned_part_urls(
+        self,
+        key: str,
+        upload_id: str,
+        part_numbers: list[int],
+        *,
+        expires_in: int = 21600,
+    ) -> dict[int, str]:
+        key = self._key(key)
+        out: dict[int, str] = {}
+        for number in part_numbers:
+            try:
+                url = await asyncio.to_thread(
+                    self._public_client.generate_presigned_url,
+                    "upload_part",
+                    Params={
+                        "Bucket": self.settings.bucket,
+                        "Key": key,
+                        "UploadId": upload_id,
+                        "PartNumber": int(number),
+                    },
+                    ExpiresIn=expires_in,
+                )
+            except (ClientError, BotoCoreError) as exc:
+                raise StorageError(f"S3 分块签名失败（{key}#{number}）：{exc}") from exc
+            out[int(number)] = str(url)
+        return out
+
+    async def list_multipart_parts(self, key: str, upload_id: str) -> list[dict[str, Any]]:
+        key = self._key(key)
+
+        def _list() -> list[dict[str, Any]]:
+            parts: list[dict[str, Any]] = []
+            marker: str | None = None
+            while True:
+                kwargs: dict[str, Any] = {
+                    "Bucket": self.settings.bucket,
+                    "Key": key,
+                    "UploadId": upload_id,
+                }
+                if marker:
+                    kwargs["PartNumberMarker"] = marker
+                response = self._client.list_parts(**kwargs)
+                for part in response.get("Parts") or []:
+                    parts.append(
+                        {
+                            "partNumber": int(part["PartNumber"]),
+                            "etag": str(part.get("ETag") or ""),
+                            "size": int(part.get("Size") or 0),
+                        }
+                    )
+                if not response.get("IsTruncated"):
+                    return parts
+                marker = str(response.get("NextPartNumberMarker") or "")
+
+        try:
+            return await asyncio.to_thread(_list)
+        except (ClientError, BotoCoreError) as exc:
+            raise StorageError(f"S3 列举分块失败（{key}）：{exc}") from exc
+
+    async def complete_multipart_upload(
+        self, key: str, upload_id: str, parts: list[dict[str, Any]]
+    ) -> None:
+        key = self._key(key)
+        payload = [
+            {"PartNumber": int(p["partNumber"]), "ETag": str(p["etag"])} for p in parts
+        ]
+
+        def _complete() -> None:
+            self._client.complete_multipart_upload(
+                Bucket=self.settings.bucket,
+                Key=key,
+                UploadId=upload_id,
+                MultipartUpload={"Parts": payload},
+            )
+
+        try:
+            await asyncio.to_thread(_complete)
+        except (ClientError, BotoCoreError) as exc:
+            raise StorageError(f"S3 合并分块失败（{key}）：{exc}") from exc
+
+    async def abort_multipart_upload(self, key: str, upload_id: str) -> None:
+        key = self._key(key)
+
+        def _abort() -> None:
+            self._client.abort_multipart_upload(
+                Bucket=self.settings.bucket, Key=key, UploadId=upload_id
+            )
+
+        try:
+            await asyncio.to_thread(_abort)
+        except (ClientError, BotoCoreError) as exc:
+            # 已经不存在 / 已完成的中止视为幂等成功，避免清理任务反复失败
+            code = str(((exc.response or {}).get("Error") or {}).get("Code") or "")
+            if code in {"NoSuchUpload", "InvalidRequest"}:
+                return
+            raise StorageError(f"S3 取消失败（{key}）：{exc}") from exc
+
     @staticmethod
     def _key(key: str) -> str:
         normalized = key.strip().lstrip("/")

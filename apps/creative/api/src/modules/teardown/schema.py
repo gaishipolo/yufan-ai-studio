@@ -474,9 +474,22 @@ class TeardownCaptureOptionOut(CamelModel):
     name: str
 
 
+class TeardownLimitsOut(CamelModel):
+    max_upload_mb: int = 200
+    max_upload_bytes: int = 200 * 1024 * 1024
+    max_duration_sec: float = 180.0
+    youyou_max_original_mb: int = 200
+    youyou_max_bytes: int = 200 * 1024 * 1024
+    youyou_max_duration_sec: float = 180.0
+    upload_part_mb: int = 8
+    upload_part_bytes: int = 8 * 1024 * 1024
+    upload_session_ttl_hours: int = 24
+
+
 class TeardownCaptureOptionsOut(CamelModel):
     products: list[TeardownCaptureOptionOut] = Field(default_factory=list)
     competitors: list[TeardownCaptureOptionOut] = Field(default_factory=list)
+    limits: TeardownLimitsOut = Field(default_factory=TeardownLimitsOut)
 
 
 
@@ -1766,3 +1779,129 @@ class TeardownPerformanceScanOut(CamelModel):
     scanner_version: str = ""
     scanned_at: UtcDateTime | None = None
     note: str = ""
+
+
+# ---------------- 分块上传与柚柚兔单条采集（Phase 4） ----------------
+class TeardownUploadStartIn(CamelModel):
+    filename: str = Field(min_length=1, max_length=255)
+    size_bytes: int = Field(ge=1)
+    content_type: str = Field(default="video/mp4", max_length=80)
+    fingerprint: str = Field(default="", max_length=128)
+    purpose: Literal["creative", "capture", "youyou"] = "creative"
+    item_id: str = Field(default="", max_length=32)
+    #: 客户端是否希望走对象存储预签名直传（CORS 不支持时客户端可再切换 relay）
+    direct: bool = True
+
+
+class TeardownUploadPartUrlIn(CamelModel):
+    part_numbers: list[int] = Field(min_length=1, max_length=200)
+
+
+class TeardownUploadPartOut(CamelModel):
+    part_number: int
+    etag: str = ""
+    size: int = 0
+
+
+class TeardownUploadStartOut(CamelModel):
+    session_id: str
+    mode: str = "relay"
+    part_size: int
+    total_parts: int
+    filename: str = ""
+    resumed: bool = False
+    expires_at: UtcDateTime
+    parts: list[TeardownUploadPartOut] = Field(default_factory=list)
+
+
+class TeardownUploadPartUrlItemOut(CamelModel):
+    part_number: int
+    url: str = ""
+    uploaded: bool = False
+    etag: str = ""
+    size: int = 0
+
+
+class TeardownUploadPartUrlOut(CamelModel):
+    session_id: str
+    mode: str = "relay"
+    part_size: int
+    total_parts: int
+    urls: list[TeardownUploadPartUrlItemOut] = Field(default_factory=list)
+
+
+class TeardownUploadCompleteIn(CamelModel):
+    parts: list[TeardownUploadPartOut] = Field(default_factory=list)
+    sha256: str = Field(default="", max_length=64)
+    #: relay 模式可省略分块清单（服务器已记录每块）
+    filename: str = Field(default="", max_length=255)
+
+
+class TeardownUploadSessionOut(CamelModel):
+    session_id: str
+    state: str = "active"
+    mode: str = "relay"
+    filename: str = ""
+    size_bytes: int = 0
+    part_size: int = 0
+    total_parts: int = 0
+    sha256: str = ""
+    parts: list[TeardownUploadPartOut] = Field(default_factory=list)
+    expires_at: UtcDateTime | None = None
+    error: str = ""
+
+
+class TeardownYouyouLinkIn(CamelModel):
+    detail_url: str = Field(min_length=1, max_length=2000)
+    title: str = Field(default="", max_length=120)
+    product_id: str = Field(default="", max_length=32)
+
+
+class TeardownYouyouSubmitIn(CamelModel):
+    video_id: str = Field(min_length=1, max_length=20)
+    detail_url: str = Field(min_length=1, max_length=2000)
+    title: str = Field(default="", max_length=120)
+    author: str = Field(default="", max_length=80)
+    original_url: str = Field(default="", max_length=4096)
+    backup_url: str = Field(default="", max_length=4096)
+    duration: float | None = None
+    duration_source: str = Field(default="", max_length=40)
+    switch_clicks: int = Field(default=0, ge=0, le=100)
+    captured_at: str = Field(default="", max_length=40)
+    observation: dict[str, Any] = Field(default_factory=dict)
+    product_id: str = Field(default="", max_length=32)
+    ownership_kind: str = Field(default="", max_length=16)
+    competitor_id: str = Field(default="", max_length=32)
+    batch_id: str = Field(default="", max_length=32)
+    lease: str = Field(default="", max_length=64)
+
+
+class TeardownYouyouSubmitOut(CamelModel):
+    item_id: str = ""
+    batch_id: str = ""
+    need_relay: bool = False
+    existing: bool = False
+    queued: bool = False
+    message: str = ""
+    title: str = ""
+    max_bytes: int = 0
+
+
+class TeardownYouyouRelayIn(CamelModel):
+    upload_id: str = Field(default="", max_length=32)
+    batch_id: str = Field(default="", max_length=32)
+    lease: str = Field(default="", max_length=64)
+    video_id: str = Field(default="", max_length=20)
+    detail_url: str = Field(default="", max_length=2000)
+    source_version: str = Field(default="原片", max_length=16)
+    duration: float | None = None
+    filename: str = Field(default="", max_length=255)
+
+
+class TeardownCaptureTemplateOut(CamelModel):
+    id: str
+    name: str = ""
+
+
+class TeardownCaptureTemplatesOut(CamelModel):
+    items: list[TeardownCaptureTemplateOut] = Field(default_factory=list)

@@ -319,6 +319,21 @@ class Settings(BaseSettings):
     # ffmpeg 编码与滤镜线程数；0 = 交给 ffmpeg 自动决定。
     mixcut_ffmpeg_threads: int = 2
 
+    # ---------- 拆解上传 / 原片护栏（Phase 4 D-1） ----------
+    #: 工作台与采集单请求上传上限（MB）；默认 200，可调大。
+    teardown_max_upload_mb: int = Field(default=200, ge=1, le=10240)
+    #: 拆解允许的视频时长上限（秒）；默认 180。
+    teardown_max_duration_sec: float = Field(default=180.0, gt=0, le=36000)
+    #: 柚柚兔原片下载上限（MB）与时长上限（秒）；默认与上传/拆解一致（200MB / 180 秒）。
+    teardown_youyou_max_original_mb: int = Field(default=200, ge=1, le=10240)
+    teardown_youyou_max_duration_sec: float = Field(default=180.0, gt=0, le=36000)
+    #: 分块直传每块大小（MB）与上传会话有效期（小时）。
+    teardown_upload_part_mb: int = Field(default=8, ge=1, le=1024)
+    teardown_upload_session_ttl_hours: int = Field(default=24, ge=1, le=168)
+    #: 柚柚兔内网原片是否允许服务端直取（默认关闭，走扩展中转）；允许的私网 CIDR 可配。
+    teardown_youyou_lan_fetch: bool = False
+    teardown_youyou_lan_cidrs: str = "192.168.0.0/16,10.0.0.0/8,172.16.0.0/12"
+
     # ---------- 语音转写（ASR）----------
     # 默认 local：模型/依赖不装时 prepare 明确 503，不静默降级；off = 明确关闭。
     # 生产离线部署应把 ASR_MODEL 指到本地模型目录，并设置 ASR_MODEL_ROOT。

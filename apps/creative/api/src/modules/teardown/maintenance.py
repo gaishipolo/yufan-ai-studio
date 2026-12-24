@@ -57,6 +57,21 @@ async def remember_orphan_objects(
     )
 
 
+@periodic("teardown.upload_cleanup", every=1800, leader_only=True)
+async def cleanup_upload_sessions() -> None:
+    """过期分块上传会话：取消未完成 multipart、删除中转分块与收件箱对象。"""
+
+    from modules.teardown.multipart import TeardownUploadService
+
+    async with get_session_factory()() as session:
+        try:
+            result = await TeardownUploadService(session).cleanup_expired()
+            if result.get("expired"):
+                logger.info("拆解分块上传清理：过期 %d 个会话", result["expired"])
+        except Exception as exc:  # noqa: BLE001 - 清理失败留待下一轮
+            logger.warning("拆解分块上传清理失败：%s", exc)
+
+
 @periodic("teardown.gc", every=1800, leader_only=True)
 async def reclaim_orphan_objects() -> None:
     """重试删除 app_meta 待删列表里的对象；仍失败的留待下一轮。"""

@@ -15,6 +15,7 @@ const spies = vi.hoisted(() => ({
   approveCaptureMutate: vi.fn(),
   rejectCaptureMutate: vi.fn(),
   revokeCaptureMutate: vi.fn(),
+  createYouyouLinkMutate: vi.fn(),
   captureRequest: {
     value: {
       requestId: 'req-1',
@@ -76,6 +77,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
     useApproveCaptureRequest: () => ({ mutate: spies.approveCaptureMutate, isPending: false }),
     useRejectCaptureRequest: () => ({ mutate: spies.rejectCaptureMutate, isPending: false }),
     useRevokeCaptureDevice: () => ({ mutate: spies.revokeCaptureMutate, isPending: false }),
+    useCreateYouyouLink: () => ({ mutate: spies.createYouyouLinkMutate, isPending: false }),
   };
 });
 
@@ -113,6 +115,7 @@ describe('创意库页面（mock）', () => {
     spies.approveCaptureMutate.mockReset();
     spies.rejectCaptureMutate.mockReset();
     spies.revokeCaptureMutate.mockReset();
+    spies.createYouyouLinkMutate.mockReset();
     spies.itemsOverride.value = null;
   });
 
@@ -304,5 +307,18 @@ describe('创意库页面（mock）', () => {
     fireEvent.change(screen.getByLabelText('选择补片视频文件'), { target: { files: [file] } });
     await waitFor(() => expect(spies.backfillMutate).toHaveBeenCalledTimes(1));
     expect(spies.backfillMutate.mock.calls[0][0]).toMatchObject({ itemId: 'it-link' });
+  });
+it('单条采集：输入柚柚兔详情链接并建单条批次', async () => {
+    spies.createYouyouLinkMutate.mockResolvedValue({ id: 'b-1', name: '单条批次' });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: '单条采集' }));
+    const dialog = screen.getByRole('dialog', { name: '柚柚兔单条采集' });
+    fireEvent.change(within(dialog).getByLabelText(/详情页链接/), {
+      target: { value: 'https://demo.douyoyo.com/videoDetails?key=123456' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '建单条批次' }));
+    await waitFor(() =>
+      expect(spies.createYouyouLinkMutate).toHaveBeenCalledWith('https://demo.douyoyo.com/videoDetails?key=123456', expect.anything()),
+    );
   });
 });

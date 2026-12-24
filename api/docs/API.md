@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **379** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **401** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -362,7 +362,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 114 | 见下方 `4.8` |
+| 创意拆解 | 136 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3486,7 +3486,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（114 个）
+### 4.8 创意拆解（136 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3499,6 +3499,16 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/batches/{batch_id}/rerun` | 换规则重拆（新建批次，引用统计区间 / 原表 / 原片 / 归类） | 🔒 |
 | `POST` | `/api/v1/teardown/batches/{batch_id}/retry` | 重试失败项（清零失败次数并重新处理） | 🔒 |
 | `POST` | `/api/v1/teardown/batches/{batch_id}/start` | 开始 / 继续批次 | 🔒 |
+| `GET` | `/api/v1/teardown/capture/batches` | 扩展：批次列表 | 🔒 |
+| `POST` | `/api/v1/teardown/capture/batches/import-excel` | 扩展：导入柚柚兔报表 Excel（原始 xlsx 字节流） | 🔒 |
+| `GET` | `/api/v1/teardown/capture/batches/{batch_id}` | 扩展：批次详情（含条目与事件） | 🔒 |
+| `POST` | `/api/v1/teardown/capture/batches/{batch_id}/claim` | 扩展：领取一条待取址条目 | 🔒 |
+| `POST` | `/api/v1/teardown/capture/batches/{batch_id}/items/{video_id}/fail` | 扩展：回报条目失败 | 🔒 |
+| `POST` | `/api/v1/teardown/capture/batches/{batch_id}/items/{video_id}/transfer` | 扩展：条目转插件中转 | 🔒 |
+| `POST` | `/api/v1/teardown/capture/batches/{batch_id}/pause` | 扩展：暂停批次 | 🔒 |
+| `POST` | `/api/v1/teardown/capture/batches/{batch_id}/rerun` | 扩展：换规则重拆 | 🔒 |
+| `POST` | `/api/v1/teardown/capture/batches/{batch_id}/retry` | 扩展：重试失败项 | 🔒 |
+| `POST` | `/api/v1/teardown/capture/batches/{batch_id}/start` | 扩展：开始 / 继续批次 | 🔒 |
 | `GET` | `/api/v1/teardown/capture/devices` | 已配对的采集设备列表 | 🔒 |
 | `POST` | `/api/v1/teardown/capture/devices/requests` | 发起采集设备配对申请（扩展未登录可调） | 公开 |
 | `GET` | `/api/v1/teardown/capture/devices/requests/{request_id}` | 查看采集设备配对申请 | 🔒 |
@@ -3509,6 +3519,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/capture/items/{item_id}/source` | 上传浏览器采集到的视频文件（已授权设备） | 🔒 |
 | `GET` | `/api/v1/teardown/capture/me` | 采集设备自检/配对状态轮询 | 🔒 |
 | `GET` | `/api/v1/teardown/capture/options` | 采集时可选的归一化产品与竞品 | 🔒 |
+| `GET` | `/api/v1/teardown/capture/templates` | 采集扩展可用的拆解模板列表 | 🔒 |
 | `GET` | `/api/v1/teardown/compare` | 拆片对比历史（可按报告对筛选） | 🔒 |
 | `POST` | `/api/v1/teardown/compare` | 创建拆片对比（异步生成结论） | 🔒 |
 | `GET` | `/api/v1/teardown/compare/latest` | 两条报告的最新一次对比 | 🔒 |
@@ -3548,6 +3559,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/jobs` | 拆解任务进度列表（排队 / 拆解中 / 失败） | 🔒 |
 | `GET` | `/api/v1/teardown/jobs/{report_id}` | 单个拆解任务进度 | 🔒 |
 | `GET` | `/api/v1/teardown/lan-address` | 手机看片局域网地址 | 🔒 |
+| `GET` | `/api/v1/teardown/limits` | 拆解上传 / 时长 / 柚柚兔原片上限配置 | 🔒 |
 | `PUT` | `/api/v1/teardown/llm-debug/features/{feature}` | LLM 配置页：保存创意拆解某项功能的生产配置 | 🔒 |
 | `GET` | `/api/v1/teardown/llm-debug/options` | LLM 配置页：创意拆解各功能的 LLM 配置与可调试样例 | 🔒 |
 | `POST` | `/api/v1/teardown/llm-debug/run` | LLM 配置页：用样例运行一次创意拆解某项功能（不创建任务、不改生产配置） | 🔒 |
@@ -3604,6 +3616,16 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `PUT` | `/api/v1/teardown/templates/{template_id}` | 编辑拆解模板（内置模板只读） | 🔒 |
 | `DELETE` | `/api/v1/teardown/templates/{template_id}` | 删除拆解模板（内置模板不可删） | 🔒 |
 | `POST` | `/api/v1/teardown/templates/{template_id}/duplicate` | 复制拆解模板 | 🔒 |
+| `POST` | `/api/v1/teardown/uploads/multipart/start` | 开始或续传分块上传 | 🔒 |
+| `GET` | `/api/v1/teardown/uploads/multipart/{session_id}` | 查看分块上传会话 | 🔒 |
+| `POST` | `/api/v1/teardown/uploads/multipart/{session_id}/abort` | 取消分块上传 | 🔒 |
+| `POST` | `/api/v1/teardown/uploads/multipart/{session_id}/complete` | 完成分块上传并校验 | 🔒 |
+| `POST` | `/api/v1/teardown/uploads/multipart/{session_id}/fallback` | 直传不可用时切换服务器中转 | 🔒 |
+| `POST` | `/api/v1/teardown/uploads/multipart/{session_id}/part-urls` | 取分块预签名地址 / 已传分块 | 🔒 |
+| `PUT` | `/api/v1/teardown/uploads/multipart/{session_id}/parts/{part_number}` | 服务器中转：上传一块 | 🔒 |
+| `POST` | `/api/v1/teardown/youyou/items` | 提交柚柚兔详情解析结果（服务端下载或返回需中转） | 🔒 |
+| `POST` | `/api/v1/teardown/youyou/items/{item_id}/source` | 扩展中转上传柚柚兔原片 | 🔒 |
+| `POST` | `/api/v1/teardown/youyou/links` | 粘贴柚柚兔详情链接建单条批次 | 🔒 |
 
 #### `GET /api/v1/teardown/batches`
 
@@ -3869,6 +3891,306 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `excludedTotal` | `number` | 否 |  |
 | `events` | `TeardownBatchEventOut[]` | 否 |  |
 
+#### `GET /api/v1/teardown/capture/batches`
+
+**扩展：批次列表**
+
+**响应** `ApiResponse<TeardownBatchOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].name` | `string` | 否 |  |
+| `[].source` | `string` | 否 |  |
+| `[].status` | `string` | 否 |  |
+| `[].parentBatchId` | `string` | 否 |  |
+| `[].plan` | `Record<string, unknown>` | 否 |  |
+| `[].sourceRows` | `number` | 否 |  |
+| `[].excludedCount` | `number` | 否 |  |
+| `[].invalidCount` | `number` | 否 |  |
+| `[].itemCount` | `number` | 否 |  |
+| `[].fileName` | `string` | 否 |  |
+| `[].rawKey` | `string` | 否 |  |
+| `[].sourceSha256` | `string` | 否 |  |
+| `[].createdBy` | `string` | 否 |  |
+| `[].createdAt` | `string` | 是 |  |
+
+#### `POST /api/v1/teardown/capture/batches/import-excel`
+
+**扩展：导入柚柚兔报表 Excel（原始 xlsx 字节流）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `X-File-Name` | header | `string` | 否 |  |
+| `X-Period-Start` | header | `string` | 否 |  |
+| `X-Period-End` | header | `string` | 否 |  |
+| `X-Period` | header | `string` | 否 |  |
+| `X-Include-Unspent` | header | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownBatchDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `source` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `parentBatchId` | `string` | 否 |  |
+| `plan` | `Record<string, unknown>` | 否 |  |
+| `sourceRows` | `number` | 否 |  |
+| `excludedCount` | `number` | 否 |  |
+| `invalidCount` | `number` | 否 |  |
+| `itemCount` | `number` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `rawKey` | `string` | 否 |  |
+| `sourceSha256` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
+| `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
+| `excludedTotal` | `number` | 否 |  |
+| `events` | `TeardownBatchEventOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/capture/batches/{batch_id}`
+
+**扩展：批次详情（含条目与事件）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `batch_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownBatchDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `source` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `parentBatchId` | `string` | 否 |  |
+| `plan` | `Record<string, unknown>` | 否 |  |
+| `sourceRows` | `number` | 否 |  |
+| `excludedCount` | `number` | 否 |  |
+| `invalidCount` | `number` | 否 |  |
+| `itemCount` | `number` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `rawKey` | `string` | 否 |  |
+| `sourceSha256` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
+| `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
+| `excludedTotal` | `number` | 否 |  |
+| `events` | `TeardownBatchEventOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/capture/batches/{batch_id}/claim`
+
+**扩展：领取一条待取址条目**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `batch_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownBatchClaimOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `batchId` | `string` | 是 |  |
+| `videoId` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `lease` | `string` | 是 |  |
+| `attempts` | `number` | 否 |  |
+| `expiresIn` | `number` | 否 |  |
+| `detailUrl` | `string` | 否 |  |
+| `record` | `Record<string, unknown>` | 否 |  |
+
+#### `POST /api/v1/teardown/capture/batches/{batch_id}/items/{video_id}/fail`
+
+**扩展：回报条目失败**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `batch_id` | path | `string` | 是 |  |
+| `video_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownBatchFailIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `lease` | `string` | 是 |  |
+| `error` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownBatchItemStateOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoId` | `string` | 是 |  |
+| `state` | `string` | 否 |  |
+| `attempts` | `number` | 否 |  |
+| `totalAttempts` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `lease` | `string` | 否 |  |
+| `after` | `number` | 否 |  |
+| `reportId` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/capture/batches/{batch_id}/items/{video_id}/transfer`
+
+**扩展：条目转插件中转**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `batch_id` | path | `string` | 是 |  |
+| `video_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownBatchTransferIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `lease` | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownBatchItemStateOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoId` | `string` | 是 |  |
+| `state` | `string` | 否 |  |
+| `attempts` | `number` | 否 |  |
+| `totalAttempts` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `lease` | `string` | 否 |  |
+| `after` | `number` | 否 |  |
+| `reportId` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/capture/batches/{batch_id}/pause`
+
+**扩展：暂停批次**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `batch_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownBatchDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `source` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `parentBatchId` | `string` | 否 |  |
+| `plan` | `Record<string, unknown>` | 否 |  |
+| `sourceRows` | `number` | 否 |  |
+| `excludedCount` | `number` | 否 |  |
+| `invalidCount` | `number` | 否 |  |
+| `itemCount` | `number` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `rawKey` | `string` | 否 |  |
+| `sourceSha256` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
+| `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
+| `excludedTotal` | `number` | 否 |  |
+| `events` | `TeardownBatchEventOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/capture/batches/{batch_id}/rerun`
+
+**扩展：换规则重拆**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `batch_id` | path | `string` | 是 |  |
+
+**请求体**（内联结构）
+
+**响应** `ApiResponse<TeardownBatchDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `source` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `parentBatchId` | `string` | 否 |  |
+| `plan` | `Record<string, unknown>` | 否 |  |
+| `sourceRows` | `number` | 否 |  |
+| `excludedCount` | `number` | 否 |  |
+| `invalidCount` | `number` | 否 |  |
+| `itemCount` | `number` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `rawKey` | `string` | 否 |  |
+| `sourceSha256` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
+| `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
+| `excludedTotal` | `number` | 否 |  |
+| `events` | `TeardownBatchEventOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/capture/batches/{batch_id}/retry`
+
+**扩展：重试失败项**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `batch_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownBatchDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `source` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `parentBatchId` | `string` | 否 |  |
+| `plan` | `Record<string, unknown>` | 否 |  |
+| `sourceRows` | `number` | 否 |  |
+| `excludedCount` | `number` | 否 |  |
+| `invalidCount` | `number` | 否 |  |
+| `itemCount` | `number` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `rawKey` | `string` | 否 |  |
+| `sourceSha256` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
+| `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
+| `excludedTotal` | `number` | 否 |  |
+| `events` | `TeardownBatchEventOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/capture/batches/{batch_id}/start`
+
+**扩展：开始 / 继续批次**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `batch_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownBatchDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `source` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `parentBatchId` | `string` | 否 |  |
+| `plan` | `Record<string, unknown>` | 否 |  |
+| `sourceRows` | `number` | 否 |  |
+| `excludedCount` | `number` | 否 |  |
+| `invalidCount` | `number` | 否 |  |
+| `itemCount` | `number` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `rawKey` | `string` | 否 |  |
+| `sourceSha256` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
+| `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
+| `excludedTotal` | `number` | 否 |  |
+| `events` | `TeardownBatchEventOut[]` | 否 |  |
+
 #### `GET /api/v1/teardown/capture/devices`
 
 **已配对的采集设备列表**
@@ -4051,6 +4373,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `item_id` | path | `string` | 是 |  |
+| `uploadId` | query | `string` | 否 |  |
 | `X-File-Name` | header | `string` | 否 |  |
 
 **响应** `ApiResponse<CreativeItemOut>`（前端取 `res.data`）
@@ -4121,6 +4444,17 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `products` | `TeardownCaptureOptionOut[]` | 否 |  |
 | `competitors` | `TeardownCaptureOptionOut[]` | 否 |  |
+| `limits` | `TeardownLimitsOut` | 否 |  |
+
+#### `GET /api/v1/teardown/capture/templates`
+
+**采集扩展可用的拆解模板列表**
+
+**响应** `ApiResponse<TeardownCaptureTemplatesOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `TeardownCaptureTemplateOut[]` | 否 |  |
 
 #### `GET /api/v1/teardown/compare`
 
@@ -4586,6 +4920,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|---|
 | `item_id` | path | `string` | 是 |  |
 | `title` | query | `string` | 否 |  |
+| `uploadId` | query | `string` | 否 |  |
 | `X-File-Name` | header | `string` | 否 |  |
 
 **响应** `ApiResponse<CreativeItemOut>`（前端取 `res.data`）
@@ -4656,6 +4991,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `title` | query | `string` | 否 |  |
+| `uploadId` | query | `string` | 否 |  |
 | `X-File-Name` | header | `string` | 否 |  |
 
 **响应** `ApiResponse<CreativeItemOut>`（前端取 `res.data`）
@@ -5136,6 +5472,24 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `url` | `string` | 否 |  |
 | `candidates` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/limits`
+
+**拆解上传 / 时长 / 柚柚兔原片上限配置**
+
+**响应** `ApiResponse<TeardownLimitsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `maxUploadMb` | `number` | 否 |  |
+| `maxUploadBytes` | `number` | 否 |  |
+| `maxDurationSec` | `number` | 否 |  |
+| `youyouMaxOriginalMb` | `number` | 否 |  |
+| `youyouMaxBytes` | `number` | 否 |  |
+| `youyouMaxDurationSec` | `number` | 否 |  |
+| `uploadPartMb` | `number` | 否 |  |
+| `uploadPartBytes` | `number` | 否 |  |
+| `uploadSessionTtlHours` | `number` | 否 |  |
 
 #### `PUT /api/v1/teardown/llm-debug/features/{feature}`
 
@@ -6475,6 +6829,279 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `revision` | `number` | 否 |  |
 | `ready` | `boolean` | 否 |  |
 | `readyReason` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/uploads/multipart/start`
+
+**开始或续传分块上传**
+
+**请求体** `TeardownUploadStartIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `filename` | `string` | 是 |  |
+| `sizeBytes` | `number` | 是 |  |
+| `contentType` | `string` | 否 |  |
+| `fingerprint` | `string` | 否 |  |
+| `purpose` | `"creative" \| "capture" \| "youyou"` | 否 |  |
+| `itemId` | `string` | 否 |  |
+| `direct` | `boolean` | 否 |  |
+
+**响应** `ApiResponse<TeardownUploadStartOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `sessionId` | `string` | 是 |  |
+| `mode` | `string` | 否 |  |
+| `partSize` | `number` | 是 |  |
+| `totalParts` | `number` | 是 |  |
+| `filename` | `string` | 否 |  |
+| `resumed` | `boolean` | 否 |  |
+| `expiresAt` | `string` | 是 |  |
+| `parts` | `TeardownUploadPartOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/uploads/multipart/{session_id}`
+
+**查看分块上传会话**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `session_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownUploadSessionOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `sessionId` | `string` | 是 |  |
+| `state` | `string` | 否 |  |
+| `mode` | `string` | 否 |  |
+| `filename` | `string` | 否 |  |
+| `sizeBytes` | `number` | 否 |  |
+| `partSize` | `number` | 否 |  |
+| `totalParts` | `number` | 否 |  |
+| `sha256` | `string` | 否 |  |
+| `parts` | `TeardownUploadPartOut[]` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+| `error` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/uploads/multipart/{session_id}/abort`
+
+**取消分块上传**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `session_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownUploadSessionOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `sessionId` | `string` | 是 |  |
+| `state` | `string` | 否 |  |
+| `mode` | `string` | 否 |  |
+| `filename` | `string` | 否 |  |
+| `sizeBytes` | `number` | 否 |  |
+| `partSize` | `number` | 否 |  |
+| `totalParts` | `number` | 否 |  |
+| `sha256` | `string` | 否 |  |
+| `parts` | `TeardownUploadPartOut[]` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+| `error` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/uploads/multipart/{session_id}/complete`
+
+**完成分块上传并校验**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `session_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownUploadCompleteIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `parts` | `TeardownUploadPartOut[]` | 否 |  |
+| `sha256` | `string` | 否 |  |
+| `filename` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownUploadSessionOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `sessionId` | `string` | 是 |  |
+| `state` | `string` | 否 |  |
+| `mode` | `string` | 否 |  |
+| `filename` | `string` | 否 |  |
+| `sizeBytes` | `number` | 否 |  |
+| `partSize` | `number` | 否 |  |
+| `totalParts` | `number` | 否 |  |
+| `sha256` | `string` | 否 |  |
+| `parts` | `TeardownUploadPartOut[]` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+| `error` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/uploads/multipart/{session_id}/fallback`
+
+**直传不可用时切换服务器中转**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `session_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownUploadStartOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `sessionId` | `string` | 是 |  |
+| `mode` | `string` | 否 |  |
+| `partSize` | `number` | 是 |  |
+| `totalParts` | `number` | 是 |  |
+| `filename` | `string` | 否 |  |
+| `resumed` | `boolean` | 否 |  |
+| `expiresAt` | `string` | 是 |  |
+| `parts` | `TeardownUploadPartOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/uploads/multipart/{session_id}/part-urls`
+
+**取分块预签名地址 / 已传分块**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `session_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownUploadPartUrlIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `partNumbers` | `number[]` | 是 |  |
+
+**响应** `ApiResponse<TeardownUploadPartUrlOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `sessionId` | `string` | 是 |  |
+| `mode` | `string` | 否 |  |
+| `partSize` | `number` | 是 |  |
+| `totalParts` | `number` | 是 |  |
+| `urls` | `TeardownUploadPartUrlItemOut[]` | 否 |  |
+
+#### `PUT /api/v1/teardown/uploads/multipart/{session_id}/parts/{part_number}`
+
+**服务器中转：上传一块**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `session_id` | path | `string` | 是 |  |
+| `part_number` | path | `number` | 是 |  |
+
+**响应** `ApiResponse<TeardownUploadPartOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `partNumber` | `number` | 是 |  |
+| `etag` | `string` | 否 |  |
+| `size` | `number` | 否 |  |
+
+#### `POST /api/v1/teardown/youyou/items`
+
+**提交柚柚兔详情解析结果（服务端下载或返回需中转）**
+
+**请求体** `TeardownYouyouSubmitIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoId` | `string` | 是 |  |
+| `detailUrl` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `author` | `string` | 否 |  |
+| `originalUrl` | `string` | 否 |  |
+| `backupUrl` | `string` | 否 |  |
+| `duration` | `number \| null` | 否 |  |
+| `durationSource` | `string` | 否 |  |
+| `switchClicks` | `number` | 否 |  |
+| `capturedAt` | `string` | 否 |  |
+| `observation` | `Record<string, unknown>` | 否 |  |
+| `productId` | `string` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string` | 否 |  |
+| `batchId` | `string` | 否 |  |
+| `lease` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownYouyouSubmitOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 否 |  |
+| `batchId` | `string` | 否 |  |
+| `needRelay` | `boolean` | 否 |  |
+| `existing` | `boolean` | 否 |  |
+| `queued` | `boolean` | 否 |  |
+| `message` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `maxBytes` | `number` | 否 |  |
+
+#### `POST /api/v1/teardown/youyou/items/{item_id}/source`
+
+**扩展中转上传柚柚兔原片**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `item_id` | path | `string` | 是 |  |
+| `uploadId` | query | `string` | 否 |  |
+| `batchId` | query | `string` | 否 |  |
+| `lease` | query | `string` | 否 |  |
+| `videoId` | query | `string` | 否 |  |
+| `detailUrl` | query | `string` | 否 |  |
+| `sourceVersion` | query | `string` | 否 |  |
+| `X-File-Name` | header | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownYouyouSubmitOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 否 |  |
+| `batchId` | `string` | 否 |  |
+| `needRelay` | `boolean` | 否 |  |
+| `existing` | `boolean` | 否 |  |
+| `queued` | `boolean` | 否 |  |
+| `message` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `maxBytes` | `number` | 否 |  |
+
+#### `POST /api/v1/teardown/youyou/links`
+
+**粘贴柚柚兔详情链接建单条批次**
+
+**请求体** `TeardownYouyouLinkIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `detailUrl` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `productId` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownBatchDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `source` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `parentBatchId` | `string` | 否 |  |
+| `plan` | `Record<string, unknown>` | 否 |  |
+| `sourceRows` | `number` | 否 |  |
+| `excludedCount` | `number` | 否 |  |
+| `invalidCount` | `number` | 否 |  |
+| `itemCount` | `number` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `rawKey` | `string` | 否 |  |
+| `sourceSha256` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
+| `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
+| `excludedTotal` | `number` | 否 |  |
+| `events` | `TeardownBatchEventOut[]` | 否 |  |
 
 ### 4.9 柚柚兔数据（10 个）
 
@@ -14308,6 +14935,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `products` | `TeardownCaptureOptionOut[]` | 否 |  |
 | `competitors` | `TeardownCaptureOptionOut[]` | 否 |  |
+| `limits` | `TeardownLimitsOut` | 否 |  |
 
 ### `TeardownCaptureRequestCreatedOut`
 
@@ -14338,6 +14966,19 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `status` | `string` | 否 |  |
 | `expiresAt` | `string \| null` | 否 |  |
 | `createdAt` | `string \| null` | 否 |  |
+
+### `TeardownCaptureTemplateOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+
+### `TeardownCaptureTemplatesOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `TeardownCaptureTemplateOut[]` | 否 |  |
 
 ### `TeardownCollectIn`
 
@@ -14596,6 +15237,20 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `url` | `string` | 否 |  |
 | `candidates` | `string[]` | 否 |  |
+
+### `TeardownLimitsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `maxUploadMb` | `number` | 否 |  |
+| `maxUploadBytes` | `number` | 否 |  |
+| `maxDurationSec` | `number` | 否 |  |
+| `youyouMaxOriginalMb` | `number` | 否 |  |
+| `youyouMaxBytes` | `number` | 否 |  |
+| `youyouMaxDurationSec` | `number` | 否 |  |
+| `uploadPartMb` | `number` | 否 |  |
+| `uploadPartBytes` | `number` | 否 |  |
+| `uploadSessionTtlHours` | `number` | 否 |  |
 
 ### `TeardownLlmCallUsageOut`
 
@@ -15556,6 +16211,89 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `updated` | `number` | 否 |  |
 
+### `TeardownUploadCompleteIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `parts` | `TeardownUploadPartOut[]` | 否 |  |
+| `sha256` | `string` | 否 |  |
+| `filename` | `string` | 否 |  |
+
+### `TeardownUploadPartOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `partNumber` | `number` | 是 |  |
+| `etag` | `string` | 否 |  |
+| `size` | `number` | 否 |  |
+
+### `TeardownUploadPartUrlIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `partNumbers` | `number[]` | 是 |  |
+
+### `TeardownUploadPartUrlItemOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `partNumber` | `number` | 是 |  |
+| `url` | `string` | 否 |  |
+| `uploaded` | `boolean` | 否 |  |
+| `etag` | `string` | 否 |  |
+| `size` | `number` | 否 |  |
+
+### `TeardownUploadPartUrlOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `sessionId` | `string` | 是 |  |
+| `mode` | `string` | 否 |  |
+| `partSize` | `number` | 是 |  |
+| `totalParts` | `number` | 是 |  |
+| `urls` | `TeardownUploadPartUrlItemOut[]` | 否 |  |
+
+### `TeardownUploadSessionOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `sessionId` | `string` | 是 |  |
+| `state` | `string` | 否 |  |
+| `mode` | `string` | 否 |  |
+| `filename` | `string` | 否 |  |
+| `sizeBytes` | `number` | 否 |  |
+| `partSize` | `number` | 否 |  |
+| `totalParts` | `number` | 否 |  |
+| `sha256` | `string` | 否 |  |
+| `parts` | `TeardownUploadPartOut[]` | 否 |  |
+| `expiresAt` | `string \| null` | 否 |  |
+| `error` | `string` | 否 |  |
+
+### `TeardownUploadStartIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `filename` | `string` | 是 |  |
+| `sizeBytes` | `number` | 是 |  |
+| `contentType` | `string` | 否 |  |
+| `fingerprint` | `string` | 否 |  |
+| `purpose` | `"creative" \| "capture" \| "youyou"` | 否 |  |
+| `itemId` | `string` | 否 |  |
+| `direct` | `boolean` | 否 |  |
+
+### `TeardownUploadStartOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `sessionId` | `string` | 是 |  |
+| `mode` | `string` | 否 |  |
+| `partSize` | `number` | 是 |  |
+| `totalParts` | `number` | 是 |  |
+| `filename` | `string` | 否 |  |
+| `resumed` | `boolean` | 否 |  |
+| `expiresAt` | `string` | 是 |  |
+| `parts` | `TeardownUploadPartOut[]` | 否 |  |
+
 ### `TeardownYoumiImportIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -15649,6 +16387,48 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `status` | `string` | 否 |  |
+
+### `TeardownYouyouLinkIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `detailUrl` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `productId` | `string` | 否 |  |
+
+### `TeardownYouyouSubmitIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoId` | `string` | 是 |  |
+| `detailUrl` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `author` | `string` | 否 |  |
+| `originalUrl` | `string` | 否 |  |
+| `backupUrl` | `string` | 否 |  |
+| `duration` | `number \| null` | 否 |  |
+| `durationSource` | `string` | 否 |  |
+| `switchClicks` | `number` | 否 |  |
+| `capturedAt` | `string` | 否 |  |
+| `observation` | `Record<string, unknown>` | 否 |  |
+| `productId` | `string` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string` | 否 |  |
+| `batchId` | `string` | 否 |  |
+| `lease` | `string` | 否 |  |
+
+### `TeardownYouyouSubmitOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 否 |  |
+| `batchId` | `string` | 否 |  |
+| `needRelay` | `boolean` | 否 |  |
+| `existing` | `boolean` | 否 |  |
+| `queued` | `boolean` | 否 |  |
+| `message` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `maxBytes` | `number` | 否 |  |
 
 ### `TemplateCaseCreateIn`
 

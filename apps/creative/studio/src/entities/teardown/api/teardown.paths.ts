@@ -89,6 +89,19 @@ export const teardownPaths = {
     overview: P + '/insights',
     summarize: P + '/insights/summary',
   },
+  uploads: {
+    start: P + '/uploads/multipart/start',
+    partUrls: (id: string) => P + '/uploads/multipart/' + enc(id) + '/part-urls',
+    relayPart: (id: string, n: number) => P + '/uploads/multipart/' + enc(id) + '/parts/' + n,
+    fallback: (id: string) => P + '/uploads/multipart/' + enc(id) + '/fallback',
+    complete: (id: string) => P + '/uploads/multipart/' + enc(id) + '/complete',
+    abort: (id: string) => P + '/uploads/multipart/' + enc(id) + '/abort',
+    session: (id: string) => P + '/uploads/multipart/' + enc(id),
+  },
+  limits: P + '/limits',
+  youyou: {
+    links: P + '/youyou/links',
+  },
   performance: {
     data: P + '/performance/data',
     pivot: P + '/performance/pivot',

@@ -6,7 +6,8 @@
   "description": "把抖音、罗盘、千川、巨量创意页面里选中的视频采集进创意拆解库。",
   "permissions": [
     "storage",
-    "activeTab"
+    "activeTab",
+    "alarms"
   ],
   "host_permissions": [
     "http://127.0.0.1:8080/*",
@@ -28,7 +29,8 @@
     "https://*.volccdn.com/*",
     "https://*.bytedance.com/*",
     "https://*.jinritemai.com/*",
-    "https://*.oceanengine.com/*"
+    "https://*.oceanengine.com/*",
+    "https://*.douyoyo.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -68,6 +70,15 @@
         "content.js"
       ],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://*.douyoyo.com/*"
+      ],
+      "js": [
+        "detail.js"
+      ],
+      "run_at": "document_idle"
     }
   ]
 }

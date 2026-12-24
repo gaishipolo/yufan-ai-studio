@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Film, Layers, ListPlus, Plug, Trash2, Upload } from 'lucide-react';
+import { Film, Layers, Link2, ListPlus, Plug, Trash2, Upload } from 'lucide-react';
 import {
   Button,
   Chip,
@@ -8,11 +8,14 @@ import {
   CoverImage,
   EmptyState,
   ErrorState,
+  FormField,
+  Modal,
   MultiSelect,
   PageHeader,
   Panel,
   Select,
   Skeleton,
+  TextInput,
 } from '@/shared/ui';
 import { useCan, useSubject } from '@/shared/access';
 import { cn } from '@/shared/lib/cn';
@@ -21,6 +24,7 @@ import {
   useAddRemake,
   useBackfillCreative,
   useCompetitors,
+  useCreateYouyouLink,
   useCreativeItems,
   useDeleteCreative,
   useProducts,
@@ -95,6 +99,10 @@ export default function LibraryPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pendingDelete, setPendingDelete] = useState<CreativeItemView | null>(null);
   const [batchOpen, setBatchOpen] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkError, setLinkError] = useState('');
+  const createYouyouLink = useCreateYouyouLink();
   const captureRequestParam = params.get('captureRequest');
   const [captureOpen, setCaptureOpen] = useState(Boolean(captureRequestParam));
   const [captureRequestId, setCaptureRequestId] = useState<string | null>(captureRequestParam);
@@ -225,6 +233,19 @@ export default function LibraryPage() {
         }
         actions={
           <div className="flex items-center gap-2">
+            {canManage && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Link2 size={13} />}
+                onClick={() => {
+                  setLinkError('');
+                  setLinkOpen(true);
+                }}
+              >
+                单条采集
+              </Button>
+            )}
             {canManage && (
               <Button
                 size="sm"
@@ -672,6 +693,52 @@ export default function LibraryPage() {
         onClose={closeCaptureModal}
         requestId={captureRequestId}
       />
+
+      <Modal open={linkOpen} onClose={() => setLinkOpen(false)} title="柚柚兔单条采集" width={540}>
+        <div className="flex flex-col gap-3 p-4.5">
+          <p className="text-meta leading-relaxed text-ink-soft">
+            粘贴柚柚兔详情页链接（https://*.douyoyo.com/videoDetails?key=视频ID）。这里只建一条 detail 批次，
+            之后在采集扩展的「我的批次」点开始，由扩展领取并解析详情页；原片由服务端下载，或由扩展中转入库。
+          </p>
+          <FormField label="详情页链接" htmlFor="youyou-detail-link" required error={linkError || undefined}>
+            <TextInput
+              id="youyou-detail-link"
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              placeholder="https://xxx.douyoyo.com/videoDetails?key=视频ID"
+              maxLength={2000}
+            />
+          </FormField>
+          <div className="flex justify-end gap-2 border-t border-line-soft pt-3">
+            <Button size="sm" variant="ghost" onClick={() => setLinkOpen(false)}>
+              取消
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              loading={createYouyouLink.isPending}
+              onClick={() => {
+                const url = linkUrl.trim();
+                if (!url) {
+                  setLinkError('请粘贴柚柚兔详情页链接');
+                  return;
+                }
+                setLinkError('');
+                createYouyouLink.mutate(url, {
+                  onSuccess: (batch) => {
+                    toast('已建单条批次：' + (batch.name || batch.id) + '，请到采集扩展「我的批次」点开始', 'success');
+                    setLinkOpen(false);
+                    setLinkUrl('');
+                  },
+                  onError: (e) => setLinkError(e instanceof Error ? e.message : '建批失败'),
+                });
+              }}
+            >
+              建单条批次
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}

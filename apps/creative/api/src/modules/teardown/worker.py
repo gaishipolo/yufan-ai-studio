@@ -39,6 +39,7 @@ from modules.teardown.models import (
     TeardownAgentInsight,
     TeardownAgentMessage,
     TeardownAgentThread,
+    TeardownBatch,
     TeardownBatchEvent,
     TeardownBatchItem,
     TeardownComparison,
@@ -57,6 +58,7 @@ from modules.teardown.rules import stored_template_problems
 from modules.teardown.script_gen import generate_script, split_points
 from modules.teardown.similarity import run_similarity_scan
 from modules.teardown.usage import append_usage_run, build_usage_detail
+from modules.teardown.youyou_capture import DOWNLOAD_JOB_NAME, process_youyou_download
 from workers import register_handler
 
 logger = get_logger(__name__)
@@ -213,6 +215,59 @@ async def _fail(report_id: str, message: str) -> None:
             .execution_options(synchronize_session=False)
         )
         await session.commit()
+    await _sync_batch_item(report_id, ok=False, error=message)
+
+
+async def _sync_batch_item(report_id: str, *, ok: bool, error: str = "") -> None:
+    """拆解报告结束后同步批次条目状态（queued → completed / failed）与批次汇总状态。"""
+
+    async with get_session_factory()() as session:
+        items = list(
+            await session.scalars(
+                select(TeardownBatchItem).where(TeardownBatchItem.report_id == report_id)
+            )
+        )
+        if not items:
+            return
+        batch_ids: set[str] = set()
+        for item in items:
+            if item.state != "queued":
+                continue
+            item.state = "completed" if ok else "failed"
+            if ok:
+                item.error = ""
+            else:
+                item.error = (error or "拆解失败")[:300]
+                item.last_failure = item.error
+            item.lease = ""
+            batch_ids.add(item.batch_id)
+            session.add(
+                TeardownBatchEvent(
+                    batch_id=item.batch_id,
+                    video_id=item.video_id,
+                    event="report_succeeded" if ok else "report_failed",
+                    note=item.error or "拆解完成",
+                    created_by="",
+                )
+            )
+        for batch_id in batch_ids:
+            batch = await session.get(TeardownBatch, batch_id)
+            if batch is None or batch.status != "running":
+                continue
+            all_items = list(
+                await session.scalars(
+                    select(TeardownBatchItem).where(TeardownBatchItem.batch_id == batch_id)
+                )
+            )
+            active = ("pending", "claimed", "queued")
+            if any((it.state or "") in active for it in all_items):
+                continue
+            batch.status = (
+                "partial_failed"
+                if any(it.state == "failed" for it in all_items)
+                else "completed"
+            )
+        await session.commit()
 
 
 async def _succeed(report_id: str, item_id: str, outcome: Any) -> None:
@@ -256,6 +311,7 @@ async def _succeed(report_id: str, item_id: str, outcome: Any) -> None:
         # 成功后检查点不再需要（续跑只针对失败报告），与报告状态同一事务清理。
         await delete_report_checkpoints(session, [report_id])
         await session.commit()
+    await _sync_batch_item(report_id, ok=True)
 
 
 async def _restore_after_failed_repair(report_id: str, message: str) -> None:
@@ -355,6 +411,7 @@ async def _succeed_repair(
                 .execution_options(synchronize_session=False)
             )
         await session.commit()
+    await _sync_batch_item(report_id, ok=True)
 
 
 async def _fail_comparison(comparison_id: str, message: str) -> None:
@@ -560,6 +617,15 @@ async def similarity_scan(job: Job) -> None:
         result.get("items"),
         result.get("matches"),
     )
+
+
+@register_handler(DOWNLOAD_JOB_NAME)
+async def youyou_download(job: Job) -> None:
+    """柚柚兔原片下载：白名单校验 → Range 下载 / 转码版兜底 → 校验 → 入库 → 进入批次拆解。"""
+
+    payload = dict(job.payload or {})
+    async with get_session_factory()() as session:
+        await process_youyou_download(session, payload)
 
 
 @register_handler("teardown.compare")

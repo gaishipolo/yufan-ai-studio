@@ -982,3 +982,13 @@ export function useMatchMetrics() {
     },
   });
 }
+
+export function useCreateYouyouLink() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (detailUrl: string) => teardownApi.youyou.linkBatch({ detailUrl }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: performanceKeys.root });
+    },
+  });
+}

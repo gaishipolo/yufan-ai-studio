@@ -16,6 +16,7 @@
         <div class="top-actions">
           <button id="connect-btn" class="btn primary" type="button" hidden>连接设备</button>
           <button id="reset-btn" class="btn ghost" type="button" hidden>重置设备</button>
+          <a class="btn ghost" href="batches.html">我的批次</a>
           <a id="open-library" class="btn ghost" target="_blank" rel="noreferrer">打开创意库</a>
         </div>
       </header>
@@ -63,6 +64,19 @@
         </section>
 
         <section class="card">
+          <h2>柚柚兔单条链接</h2>
+          <p class="hint">粘贴详情页链接（https://*.douyoyo.com/videoDetails?key=视频ID）先建一条批次，再到「我的批次」点开始，由扩展领取并解析详情页。</p>
+          <div class="row">
+            <label class="field grow">
+              <span>详情页链接</span>
+              <input id="youyou-link" maxlength="2000" placeholder="https://xxx.douyoyo.com/videoDetails?key=视频ID" />
+            </label>
+            <button id="youyou-link-btn" class="btn" type="button">建单条批次</button>
+          </div>
+          <div id="youyou-link-result" class="result" hidden></div>
+        </section>
+
+        <section class="card">
           <h2>使用说明</h2>
           <ol class="help">
             <li>在抖音视频页、罗盘榜单、巨量千川或巨量创意详情页照常登录并打开视频。</li>
@@ -76,6 +90,7 @@
     </div>
     <script src="config.js"></script>
     <script src="core.js"></script>
+    <script src="upload.js"></script>
     <script src="capture.js"></script>
   </body>
 </html>
