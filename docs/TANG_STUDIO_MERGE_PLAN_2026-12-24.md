@@ -3,7 +3,7 @@
 > 对象：`unzipped/tang-studio/`（源：192.168.77.47 `/home/tang-studio/app`，唐老师拆解工作台的雨范实例，2026-12-23 同版，64 个文件）。
 > 基线：当前仓库 main（含未提交文档改动）。本方案不含「不搬」项；「已有不用搬」只作对照，不进入计划。
 > 用途：后续新对话问混剪 / 拆解待办时先读 `docs/TODO.md`，再读本文；转成 TODO 行时引用本文编号（MB-* / P1-* / P2-* / G-* / H-*）。
-> 2026-12-24 晚补充：按「先看 tang 前端、再回后端验证」补做了拆解板块深度调研，见 §11（报告页 TFR-* / 其他页面 TFP-*）。
+> 2026-12-24 晚补充：按「先看 tang 前端、再回后端验证」补做了拆解板块深度调研，见 §11（报告页 TFR-* / 其他页面 TFP-*）；分阶段实施计划见 §12（Phase 8–12）。
 
 ## 0. 结论速览
 
@@ -531,4 +531,117 @@
 - tang 侧：`workbench/index.html` 全部页面骨架逐块核对；`workbench/studio.js` 按函数清单核对（详情页 `drawDetail / drawSource / drawFacts / drawTranscript / drawStructure / drawBlocks / followEvidence / drawPoints / drawTags / drawShots / changeShot / loadRaw` 等）；`studio.py` 的 `detail()`、`info()`、`item/<id>/raw`、`item/<id>/shot`；`library.py` 的 `build / summarize / save_shot / save_tags`。
 - 当前侧：先看 React 前端（`ItemDetailPage.tsx`、`LibraryPage.tsx`、`NewBreakdownModal.tsx`、`JobsPage.tsx`、`InsightPage.tsx`、`ReportReviseModal.tsx`、`TagEditModal.tsx`、`teardown.paths.ts`），再用后端 schema / service / 路由逐项确认（`schema.py`、`service.py`、`router.py`、`metrics_router.py`、`rules_router.py`、`jobs.py`、`batch_router.py`）。
 - 局限：本轮为静态代码与路由核实，未在浏览器逐项点测；`unzipped/` 已空，tang 源码系从 `192.168.77.47:/home/tang-studio/app` 重新拉取（65 个文件，2026-12-24 同版）核对后解在 `.scratch/tang-src`（不入库）。
+
+---
+
+## 12. 补充缺口的分阶段实施计划（Phase 8–12 · 2026-12-24 晚）
+
+> 依据：§11 深度调研（报告页 `TFR-1…9`、其他拆解页面 `TFP-1…4`）。沿用 §1 / §7 的合并原则：只把能力搬进当前体系（FastAPI + PG + 队列 + 对象存储 + 账号权限 + React studio），不引入 tang 运行架构；每个 Phase 独立可交付、可验证、可单独上线。
+> 规模口径同 §7：S ≈ 1 人日内 / M ≈ 1–3 人日 / L ≈ 3 人日以上（粗估，仅供排期）。
+> **通用收尾（每个 Phase）**：接口变更重导 OpenAPI（`api/docs/openapi.json`、`API.md`、`studio/src/shared/api/schema.ts`）；新增/变更端点跑 `npm run gen:routes`、`gen:mock-coverage`；新增迁移同步 `api/tests/test_migrations.py` 的 head 断言；按 `api/scripts/select_tests.py` 选范围测试 + ruff/mypy + creative tsc/eslint/相关 vitest/build；本地提交不自动 push；部署前确认。
+
+### 12.1 阶段总览
+
+| Phase | 主题 | 覆盖项 | 端 | 规模 | 前置决策 |
+| --- | --- | --- | --- | --- | --- |
+| Phase 8 | 报告页数据正确性：段落归属 + 画面上的字 | TFR-1、TFR-2 | 后端 + 前端 | M | D-A1 |
+| Phase 9 | 默认规则与新建拆解闭环 | TFP-2 | 前端为主 + 后端小改 | M | D-A2 |
+| Phase 10 | 报告页信息补齐 | TFR-4、TFR-5、TFR-6 | 前端为主（视返回结构补 1 个字段） | S–M | — |
+| Phase 11 | 追溯与批次任务闭环 | TFR-3、TFP-1 | 后端 + 前端 | L | D-A3 |
+| Phase 12 | 体验与入口收尾（含按需项） | TFP-4、TFR-7、TFR-8、TFR-9、TFP-3 | 前端为主；删除对话需后端 | M | D-A4、D-A5 |
+
+建议节奏：**8 → 9 → 10（可与 9 并行）→ 11 → 12**。若只做一轮，先做 8 + 9（正确性与口径），再做 10（报告页信息），剩余按需。
+
+### 12.2 Phase 8 · 报告页数据正确性（TFR-1 段落归属 + TFR-2 画面上的字）— M
+
+**目标**：段落拆错时能把单个镜头改归另一段并立即重算；后端已有的「画面上的字」在报告页可见可改。
+
+1. **后端（TFR-1）**
+   - 在 `PUT /teardown/reports/{report_id}/revision` 的 `TeardownReportRevisionShotIn` 增加可选 `segment_index`（默认扩展现有接口，复用同一把报告行锁、原值记录与恢复链路；不建议另起单字段接口）；只允许当前报告已有的目标段落，且与原值不同。
+   - 更新 `shot.segment_index` 后重算：`structure_segments` 起止时间（成员镜头最小 `start_sec` / 最大 `end_sec`）；派生 `structure_formula` / `opening_pattern` / `search_text`（若落库则同步）；`manual_edits` 标记；AI 原值表记录镜头原 `segment_index`（扩展 `TeardownOriginalShotOut` 或新增原值 kind），`POST /reports/{id}/restore` 支持恢复。
+   - 测试（`tests/test_teardown.py` 增用例）：合法改段后段落时间/公式更新；目标段落不存在 400；无变化/重复；恢复原值后结构还原；`manual_edits` 与 `originals` 正确。
+2. **前端（TFR-1 + TFR-2）**
+   - 逐镜头表「段落」列（桌面表格；窄屏卡片同步）改为下拉选择当前报告段落，保存调 `useReviseReport`，成功后刷新 report + originals，toast「段落已更新」；非管理权限保持只读 chip；已改动镜头标「人工改过」，并复用「恢复 AI 原值」。
+   - 「画面上的字」：桌面表在「台词·原文/中文」旁恢复独立列（`shot.onScreenText` 多行展示），窄屏卡片在台词下加「画面文字」行；`ReportReviseModal` 编辑与 AI 原值恢复保留；更新 `ItemDetailPage.test.tsx`（删除「画面上的字不再单独成列」断言，改为断言列存在）。
+3. **验收**：改段落 → 结构色带 / 段落链 / 公式 / 人工修订标记即时更新；恢复原值生效；画面上的字在报告页可见可改；OpenAPI 重导；相关 pytest + creative tsc/eslint/ItemDetailPage vitest/build 通过。
+4. **决策 D-A1（默认方案）**：只支持在现有段落之间改归；段边界按成员镜头重算；空段保留（显示 0 镜）不删原值。若需「新建段落 / 合并段落」另立小项。
+
+### 12.3 Phase 9 · 默认规则与新建拆解闭环（TFP-2）— M
+
+**目标**：让后端已有的「本次显式 → 商品默认 → 公司默认」真正被前端使用；新建拆解可填商品 / 统计区间 / 规则并逐文件命名。
+
+1. **前端**
+   - 新增 rule-bindings API paths/hooks（`GET/PUT/DELETE /teardown/rule-bindings`，schema `TeardownRuleBindingsOut / TeardownRuleBindingIn` 已有），在模板页（或独立「规则绑定」区）配置公司默认 + 按产品默认，展示产品名 / 模板名 / 更新人时间。
+   - `ItemDetailPage` 拆解模板弹窗与 `BatchAnalyzeModal`：模板下拉加「按商品/公司默认」选项并默认选中（提交 `templateId` 缺省/null）；条目已绑产品时提示将使用的规则；手动选具体模板仍可覆盖。
+   - `NewBreakdownModal`：新增「商品」（现有产品 datalist，未知名称走新建/留空）、「统计区间」、「拆片规则」三项；本地上传文件列表每行可编辑标题、显示逐文件进度；保持现有「上传 → 待拆解」提示（D-A2 默认）。
+2. **后端**
+   - `POST /teardown/creative/upload` 扩展可选入参：`period`（写入 `teardown_items.period`）、`productId`（写入归类）及可选默认 `templateId`（或让条目按商品默认规则在发起拆解时解析）；`register_upload` / `TeardownItem` 已有 `period`、产品字段，无需迁移（核对后确认）。
+   - 若选 D-A2 备选「上传即开拆」：入队并返回 report id；默认不做，保持权限与待拆解流程不变。
+   - 测试：upload 带 period/product 的校验与落库；rule-bindings 后端用例已有则补齐契约；OpenAPI 重导。
+3. **验收**：设置公司/商品默认后，详情/批量拆解弹窗默认提交实际使用该模板；带商品名的新建拆解自动套用商品规则；统计区间落库并在 Phase 10 的投放区显示；多文件可逐文件改名；相关 vitest（NewBreakdownModal / BatchAnalyzeModal / TemplatesPage）+ 后端测试通过。
+4. **决策 D-A2（默认）**：保持「上传 → 待拆解 → 手动开始拆解」两步，不自动开拆；如需一键开拆另评估。
+
+### 12.4 Phase 10 · 报告页信息补齐（TFR-4、TFR-5、TFR-6）— S–M
+
+**目标**：报告页顶部补齐来源与投放数据、基本信息完整、结构区有全片卖点汇总；后端基本已就绪，以纯前端为主。
+
+1. **TFR-4 投放数据区**
+   - 前端补单条指标 path/hook：`GET /teardown/creative/items/{item_id}/metrics`（`TeardownItemMetricOut`：matchStatus / yytVideoId / period / snapshots），及 `POST/DELETE .../metric-link`；`ItemDetailPage` 新增「来源 / 投放数据」区：主指标按快照 metrics 取整体消耗 / 整体支付ROI / 整体点击率 / 净成交ROI（缺省按消耗 / ROI / 点击 / 播放取前 4）+「全部指标 · N 项」折叠 + 统计区间 + 指标来源（snapshot.source / fetchedAt，必要时后端在 `TeardownItemMetricOut` 补 `metric_source` 字符串）+ 匹配状态（已匹配 / 手动关联 / 未匹配）+ 无数据提示「这条没有带平台数据」；有管理权限时可手动关联 / 取消或给入口。
+2. **TFR-5 基本信息**
+   - 页头补：作者/账号（`authorName`）、平台 / 关键词（`platform` / `keyword`）、来源榜单数据（`sourceMeta.metrics` / `ranking`）、采集时间（`sourceMeta.capturedAt`）；区分「采集时间」与「导入时间」。竞品款式 / 原始商品模型无字段，列暂缓（12.8）。
+3. **TFR-6 全片卖点**
+   - 结构区加折叠「全片卖点 · N 条」：对 `shot.provenSellingPoints` 去重并保留关联镜头时间，点时间跳 `seek`；无卖点时不显示。
+4. **验收/测试**：`ItemDetailPage.test.tsx` 补三组（指标区主指标/全部指标折叠/无数据；作者/平台/来源信息；全片卖点去重与跳转）；若后端补字段跑 `test_teardown_metrics.py` 与契约重导；creative tsc/eslint/vitest/build。
+5. **风险**：未匹配 / 无快照时避免空面板（显示提示 + 手动关联入口）；指标口径说明沿用现有 methodology，不在报告页重复复杂说明。
+
+### 12.5 Phase 11 · 追溯与批次任务闭环（TFR-3、TFP-1）— L
+
+**目标**：报告页可查看原始档案；Web 端任务进度有批次视角（批次列表 + 概要 + 逐条进度 + 筛选/搜索）。
+
+1. **TFR-3 原始档案**
+   - 后端新增只读接口 `GET /teardown/reports/{report_id}/raw`（`teardown:read`）：返回结构化 JSON —— 报告基础与 `template_snapshot`（规则/参数）、当前结果与 AI 原值 `originals`、所属批次条目 / 原表行 / 批次 plan（能定位时）、来源与 `source_meta`、`usage_detail` / `contract_digest`；统一脱敏（复用 `core/redact`，不返回签名 URL / 凭据），并做体积上限或截断提示；无报告 404。
+   - 前端右栏底部 `<details>`「原始档案（来源快照、原表记录、本次拆片规则）」，首次展开懒加载，`pre` 展示 + 复制按钮。
+   - 测试：raw 结构、权限 401 / 404、脱敏断言；前端懒加载测试；契约重导。
+2. **TFP-1 Web 批次任务页**
+   - 后端（用户态，`teardown:read`）：`GET /teardown/batches`（列表，`q` 搜名称/编号；返回批次基础 + 进度汇总 total/done/failed/queued/running/downloading/pending + updated_at）与 `GET /teardown/batches/{batch_id}`（概要 + 逐条条目：表行 / video_id / 标题 / 状态 / 错误 / report_id / 下载状态，支持状态筛选与搜索）。复用 `TeardownMetricsService.list_batches / get_batch` 与 `TeardownJobsService` 的统计口径，在 teardown 内部实现；扩展用 `/capture/batches` 保持不动；现有 `GET /teardown/jobs` 报告级列表保留。
+   - 前端 `JobsPage` 改两 tab：「拆解批次」（默认）左侧批次列表 + 搜索，右侧批次概要（商品 / 统计区间 / 规则 / 创建与最近进度 / 完成率 / 分态计数 / 异常提示）与逐条进度表（表行、视频/编号、状态、进度与原因、打开报告），状态筛选（全部 / 正在处理 / 异常与重试 / 等待插件 / 服务器排队 / 已完成）+ 关键字搜索，进行中 5 秒轮询；「报告任务」保留现有列表与计数。
+   - 测试：新增批次列表/详情聚合、权限、筛选用例；`JobsPage.test.tsx` 扩展；mock handlers（`mock.ts` / `mockStore.ts`）与 `gen:routes` / `gen:mock-coverage` 同步；契约重导。
+3. **验收**：批次 tab 能看最近批次与进度、进入单批看逐条并跳详情/报告；报告页原始档案可展开且不含敏感信息；后端相关 pytest + 前端 vitest/tsc/eslint/build 通过。
+4. **风险**：批次状态/下载状态聚合口径需与扩展「我的批次」一致（以 `batch_items.state` + `info.download` + 关联 report.status 为准）；批次多时列表 limit + 详情筛选/分页，避免全量拉取。决策 D-A3：raw 档案默认 `teardown:read` 可看（与报告同权）；如要求仅管理角色另配权限。
+
+### 12.6 Phase 12 · 体验与入口收尾（TFP-4、TFR-7、TFR-8、TFR-9、TFP-3）— M（部分按需）
+
+1. **TFP-4 AI 洞察（前后端）**
+   - 后端 `DELETE /teardown/insights/threads/{thread_id}`（按现有 threads 归属口径，删 thread 及 messages / 相关 saved；限流；不存在 404；契约重导；测试）。
+   - 前端 `InsightPage`：右侧「找到的创意」卡片夹（当前对话引用/范围聚合；tabs「这次对话 / 全部拆解」；收起/展开；点卡片定位原拆解与镜头）；等待回答时「停」（中止前端等待、保留问题）；「删除对话」（确认弹窗 → DELETE → 刷新列表）。
+2. **TFR-7 跟随证据面板**：`ItemDetailPage` 随播放显示当前镜头关键帧 + 镜头号/功能标签 + 卖点/口播/画面 +「从此镜播放」（复用现有 `shots` / `seek`）。
+3. **TFR-8 分组与合块**：逐镜头表按段落插组头行（段名 · 时间范围 · N 个镜头）；结构色带按「段落 + 功能标签」合块并显示编号 / 改过标记（保持现有 aria-label 与测试）。
+4. **TFR-9 入口与深链**：详情页头加「复制链接」（默认复制当前页 URL，D-A4）、「交给 AI 洞察」（仅已完成，跳 `/teardown/ai-insight?items=<itemId>`）；支持 `?shot=<index>` 滚动高亮并跳转；无画面解读 / 重拆保留等提示文案（无 `position_default` 字段时仅展示 `warnings`）。
+5. **TFP-3 创意库**：列表补消耗 / ROI 列（`CreativeItemOut.cost/roi` 已有，无值显示 —）；补可由现有字段推导的行内标记（如「已人工修改」已有、`没做画面解读` 视字段条件）；库内队列 / 顶部横幅先做轻量版（复用 `/jobs` 轮询或入口链接）；分页、标签内查找、按分类标签行内改归类列为按需评估（D-A5）。
+6. **验收**：每项独立 vitest / 后端测试；删除对话接口契约、路由、mock 覆盖；不回归现有测试。
+
+### 12.7 待拍板清单
+
+| 编号 | 决策 | 默认方案（不阻塞开工） |
+| --- | --- | --- |
+| D-A1 | 段落改归的范围与重算规则 | 仅在已有段落间改归；段边界按成员镜头重算；空段保留；新建/合并段落另立小项 |
+| D-A2 | 新建拆解上传后是否自动开始拆解 | 不自动开拆，保持「上传 → 待拆解 → 手动开始」两步 |
+| D-A3 | 原始档案的可见范围 | `teardown:read` 可看（与报告同权）；返回前统一脱敏、去签名链接 |
+| D-A4 | 详情页「复制链接」复制什么 | 复制当前页面 URL；生成公开分享链接继续走现有分享弹窗 |
+| D-A5 | 创意库分页 / 队列 / 标签内查找是否本期做 | 本期只做消耗/ROI 列与轻量横幅，其余按数据量与反馈评估 |
+
+### 12.8 明确不做 / 暂缓（本轮计划外）
+
+- **竞品款式 / 原始商品 / 品牌结构化字段**（tang `dFacts` 有）：当前数据模型只有产品与竞品（`competitor_name`），不为此单开迁移；如以后要按品牌筛选，另立需求。
+- **把 tang 的 `summary.selling_points` 当主数据**：当前以逐镜头 `provenSellingPoints` 为准；Phase 10 只做去重展示，不引入第二套卖点表。
+- **tang 的整包 `raw` 原样输出（含 observations / capture 签名路径）**：按当前数据模型组字段并脱敏，不照搬文件路径。
+- **上传即自动拆片 / 剪辑机 yyt-list 外部队列**：维持现有账号权限与两步流程；外部剪辑机队列不搬（§5 已定）。
+
+### 12.9 每阶段完成标准（Definition of Done）
+
+- 对应编号项在测试中可复现（后端用例 / 前端 vitest），不新增跳过用例；
+- 后端：`ruff check`、`mypy`（含 creative）、`pytest` 范围内全过；改了迁移则 `tests/test_migrations.py` 通过（head 断言同步）；改了接口则 `test_openapi_contract.py` 通过；
+- 前端：creative `tsc --noEmit`、改动文件 `eslint --max-warnings 0`、相关 vitest、`npm run build:creative`；新增/变更端点时 `gen:routes`、`gen:mock-coverage` 同步且提交生成物；
+- 部署前另行确认；部署后按前几轮口径验证 health/ready 200、新 index 产物、关键页面无报错。
+
 
