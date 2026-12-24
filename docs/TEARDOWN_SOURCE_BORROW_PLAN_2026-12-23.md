@@ -331,6 +331,7 @@ CI 收尾（至 `87c803b0` 全绿，run `51359339071`）：补充 `studio/src/pa
 ## 八、后续待办登记（2026-12-23 用户确认后置，勿遗）
 
 - **TD-B3 · `/studio` 跨应用跳转（T4.1 后续）**：当前主按钮为「复制提示词」不跳转；待确认工作台访问地址/网关映射后，改跨应用或同源跳转并携带 `teardownPrefill`；落点 `ScriptModal.tsx`、`apps/workbench/studio/src/pages/studio/StudioPage.tsx`、部署网关；对应 `docs/TODO.md` 的 TD-B3 行。
+- **来源包未搬候选（混剪 / 拆解）**：2026-12-24 复核后的完整清单见 `docs/MIXCUT_TEARDOWN_UNPORTED_2026-12-24.md`（拆解 C6/C7/自动下载/TD-B3 残余 + 剪辑侧审片前置、配乐、字幕高级处理、TK 翻译配音等）；后续问混剪/拆解待办时一并参考。
 
 ---
 

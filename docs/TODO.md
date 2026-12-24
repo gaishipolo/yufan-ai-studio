@@ -4,6 +4,7 @@
 > 每条都带位置和验收口径，避免下一轮又靠猜。
 > **前后端均由 AI 负责（2026-11-07 起）**：「落点」只标改动位置，不是人员分工；
 > 「产品决定」表示需用户拍板。
+> 来源包未搬候选池（混剪 / 拆解，后续有需求可能搬）：见 `docs/MIXCUT_TEARDOWN_UNPORTED_2026-12-24.md`。
 >
 > 来源：早期评审记录（评审文档已于 2026-11-13 清理，需要时从 git 历史取回）、
 > `EXTENSIBILITY_GAPS.md` 的 B1/C1/C2、素材分支合并时新发现的项，以及
@@ -70,6 +71,7 @@
 | T37 | 生图没有「在途上限」，任务有（`TASK_MAX_IN_FLIGHT_PER_USER`） | 队列只有 2 个槽位且 FIFO；一条 60 次/分钟的限流挡不住「攒队列」，生图同样能顶满 | 后端（要一个跨模块计数口） |
 | T49 | `expected_version = 0` 的双重语义（乐观锁）—— **2026-11-23 已修** | 版本改成 `int \| None = None`（`ge=1`），带 0 一律 422；「不校验」只能靠不传表达；前后端各加一条守卫 | 后端 + 前端（独立事项，见 `docs/FIX_ITEM_P2-2_2026-11-23.md`） |
 | TD-B3 | 创意应用内 `/studio` 跳转断点（2026-12-23 暂改复制提示词，不自动跳工作台） | 点击「复制提示词」仅保存草稿并复制提示词，不再跳到不存在的 `/studio`；待确认工作台访问地址/网关映射后，改跨应用或同源跳转并携带 `teardownPrefill` | apps/creative/studio/src/features/teardown/ui/ScriptModal.tsx、apps/workbench/studio/src/pages/studio/StudioPage.tsx、部署网关 |
+| 来源包未搬候选（混剪/拆解） | 2026-12-24 对照 `unzipped/拆解与剪辑-源码-1.0` 后的未搬能力候选池：拆解 C6/C7/自动下载 worker/TD-B3 残余，以及剪辑侧审片前置、配乐体系、字幕高级处理、TK 翻译配音等 | 后续有需求可能搬，按需拍板 | 清单见 `docs/MIXCUT_TEARDOWN_UNPORTED_2026-12-24.md` |
 
 ---
 
