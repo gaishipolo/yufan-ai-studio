@@ -4136,6 +4136,570 @@
         }
       }
     },
+    "/api/v1/teardown/performance/metrics": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·投放数据"
+        ],
+        "summary": "投放素材表现快照列表",
+        "operationId": "list_metric_snapshots_api_v1_teardown_performance_metrics_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "videoId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": "",
+              "title": "Videoid"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16,
+              "default": "",
+              "title": "Source"
+            }
+          },
+          {
+            "name": "periodStart",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 10,
+              "default": "",
+              "title": "Periodstart"
+            }
+          },
+          {
+            "name": "periodEnd",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 10,
+              "default": "",
+              "title": "Periodend"
+            }
+          },
+          {
+            "name": "batchId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Batchid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Pagesize"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownMetricSnapshotListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/performance/metrics/methodology": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·投放数据"
+        ],
+        "summary": "投放数据口径与暂缓项说明",
+        "operationId": "get_metric_methodology_api_v1_teardown_performance_metrics_methodology_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownMetricMethodologyOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/performance/metrics/template.xlsx": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·投放数据"
+        ],
+        "summary": "下载柚柚兔投放数据导入模板（xlsx）",
+        "operationId": "download_metric_template_api_v1_teardown_performance_metrics_template_xlsx_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/performance/metrics/pull-yyt": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·投放数据"
+        ],
+        "summary": "从柚柚兔素材接口拉取投放表现快照",
+        "operationId": "pull_yyt_metrics_api_v1_teardown_performance_metrics_pull_yyt_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownMetricPullYytIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownMetricPullYytOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/performance/metrics/import-excel": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·投放数据"
+        ],
+        "summary": "导入柚柚兔报表 Excel（原始 xlsx 字节流）",
+        "operationId": "import_metrics_excel_api_v1_teardown_performance_metrics_import_excel_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-File-Name",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "default": "",
+              "title": "X-File-Name"
+            }
+          },
+          {
+            "name": "X-Period-Start",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 10,
+              "default": "",
+              "title": "X-Period-Start"
+            }
+          },
+          {
+            "name": "X-Period-End",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 10,
+              "default": "",
+              "title": "X-Period-End"
+            }
+          },
+          {
+            "name": "X-Period",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "default": "",
+              "title": "X-Period"
+            }
+          },
+          {
+            "name": "X-Include-Unspent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 8,
+              "default": "",
+              "title": "X-Include-Unspent"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownBatchDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/performance/metrics/match": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·投放数据"
+        ],
+        "summary": "重新匹配创意条目与投放快照",
+        "operationId": "match_metrics_api_v1_teardown_performance_metrics_match_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownMetricMatchOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/creative/items/{item_id}/metrics": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·投放数据"
+        ],
+        "summary": "某个创意条目的投放匹配与指标快照",
+        "operationId": "get_item_metrics_api_v1_teardown_creative_items__item_id__metrics_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownItemMetricOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/creative/items/{item_id}/metric-link": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·投放数据"
+        ],
+        "summary": "手动关联创意条目与投放视频编号",
+        "operationId": "link_item_metric_api_v1_teardown_creative_items__item_id__metric_link_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownMetricLinkIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownItemMetricOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·投放数据"
+        ],
+        "summary": "取消手动关联并重新自动匹配",
+        "operationId": "unlink_item_metric_api_v1_teardown_creative_items__item_id__metric_link_delete",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownItemMetricOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/batches": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·投放数据"
+        ],
+        "summary": "投放数据导入批次列表",
+        "operationId": "list_metric_batches_api_v1_teardown_batches_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_TeardownBatchOut__"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/batches/{batch_id}": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·投放数据"
+        ],
+        "summary": "投放数据导入批次详情",
+        "operationId": "get_metric_batch_api_v1_teardown_batches__batch_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownBatchDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/creative/items": {
       "get": {
         "tags": [
@@ -21737,6 +22301,33 @@
         "type": "object",
         "title": "ApiResponse[TeardownAgentThreadOut]"
       },
+      "ApiResponse_TeardownBatchDetailOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownBatchDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownBatchDetailOut]"
+      },
       "ApiResponse_TeardownBatchReportOut_": {
         "properties": {
           "code": {
@@ -22034,6 +22625,33 @@
         "type": "object",
         "title": "ApiResponse[TeardownInsightSummaryOut]"
       },
+      "ApiResponse_TeardownItemMetricOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownItemMetricOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownItemMetricOut]"
+      },
       "ApiResponse_TeardownLanAddressOut_": {
         "properties": {
           "code": {
@@ -22141,6 +22759,114 @@
         },
         "type": "object",
         "title": "ApiResponse[TeardownLlmFeatureOut]"
+      },
+      "ApiResponse_TeardownMetricMatchOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownMetricMatchOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownMetricMatchOut]"
+      },
+      "ApiResponse_TeardownMetricMethodologyOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownMetricMethodologyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownMetricMethodologyOut]"
+      },
+      "ApiResponse_TeardownMetricPullYytOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownMetricPullYytOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownMetricPullYytOut]"
+      },
+      "ApiResponse_TeardownMetricSnapshotListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownMetricSnapshotListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownMetricSnapshotListOut]"
       },
       "ApiResponse_TeardownMixcutDraftOut_": {
         "properties": {
@@ -23591,6 +24317,37 @@
         },
         "type": "object",
         "title": "ApiResponse[list[TeardownAgentThreadSummaryOut]]"
+      },
+      "ApiResponse_list_TeardownBatchOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TeardownBatchOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[TeardownBatchOut]]"
       },
       "ApiResponse_list_TeardownCaptureDeviceOut__": {
         "properties": {
@@ -25469,6 +26226,21 @@
           "structureFormula": {
             "type": "string",
             "title": "Structureformula",
+            "default": ""
+          },
+          "period": {
+            "type": "string",
+            "title": "Period",
+            "default": ""
+          },
+          "yytVideoId": {
+            "type": "string",
+            "title": "Yytvideoid",
+            "default": ""
+          },
+          "matchStatus": {
+            "type": "string",
+            "title": "Matchstatus",
             "default": ""
           }
         },
@@ -39373,6 +40145,183 @@
         "type": "object",
         "title": "TeardownAgentUsageOut"
       },
+      "TeardownBatchDetailOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "excel"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "imported"
+          },
+          "plan": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Plan"
+          },
+          "sourceRows": {
+            "type": "integer",
+            "title": "Sourcerows",
+            "default": 0
+          },
+          "excludedCount": {
+            "type": "integer",
+            "title": "Excludedcount",
+            "default": 0
+          },
+          "invalidCount": {
+            "type": "integer",
+            "title": "Invalidcount",
+            "default": 0
+          },
+          "itemCount": {
+            "type": "integer",
+            "title": "Itemcount",
+            "default": 0
+          },
+          "fileName": {
+            "type": "string",
+            "title": "Filename",
+            "default": ""
+          },
+          "rawKey": {
+            "type": "string",
+            "title": "Rawkey",
+            "default": ""
+          },
+          "sourceSha256": {
+            "type": "string",
+            "title": "Sourcesha256",
+            "default": ""
+          },
+          "createdBy": {
+            "type": "string",
+            "title": "Createdby",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownMetricBatchItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "excludedRows": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownMetricSnapshotOut"
+            },
+            "type": "array",
+            "title": "Excludedrows"
+          },
+          "excludedTotal": {
+            "type": "integer",
+            "title": "Excludedtotal",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt"
+        ],
+        "title": "TeardownBatchDetailOut"
+      },
+      "TeardownBatchOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "excel"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "imported"
+          },
+          "plan": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Plan"
+          },
+          "sourceRows": {
+            "type": "integer",
+            "title": "Sourcerows",
+            "default": 0
+          },
+          "excludedCount": {
+            "type": "integer",
+            "title": "Excludedcount",
+            "default": 0
+          },
+          "invalidCount": {
+            "type": "integer",
+            "title": "Invalidcount",
+            "default": 0
+          },
+          "itemCount": {
+            "type": "integer",
+            "title": "Itemcount",
+            "default": 0
+          },
+          "fileName": {
+            "type": "string",
+            "title": "Filename",
+            "default": ""
+          },
+          "rawKey": {
+            "type": "string",
+            "title": "Rawkey",
+            "default": ""
+          },
+          "sourceSha256": {
+            "type": "string",
+            "title": "Sourcesha256",
+            "default": ""
+          },
+          "createdBy": {
+            "type": "string",
+            "title": "Createdby",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt"
+        ],
+        "title": "TeardownBatchOut"
+      },
       "TeardownBatchReportIn": {
         "properties": {
           "itemIds": {
@@ -40206,6 +41155,44 @@
         "type": "object",
         "title": "TeardownCreativeLinksOut"
       },
+      "TeardownDeferredMetricOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "deferred"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "planned": {
+            "type": "string",
+            "title": "Planned",
+            "default": ""
+          },
+          "decidedAt": {
+            "type": "string",
+            "title": "Decidedat",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "TeardownDeferredMetricOut"
+      },
       "TeardownInsightOverviewOut": {
         "properties": {
           "stats": {
@@ -40510,6 +41497,41 @@
           "title"
         ],
         "title": "TeardownInsightVideoOut"
+      },
+      "TeardownItemMetricOut": {
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "title": "Itemid"
+          },
+          "matchStatus": {
+            "type": "string",
+            "title": "Matchstatus",
+            "default": ""
+          },
+          "yytVideoId": {
+            "type": "string",
+            "title": "Yytvideoid",
+            "default": ""
+          },
+          "period": {
+            "type": "string",
+            "title": "Period",
+            "default": ""
+          },
+          "snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownMetricSnapshotOut"
+            },
+            "type": "array",
+            "title": "Snapshots"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itemId"
+        ],
+        "title": "TeardownItemMetricOut"
       },
       "TeardownLanAddressOut": {
         "properties": {
@@ -41295,6 +42317,384 @@
         },
         "type": "object",
         "title": "TeardownManualEditsOut"
+      },
+      "TeardownMetricBatchItemOut": {
+        "properties": {
+          "videoId": {
+            "type": "string",
+            "title": "Videoid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "state": {
+            "type": "string",
+            "title": "State",
+            "default": ""
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
+          "sourceRow": {
+            "type": "integer",
+            "title": "Sourcerow",
+            "default": 0
+          },
+          "sourceSheet": {
+            "type": "string",
+            "title": "Sourcesheet",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "videoId"
+        ],
+        "title": "TeardownMetricBatchItemOut"
+      },
+      "TeardownMetricDefinitionOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "TeardownMetricDefinitionOut"
+      },
+      "TeardownMetricLinkIn": {
+        "properties": {
+          "videoId": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Videoid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "videoId"
+        ],
+        "title": "TeardownMetricLinkIn"
+      },
+      "TeardownMetricMatchOut": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "matched": {
+            "type": "integer",
+            "title": "Matched",
+            "default": 0
+          },
+          "manual": {
+            "type": "integer",
+            "title": "Manual",
+            "default": 0
+          },
+          "unmatched": {
+            "type": "integer",
+            "title": "Unmatched",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TeardownMetricMatchOut"
+      },
+      "TeardownMetricMethodologyOut": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "default": "2026-12-24"
+          },
+          "sources": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownMetricDefinitionOut"
+            },
+            "type": "array",
+            "title": "Metrics"
+          },
+          "deferred": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownDeferredMetricOut"
+            },
+            "type": "array",
+            "title": "Deferred"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "title": "TeardownMetricMethodologyOut"
+      },
+      "TeardownMetricPullYytIn": {
+        "properties": {
+          "startDate": {
+            "type": "string",
+            "maxLength": 10,
+            "minLength": 10,
+            "title": "Startdate"
+          },
+          "endDate": {
+            "type": "string",
+            "maxLength": 10,
+            "minLength": 10,
+            "title": "Enddate"
+          },
+          "authorType": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Authortype",
+            "default": 1
+          },
+          "authorId": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Authorid"
+          },
+          "refresh": {
+            "type": "boolean",
+            "title": "Refresh",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "startDate",
+          "endDate",
+          "authorId"
+        ],
+        "title": "TeardownMetricPullYytIn"
+      },
+      "TeardownMetricPullYytOut": {
+        "properties": {
+          "pulled": {
+            "type": "integer",
+            "title": "Pulled",
+            "default": 0
+          },
+          "created": {
+            "type": "integer",
+            "title": "Created",
+            "default": 0
+          },
+          "updated": {
+            "type": "integer",
+            "title": "Updated",
+            "default": 0
+          },
+          "removed": {
+            "type": "integer",
+            "title": "Removed",
+            "default": 0
+          },
+          "authorType": {
+            "type": "integer",
+            "title": "Authortype",
+            "default": 0
+          },
+          "authorId": {
+            "type": "string",
+            "title": "Authorid",
+            "default": ""
+          },
+          "authorName": {
+            "type": "string",
+            "title": "Authorname",
+            "default": ""
+          },
+          "periodStart": {
+            "type": "string",
+            "title": "Periodstart",
+            "default": ""
+          },
+          "periodEnd": {
+            "type": "string",
+            "title": "Periodend",
+            "default": ""
+          },
+          "matched": {
+            "type": "integer",
+            "title": "Matched",
+            "default": 0
+          },
+          "manual": {
+            "type": "integer",
+            "title": "Manual",
+            "default": 0
+          },
+          "unmatched": {
+            "type": "integer",
+            "title": "Unmatched",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TeardownMetricPullYytOut"
+      },
+      "TeardownMetricSnapshotListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownMetricSnapshotOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 20
+          }
+        },
+        "type": "object",
+        "title": "TeardownMetricSnapshotListOut"
+      },
+      "TeardownMetricSnapshotOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "videoId": {
+            "type": "string",
+            "title": "Videoid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "periodStart": {
+            "type": "string",
+            "title": "Periodstart",
+            "default": ""
+          },
+          "periodEnd": {
+            "type": "string",
+            "title": "Periodend",
+            "default": ""
+          },
+          "authorType": {
+            "type": "integer",
+            "title": "Authortype",
+            "default": 0
+          },
+          "authorId": {
+            "type": "string",
+            "title": "Authorid",
+            "default": ""
+          },
+          "authorName": {
+            "type": "string",
+            "title": "Authorname",
+            "default": ""
+          },
+          "batchId": {
+            "type": "string",
+            "title": "Batchid",
+            "default": ""
+          },
+          "rowNo": {
+            "type": "integer",
+            "title": "Rowno",
+            "default": 0
+          },
+          "sourceSheet": {
+            "type": "string",
+            "title": "Sourcesheet",
+            "default": ""
+          },
+          "excluded": {
+            "type": "string",
+            "title": "Excluded",
+            "default": ""
+          },
+          "fields": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Fields"
+          },
+          "metrics": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metrics"
+          },
+          "fetchedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Fetchedat"
+          },
+          "createdBy": {
+            "type": "string",
+            "title": "Createdby",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "videoId",
+          "fetchedAt"
+        ],
+        "title": "TeardownMetricSnapshotOut"
       },
       "TeardownMixcutDraftOut": {
         "properties": {

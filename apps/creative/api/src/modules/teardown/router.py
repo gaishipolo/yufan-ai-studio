@@ -13,6 +13,7 @@ from core.context import CurrentUser
 from core.response import ApiResponse
 from modules.teardown import llm_debug
 from modules.teardown.capture_router import router as capture_router
+from modules.teardown.metrics_router import router as metrics_router
 from modules.teardown.schema import (
     ClassificationIn,
     CreateReportIn,
@@ -87,6 +88,7 @@ from modules.teardown.uploads import save_upload_stream, upload_meta
 
 router = APIRouter(prefix="/teardown", tags=["创意拆解"])
 router.include_router(capture_router)
+router.include_router(metrics_router)
 
 
 def get_teardown_service(session: SessionDep) -> TeardownService:

@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **346** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **357** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -361,7 +361,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 81 | 见下方 `4.8` |
+| 创意拆解 | 92 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3485,10 +3485,12 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（81 个）
+### 4.8 创意拆解（92 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
+| `GET` | `/api/v1/teardown/batches` | 投放数据导入批次列表 | 🔒 |
+| `GET` | `/api/v1/teardown/batches/{batch_id}` | 投放数据导入批次详情 | 🔒 |
 | `GET` | `/api/v1/teardown/capture/devices` | 已配对的采集设备列表 | 🔒 |
 | `POST` | `/api/v1/teardown/capture/devices/requests` | 发起采集设备配对申请（扩展未登录可调） | 公开 |
 | `GET` | `/api/v1/teardown/capture/devices/requests/{request_id}` | 查看采集设备配对申请 | 🔒 |
@@ -3513,6 +3515,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/creative/items/{item_id}` | 创意视频详情 | 🔒 |
 | `DELETE` | `/api/v1/teardown/creative/items/{item_id}` | 删除创意视频 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/items/{item_id}/classification` | 更新创意视频归类 | 🔒 |
+| `POST` | `/api/v1/teardown/creative/items/{item_id}/metric-link` | 手动关联创意条目与投放视频编号 | 🔒 |
+| `DELETE` | `/api/v1/teardown/creative/items/{item_id}/metric-link` | 取消手动关联并重新自动匹配 | 🔒 |
+| `GET` | `/api/v1/teardown/creative/items/{item_id}/metrics` | 某个创意条目的投放匹配与指标快照 | 🔒 |
 | `POST` | `/api/v1/teardown/creative/items/{item_id}/source` | 上传视频补片（链接条目转可拆解） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/links` | 粘贴抖音分享文本/链接登记（待补片，不自动下载） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/upload` | 上传创意视频（原始字节流） | 🔒 |
@@ -3536,6 +3541,12 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `PUT` | `/api/v1/teardown/llm-debug/features/{feature}` | LLM 配置页：保存创意拆解某项功能的生产配置 | 🔒 |
 | `GET` | `/api/v1/teardown/llm-debug/options` | LLM 配置页：创意拆解各功能的 LLM 配置与可调试样例 | 🔒 |
 | `POST` | `/api/v1/teardown/llm-debug/run` | LLM 配置页：用样例运行一次创意拆解某项功能（不创建任务、不改生产配置） | 🔒 |
+| `GET` | `/api/v1/teardown/performance/metrics` | 投放素材表现快照列表 | 🔒 |
+| `POST` | `/api/v1/teardown/performance/metrics/import-excel` | 导入柚柚兔报表 Excel（原始 xlsx 字节流） | 🔒 |
+| `POST` | `/api/v1/teardown/performance/metrics/match` | 重新匹配创意条目与投放快照 | 🔒 |
+| `GET` | `/api/v1/teardown/performance/metrics/methodology` | 投放数据口径与暂缓项说明 | 🔒 |
+| `POST` | `/api/v1/teardown/performance/metrics/pull-yyt` | 从柚柚兔素材接口拉取投放表现快照 | 🔒 |
+| `GET` | `/api/v1/teardown/performance/metrics/template.xlsx` | 下载柚柚兔投放数据导入模板（xlsx） | 🔒 |
 | `GET` | `/api/v1/teardown/products` | 产品列表（含创意数） | 🔒 |
 | `POST` | `/api/v1/teardown/products` | 新建产品 | 🔒 |
 | `PUT` | `/api/v1/teardown/products/{product_id}` | 编辑产品 | 🔒 |
@@ -3570,6 +3581,59 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `PUT` | `/api/v1/teardown/templates/{template_id}` | 编辑拆解模板（内置模板只读） | 🔒 |
 | `DELETE` | `/api/v1/teardown/templates/{template_id}` | 删除拆解模板（内置模板不可删） | 🔒 |
 | `POST` | `/api/v1/teardown/templates/{template_id}/duplicate` | 复制拆解模板 | 🔒 |
+
+#### `GET /api/v1/teardown/batches`
+
+**投放数据导入批次列表**
+
+**响应** `ApiResponse<TeardownBatchOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].name` | `string` | 否 |  |
+| `[].source` | `string` | 否 |  |
+| `[].status` | `string` | 否 |  |
+| `[].plan` | `Record<string, unknown>` | 否 |  |
+| `[].sourceRows` | `number` | 否 |  |
+| `[].excludedCount` | `number` | 否 |  |
+| `[].invalidCount` | `number` | 否 |  |
+| `[].itemCount` | `number` | 否 |  |
+| `[].fileName` | `string` | 否 |  |
+| `[].rawKey` | `string` | 否 |  |
+| `[].sourceSha256` | `string` | 否 |  |
+| `[].createdBy` | `string` | 否 |  |
+| `[].createdAt` | `string` | 是 |  |
+
+#### `GET /api/v1/teardown/batches/{batch_id}`
+
+**投放数据导入批次详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `batch_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownBatchDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `source` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `plan` | `Record<string, unknown>` | 否 |  |
+| `sourceRows` | `number` | 否 |  |
+| `excludedCount` | `number` | 否 |  |
+| `invalidCount` | `number` | 否 |  |
+| `itemCount` | `number` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `rawKey` | `string` | 否 |  |
+| `sourceSha256` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
+| `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
+| `excludedTotal` | `number` | 否 |  |
 
 #### `GET /api/v1/teardown/capture/devices`
 
@@ -3742,6 +3806,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
 | `tags` | `CreativeTagSummaryOut` | 否 |  |
 | `structureFormula` | `string` | 否 |  |
+| `period` | `string` | 否 |  |
+| `yytVideoId` | `string` | 否 |  |
+| `matchStatus` | `string` | 否 |  |
 
 #### `POST /api/v1/teardown/capture/items/{item_id}/source`
 
@@ -3791,6 +3858,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
 | `tags` | `CreativeTagSummaryOut` | 否 |  |
 | `structureFormula` | `string` | 否 |  |
+| `period` | `string` | 否 |  |
+| `yytVideoId` | `string` | 否 |  |
+| `matchStatus` | `string` | 否 |  |
 
 #### `GET /api/v1/teardown/capture/me`
 
@@ -4086,6 +4156,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
 | `[].tags` | `CreativeTagSummaryOut` | 否 |  |
 | `[].structureFormula` | `string` | 否 |  |
+| `[].period` | `string` | 否 |  |
+| `[].yytVideoId` | `string` | 否 |  |
+| `[].matchStatus` | `string` | 否 |  |
 
 #### `GET /api/v1/teardown/creative/items/{item_id}`
 
@@ -4134,6 +4207,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
 | `tags` | `CreativeTagSummaryOut` | 否 |  |
 | `structureFormula` | `string` | 否 |  |
+| `period` | `string` | 否 |  |
+| `yytVideoId` | `string` | 否 |  |
+| `matchStatus` | `string` | 否 |  |
 
 #### `DELETE /api/v1/teardown/creative/items/{item_id}`
 
@@ -4204,6 +4280,69 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
 | `tags` | `CreativeTagSummaryOut` | 否 |  |
 | `structureFormula` | `string` | 否 |  |
+| `period` | `string` | 否 |  |
+| `yytVideoId` | `string` | 否 |  |
+| `matchStatus` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/creative/items/{item_id}/metric-link`
+
+**手动关联创意条目与投放视频编号**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `item_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownMetricLinkIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoId` | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownItemMetricOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 是 |  |
+| `matchStatus` | `string` | 否 |  |
+| `yytVideoId` | `string` | 否 |  |
+| `period` | `string` | 否 |  |
+| `snapshots` | `TeardownMetricSnapshotOut[]` | 否 |  |
+
+#### `DELETE /api/v1/teardown/creative/items/{item_id}/metric-link`
+
+**取消手动关联并重新自动匹配**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `item_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownItemMetricOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 是 |  |
+| `matchStatus` | `string` | 否 |  |
+| `yytVideoId` | `string` | 否 |  |
+| `period` | `string` | 否 |  |
+| `snapshots` | `TeardownMetricSnapshotOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/creative/items/{item_id}/metrics`
+
+**某个创意条目的投放匹配与指标快照**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `item_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownItemMetricOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 是 |  |
+| `matchStatus` | `string` | 否 |  |
+| `yytVideoId` | `string` | 否 |  |
+| `period` | `string` | 否 |  |
+| `snapshots` | `TeardownMetricSnapshotOut[]` | 否 |  |
 
 #### `POST /api/v1/teardown/creative/items/{item_id}/source`
 
@@ -4254,6 +4393,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
 | `tags` | `CreativeTagSummaryOut` | 否 |  |
 | `structureFormula` | `string` | 否 |  |
+| `period` | `string` | 否 |  |
+| `yytVideoId` | `string` | 否 |  |
+| `matchStatus` | `string` | 否 |  |
 
 #### `POST /api/v1/teardown/creative/links`
 
@@ -4321,6 +4463,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
 | `tags` | `CreativeTagSummaryOut` | 否 |  |
 | `structureFormula` | `string` | 否 |  |
+| `period` | `string` | 否 |  |
+| `yytVideoId` | `string` | 否 |  |
+| `matchStatus` | `string` | 否 |  |
 
 #### `POST /api/v1/teardown/creative/youmi/import`
 
@@ -4828,6 +4973,127 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `finishReason` | `string` | 否 |  |
 | `usage` | `TeardownLlmDebugUsageOut` | 否 |  |
 | `latencyMs` | `number` | 否 |  |
+
+#### `GET /api/v1/teardown/performance/metrics`
+
+**投放素材表现快照列表**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `videoId` | query | `string` | 否 |  |
+| `source` | query | `string` | 否 |  |
+| `periodStart` | query | `string` | 否 |  |
+| `periodEnd` | query | `string` | 否 |  |
+| `batchId` | query | `string` | 否 |  |
+| `page` | query | `number` | 否 |  |
+| `pageSize` | query | `number` | 否 |  |
+
+**响应** `ApiResponse<TeardownMetricSnapshotListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `TeardownMetricSnapshotOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+
+#### `POST /api/v1/teardown/performance/metrics/import-excel`
+
+**导入柚柚兔报表 Excel（原始 xlsx 字节流）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `X-File-Name` | header | `string` | 否 |  |
+| `X-Period-Start` | header | `string` | 否 |  |
+| `X-Period-End` | header | `string` | 否 |  |
+| `X-Period` | header | `string` | 否 |  |
+| `X-Include-Unspent` | header | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownBatchDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `source` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `plan` | `Record<string, unknown>` | 否 |  |
+| `sourceRows` | `number` | 否 |  |
+| `excludedCount` | `number` | 否 |  |
+| `invalidCount` | `number` | 否 |  |
+| `itemCount` | `number` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `rawKey` | `string` | 否 |  |
+| `sourceSha256` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
+| `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
+| `excludedTotal` | `number` | 否 |  |
+
+#### `POST /api/v1/teardown/performance/metrics/match`
+
+**重新匹配创意条目与投放快照**
+
+**响应** `ApiResponse<TeardownMetricMatchOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `total` | `number` | 否 |  |
+| `matched` | `number` | 否 |  |
+| `manual` | `number` | 否 |  |
+| `unmatched` | `number` | 否 |  |
+
+#### `GET /api/v1/teardown/performance/metrics/methodology`
+
+**投放数据口径与暂缓项说明**
+
+**响应** `ApiResponse<TeardownMetricMethodologyOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `version` | `string` | 否 |  |
+| `sources` | `Record<string, string>[]` | 否 |  |
+| `metrics` | `TeardownMetricDefinitionOut[]` | 否 |  |
+| `deferred` | `TeardownDeferredMetricOut[]` | 否 |  |
+| `notes` | `string[]` | 否 |  |
+
+#### `POST /api/v1/teardown/performance/metrics/pull-yyt`
+
+**从柚柚兔素材接口拉取投放表现快照**
+
+**请求体** `TeardownMetricPullYytIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `authorType` | `number` | 否 |  |
+| `authorId` | `string` | 是 |  |
+| `refresh` | `boolean` | 否 |  |
+
+**响应** `ApiResponse<TeardownMetricPullYytOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `pulled` | `number` | 否 |  |
+| `created` | `number` | 否 |  |
+| `updated` | `number` | 否 |  |
+| `removed` | `number` | 否 |  |
+| `authorType` | `number` | 否 |  |
+| `authorId` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `periodStart` | `string` | 否 |  |
+| `periodEnd` | `string` | 否 |  |
+| `matched` | `number` | 否 |  |
+| `manual` | `number` | 否 |  |
+| `unmatched` | `number` | 否 |  |
+
+#### `GET /api/v1/teardown/performance/metrics/template.xlsx`
+
+**下载柚柚兔投放数据导入模板（xlsx）**
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
 #### `GET /api/v1/teardown/products`
 
@@ -9630,6 +9896,9 @@ select 项的一个互斥选项。
 | `latestReportStatus` | `"queued" \| "running" \| "succeeded" \| "failed" \| null` | 否 |  |
 | `tags` | `CreativeTagSummaryOut` | 否 |  |
 | `structureFormula` | `string` | 否 |  |
+| `period` | `string` | 否 |  |
+| `yytVideoId` | `string` | 否 |  |
+| `matchStatus` | `string` | 否 |  |
 
 ### `CreativeTagSummaryOut`
 
@@ -13257,6 +13526,47 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `completionTokens` | `number` | 否 |  |
 | `totalTokens` | `number` | 否 |  |
 
+### `TeardownBatchDetailOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `source` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `plan` | `Record<string, unknown>` | 否 |  |
+| `sourceRows` | `number` | 否 |  |
+| `excludedCount` | `number` | 否 |  |
+| `invalidCount` | `number` | 否 |  |
+| `itemCount` | `number` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `rawKey` | `string` | 否 |  |
+| `sourceSha256` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
+| `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
+| `excludedTotal` | `number` | 否 |  |
+
+### `TeardownBatchOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `source` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `plan` | `Record<string, unknown>` | 否 |  |
+| `sourceRows` | `number` | 否 |  |
+| `excludedCount` | `number` | 否 |  |
+| `invalidCount` | `number` | 否 |  |
+| `itemCount` | `number` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `rawKey` | `string` | 否 |  |
+| `sourceSha256` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
 ### `TeardownBatchReportIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -13480,6 +13790,17 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `already` | `TeardownCreativeLinkItemOut[]` | 否 |  |
 | `rejected` | `TeardownCreativeLinkRejectedOut[]` | 否 |  |
 
+### `TeardownDeferredMetricOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `label` | `string` | 是 |  |
+| `status` | `string` | 否 |  |
+| `reason` | `string` | 否 |  |
+| `planned` | `string` | 否 |  |
+| `decidedAt` | `string` | 否 |  |
+
 ### `TeardownInsightOverviewOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -13569,6 +13890,16 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `reportId` | `string` | 是 |  |
 | `title` | `string` | 是 |  |
 | `durationSec` | `number` | 否 |  |
+
+### `TeardownItemMetricOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 是 |  |
+| `matchStatus` | `string` | 否 |  |
+| `yytVideoId` | `string` | 否 |  |
+| `period` | `string` | 否 |  |
+| `snapshots` | `TeardownMetricSnapshotOut[]` | 否 |  |
 
 ### `TeardownLanAddressOut`
 
@@ -13759,6 +14090,109 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `by` | `string` | 否 |  |
 | `videoFields` | `string[]` | 否 |  |
 | `shots` | `TeardownManualEditShotOut[]` | 否 |  |
+
+### `TeardownMetricBatchItemOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoId` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `state` | `string` | 否 |  |
+| `error` | `string` | 否 |  |
+| `sourceRow` | `number` | 否 |  |
+| `sourceSheet` | `string` | 否 |  |
+
+### `TeardownMetricDefinitionOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `label` | `string` | 是 |  |
+| `unit` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+### `TeardownMetricLinkIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoId` | `string` | 是 |  |
+
+### `TeardownMetricMatchOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `total` | `number` | 否 |  |
+| `matched` | `number` | 否 |  |
+| `manual` | `number` | 否 |  |
+| `unmatched` | `number` | 否 |  |
+
+### `TeardownMetricMethodologyOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `version` | `string` | 否 |  |
+| `sources` | `Record<string, string>[]` | 否 |  |
+| `metrics` | `TeardownMetricDefinitionOut[]` | 否 |  |
+| `deferred` | `TeardownDeferredMetricOut[]` | 否 |  |
+| `notes` | `string[]` | 否 |  |
+
+### `TeardownMetricPullYytIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `authorType` | `number` | 否 |  |
+| `authorId` | `string` | 是 |  |
+| `refresh` | `boolean` | 否 |  |
+
+### `TeardownMetricPullYytOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `pulled` | `number` | 否 |  |
+| `created` | `number` | 否 |  |
+| `updated` | `number` | 否 |  |
+| `removed` | `number` | 否 |  |
+| `authorType` | `number` | 否 |  |
+| `authorId` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `periodStart` | `string` | 否 |  |
+| `periodEnd` | `string` | 否 |  |
+| `matched` | `number` | 否 |  |
+| `manual` | `number` | 否 |  |
+| `unmatched` | `number` | 否 |  |
+
+### `TeardownMetricSnapshotListOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `TeardownMetricSnapshotOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+
+### `TeardownMetricSnapshotOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `source` | `string` | 是 |  |
+| `videoId` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `periodStart` | `string` | 否 |  |
+| `periodEnd` | `string` | 否 |  |
+| `authorType` | `number` | 否 |  |
+| `authorId` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `batchId` | `string` | 否 |  |
+| `rowNo` | `number` | 否 |  |
+| `sourceSheet` | `string` | 否 |  |
+| `excluded` | `string` | 否 |  |
+| `fields` | `Record<string, unknown>` | 否 |  |
+| `metrics` | `Record<string, unknown>` | 否 |  |
+| `fetchedAt` | `string` | 是 |  |
+| `createdBy` | `string` | 否 |  |
 
 ### `TeardownMixcutDraftOut`
 

@@ -485,6 +485,9 @@ export interface CreativeItemOut {
   latestReportStatus?: "queued" | "running" | "succeeded" | "failed" | null;
   tags?: CreativeTagSummaryOut;
   structureFormula?: string;
+  period?: string;
+  yytVideoId?: string;
+  matchStatus?: string;
 }
 
 /** CreativeTagSummaryOut */
@@ -3847,6 +3850,45 @@ export interface TeardownAgentUsageOut {
   totalTokens?: number;
 }
 
+/** TeardownBatchDetailOut */
+export interface TeardownBatchDetailOut {
+  id: string;
+  name?: string;
+  source?: string;
+  status?: string;
+  plan?: Record<string, unknown>;
+  sourceRows?: number;
+  excludedCount?: number;
+  invalidCount?: number;
+  itemCount?: number;
+  fileName?: string;
+  rawKey?: string;
+  sourceSha256?: string;
+  createdBy?: string;
+  createdAt: string;
+  items?: TeardownMetricBatchItemOut[];
+  excludedRows?: TeardownMetricSnapshotOut[];
+  excludedTotal?: number;
+}
+
+/** TeardownBatchOut */
+export interface TeardownBatchOut {
+  id: string;
+  name?: string;
+  source?: string;
+  status?: string;
+  plan?: Record<string, unknown>;
+  sourceRows?: number;
+  excludedCount?: number;
+  invalidCount?: number;
+  itemCount?: number;
+  fileName?: string;
+  rawKey?: string;
+  sourceSha256?: string;
+  createdBy?: string;
+  createdAt: string;
+}
+
 /** TeardownBatchReportIn */
 export interface TeardownBatchReportIn {
   itemIds?: string[];
@@ -4041,6 +4083,16 @@ export interface TeardownCreativeLinksOut {
   rejected?: TeardownCreativeLinkRejectedOut[];
 }
 
+/** TeardownDeferredMetricOut */
+export interface TeardownDeferredMetricOut {
+  key: string;
+  label: string;
+  status?: string;
+  reason?: string;
+  planned?: string;
+  decidedAt?: string;
+}
+
 /** TeardownInsightOverviewOut */
 export interface TeardownInsightOverviewOut {
   stats: TeardownInsightStatsOut;
@@ -4119,6 +4171,15 @@ export interface TeardownInsightVideoOut {
   reportId: string;
   title: string;
   durationSec?: number;
+}
+
+/** TeardownItemMetricOut */
+export interface TeardownItemMetricOut {
+  itemId: string;
+  matchStatus?: string;
+  yytVideoId?: string;
+  period?: string;
+  snapshots?: TeardownMetricSnapshotOut[];
 }
 
 /** TeardownLanAddressOut */
@@ -4294,6 +4355,100 @@ export interface TeardownManualEditsOut {
   by?: string;
   videoFields?: string[];
   shots?: TeardownManualEditShotOut[];
+}
+
+/** TeardownMetricBatchItemOut */
+export interface TeardownMetricBatchItemOut {
+  videoId: string;
+  title?: string;
+  state?: string;
+  error?: string;
+  sourceRow?: number;
+  sourceSheet?: string;
+}
+
+/** TeardownMetricDefinitionOut */
+export interface TeardownMetricDefinitionOut {
+  key: string;
+  label: string;
+  unit?: string;
+  note?: string;
+}
+
+/** TeardownMetricLinkIn */
+export interface TeardownMetricLinkIn {
+  videoId: string;
+}
+
+/** TeardownMetricMatchOut */
+export interface TeardownMetricMatchOut {
+  total?: number;
+  matched?: number;
+  manual?: number;
+  unmatched?: number;
+}
+
+/** TeardownMetricMethodologyOut */
+export interface TeardownMetricMethodologyOut {
+  version?: string;
+  sources?: Record<string, string>[];
+  metrics?: TeardownMetricDefinitionOut[];
+  deferred?: TeardownDeferredMetricOut[];
+  notes?: string[];
+}
+
+/** TeardownMetricPullYytIn */
+export interface TeardownMetricPullYytIn {
+  startDate: string;
+  endDate: string;
+  authorType?: number;
+  authorId: string;
+  refresh?: boolean;
+}
+
+/** TeardownMetricPullYytOut */
+export interface TeardownMetricPullYytOut {
+  pulled?: number;
+  created?: number;
+  updated?: number;
+  removed?: number;
+  authorType?: number;
+  authorId?: string;
+  authorName?: string;
+  periodStart?: string;
+  periodEnd?: string;
+  matched?: number;
+  manual?: number;
+  unmatched?: number;
+}
+
+/** TeardownMetricSnapshotListOut */
+export interface TeardownMetricSnapshotListOut {
+  items?: TeardownMetricSnapshotOut[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+}
+
+/** TeardownMetricSnapshotOut */
+export interface TeardownMetricSnapshotOut {
+  id: string;
+  source: string;
+  videoId: string;
+  title?: string;
+  periodStart?: string;
+  periodEnd?: string;
+  authorType?: number;
+  authorId?: string;
+  authorName?: string;
+  batchId?: string;
+  rowNo?: number;
+  sourceSheet?: string;
+  excluded?: string;
+  fields?: Record<string, unknown>;
+  metrics?: Record<string, unknown>;
+  fetchedAt: string;
+  createdBy?: string;
 }
 
 /** TeardownMixcutDraftOut */
@@ -5825,6 +5980,10 @@ export interface EndpointData {
   "POST /api/v1/tasks/{task_id}/favorite": core__response__ApiResponse_TaskOut___2;
   /** 重试任务 */
   "POST /api/v1/tasks/{task_id}/retry": TaskRetryOut;
+  /** 投放数据导入批次列表 */
+  "GET /api/v1/teardown/batches": TeardownBatchOut[];
+  /** 投放数据导入批次详情 */
+  "GET /api/v1/teardown/batches/{batch_id}": TeardownBatchDetailOut;
   /** 已配对的采集设备列表 */
   "GET /api/v1/teardown/capture/devices": TeardownCaptureDeviceOut[];
   /** 发起采集设备配对申请（扩展未登录可调） */
@@ -5873,6 +6032,12 @@ export interface EndpointData {
   "GET /api/v1/teardown/creative/items/{item_id}": CreativeItemOut;
   /** 更新创意视频归类 */
   "PUT /api/v1/teardown/creative/items/{item_id}/classification": CreativeItemOut;
+  /** 取消手动关联并重新自动匹配 */
+  "DELETE /api/v1/teardown/creative/items/{item_id}/metric-link": TeardownItemMetricOut;
+  /** 手动关联创意条目与投放视频编号 */
+  "POST /api/v1/teardown/creative/items/{item_id}/metric-link": TeardownItemMetricOut;
+  /** 某个创意条目的投放匹配与指标快照 */
+  "GET /api/v1/teardown/creative/items/{item_id}/metrics": TeardownItemMetricOut;
   /** 上传视频补片（链接条目转可拆解） */
   "POST /api/v1/teardown/creative/items/{item_id}/source": CreativeItemOut;
   /** 粘贴抖音分享文本/链接登记（待补片，不自动下载） */
@@ -5919,6 +6084,18 @@ export interface EndpointData {
   "GET /api/v1/teardown/llm-debug/options": TeardownLlmDebugOptionsOut;
   /** LLM 配置页：用样例运行一次创意拆解某项功能（不创建任务、不改生产配置） */
   "POST /api/v1/teardown/llm-debug/run": TeardownLlmDebugOut;
+  /** 投放素材表现快照列表 */
+  "GET /api/v1/teardown/performance/metrics": TeardownMetricSnapshotListOut;
+  /** 导入柚柚兔报表 Excel（原始 xlsx 字节流） */
+  "POST /api/v1/teardown/performance/metrics/import-excel": TeardownBatchDetailOut;
+  /** 重新匹配创意条目与投放快照 */
+  "POST /api/v1/teardown/performance/metrics/match": TeardownMetricMatchOut;
+  /** 投放数据口径与暂缓项说明 */
+  "GET /api/v1/teardown/performance/metrics/methodology": TeardownMetricMethodologyOut;
+  /** 从柚柚兔素材接口拉取投放表现快照 */
+  "POST /api/v1/teardown/performance/metrics/pull-yyt": TeardownMetricPullYytOut;
+  /** 下载柚柚兔投放数据导入模板（xlsx） */
+  "GET /api/v1/teardown/performance/metrics/template.xlsx": unknown;
   /** 产品列表（含创意数） */
   "GET /api/v1/teardown/products": TeardownProductWithCountOut[];
   /** 新建产品 */

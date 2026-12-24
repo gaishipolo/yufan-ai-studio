@@ -27,7 +27,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from db.base import Base, TimestampMixin, UUIDMixin
+from db.base import Base, TimestampMixin, UUIDMixin, utcnow
 
 
 class TeardownTagGroup(Base, UUIDMixin, TimestampMixin):
@@ -119,6 +119,18 @@ class TeardownItem(Base, UUIDMixin, TimestampMixin):
     import_error: Mapped[str] = mapped_column(String(300), default="", nullable=False)
     language: Mapped[str] = mapped_column(String(16), default="", nullable=False)
     translated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    #: 投放统计区间（展示文本，随匹配的投放快照带出；空 = 未匹配）
+    period: Mapped[str] = mapped_column(
+        String(80), default="", server_default="", nullable=False
+    )
+    #: 匹配到的柚柚兔素材编号（自动匹配或手动关联）
+    yyt_video_id: Mapped[str] = mapped_column(
+        String(100), default="", server_default="", nullable=False
+    )
+    #: 投放匹配状态：""（未计算）/ matched（自动匹配）/ manual（手动关联）/ unmatched（待匹配）
+    match_status: Mapped[str] = mapped_column(
+        String(16), default="", server_default="", nullable=False
+    )
 
 
 class TeardownComparison(Base, UUIDMixin, TimestampMixin):
@@ -372,3 +384,168 @@ class TeardownCaptureDevice(Base, UUIDMixin, TimestampMixin):
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TeardownMetricSnapshot(Base, UUIDMixin, TimestampMixin):
+    """投放素材表现快照：按视频 + 统计区间 + 来源保存一份投放数据。
+
+    - 来源 yyt：来自当前 yyt 模块的素材表现接口（/yyt/materials），同一维度 + 区间刷新覆盖；
+    - 来源 excel：来自柚柚兔导出表导入，同一视频的多条观察行分别保留（不累加），
+      用 batch_id + source_sheet + row_no 区分；row_no 是原表行号。
+    """
+
+    __tablename__ = "teardown_metric_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "source",
+            "batch_id",
+            "video_id",
+            "period_start",
+            "period_end",
+            "author_type",
+            "author_id",
+            "source_sheet",
+            "row_no",
+            name="uq_teardown_metric_snapshot",
+        ),
+        Index("ix_teardown_metric_video", "video_id"),
+        Index("ix_teardown_metric_batch", "batch_id"),
+    )
+
+    #: yyt | excel | page
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: 来源批次（Excel 导入批次；yyt / 页面快照为空串）
+    batch_id: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
+    )
+    video_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), default="", server_default="", nullable=False)
+    period_start: Mapped[str] = mapped_column(
+        String(10), default="", server_default="", nullable=False
+    )
+    period_end: Mapped[str] = mapped_column(
+        String(10), default="", server_default="", nullable=False
+    )
+    #: yyt 维度：1 团队 / 2 小组 / 3 成员；Excel / 页面快照为 0
+    author_type: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    author_id: Mapped[str] = mapped_column(
+        String(64), default="", server_default="", nullable=False
+    )
+    author_name: Mapped[str] = mapped_column(
+        String(80), default="", server_default="", nullable=False
+    )
+    row_no: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    source_sheet: Mapped[str] = mapped_column(
+        String(80), default="", server_default="", nullable=False
+    )
+    #: 不参与投放统计的原因：空 = 有效；无正消耗 / 视频 ID 与详情链接不匹配
+    excluded: Mapped[str] = mapped_column(
+        String(40), default="", server_default="", nullable=False
+    )
+    #: 来源原始字段（Excel 原行 / yyt 素材返回 / 页面指标）
+    fields: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    #: 归一化指标：cost / pay / orders / roi / shows / clicks / ...（支付口径）
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    created_by: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
+    )
+
+
+class TeardownBatch(Base, UUIDMixin, TimestampMixin):
+    """投放数据导入批次（Phase 1 只由 Excel 导入生成；后续阶段扩展单条 / 重拆等来源）。"""
+
+    __tablename__ = "teardown_batches"
+
+    name: Mapped[str] = mapped_column(String(180), default="", server_default="", nullable=False)
+    #: excel | yyt | detail | creative | rerun
+    source: Mapped[str] = mapped_column(
+        String(16), default="excel", server_default="excel", nullable=False
+    )
+    #: imported（已导入）/ 后续阶段：draft / running / paused / completed / failed
+    status: Mapped[str] = mapped_column(
+        String(16), default="imported", server_default="imported", nullable=False
+    )
+    created_by: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
+    )
+    #: 导入计划快照：periodStart / periodEnd / period / includeUnspent / productId 等
+    plan: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    source_rows: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    excluded_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    invalid_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    item_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    source_sha256: Mapped[str] = mapped_column(
+        String(64), default="", server_default="", nullable=False
+    )
+    raw_key: Mapped[str] = mapped_column(
+        String(512), default="", server_default="", nullable=False
+    )
+    file_name: Mapped[str] = mapped_column(
+        String(255), default="", server_default="", nullable=False
+    )
+
+
+class TeardownBatchItem(Base, UUIDMixin, TimestampMixin):
+    """批次里的待处理视频：按 (batch_id, video_id) 唯一；同一视频的多条观察行在快照表。"""
+
+    __tablename__ = "teardown_batch_items"
+    __table_args__ = (
+        UniqueConstraint("batch_id", "video_id", name="uq_teardown_batch_item"),
+        Index("ix_teardown_batch_item_batch", "batch_id"),
+    )
+
+    batch_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    video_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), default="", server_default="", nullable=False)
+    #: pending（待处理）/ 后续阶段：解析中 / 已复用 / 已完成 / 失败
+    state: Mapped[str] = mapped_column(
+        String(16), default="pending", server_default="pending", nullable=False
+    )
+    #: 关联的创意条目（后续阶段回填）
+    item_id: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
+    )
+    #: 第一条有效观察的原行记录（video_id / source_sheet / source_row / fields / excluded）
+    record: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    error: Mapped[str] = mapped_column(String(300), default="", server_default="", nullable=False)
+    last_failure: Mapped[str] = mapped_column(
+        String(300), default="", server_default="", nullable=False
+    )
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    total_attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    lease: Mapped[str] = mapped_column(String(32), default="", server_default="", nullable=False)
+    after: Mapped[float] = mapped_column(Float, default=0.0, server_default="0", nullable=False)
+    info: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class TeardownBatchEvent(Base, UUIDMixin, TimestampMixin):
+    """批次事件流水（导入 / 后续阶段：领取、失败、中转、重试、重拆）。"""
+
+    __tablename__ = "teardown_batch_events"
+    __table_args__ = (Index("ix_teardown_batch_event_batch", "batch_id"),)
+
+    batch_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    video_id: Mapped[str] = mapped_column(
+        String(100), default="", server_default="", nullable=False
+    )
+    event: Mapped[str] = mapped_column(String(32), nullable=False)
+    note: Mapped[str] = mapped_column(String(300), default="", server_default="", nullable=False)
+    created_by: Mapped[str] = mapped_column(
+        String(32), default="", server_default="", nullable=False
+    )
+

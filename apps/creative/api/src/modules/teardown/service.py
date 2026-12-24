@@ -385,6 +385,9 @@ def _serialize_item(
         latest_report_status=latest.status if latest else None,  # type: ignore[arg-type]
         tags=tags,
         structure_formula=_structure_formula(result) if result else "",
+        period=row.period or "",
+        yyt_video_id=row.yyt_video_id or "",
+        match_status=row.match_status or "",
     )
 
 

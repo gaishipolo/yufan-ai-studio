@@ -348,6 +348,12 @@ class CreativeItemOut(CamelModel):
     latest_report_status: ReportStatus | None = None
     tags: CreativeTagSummaryOut = Field(default_factory=CreativeTagSummaryOut)
     structure_formula: str = ""
+    #: 投放统计区间（展示文本，随匹配的投放快照带出）
+    period: str = ""
+    #: 匹配到的柚柚兔素材编号
+    yyt_video_id: str = ""
+    #: 投放匹配状态："" / matched / manual / unmatched
+    match_status: str = ""
 
 
 class TeardownCreativeLinksIn(CamelModel):
@@ -1221,3 +1227,130 @@ class TeardownLlmDebugOut(CamelModel):
     finish_reason: str = ""
     usage: TeardownLlmDebugUsageOut = Field(default_factory=TeardownLlmDebugUsageOut)
     latency_ms: int = 0
+
+
+# ---------------- 投放数据与批次（Phase 1） ----------------
+class TeardownMetricSnapshotOut(CamelModel):
+    id: str
+    source: str
+    video_id: str
+    title: str = ""
+    period_start: str = ""
+    period_end: str = ""
+    author_type: int = 0
+    author_id: str = ""
+    author_name: str = ""
+    batch_id: str = ""
+    row_no: int = 0
+    source_sheet: str = ""
+    excluded: str = ""
+    fields: dict[str, Any] = Field(default_factory=dict)
+    metrics: dict[str, Any] = Field(default_factory=dict)
+    fetched_at: UtcDateTime
+    created_by: str = ""
+
+
+class TeardownMetricSnapshotListOut(CamelModel):
+    items: list[TeardownMetricSnapshotOut] = Field(default_factory=list)
+    total: int = 0
+    page: int = 1
+    page_size: int = 20
+
+
+class TeardownMetricPullYytIn(CamelModel):
+    start_date: str = Field(min_length=10, max_length=10)
+    end_date: str = Field(min_length=10, max_length=10)
+    #: 1 团队 / 2 小组 / 3 成员（与 yyt 素材接口一致）
+    author_type: int = Field(default=1, ge=1, le=3)
+    author_id: str = Field(min_length=1, max_length=64)
+    refresh: bool = True
+
+
+class TeardownMetricPullYytOut(CamelModel):
+    pulled: int = 0
+    created: int = 0
+    updated: int = 0
+    removed: int = 0
+    author_type: int = 0
+    author_id: str = ""
+    author_name: str = ""
+    period_start: str = ""
+    period_end: str = ""
+    matched: int = 0
+    manual: int = 0
+    unmatched: int = 0
+
+
+class TeardownMetricBatchItemOut(CamelModel):
+    video_id: str
+    title: str = ""
+    state: str = ""
+    error: str = ""
+    source_row: int = 0
+    source_sheet: str = ""
+
+
+class TeardownBatchOut(CamelModel):
+    id: str
+    name: str = ""
+    source: str = "excel"
+    status: str = "imported"
+    plan: dict[str, Any] = Field(default_factory=dict)
+    source_rows: int = 0
+    excluded_count: int = 0
+    invalid_count: int = 0
+    item_count: int = 0
+    file_name: str = ""
+    raw_key: str = ""
+    source_sha256: str = ""
+    created_by: str = ""
+    created_at: UtcDateTime
+
+
+class TeardownBatchDetailOut(TeardownBatchOut):
+    items: list[TeardownMetricBatchItemOut] = Field(default_factory=list)
+    excluded_rows: list[TeardownMetricSnapshotOut] = Field(default_factory=list)
+    excluded_total: int = 0
+
+
+class TeardownMetricMatchOut(CamelModel):
+    total: int = 0
+    matched: int = 0
+    manual: int = 0
+    unmatched: int = 0
+
+
+class TeardownMetricLinkIn(CamelModel):
+    video_id: str = Field(min_length=1, max_length=100)
+
+
+class TeardownItemMetricOut(CamelModel):
+    item_id: str
+    match_status: str = ""
+    yyt_video_id: str = ""
+    period: str = ""
+    snapshots: list[TeardownMetricSnapshotOut] = Field(default_factory=list)
+
+
+class TeardownMetricDefinitionOut(CamelModel):
+    key: str
+    label: str
+    unit: str = ""
+    note: str = ""
+
+
+class TeardownDeferredMetricOut(CamelModel):
+    key: str
+    label: str
+    status: str = "deferred"
+    reason: str = ""
+    planned: str = ""
+    decided_at: str = ""
+
+
+class TeardownMetricMethodologyOut(CamelModel):
+    version: str = "2026-12-24"
+    sources: list[dict[str, str]] = Field(default_factory=list)
+    metrics: list[TeardownMetricDefinitionOut] = Field(default_factory=list)
+    deferred: list[TeardownDeferredMetricOut] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
