@@ -71,6 +71,7 @@ export const specApi = {
     dateField?: SpecDateField;
     dateFrom?: string;
     dateTo?: string;
+    mine?: boolean;
     page?: number;
     pageSize?: number;
   }) =>

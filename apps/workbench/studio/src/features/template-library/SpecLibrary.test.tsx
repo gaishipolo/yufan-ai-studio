@@ -11,8 +11,9 @@ import {SpecLibrary} from './SpecLibrary';
 import {confirmStillValid} from './submitGuard';
 import {frameBatchStorageKey, frameSignature} from './frameBatches';
 
-const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, publishedState, publishedTagCalls, publishedStatusCalls, publishedQueryCalls, testingState, tagState, estimateState, rangeState, videoItems} = vi.hoisted(() => ({
+const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, publishedState, publishedTagCalls, publishedStatusCalls, publishedQueryCalls, testingState, tagState, estimateState, rangeState, videoItems, publishMock} = vi.hoisted(() => ({
   compileMock: vi.fn(),
+  publishMock: vi.fn(),
   createTaskMock: vi.fn(),
   generateImageMock: vi.fn(),
   modelsMock: vi.fn(),
@@ -39,10 +40,10 @@ const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, pu
   publishedQueryCalls: [] as Array<{
     tagIds: string[];
     status: 'published' | 'testing';
-    options: {sort?: string; dateField?: string; dateFrom?: string; dateTo?: string};
+    options: {sort?: string; dateField?: string; dateFrom?: string; dateTo?: string; mine?: boolean};
   }>,
-  /* 「测试中」集合：只有它非空时，切到测试中才有卡片。 */
-  testingState: {current: null as TemplateSpecOut | null},
+  /* 「测试中」集合：只有它非空时，切到测试中才有卡片。extra 用于多封装人筛选。 */
+  testingState: {current: null as TemplateSpecOut | null, extra: [] as TemplateSpecOut[]},
   tagState: {current: [] as TagOut[]},
   /* 右栏预估：钩子返回什么、被哪一组 (key, version, model) 调用过。 */
   estimateState: {
@@ -77,16 +78,14 @@ vi.mock('@app/entities/template-spec/api/spec.queries', () => ({
   usePublishedSpecs: (
     tagIds: string[] = [],
     status: 'published' | 'testing' = 'published',
-    options: {sort?: string; dateField?: string; dateFrom?: string; dateTo?: string} = {},
+    options: {sort?: string; dateField?: string; dateFrom?: string; dateTo?: string; mine?: boolean} = {},
   ) => {
     publishedTagCalls.push(tagIds);
     publishedStatusCalls.push(status);
     publishedQueryCalls.push({tagIds, status, options});
     const baseItems =
       status === 'testing'
-        ? testingState.current
-          ? [testingState.current]
-          : []
+        ? [...(testingState.current ? [testingState.current] : []), ...testingState.extra]
         : publishedState.empty
           ? []
           : [specState.current, ...publishedState.extra];
@@ -95,8 +94,14 @@ vi.mock('@app/entities/template-spec/api/spec.queries', () => ({
       publishedState.emptyWhenFiltered && (tagIds.length > 0 || filteredByDate)
         ? []
         : baseItems;
+    /* mine 是服务端过滤（按当前登录账号筛 ownerId）—— 这里模拟同一口径。 */
+    const visible = options.mine
+      ? (items as TemplateSpecOut[]).filter(
+          item => item.ownerId === useSessionStore.getState().subject.id,
+        )
+      : items;
     return {
-      data: publishedState.isError ? undefined : {items, total: items.length},
+      data: publishedState.isError ? undefined : {items: visible, total: visible.length},
       isLoading: publishedState.loading,
       isError: publishedState.isError,
       error: publishedState.error,
@@ -110,6 +115,7 @@ vi.mock('@app/entities/template-spec/api/spec.queries', () => ({
     isFetching: false,
   }),
   useSpecCompile: () => ({mutateAsync: compileMock, isPending: false}),
+  useSpecMutations: () => ({publish: {mutateAsync: publishMock, isPending: false}}),
   useSpecEstimatedCost: (key: string | null, version: number | null, model: string | null) => {
     estimateState.calls.push([key, version, model]);
     return estimateState.current;
@@ -347,12 +353,15 @@ const TEMPLATE_TAGS: TagOut[] = [
 
 beforeEach(() => {
   sessionStorage.clear();
+  publishMock.mockReset();
+  publishMock.mockResolvedValue({version: 4, spec: {...SPEC, status: 'testing'}});
   frameMockState.batch = null;
   frameMockState.batches = [];
   frameMockState.calls = {create: [], select: [], retry: [], discard: []};
   frameMockState.impl = {create: null, select: null, retry: null, discard: null};
   specState.current = SPEC;
   testingState.current = null;
+  testingState.extra = [];
   tagState.current = TEMPLATE_TAGS;
   publishedState.emptyWhenFiltered = false;
   publishedState.extra = [];
@@ -1894,5 +1903,137 @@ describe('模板库 · 帧替换（候选帧面板 + compile/submit）', () => {
       frameReferenceIds?: unknown;
     };
     expect('frameReferenceIds' in taskPayload).toBe(false);
+  });
+});
+
+describe('模板库：只看自己的', () => {
+  it('已发布档勾选后只保留自己的模板，取消恢复全部', async () => {
+    const user = userEvent.setup();
+    publishedState.extra = [
+      {...SPEC, id: 's9', key: 'other-pub', name: '别人的已发布模板', ownerId: 'u2', ownerName: '小明'},
+    ];
+    renderLibrary();
+
+    expect(screen.getAllByText('商品替换').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('别人的已发布模板').length).toBeGreaterThan(0);
+
+    const checkbox = screen.getByRole('checkbox', {name: '只看自己的'});
+    expect(checkbox).not.toBeChecked();
+    await user.click(checkbox);
+    expect(checkbox).toBeChecked();
+    /* 过滤走服务端：带着 mine 重新请求，不是只在前端藏卡片 */
+    expect(publishedQueryCalls.at(-1)?.options.mine).toBe(true);
+
+    expect(screen.getAllByText('商品替换').length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('别人的已发布模板')).toHaveLength(0);
+    expect(screen.getByText('1 个模板')).toBeInTheDocument();
+
+    await user.click(checkbox);
+    expect(publishedQueryCalls.at(-1)?.options.mine).toBe(false);
+    expect(screen.getAllByText('别人的已发布模板').length).toBeGreaterThan(0);
+  });
+
+  it('测试中档同样可用：只保留自己的，别人的测试中卡片被隐藏；切档保留勾选', async () => {
+    const user = userEvent.setup();
+    testingState.current = {...OTHER_TESTING, key: 'own-testing', name: '我的测试模板', ownerId: 'u1'};
+    testingState.extra = [OTHER_TESTING];
+    renderLibrary();
+
+    await user.click(screen.getByRole('radio', {name: '测试中'}));
+    const checkbox = screen.getByRole('checkbox', {name: '只看自己的'});
+    expect(checkbox).toBeInTheDocument();
+    expect(screen.getAllByText('我的测试模板').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('测试中的商品替换').length).toBeGreaterThan(0);
+
+    await user.click(checkbox);
+    expect(screen.getAllByText('我的测试模板').length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('测试中的商品替换')).toHaveLength(0);
+    expect(screen.getByText('1 个模板')).toBeInTheDocument();
+
+    /* 切回已发布，勾选状态保留，同样只显示自己的 */
+    await user.click(screen.getByRole('radio', {name: '已发布'}));
+    expect(screen.getByRole('checkbox', {name: '只看自己的'})).toBeChecked();
+    expect(screen.getAllByText('商品替换').length).toBeGreaterThan(0);
+    expect(screen.getByText('1 个模板')).toBeInTheDocument();
+  });
+
+  it('只看自己的导致筛空时显示筛选空态，清除筛选会取消勾选', async () => {
+    const user = userEvent.setup();
+    useSessionStore.setState({
+      subject: {id: 'nobody', name: 'nobody', roles: [], permissions: []},
+    });
+    renderLibrary();
+    await user.click(screen.getByRole('checkbox', {name: '只看自己的'}));
+    expect(screen.getByText('没有符合筛选条件的模板')).toBeInTheDocument();
+    expect(screen.queryByText('还没有已发布的模板')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', {name: '清除筛选'}));
+    expect(screen.getByRole('checkbox', {name: '只看自己的'})).not.toBeChecked();
+    expect(screen.getAllByText('商品替换').length).toBeGreaterThan(0);
+  });
+});
+
+describe('模板库：测试中模板一键发布', () => {
+  const OWN_TESTING: TemplateSpecOut = {
+    ...OTHER_TESTING,
+    id: 's3',
+    key: 'own-testing',
+    name: '我的测试模板',
+    ownerId: 'u1',
+    status: 'testing',
+  };
+
+  it('作者本人选中自己的测试中模板时，生成按钮下方出现一键发布，点击调用发布接口', async () => {
+    const user = userEvent.setup();
+    testingState.current = OWN_TESTING;
+    renderLibrary();
+    await user.click(screen.getByRole('radio', {name: '测试中'}));
+
+    const generate = screen.getByRole('button', {name: '生成视频'});
+    const publishBtn = screen.getByRole('button', {name: '一键发布'});
+    /* 一键发布排在生成按钮之后（下方） */
+    expect(
+      generate.compareDocumentPosition(publishBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await user.click(publishBtn);
+    await waitFor(() => expect(publishMock).toHaveBeenCalledTimes(1));
+    expect(publishMock).toHaveBeenCalledWith({key: 'own-testing', expectedRevision: 1});
+    expect(compileMock).not.toHaveBeenCalled();
+  });
+
+  it('不是自己的测试中模板、或已发布的模板都不显示一键发布', async () => {
+    const user = userEvent.setup();
+    testingState.current = OTHER_TESTING;
+    renderLibrary();
+    await user.click(screen.getByRole('radio', {name: '测试中'}));
+    expect(screen.queryByRole('button', {name: '一键发布'})).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', {name: '已发布'}));
+    expect(screen.getAllByText('商品替换').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', {name: '一键发布'})).not.toBeInTheDocument();
+  });
+
+  it('自己的测试中模板即使素材没填够也能一键发布', async () => {
+    const user = userEvent.setup();
+    testingState.current = {
+      ...OWN_TESTING,
+      latest: {...OWN_TESTING.latest!, slots: SPEC.latest!.slots},
+    };
+    renderLibrary();
+    await user.click(screen.getByRole('radio', {name: '测试中'}));
+
+    expect(screen.getByRole('button', {name: /还缺 1 项素材/})).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: '一键发布'})).toBeEnabled();
+  });
+
+  it('一键发布失败时把后端原因显示在按钮下方', async () => {
+    const user = userEvent.setup();
+    publishMock.mockRejectedValueOnce(new Error('公开发布前需要设置展示案例'));
+    testingState.current = OWN_TESTING;
+    renderLibrary();
+    await user.click(screen.getByRole('radio', {name: '测试中'}));
+
+    await user.click(screen.getByRole('button', {name: '一键发布'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('公开发布前需要设置展示案例');
   });
 });

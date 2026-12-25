@@ -300,6 +300,50 @@ def test_published_list_only_shows_published(client: TestClient) -> None:
     assert item["ownerName"] != item["ownerId"]
 
 
+def test_published_mine_filters_to_the_actor(client: TestClient) -> None:
+    """模板库「只看自己的」：mine=true 只返回当前账号自己的模板。
+
+    列表一次最多 100 条，线上模板数可能顶到上限；只在前端过滤会漏掉排在后面的
+    本人模板，所以过滤必须落在 SQL 里，total 与 items 走同一口径。
+    """
+    author = _headers(client)
+    stranger = _headers(client)
+    video, first, second = _media(client, author)
+    draft = _draft(video, first, second)
+    _save(client, author, draft)
+    assert client.post(f"{API}/{draft['key']}/publish", headers=author).status_code == 200
+
+    other_video, other_first, other_second = _media(client, stranger)
+    other = _draft(other_video, other_first, other_second)
+    _save(client, stranger, other)
+    assert client.post(f"{API}/{other['key']}/publish", headers=stranger).status_code == 200
+
+    testing = _draft(other_video, other_first, other_second)
+    _save(client, stranger, testing)
+    assert client.post(f"{API}/{testing['key']}/publish-test", headers=stranger).status_code == 200
+
+    everything = client.get(
+        f"{API}/published", params={"pageSize": 100, "status": "published"}, headers=author
+    ).json()["data"]
+    assert {draft["key"], other["key"]} <= {item["key"] for item in everything["items"]}
+
+    mine = client.get(
+        f"{API}/published",
+        params={"pageSize": 100, "status": "published", "mine": "true"},
+        headers=author,
+    ).json()["data"]
+    assert {item["key"] for item in mine["items"]} == {draft["key"]}
+    assert mine["total"] == 1
+
+    mine_testing = client.get(
+        f"{API}/published",
+        params={"pageSize": 100, "status": "testing", "mine": "true"},
+        headers=author,
+    ).json()["data"]
+    assert all(item["key"] != testing["key"] for item in mine_testing["items"])
+    assert mine_testing["total"] == len(mine_testing["items"])
+
+
 def test_author_list_resolves_owner_name_for_unpublished_specs(
     client: TestClient,
 ) -> None:

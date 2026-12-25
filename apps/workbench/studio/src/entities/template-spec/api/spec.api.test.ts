@@ -99,12 +99,14 @@ describe('template spec api', () => {
       '',
       '',
       '',
+      false,
     ]);
     await options.queryFn();
     const params = vi.mocked(api.get).mock.calls.at(-1)?.[1] as Record<string, unknown>;
     expect(params.status).toBe('published');
     expect(params.sort).toBe('-updatedAt');
     expect(params.pageSize).toBe(100);
+    expect(params.mine).toBeUndefined();
     expect(params).not.toHaveProperty('dateField');
     expect(params).not.toHaveProperty('dateFrom');
     expect(params).not.toHaveProperty('dateTo');
@@ -128,6 +130,7 @@ describe('template spec api', () => {
       'firstPublishedAt',
       '2026-12-01T00:00:00.000Z',
       '2026-12-16T00:00:00.000Z',
+      false,
     ]);
     expect(options.queryKey[3]).toBe('testing');
     await options.queryFn();
@@ -159,6 +162,7 @@ describe('template spec api', () => {
       'updatedAt',
       '2026-12-01T00:00:00.000Z',
       '',
+      false,
     ]);
     await options.queryFn();
     const params = vi.mocked(api.get).mock.calls.at(-1)?.[1] as Record<string, unknown>;
@@ -180,6 +184,7 @@ describe('template spec api', () => {
       '',
       '',
       '',
+      false,
     ]);
     await options.queryFn();
     const params = vi.mocked(api.get).mock.calls.at(-1)?.[1] as Record<string, unknown>;
@@ -191,20 +196,80 @@ describe('template spec api', () => {
     expect(params).not.toHaveProperty('dateTo');
   });
 
-  it('usePublishedSpecs 的 placeholderData 仍按 queryKey[3] 的 status 判定', () => {
+  it('usePublishedSpecs 的 placeholderData 按 queryKey[3] 的 status 与末尾的 mine 判定', () => {
     usePublishedSpecs();
     const options = lastQuery();
     const previous = {items: [], total: 0};
     expect(
       options.placeholderData?.(previous, {
-        queryKey: ['template-specs', 'u_owner', 'published', 'published'],
+        queryKey: [
+          'template-specs',
+          'u_owner',
+          'published',
+          'published',
+          [],
+          '-updatedAt',
+          '',
+          '',
+          '',
+          false,
+        ],
       }),
     ).toBe(previous);
     expect(
       options.placeholderData?.(previous, {
-        queryKey: ['template-specs', 'u_owner', 'published', 'testing'],
+        queryKey: [
+          'template-specs',
+          'u_owner',
+          'published',
+          'testing',
+          [],
+          '-updatedAt',
+          '',
+          '',
+          '',
+          false,
+        ],
       }),
     ).toBeUndefined();
+    /* 切「只看自己的」是换集合：不拿上一份（全部模板）数据顶替 */
+    expect(
+      options.placeholderData?.(previous, {
+        queryKey: [
+          'template-specs',
+          'u_owner',
+          'published',
+          'published',
+          [],
+          '-updatedAt',
+          '',
+          '',
+          '',
+          true,
+        ],
+      }),
+    ).toBeUndefined();
+  });
+
+  it('usePublishedSpecs 把 mine 放进 queryKey 与请求', async () => {
+    usePublishedSpecs([], 'testing', {mine: true});
+    const options = lastQuery();
+    expect(options.queryKey).toEqual([
+      'template-specs',
+      'u_owner',
+      'published',
+      'testing',
+      [],
+      '-updatedAt',
+      '',
+      '',
+      '',
+      true,
+    ]);
+    await options.queryFn();
+    const params = vi.mocked(api.get).mock.calls.at(-1)?.[1] as Record<string, unknown>;
+    expect(params.status).toBe('testing');
+    expect(params.mine).toBe(true);
   });
 });
 

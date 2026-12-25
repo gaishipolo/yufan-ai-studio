@@ -1,3 +1,4 @@
+import { MOCK_ME_ID } from '../db';
 import type { MockRoute } from '../kernel';
 import type {
   FrameBatchOut,
@@ -208,6 +209,8 @@ interface SpecListFilters {
   dateField?: string;
   dateFrom?: string;
   dateTo?: string;
+  /** 只看当前用户自己的模板（与真实接口的 mine=true 同口径） */
+  mine?: boolean;
 }
 
 function list(
@@ -218,6 +221,7 @@ function list(
   let items = specs.filter((spec) => !spec.deletedAt);
   if (status === 'published') items = items.filter((spec) => spec.status === 'published');
   if (status === 'testing') items = items.filter((spec) => spec.status === 'testing');
+  if (filters.mine) items = items.filter((spec) => spec.ownerId === MOCK_ME_ID);
   if (keyword) {
     const word = keyword.trim();
     items = items.filter((spec) =>
@@ -496,11 +500,14 @@ export const routes: MockRoute[] = [
     method: 'GET',
     pattern: /^\/template-specs\/published$/,
     handler: (ctx) => {
+      const rawMine = ctx.params.mine;
+      const mine = rawMine === true || rawMine === 'true' || rawMine === '1';
       const items = list(String(ctx.params.status ?? ''), ctx.params.keyword as string | undefined, {
         sort: ctx.params.sort as string | undefined,
         dateField: ctx.params.dateField as string | undefined,
         dateFrom: ctx.params.dateFrom as string | undefined,
         dateTo: ctx.params.dateTo as string | undefined,
+        mine,
       });
       return { items, total: items.length };
     },

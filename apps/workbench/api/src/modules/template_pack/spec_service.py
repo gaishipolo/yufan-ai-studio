@@ -932,6 +932,7 @@ async def list_out(
     keyword: str = "",
     published_only: bool = False,
     library_status: str = "published",
+    mine: bool = False,
     target: str = "all",
     trashed: bool = False,
     tag_ids: tuple[str, ...] = (),
@@ -950,6 +951,9 @@ async def list_out(
     ## 可见范围
 
     - `published_only=True`（模板库）：**公开**。已发布是给人用的。
+    - `published_only=True` 且 `mine=True`（模板库「只看自己的」）：在公开集合里再按
+      `owner_id == actor.id` 过滤，同样落在 SQL 里 —— 前端一次只拉一页（100 条），
+      只在前端筛会漏掉排在后面的本人模板。
     - 其余（本人列表 / 回收站）：**只有作者**。草稿里是提示词原文与固定素材
       id，回收站里是作者自己删掉的东西 —— 都不是给别人看的。
 
@@ -968,6 +972,9 @@ async def list_out(
     elif published_only:
         stmt = stmt.where(SpecRow.status == library_status)
         count_stmt = count_stmt.where(SpecRow.status == library_status)
+        if mine:
+            stmt = stmt.where(SpecRow.owner_id == actor.id)
+            count_stmt = count_stmt.where(SpecRow.owner_id == actor.id)
     elif status:
         stmt = stmt.where(SpecRow.status == status)
         count_stmt = count_stmt.where(SpecRow.status == status)

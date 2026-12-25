@@ -23,6 +23,7 @@ vi.mock('@app/entities/template-spec/api/spec.queries', () => ({
   }),
   useTemplateTags: () => ({data: [], isPending: false}),
   useSpecCompile: () => ({mutateAsync: compileMock, isPending: false}),
+  useSpecMutations: () => ({publish: {mutateAsync: vi.fn(), isPending: false}}),
   /* 右栏预估：这两个用例不关心，给「样本不足」的稳定返回。 */
   useSpecEstimatedCost: () => ({isPending: false, error: null, data: undefined}),
   useSpecEstimatedCostModels: () => ({isPending: false, error: null, data: undefined}),

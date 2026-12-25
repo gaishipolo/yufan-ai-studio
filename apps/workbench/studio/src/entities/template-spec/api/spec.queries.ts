@@ -227,6 +227,8 @@ export interface PublishedSpecsOptions {
   dateField?: SpecDateField;
   dateFrom?: string;
   dateTo?: string;
+  /** 只看当前用户自己封装的模板（服务端按 owner 过滤：一页只有 100 条，前端筛会漏）。 */
+  mine?: boolean;
 }
 
 /** 模板库（填表）读的是**已发布 / 测试中**的规格，与「我的草稿」不是一个集合。 */
@@ -242,6 +244,7 @@ export function usePublishedSpecs(
   const hasRange = Boolean(dateFrom || dateTo);
   const rangeField: SpecDateField = options.dateField ?? 'updatedAt';
   const dateField = hasRange ? rangeField : '';
+  const mine = options.mine ?? false;
   return useQuery({
     queryKey: [
       ...specKeys.all(owner),
@@ -252,21 +255,26 @@ export function usePublishedSpecs(
       dateField,
       dateFrom,
       dateTo,
+      mine,
     ],
     queryFn: () =>
       specApi.published({
         status,
         tagIds: tagIds.length ? tagIds : undefined,
         sort,
+        mine: mine || undefined,
         ...(hasRange
           ? {dateField: rangeField, dateFrom: dateFrom || undefined, dateTo: dateTo || undefined}
           : {}),
         pageSize: 100,
       }),
-    /* 切标签只换筛选，保留上一份结果；切状态是换集合，不能用上一状态的数据顶替。
+    /* 切标签只换筛选，保留上一份结果；切状态 / 切「只看自己的」是换集合，不能用上一份顶替。
        没有它切标签会整页进入 isLoading 骨架屏，标签栏和卡片一起闪掉再重建。 */
     placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[3] === status ? previous : undefined,
+      previousQuery?.queryKey[3] === status &&
+      previousQuery?.queryKey[previousQuery.queryKey.length - 1] === mine
+        ? previous
+        : undefined,
   });
 }
 

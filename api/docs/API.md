@@ -10602,6 +10602,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `dateField` | query | `SpecDateField | null` | 否 | 日期筛选字段：updatedAt（缺省）/ firstPublishedAt |
 | `dateFrom` | query | `string | null` | 否 | 起始时间（含），ISO 8601；本地自然日零点转 UTC |
 | `dateTo` | query | `string | null` | 否 | 结束时间（不含），ISO 8601；结束日次日零点转 UTC |
+| `mine` | query | `boolean` | 否 | 只看当前用户自己封装的模板（模板库「只看自己的」） |
 | `page` | query | `number` | 否 |  |
 | `pageSize` | query | `number` | 否 |  |
 

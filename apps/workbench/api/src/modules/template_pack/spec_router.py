@@ -273,6 +273,10 @@ async def list_published_specs(
         datetime | None,
         Query(alias="dateTo", description="结束时间（不含），ISO 8601；结束日次日零点转 UTC"),
     ] = None,
+    mine: bool = Query(
+        default=False,
+        description="只看当前用户自己封装的模板（模板库「只看自己的」）",
+    ),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100, alias="pageSize"),
 ) -> ApiResponse[TemplateSpecListOut]:
@@ -282,6 +286,7 @@ async def list_published_specs(
             actor,
             published_only=True,
             library_status=status_filter,
+            mine=mine,
             keyword=keyword,
             tag_ids=tuple(tag_ids or ()),
             target=target,

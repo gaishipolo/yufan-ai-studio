@@ -21297,6 +21297,18 @@
             "description": "结束时间（不含），ISO 8601；结束日次日零点转 UTC"
           },
           {
+            "name": "mine",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "只看当前用户自己封装的模板（模板库「只看自己的」）",
+              "default": false,
+              "title": "Mine"
+            },
+            "description": "只看当前用户自己封装的模板（模板库「只看自己的」）"
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,

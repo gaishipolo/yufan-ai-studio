@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Play, Plus } from 'lucide-react';
+import { Play, Plus, Rocket } from 'lucide-react';
 import { KIND_LABEL } from '@/entities/library/model/types';
 import { useLibraryPack } from '@/entities/library/api/library.queries';
 import { AssetChip } from '@/entities/library/ui/AssetChip';
@@ -26,6 +26,7 @@ import {
   useSpecCompile,
   useSpecEstimatedCost,
   useSpecEstimatedCostModels,
+  useSpecMutations,
   useTemplateTags,
 } from '@app/entities/template-spec/api/spec.queries';
 import type { LibraryStatus } from '@app/entities/template-spec/api/spec.queries';
@@ -104,7 +105,8 @@ function isImageJob(result: VideoTask | ImageJob): result is ImageJob {
  *
  * 与「模板规格」的分工：那边**定表**（槽位、提示词、模型），这边**填表**（挑素材、
  * 可选地改写可编辑段），提交后走 `compile` → `POST /tasks`。所以本页不出现任何
- * 模板编辑控件 —— 要改模板回规格页；这里只有「填」和「生成」两种动作。
+ * 模板编辑控件 —— 要改模板回规格页；这里只有「填」和「生成」，外加作者本人把
+ * 自己的测试中模板一键转为正式发布（发布不依赖填表内容，由后端校验把关）。
  *
  * 页面不做规则校验：数量上下限、素材可读性、编号展开都在服务端。
  * 这里只把「还缺哪几个槽位」算出来禁用按钮 —— 那是提交前置条件，不是业务规则。
@@ -391,6 +393,9 @@ export function SpecLibrary() {
   /* 已发布 / 测试中：两个**集合**，不是同一次查询的过滤条件。默认已发布 ——
      使用者真正能用的只有这一档；测试中是作者自己试用的入口。 */
   const [libraryStatus, setLibraryStatus] = useState<LibraryStatus>('published');
+  /* 只看自己的：已发布 / 测试中两个档位共用；服务端按 owner 过滤（一页上限 100 条，
+     前端筛会漏掉排在后面的本人模板）。 */
+  const [onlyMine, setOnlyMine] = useState(false);
   /* 排序与时间筛选：状态留在组件里（同标签筛选，不进 URL）。 */
   const [sort, setSort] = useState<SpecSortKey>('-updatedAt');
   const [dateField, setDateField] = useState<SpecDateField>('updatedAt');
@@ -418,6 +423,7 @@ export function SpecLibrary() {
   const published = usePublishedSpecs(effectiveTagIds, libraryStatus, {
     sort,
     ...dateParams,
+    mine: onlyMine,
   });
   /* 测试中的模板只有作者能填：别人的卡片看得见（知道自己有模板在测试），
      但选中它毫无意义 —— 后端对非所有者也不给详情，填表填不出东西。 */
@@ -427,6 +433,7 @@ export function SpecLibrary() {
     [currentUserId],
   );
   const compile = useSpecCompile();
+  const {publish} = useSpecMutations();
   const createTask = useCreateTask();
   const navigate = useNavigate();
   const generateImage = useGenerateImage();
@@ -466,6 +473,8 @@ export function SpecLibrary() {
   const [chosenModel, setChosenModel] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+  /* 一键发布的失败原因：单独存，不覆盖生成按钮上面的错误条。 */
+  const [publishError, setPublishError] = useState('');
   /* 随机性三档：随机（模型改写可选槽位的默认描述文案）/ 均衡（作者写好的兜底文案）/
      自定义（使用者自己挑素材或改写那一格）。默认均衡 —— 这是「我只给关键素材」
      的常见用法，而且均衡档下右栏最干净（不摆一堆填不了的槽位）。 */
@@ -522,7 +531,7 @@ export function SpecLibrary() {
   /* 筛选/状态/排序变化回到第一页；总数变少时页码跟着回收。 */
   useEffect(() => {
     setPage(1);
-  }, [keyword, ownerKeyword, selectedTagIds, dateFrom, dateTo, libraryStatus, dateField, sort]);
+  }, [keyword, ownerKeyword, onlyMine, selectedTagIds, dateFrom, dateTo, libraryStatus, dateField, sort]);
   useEffect(() => {
     setPage(current => Math.min(current, Math.max(1, Math.ceil(items.length / pageSize))));
   }, [items.length, pageSize]);
@@ -534,6 +543,7 @@ export function SpecLibrary() {
   const hasActiveFilter =
     keyword.trim().length > 0 ||
     ownerKeyword.trim().length > 0 ||
+    onlyMine ||
     selectedTagIds.length > 0 ||
     Boolean(dateRange.dateFrom || dateRange.dateTo);
   /* 已选标签的全路径名：窄屏筛选收进弹层后，按钮上得写清楚筛了什么 ——
@@ -652,6 +662,7 @@ export function SpecLibrary() {
     setError('');
     setSlotModes({});
     setSlotTexts({});
+    setPublishError('');
   }, [scopeKey]);
 
   /** 换模型要清掉上一款的用户选择：两款模型的 `userSelectable` 参数未必相同，
@@ -934,6 +945,25 @@ export function SpecLibrary() {
     setConfirming(true);
   };
 
+  /* 测试中模板的作者本人：把当前测试版一键转为正式发布。
+     权限（template_pack:publish）与发布前校验都由后端把关，这里只做身份与状态门禁。 */
+  const ownTesting = spec?.status === 'testing' && spec.ownerId === currentUserId;
+  const publishOwnTesting = async () => {
+    if (!spec || publish.isPending) return;
+    setPublishError('');
+    try {
+      const receipt = await publish.mutateAsync({
+        key: spec.key,
+        expectedRevision: spec.revision,
+      });
+      toast(`已发布 v${receipt.version}，可在「已发布」查看`, 'success');
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : String(reason);
+      setPublishError(message);
+      toast(message, 'error');
+    }
+  };
+
   const submit = async () => {
     if (!spec || submitting) return;
     /* 确认框打开之后，模板可能刷新到新版本、填写也可能被清空：
@@ -1132,6 +1162,15 @@ export function SpecLibrary() {
           <span className="rounded-xs bg-panel-soft px-2 py-[2px] text-micro text-ink-soft ring-1 ring-inset ring-line-soft">
             {items.length} 个模板
           </span>
+          <label className="inline-flex cursor-pointer select-none items-center gap-1.5 text-meta text-ink-soft">
+            <input
+              type="checkbox"
+              className="h-3.5 w-3.5 accent-primary"
+              checked={onlyMine}
+              onChange={event => setOnlyMine(event.target.checked)}
+            />
+            只看自己的
+          </label>
           {isNarrow && (
             /* 窄屏：筛选收进弹层。390px 里平铺两行标签筛选会把作品区整个挤出屏幕，
                而这页的主角是模板卡，不是筛选器。 */
@@ -1197,6 +1236,7 @@ export function SpecLibrary() {
                   onClick={() => {
                     setKeyword('');
                     setOwnerKeyword('');
+                    setOnlyMine(false);
                     setSelectedTagIds([]);
                     setDateFrom('');
                     setDateTo('');
@@ -1648,6 +1688,23 @@ export function SpecLibrary() {
                       ? '生成图片'
                       : '生成视频'}
               </Button>
+              {ownTesting && (
+                <Button
+                  block
+                  size="lg"
+                  variant="secondary"
+                  disabled={publish.isPending}
+                  onClick={() => void publishOwnTesting()}
+                  icon={<Rocket size={13} />}
+                >
+                  {publish.isPending ? '发布中…' : '一键发布'}
+                </Button>
+              )}
+              {ownTesting && publishError && (
+                <p role="alert" className="text-meta text-danger">
+                  {publishError}
+                </p>
+              )}
             </div>
             )}
           </>
@@ -1682,6 +1739,7 @@ export function SpecLibrary() {
           这里只留「当前模板 + 下一步」：缺素材就带去填写，齐全就直接确认。 */}
       {!isDesktop && spec && version && (
         <BottomActionBar>
+          <div className="flex flex-col gap-2">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <div className="truncate text-body font-medium text-ink">{spec.name}</div>
@@ -1714,6 +1772,25 @@ export function SpecLibrary() {
                     : '生成视频'}
               </Button>
             )}
+          </div>
+          {ownTesting && (
+            <>
+              <Button
+                block
+                variant="secondary"
+                disabled={publish.isPending}
+                onClick={() => void publishOwnTesting()}
+                icon={<Rocket size={13} />}
+              >
+                {publish.isPending ? '发布中…' : '一键发布'}
+              </Button>
+              {publishError && (
+                <p role="alert" className="text-meta text-danger">
+                  {publishError}
+                </p>
+              )}
+            </>
+          )}
           </div>
         </BottomActionBar>
       )}
