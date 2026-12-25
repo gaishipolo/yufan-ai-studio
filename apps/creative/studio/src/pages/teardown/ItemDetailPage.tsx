@@ -103,6 +103,7 @@ import { QrAddressModal } from '@app/features/teardown/ui/QrAddressModal';
 import { ReportFeedbackPanel } from '@app/features/teardown/ui/ReportFeedbackPanel';
 import { ReportMetricsPanel } from '@app/features/teardown/ui/ReportMetricsPanel';
 import { ReportRawArchive } from '@app/features/teardown/ui/ReportRawArchive';
+import { ReportEvidencePanel } from '@app/features/teardown/ui/ReportEvidencePanel';
 
 const STEP_LABELS = ['分段', '转写', '翻译', '逐镜头', '综合'];
 
@@ -2191,6 +2192,9 @@ export default function ItemDetailPage() {
               {/* 报告整体结果反馈：点踩 + 评价（每份报告各一份，所有能看结果的用户可见） */}
               {activeReport && <ReportFeedbackPanel key={activeReport.id} reportId={activeReport.id} />}
             </>
+          )}
+          {activeReport && (
+            <ReportEvidencePanel key={'ev-' + activeReport.id} reportId={activeReport.id} />
           )}
           {activeReport && <ReportRawArchive key={activeReport.id} reportId={activeReport.id} />}
         </div>

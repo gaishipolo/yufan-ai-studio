@@ -9329,6 +9329,53 @@
         }
       }
     },
+    "/api/v1/teardown/reports/{report_id}/evidence": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "拆解报告证据包（逐镜头多帧拼图、词级时间、语速与停顿）",
+        "operationId": "get_report_evidence_api_v1_teardown_reports__report_id__evidence_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownReportEvidenceOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/feedback": {
       "get": {
         "tags": [
@@ -27460,6 +27507,33 @@
         },
         "type": "object",
         "title": "ApiResponse[TeardownRemakeAddOut]"
+      },
+      "ApiResponse_TeardownReportEvidenceOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownReportEvidenceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownReportEvidenceOut]"
       },
       "ApiResponse_TeardownReportOriginalsOut_": {
         "properties": {
@@ -50806,6 +50880,60 @@
           "addedAt"
         ],
         "title": "TeardownRemakeItemOut"
+      },
+      "TeardownReportEvidenceOut": {
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "default": false
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version",
+            "default": 0
+          },
+          "video": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Video"
+          },
+          "asr": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Asr"
+          },
+          "shots": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Shots"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reportId"
+        ],
+        "title": "TeardownReportEvidenceOut",
+        "description": "拆解证据包（只读）：逐镜头多帧拼图、词级时间、语速与停顿。"
       },
       "TeardownReportOriginalsOut": {
         "properties": {

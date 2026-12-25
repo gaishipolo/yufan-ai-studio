@@ -24,6 +24,7 @@ import {
   getItemMetrics,
   getLanAddress,
   getReportRaw,
+  getReportEvidence,
   getLatestComparison,
   getReport,
   getRuleBindings,
@@ -116,6 +117,7 @@ const RULE_BINDINGS_RE = /^\/teardown\/rule-bindings$/;
 const TASK_BATCHES_RE = /^\/teardown\/batches$/;
 const TASK_BATCH_RE = /^\/teardown\/batches\/([^/]+)$/;
 const REPORT_RAW_RE = /^\/teardown\/reports\/([^/]+)\/raw$/;
+const REPORT_EVIDENCE_RE = /^\/teardown\/reports\/([^/]+)\/evidence$/;
 const AGENT_THREAD_RE = /^\/teardown\/insights\/threads\/([^/]+)$/;
 
 export const routes: MockRoute[] = [
@@ -317,6 +319,7 @@ export const routes: MockRoute[] = [
     handler: (ctx) => guard(() => createReport(idFrom(ctx.path, ITEM_REPORTS_RE), str(ctx.body.templateId))),
   },
   { method: 'GET', pattern: REPORT_RAW_RE, handler: (ctx) => guard(() => getReportRaw(idFrom(ctx.path, REPORT_RAW_RE))) },
+  { method: 'GET', pattern: REPORT_EVIDENCE_RE, handler: (ctx) => guard(() => getReportEvidence(idFrom(ctx.path, REPORT_EVIDENCE_RE))) },
   { method: 'GET', pattern: REPORT_RE, handler: (ctx) => guard(() => getReport(idFrom(ctx.path, REPORT_RE))) },
   {
     method: 'POST',

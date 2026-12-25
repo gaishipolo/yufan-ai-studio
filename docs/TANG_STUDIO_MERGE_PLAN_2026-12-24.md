@@ -654,4 +654,21 @@
 - 前端：creative `tsc --noEmit`、改动文件 `eslint --max-warnings 0`、相关 vitest、`npm run build:creative`；新增/变更端点时 `gen:routes`、`gen:mock-coverage` 同步且提交生成物；
 - 部署前另行确认；部署后按前几轮口径验证 health/ready 200、新 index 产物、关键页面无报错。
 
-
+### 13. 拆细 Phase 1：证据包 v1 + 抽帧升级（2026-12-25 已落地）
+- **目标链路**：先拆细（把视频里可采的信号尽量完整采出来）→ 再拆准（大模型基于证据下结论）→ 复刻提示词；本轮只做拆细地基，不动提示词字段与复刻逻辑。
+- **抽帧升级**：视觉拼图每帧宽 200px → 320px；模板未显式配置抽帧位置时按镜头时长自适应 3 帧（不足 3 秒）/ 4 帧（3 秒及以上）；模板显式配置 frame_positions / frame_position 仍照用；视觉提示词里的「三帧」措辞改为「多帧」。
+- **证据包**：新增 teardown_report_evidence（迁移 b9e3c7d1f4a2，report_id 主键，version + payload JSON），与 LLM 结论分开存：
+  - video：时长 / 分辨率 / 帧率 / 有无音轨；
+  - asr：状态 / 模型 / 语种、timingLevel（word | segment | none）、时间条目、分段原文与译文、字数 / 语速 / 停顿；
+  - shots：逐镜头起止、frames（帧数 / 每帧宽 / 位置 / stripKey）、该镜头词级或句级时间条目、wordCount / speechChars / speechRate / pauseCount / pauseSec。
+  - 逐镜头多帧拼图落对象存储 teardown/frames/{report_id}/shot-{n}-strip.jpg；证据行存 stripKey，接口返回时签 stripUrl。
+  - ASR 供应商不返回词级时间（生产 minimax 只给整段文本）时退回句级时间段并标记 timingLevel=segment；连分段都没有则 none。
+- **接口与前端**：GET /api/v1/teardown/reports/{report_id}/evidence（teardown:read；旧报告 available=false 不臆造）；报告页底部新增折叠面板「证据包」（默认折叠、展开才请求），展示视频 / 口播汇总与逐镜头拼图、帧数、语速、停顿、口播文本。
+- **复用门槛**：同条件复用要求报告带当前版本（EVIDENCE_VERSION=2）的证据包；升级前拆的旧报告不复用，再点拆解会重新调模型（已与用户确认）。
+- **实测（生产，36.7 秒 7 镜头样本）**：token 15246 → 18484（+21.2%），耗时 19.8s → 19.2s；证据包 7 镜全部有拼图（3/4 帧 × 320px），接口 available=true、stripUrl 签发正常。
+- **本期不做 / 待后续**：
+  - OCR 屏显文字（字幕 / 贴纸 / 价格大字）：用户已确认「OCR 喂给大模型，报告不单独加列」；属 Phase 2，本次未含。
+  - 词级 / 句级时间质量：生产 ASR 供应商 minimax 只返回整段文本（36.7 秒视频仅 1 段），句级兜底后每镜归属仍粗；若需真词级时间，需把本地 faster-whisper（已启用 word_timestamps）加入 ASR 链或切换主供应商——待决定。
+  - 证据回指（结论 → 镜头 / 时间 / 帧 / OCR / 口播句）与大模型提示词改造属 Phase 3；复刻提示词生成更后。
+  - 旧报告的可视化证据：上线前的旧报告没有证据行，面板提示重拆即可；本地 mock 已带证据包数据。
+- **运维备注**：迁移前 pg_dump 因部署脚本按 DATABASE_URL 取值失败（实际 .env 用 DB_URL），迁移为单表新增空表；迁移后已用 DB_URL 补备份 backups/post-evidence-20261225-053603-db.dump。

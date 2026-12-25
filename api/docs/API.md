@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **423** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **424** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -362,7 +362,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 158 | 见下方 `4.8` |
+| 创意拆解 | 159 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3486,7 +3486,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（158 个）
+### 4.8 创意拆解（159 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3600,6 +3600,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `DELETE` | `/api/v1/teardown/remake-items/{creative_item_id}` | 移出翻拍片单 | 🔒 |
 | `POST` | `/api/v1/teardown/reports/batch` | 批量开始拆解（跳过不可用视频） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}` | 拆解报告状态与结果 | 🔒 |
+| `GET` | `/api/v1/teardown/reports/{report_id}/evidence` | 拆解报告证据包（逐镜头多帧拼图、词级时间、语速与停顿） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}/export.xlsx` | 导出单报告四表 Excel（xlsx） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}/feedback` | 拆解报告反馈：点赞/点踩与评价列表 | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/feedback` | 点踩这份拆解结果并写评价（选填，可修改） | 🔒 |
@@ -6504,6 +6505,26 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `shotsTotal` | `number` | 否 |  |
 | `result` | `ReportResultOut \| null` | 否 |  |
 | `warnings` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/reports/{report_id}/evidence`
+
+**拆解报告证据包（逐镜头多帧拼图、词级时间、语速与停顿）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownReportEvidenceOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reportId` | `string` | 是 |  |
+| `available` | `boolean` | 否 |  |
+| `version` | `number` | 否 |  |
+| `video` | `Record<string, unknown>` | 否 |  |
+| `asr` | `Record<string, unknown>` | 否 |  |
+| `shots` | `Record<string, unknown>[]` | 否 |  |
+| `updatedAt` | `string \| null` | 否 |  |
 
 #### `GET /api/v1/teardown/reports/{report_id}/export.xlsx`
 
@@ -16761,6 +16782,20 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `reportId` | `string \| null` | 否 |  |
 | `coverSeed` | `string` | 否 |  |
 | `coverUrl` | `string` | 否 |  |
+
+### `TeardownReportEvidenceOut`
+
+拆解证据包（只读）：逐镜头多帧拼图、词级时间、语速与停顿。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reportId` | `string` | 是 |  |
+| `available` | `boolean` | 否 |  |
+| `version` | `number` | 否 |  |
+| `video` | `Record<string, unknown>` | 否 |  |
+| `asr` | `Record<string, unknown>` | 否 |  |
+| `shots` | `Record<string, unknown>[]` | 否 |  |
+| `updatedAt` | `string \| null` | 否 |  |
 
 ### `TeardownReportOriginalsOut`
 

@@ -61,6 +61,7 @@ import type {
   ScriptDraft,
   ScriptTask,
   Tag,
+  TeardownReportEvidence,
   TeardownReportRaw,
   TeardownTaskBatch,
   TeardownTaskBatchDetail,
@@ -250,6 +251,7 @@ export const teardownApi = {
     originals: (id: string) => api.get<ReportOriginals>(p.reports.originals(id)),
     restore: (id: string, body: ReportRestoreInput) => api.post<TeardownReportView>(p.reports.restore(id), body),
     raw: (id: string) => api.get<TeardownReportRaw>(p.reports.raw(id)),
+    evidence: (id: string) => api.get<TeardownReportEvidence>(p.reports.evidence(id)),
     /* 报告整体结果的反馈：点赞/点踩互斥二选一；点踩可选填评价；再次提交是修改/切换；取消删自己的那条 */
     feedback: (id: string) => api.get<ReportFeedbackList>(p.reports.feedback(id)),
     setFeedback: (id: string, body: { kind: ReportFeedbackKind; comment?: string }) =>

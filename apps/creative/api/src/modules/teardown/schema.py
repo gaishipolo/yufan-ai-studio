@@ -1254,6 +1254,18 @@ class TeardownReportRawOut(CamelModel):
     truncated: bool = False
 
 
+class TeardownReportEvidenceOut(CamelModel):
+    """拆解证据包（只读）：逐镜头多帧拼图、词级时间、语速与停顿。"""
+
+    report_id: str
+    available: bool = False
+    version: int = 0
+    video: dict[str, Any] = Field(default_factory=dict)
+    asr: dict[str, Any] = Field(default_factory=dict)
+    shots: list[dict[str, Any]] = Field(default_factory=list)
+    updated_at: UtcDateTime | None = None
+
+
 class TeardownReportRestoreShotIn(CamelModel):
     shot_index: int
     fields: list[str] = Field(default_factory=list)

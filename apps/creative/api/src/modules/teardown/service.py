@@ -38,6 +38,7 @@ from modules.teardown.capture import (
 )
 from modules.teardown.clips import ClipError, cut_clip
 from modules.teardown.compare import result_fingerprint
+from modules.teardown.evidence import EVIDENCE_VERSION
 from modules.teardown.insights import (
     aggregate_insights,
     generate_insight,
@@ -72,6 +73,7 @@ from modules.teardown.models import (
     TeardownProduct,
     TeardownRemakeItem,
     TeardownReport,
+    TeardownReportEvidence,
     TeardownReportFeedback,
     TeardownReportOriginal,
     TeardownRuleBinding,
@@ -162,6 +164,7 @@ from modules.teardown.schema import (
     TeardownRemakeAddIn,
     TeardownRemakeAddOut,
     TeardownRemakeItemOut,
+    TeardownReportEvidenceOut,
     TeardownReportOriginalsOut,
     TeardownReportRawBatchOut,
     TeardownReportRawOriginalOut,
@@ -1395,6 +1398,13 @@ class TeardownService:
                     key = str(shot.get("keyframe_key") or "") if isinstance(shot, dict) else ""
                     if key:
                         keys_to_delete.append(key)
+            ev = await self.session.get(TeardownReportEvidence, rep.id)
+            payload = ev.payload if ev is not None and isinstance(ev.payload, dict) else {}
+            for shot in payload.get("shots") or []:
+                frames = shot.get("frames") if isinstance(shot, dict) else None
+                key = str(frames.get("stripKey") or "") if isinstance(frames, dict) else ""
+                if key:
+                    keys_to_delete.append(key)
         # 关联的脚本/对比与检查点一起清掉：无外键，不删会留下按脚本 id 仍可读写的孤儿行。
         if report_ids:
             await self.session.execute(
@@ -1412,6 +1422,11 @@ class TeardownService:
             await self.session.execute(
                 delete(TeardownReportOriginal).where(
                     TeardownReportOriginal.report_id.in_(report_ids)
+                )
+            )
+            await self.session.execute(
+                delete(TeardownReportEvidence).where(
+                    TeardownReportEvidence.report_id.in_(report_ids)
                 )
             )
         await self.session.execute(
@@ -2734,12 +2749,18 @@ class TeardownService:
         # 不新建报告也不重新调模型。批次自带复用检查（含商品口径），由它传 allow_reuse=False，
         # 避免两条口径不一致导致批次条目被标成 queued 却指向一份不会再跑的已完成报告。
         if allow_reuse:
+            # 同条件复用还要求报告带当前版本的证据包：抽帧 / 证据升级后旧报告不复用，
+            # 重新拆一次才能拿到新证据（升级前拆的报告没有证据行 → 不复用）。
+            evidence_ready = select(TeardownReportEvidence.report_id).where(
+                TeardownReportEvidence.version == EVIDENCE_VERSION
+            )
             existing = await self.session.scalar(
                 select(TeardownReport)
                 .where(
                     TeardownReport.item_id == item_id,
                     TeardownReport.status == "succeeded",
                     TeardownReport.reuse_digest == reuse_digest,
+                    TeardownReport.id.in_(evidence_ready),
                 )
                 .order_by(
                     TeardownReport.finished_at.desc(),
@@ -3044,6 +3065,44 @@ class TeardownService:
         if row is None:
             raise NotFound("拆解报告不存在")
         return await _report_out(row)
+
+    async def get_report_evidence(self, report_id: str) -> TeardownReportEvidenceOut:
+        """拆解证据包（只读）：采集层的逐镜头多帧拼图、词级时间、语速与停顿。
+
+        旧报告（证据包上线前拆的）没有该行 → available=false，不臆造；
+        拼图对象 key 在返回时签短期可读地址（stripUrl）。
+        """
+        row = await self.session.get(TeardownReport, report_id)
+        if row is None:
+            raise NotFound("拆解报告不存在")
+        ev = await self.session.get(TeardownReportEvidence, report_id)
+        if ev is None or not isinstance(ev.payload, dict):
+            return TeardownReportEvidenceOut(report_id=report_id, available=False)
+        payload = copy.deepcopy(ev.payload)
+        shots_raw = payload.get("shots")
+        shots: list[dict[str, Any]] = []
+        if isinstance(shots_raw, list):
+            for shot in shots_raw:
+                if not isinstance(shot, dict):
+                    continue
+                item_shot = dict(shot)
+                frames_raw = item_shot.get("frames")
+                frames = dict(frames_raw) if isinstance(frames_raw, dict) else {}
+                key = str(frames.get("stripKey") or "")
+                frames["stripUrl"] = await _presigned(key) if key else ""
+                item_shot["frames"] = frames
+                shots.append(item_shot)
+        video_raw = payload.get("video")
+        asr_raw = payload.get("asr")
+        return TeardownReportEvidenceOut(
+            report_id=report_id,
+            available=True,
+            version=int(ev.version or 0),
+            video=dict(video_raw) if isinstance(video_raw, dict) else {},
+            asr=dict(asr_raw) if isinstance(asr_raw, dict) else {},
+            shots=shots,
+            updated_at=ev.updated_at,
+        )
 
     async def get_report_raw(self, report_id: str) -> TeardownReportRawOut:
         """报告原始档案：规则快照、当前结果与 AI 原值、来源 / 批次原表、用量明细。

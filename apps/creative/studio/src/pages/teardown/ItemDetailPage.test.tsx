@@ -48,6 +48,7 @@ const spies = vi.hoisted(() => ({
   linkMetricMutateAsync: vi.fn(),
   unlinkMetricMutateAsync: vi.fn(),
   rawState: { calls: [] as { reportId: string; enabled: boolean }[] },
+  evidenceState: { calls: [] as { reportId: string; enabled: boolean }[] },
   originalsState: { value: null as unknown },
   playbackStatusState: { value: undefined as unknown },
   videoUrlState: { value: undefined as string | undefined },
@@ -120,6 +121,16 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
       let data: unknown;
       try {
         data = reportId && enabled ? m.getReportRaw(reportId) : undefined;
+      } catch {
+        data = undefined;
+      }
+      return { data, isLoading: false, isError: false, error: null, refetch: vi.fn() };
+    },
+    useReportEvidence: (reportId?: string, enabled = true) => {
+      spies.evidenceState.calls.push({ reportId: reportId ?? '', enabled: Boolean(enabled) });
+      let data: unknown;
+      try {
+        data = reportId && enabled ? m.getReportEvidence(reportId) : undefined;
       } catch {
         data = undefined;
       }
@@ -211,6 +222,7 @@ describe('视频详情与拆解报告（mock）', () => {
     spies.linkMetricMutateAsync.mockReset();
     spies.unlinkMetricMutateAsync.mockReset();
     spies.rawState.calls = [];
+    spies.evidenceState.calls = [];
     spies.linkMetricMutateAsync.mockImplementation((vars: { itemId: string; videoId: string }) =>
       Promise.resolve(store.linkItemMetric(vars.itemId, vars.videoId)),
     );
@@ -765,6 +777,22 @@ describe('视频详情与拆解报告（mock）', () => {
     // 收起再展开不重新触发首次加载标记
     fireEvent.click(toggle);
     expect(screen.queryByRole('button', { name: '复制' })).toBeNull();
+  });
+
+  it('证据包：默认折叠、首次展开才请求，展示逐镜头拼图元信息与语速/词级证据', async () => {
+    renderDetail('it-01', ['teardown:read']);
+    expect(spies.evidenceState.calls.every((c) => !c.enabled)).toBe(true);
+    const toggle = screen.getByRole('button', { name: /证据包/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(spies.evidenceState.calls.some((c) => c.enabled && c.reportId === 'r-it-01-1')).toBe(true);
+    expect(await screen.findByText(/证据版本 v1/)).toBeInTheDocument();
+    expect(screen.getAllByText(/3 帧 × 320px/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/字\/秒/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/口播 (词|句) /)).toBeInTheDocument();
+    expect(screen.getByText(/句级时间（ASR 未返回词级）/)).toBeInTheDocument();
+    expect(screen.getAllByText('无拼图').length).toBeGreaterThan(0);
   });
 
   it('全片卖点：没有卖点时整块不显示', () => {

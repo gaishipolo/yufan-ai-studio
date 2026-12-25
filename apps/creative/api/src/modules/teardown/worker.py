@@ -29,6 +29,7 @@ from infra.llm import ToolLoopLimitError
 from infra.queue.base import Job
 from modules.teardown.compare import generate_conclusion
 from modules.teardown.contracts import report_contract_digest
+from modules.teardown.evidence import EVIDENCE_VERSION
 from modules.teardown.insights_agent import (
     limit_error_message,
     load_agent_scope,
@@ -47,6 +48,7 @@ from modules.teardown.models import (
     TeardownComparison,
     TeardownItem,
     TeardownReport,
+    TeardownReportEvidence,
     TeardownReportOriginal,
     TeardownScript,
     TeardownTag,
@@ -161,6 +163,58 @@ async def _store_keyframe(report_id: str, shot_index: int, data: bytes) -> str:
     except Exception as exc:  # noqa: BLE001 - 关键帧失败不影响报告主体
         logger.warning("关键帧写入失败 report=%s shot=%s: %s", report_id, shot_index, exc)
         return ""
+
+
+async def _store_evidence(report_id: str, outcome: Any) -> None:
+    """证据包落库：逐镜头多帧拼图落对象存储并把 stripKey 回填 payload，再写证据行。
+
+    证据包保存失败只记日志、不影响报告主体（结论仍可用，只是缺证据可看）。
+    """
+    payload = getattr(outcome, "evidence", None)
+    if not isinstance(payload, dict):
+        return
+    payload = copy.deepcopy(payload)
+    shots = payload.get("shots")
+    by_index: dict[int, dict[str, Any]] = {}
+    if isinstance(shots, list):
+        for shot in shots:
+            if not isinstance(shot, dict):
+                continue
+            try:
+                by_index[int(shot.get("index", -1))] = shot
+            except (TypeError, ValueError):
+                continue
+    strips = getattr(outcome, "strips", None) or {}
+    storage = get_storage()
+    for shot_index, data in strips.items():
+        if not data:
+            continue
+        entry = by_index.get(int(shot_index))
+        if entry is None:
+            continue
+        frames = entry.get("frames")
+        if not isinstance(frames, dict):
+            frames = {}
+            entry["frames"] = frames
+        key = f"teardown/frames/{report_id}/shot-{int(shot_index)}-strip.jpg"
+        try:
+            await storage.put(key, data, content_type="image/jpeg")
+        except Exception as exc:  # noqa: BLE001 - 拼图落存储失败不影响证据其它字段
+            logger.warning("镜头拼图写入失败 report=%s shot=%s: %s", report_id, shot_index, exc)
+            continue
+        frames["stripKey"] = key
+    async with get_session_factory()() as session:
+        row = await session.get(TeardownReportEvidence, report_id)
+        if row is None:
+            row = TeardownReportEvidence(
+                report_id=report_id, version=EVIDENCE_VERSION, payload=payload
+            )
+            session.add(row)
+        else:
+            row.version = EVIDENCE_VERSION
+            row.payload = payload
+            row.updated_at = utcnow()
+        await session.commit()
 
 
 @contextlib.asynccontextmanager
@@ -573,6 +627,11 @@ async def analyze_report(job: Job) -> None:
             assert repair_outcome is not None
             await _succeed_repair(report_id, item_id, repair_outcome, original_ids)
             return
+        # 证据包落库（逐镜头多帧拼图 + 词级时间/语速/停顿）：失败不影响报告主体
+        try:
+            await _store_evidence(report_id, outcome)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("证据包保存失败 report=%s: %s", report_id, exc)
         # 逐镜头关键帧落对象存储，报告里只存 key（读取时再签短期地址）
         for shot_index, data in outcome.keyframes.items():
             key = f"teardown/frames/{report_id}/shot-{int(shot_index)}.jpg"

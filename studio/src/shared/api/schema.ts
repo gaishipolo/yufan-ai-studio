@@ -5105,6 +5105,17 @@ export interface TeardownRemakeItemOut {
   coverUrl?: string;
 }
 
+/** 拆解证据包（只读）：逐镜头多帧拼图、词级时间、语速与停顿。 */
+export interface TeardownReportEvidenceOut {
+  reportId: string;
+  available?: boolean;
+  version?: number;
+  video?: Record<string, unknown>;
+  asr?: Record<string, unknown>;
+  shots?: Record<string, unknown>[];
+  updatedAt?: string | null;
+}
+
 /** 报告被人工修订过的条目对应的 AI 原值（未修订过的条目为空）。 */
 export interface TeardownReportOriginalsOut {
   videoFields?: Record<string, TeardownOriginalVideoFieldOut>;
@@ -7075,6 +7086,8 @@ export interface EndpointData {
   "POST /api/v1/teardown/reports/batch": TeardownBatchReportOut;
   /** 拆解报告状态与结果 */
   "GET /api/v1/teardown/reports/{report_id}": ReportOut;
+  /** 拆解报告证据包（逐镜头多帧拼图、词级时间、语速与停顿） */
+  "GET /api/v1/teardown/reports/{report_id}/evidence": TeardownReportEvidenceOut;
   /** 导出单报告四表 Excel（xlsx） */
   "GET /api/v1/teardown/reports/{report_id}/export.xlsx": unknown;
   /** 取消本人对这份拆解结果的点踩与评价 */

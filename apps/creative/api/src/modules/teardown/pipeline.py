@@ -43,6 +43,7 @@ from infra.llm.providers.source import (
 from infra.media_probe import MediaProbeError, extract_frame
 from infra.runtime_settings.resolve import get_resolver
 from modules.teardown.builtin import G_FORM
+from modules.teardown.evidence import build_evidence
 from modules.teardown.llm_settings import (
     MACRO_OUTPUT_SHAPE,
     VISUAL_OUTPUT_SHAPE,
@@ -85,9 +86,14 @@ LLM_BUDGET_SEC = 17 * 60
 MAX_JSON_RETRIES = 3
 #: 因截断重试时自动放大 max_tokens 的上限（推理模型的思考 token 也计入该预算）。
 JSON_MAX_TOKENS_CEILING = 8192
-#: 视觉输入：镜头前/中/后三帧横向拼图（每帧 200px 宽，约 600px 宽），与 getref 同参数。
-STRIP_FRAME_WIDTH = 200
+#: 视觉输入：镜头多帧横向拼图（每帧 320px 宽）。
+#: 模板显式配置了抽帧位置就照用；没配时按镜头时长自适应 3–4 帧（见 strip_positions_for_shot）。
+STRIP_FRAME_WIDTH = 320
 STRIP_FRAME_POSITIONS = (0.15, 0.5, 0.85)
+#: 自适应抽帧位置（镜头内 0–1 相对位置）：短镜头 3 帧、≥3 秒 4 帧
+SHORT_SHOT_FRAME_POSITIONS = (0.12, 0.5, 0.88)
+LONG_SHOT_FRAME_POSITIONS = (0.1, 0.37, 0.63, 0.9)
+ADAPTIVE_FRAME_MIN_SEC = 3.0
 #: 单个镜头视觉分析失败（重试后仍失败）时，允许降级为占位镜头的最大失败比例；
 #: 全部失败或超过该比例仍判整份报告失败。
 MAX_VISION_FAILURE_RATIO = 0.5
@@ -144,6 +150,12 @@ class PipelineOutcome:
     keyframes: dict[int, bytes] = dataclass_field(default_factory=dict)
     #: 本次运行的 LLM 用量明细（逐次调用 + 分阶段汇总），worker 负责落库
     usage_run: dict[str, Any] | None = None
+    #: 证据包：逐镜头多帧拼图 JPEG（worker 落对象存储并把 stripKey 回填到 evidence）
+    strips: dict[int, bytes] = dataclass_field(default_factory=dict)
+    #: 逐镜头抽帧元信息：{index: {"positions": [...], "frameCount": n, "frameWidth": w}}
+    strip_meta: dict[int, dict[str, Any]] = dataclass_field(default_factory=dict)
+    #: 证据包 v1（见 modules.teardown.evidence）：worker 落 teardown_report_evidence
+    evidence: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -317,6 +329,24 @@ def build_shots(
     ]
 
 
+def strip_positions_for_shot(spec: Mapping[str, Any], duration_sec: float) -> tuple[float, ...]:
+    """该镜头送视觉模型的抽帧位置。
+
+    模板显式配置了 frame_positions / frame_position 就照用；没配则按镜头时长自适应：
+    3 秒以内 3 帧、3 秒及以上 4 帧（增加视觉输入信息量，同时控制 token 增幅）。
+    """
+    raw = spec.get("params") if isinstance(spec, Mapping) else None
+    if isinstance(raw, Mapping):
+        configured = raw.get("frame_positions")
+        has_positions = isinstance(configured, (list, tuple)) and len(configured) > 0
+        if has_positions or raw.get("frame_position") not in (None, ""):
+            return tuple(float(p) for p in resolve_rule_params(spec)["frame_positions"])
+    duration = float(duration_sec or 0.0)
+    if duration < ADAPTIVE_FRAME_MIN_SEC:
+        return SHORT_SHOT_FRAME_POSITIONS
+    return LONG_SHOT_FRAME_POSITIONS
+
+
 def extract_keyframe(video: Path, time_sec: float, target: Path) -> bytes:
     """拆解关键帧：薄封装共享 `infra.media_probe.extract_frame`（720 长边）。"""
     try:
@@ -333,7 +363,7 @@ def extract_shot_strip(
     *,
     positions: Sequence[float] = STRIP_FRAME_POSITIONS,
 ) -> bytes:
-    """镜头按 positions 抽帧横向拼图（默认前/中/后三帧，每帧 STRIP_FRAME_WIDTH 宽）。"""
+    """镜头按 positions 抽帧横向拼图（默认三帧；每帧 STRIP_FRAME_WIDTH 宽）。"""
     pos_list = tuple(positions) or STRIP_FRAME_POSITIONS
     span = max(0.0, end_sec - start_sec)
     times = [max(0.0, min(end_sec - 0.05, start_sec + span * pos)) for pos in pos_list]
@@ -674,6 +704,7 @@ def _visual_messages(
     user_prompt_template: str = "",
     image_media_type: str = "image/jpeg",
     frame_mode: str = "single",
+    frame_count: int = 0,
     transcript_status: str = "unknown",
     transcript_language: str = "",
     ownership: str = "unknown",
@@ -700,12 +731,8 @@ def _visual_messages(
         },
     )
     if frame_mode == "strip":
-        frame_count = len(resolve_rule_params(spec)["frame_positions"])
-        frame_note = (
-            "输入图像：该镜头前/中/后三帧横向拼图（从左到右）。"
-            if frame_count == 3
-            else f"输入图像：该镜头按时间抽取的 {frame_count} 帧横向拼图（从左到右）。"
-        )
+        count = frame_count or len(resolve_rule_params(spec)["frame_positions"])
+        frame_note = f"输入图像：该镜头按时间抽取的 {count} 帧横向拼图（从左到右）。"
     else:
         frame_note = "输入图像：该镜头的一张关键帧。"
     user_text = f"{user_text}\n\n{frame_note}"
@@ -1012,22 +1039,21 @@ async def analyze_visual_shot(
     deadline: float,
     usage_sink: list[dict[str, Any]],
     coverage_id: str,
-) -> tuple[dict[str, Any], bool, bytes, int]:
-    """分析一个镜头：三帧拼图（失败回退单帧）→ 视觉模型 → 字段与功能标签。
+) -> tuple[dict[str, Any], bool, bytes, int, bytes, tuple[float, ...]]:
+    """分析一个镜头：多帧拼图（失败回退单帧）→ 视觉模型 → 字段与功能标签。
 
-    返回 (shot, ok, keyframe_jpeg, tokens)；模型失败时返回占位 shot 与 ok=False，
-    不抛错（整份报告的失败比例阈值由调用方判定）。首次拆解与失败镜头补跑共用。
+    返回 (shot, ok, keyframe_jpeg, tokens, strip_jpeg, positions)；模型失败时返回占位
+    shot 与 ok=False，不抛错（整份报告的失败比例阈值由调用方判定）。首次拆解与失败
+    镜头补跑共用。拼图字节即使模型失败也返回，作为证据包留档。
     """
     frame = root / f"shot-{span.index}.jpg"
     frame_image = await asyncio.to_thread(
         extract_keyframe, video_path, (span.start_sec + span.end_sec) / 2, frame
     )
-    positions = tuple(resolve_rule_params(template_spec)["frame_positions"])
+    positions = strip_positions_for_shot(template_spec, span.end_sec - span.start_sec)
     strip_path = root / f"shot-{span.index}-strip.jpg"
 
     def _strip() -> bytes:
-        if positions == STRIP_FRAME_POSITIONS:
-            return extract_shot_strip(video_path, span.start_sec, span.end_sec, strip_path)
         return extract_shot_strip(
             video_path, span.start_sec, span.end_sec, strip_path, positions=positions
         )
@@ -1049,6 +1075,7 @@ async def analyze_visual_shot(
         system_prompt=visual_cfg.system_prompt,
         user_prompt_template=visual_cfg.user_prompt_template,
         frame_mode="strip" if strip else "single",
+        frame_count=len(positions) if strip else 0,
     )
     try:
         parsed, tokens = await _call_json_retry(
@@ -1072,7 +1099,7 @@ async def analyze_visual_shot(
             tag_problems=tag_problems,
             coverage_id=coverage_id,
         )
-        return shot, True, frame_image, tokens
+        return shot, True, frame_image, tokens, strip, positions
     except Exception as exc:  # noqa: BLE001 - 单镜头失败降级占位，稍后按阈值判定
         logger.warning("第 %s 个镜头视觉分析失败，写占位继续: %s", span.index, exc)
         return (
@@ -1080,6 +1107,8 @@ async def analyze_visual_shot(
             False,
             frame_image,
             0,
+            strip,
+            positions,
         )
 
 
@@ -1310,6 +1339,10 @@ async def run_pipeline(
     saved_usage = usage
     usage_calls: list[dict[str, Any]] = []
     shots_by_index: dict[int, dict[str, Any]] = {}
+    strips_by_index: dict[int, bytes] = {}
+    strip_meta: dict[int, dict[str, Any]] = {}
+    #: 本轮已尝试过抽帧的镜头（成功或失败都记）：续跑补抽只处理真正没尝试过的镜头
+    strip_attempted: set[int] = set()
 
     async def flush() -> None:
         if checkpoint is None:
@@ -1651,7 +1684,7 @@ async def run_pipeline(
 
         async def analyze_shot(span: ShotSpan, root: Path) -> tuple[int, dict[str, Any], int, bool]:
             async with sem:
-                shot, ok, frame_image, tokens = await analyze_visual_shot(
+                result = await analyze_visual_shot(
                     video_path,
                     span,
                     root,
@@ -1668,8 +1701,17 @@ async def run_pipeline(
                     usage_sink=usage_calls,
                     coverage_id=coverage_id,
                 )
+                shot, ok, frame_image, tokens, strip_jpeg, strip_positions = result
+                strip_attempted.add(span.index)
                 if not ok:
                     failed_visual.append(span.index)
+                if strip_jpeg:
+                    strips_by_index[span.index] = strip_jpeg
+                    strip_meta[span.index] = {
+                        "positions": [round(float(pos), 4) for pos in strip_positions],
+                        "frameCount": len(strip_positions),
+                        "frameWidth": STRIP_FRAME_WIDTH,
+                    }
                 if store_keyframe is not None:
                     key = await store_keyframe(span.index, frame_image)
                     if key:
@@ -1694,6 +1736,36 @@ async def run_pipeline(
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
                 raise
+
+    # 续跑（resume）时已完成的镜头不重跑视觉：只补抽拼图留作证据，不调模型
+    missing_strip_spans = [span for span in spans if span.index not in strip_attempted]
+    if missing_strip_spans:
+        with tempfile.TemporaryDirectory(prefix="teardown-strips-") as folder:
+            strip_root = Path(folder)
+            for span in missing_strip_spans:
+                strip_positions = strip_positions_for_shot(
+                    template_spec, span.end_sec - span.start_sec
+                )
+                strip_target = strip_root / f"shot-{span.index}-strip.jpg"
+                try:
+                    strip_jpeg = await asyncio.to_thread(
+                        extract_shot_strip,
+                        video_path,
+                        span.start_sec,
+                        span.end_sec,
+                        strip_target,
+                        positions=strip_positions,
+                    )
+                except Exception as exc:  # noqa: BLE001 - 证据补抽失败不影响拆解
+                    logger.warning("续跑镜头拼图补抽失败 shot=%s: %s", span.index, exc)
+                    continue
+                if strip_jpeg:
+                    strips_by_index[span.index] = strip_jpeg
+                    strip_meta[span.index] = {
+                        "positions": [round(float(pos), 4) for pos in strip_positions],
+                        "frameCount": len(strip_positions),
+                        "frameWidth": STRIP_FRAME_WIDTH,
+                    }
 
     if failed_visual:
         failed_count = len(set(failed_visual))
@@ -1842,10 +1914,29 @@ async def run_pipeline(
     await report("done", 100, total, total, None)
     recorded_usage = sum(int(call.get("total_tokens") or 0) for call in usage_calls)
     total_usage = saved_usage + (recorded_usage if usage_calls else usage - saved_usage)
+    evidence_payload = build_evidence(
+        video={
+            "duration_sec": duration,
+            "width": meta.width,
+            "height": meta.height,
+            "fps": meta.fps,
+            "has_audio": meta.has_audio,
+        },
+        asr_info=asr_info,
+        language=language,
+        translated=translated,
+        raw_words=raw_words,
+        raw_segments=raw_segments,
+        shots=shots,
+        strip_meta=strip_meta,
+    )
     return PipelineOutcome(
         result=result,
         models=models_label,
         usage=total_usage,
         keyframes=keyframes,
         usage_run=build_usage_run("analyze", usage_calls),
+        strips=strips_by_index,
+        strip_meta=strip_meta,
+        evidence=evidence_payload,
     )

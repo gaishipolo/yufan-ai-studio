@@ -262,6 +262,19 @@ class TeardownRemakeItem(Base, TimestampMixin):
     creative_item_id: Mapped[str] = mapped_column(String(32), primary_key=True)
 
 
+class TeardownReportEvidence(Base, TimestampMixin):
+    """拆解证据包：采集层原始信号（逐镜头多帧拼图、词级时间、语速/停顿），与 LLM 结论分开存。
+
+    一条报告至多一行；旧报告没有该行时接口返回 available=false（不臆造）。
+    """
+
+    __tablename__ = "teardown_report_evidence"
+
+    report_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
 class TeardownReport(Base, UUIDMixin, TimestampMixin):
     """一次拆解：输入模板快照 + 异步进度 + 完整结果 JSON。"""
 

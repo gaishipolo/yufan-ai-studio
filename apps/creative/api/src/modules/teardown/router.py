@@ -80,6 +80,7 @@ from modules.teardown.schema import (
     TeardownRemakeAddIn,
     TeardownRemakeAddOut,
     TeardownRemakeItemOut,
+    TeardownReportEvidenceOut,
     TeardownReportOriginalsOut,
     TeardownReportRawOut,
     TeardownReportRestoreIn,
@@ -436,6 +437,18 @@ async def get_report_raw(
     actor: TeardownReadDep,
 ) -> ApiResponse[TeardownReportRawOut]:
     return ApiResponse.ok(await service.get_report_raw(report_id))
+
+
+@router.get(
+    "/reports/{report_id}/evidence",
+    summary="拆解报告证据包（逐镜头多帧拼图、词级时间、语速与停顿）",
+)
+async def get_report_evidence(
+    report_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+) -> ApiResponse[TeardownReportEvidenceOut]:
+    return ApiResponse.ok(await service.get_report_evidence(report_id))
 
 
 # ---------------- 拆解结果反馈（报告页：点赞/点踩；运维面板：点踩处理队列） ----------------

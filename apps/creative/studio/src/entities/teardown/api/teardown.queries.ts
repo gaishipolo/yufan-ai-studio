@@ -27,6 +27,7 @@ import type {
   TeardownItemMetricsView,
   TeardownJobList,
   TeardownReportView,
+  TeardownReportEvidence,
   TeardownReportRaw,
   TeardownRuleBindings,
   TeardownTaskBatch,
@@ -77,6 +78,7 @@ export const teardownKeys = {
   taskBatch: (id: string, state: string, q: string) =>
     ['teardown', 'task-batch', id, state, q] as const,
   reportRaw: (id: string) => ['teardown', 'report-raw', id] as const,
+  reportEvidence: (id: string) => ['teardown', 'report-evidence', id] as const,
   insight: (filter?: InsightFilter) =>
     [
       'teardown',
@@ -1201,6 +1203,15 @@ export function useReportRaw(reportId: string | undefined, enabled = true) {
   return useQuery<TeardownReportRaw>({
     queryKey: teardownKeys.reportRaw(reportId ?? ''),
     queryFn: () => teardownApi.reports.raw(reportId as string),
+    enabled: Boolean(reportId) && enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useReportEvidence(reportId: string | undefined, enabled = true) {
+  return useQuery<TeardownReportEvidence>({
+    queryKey: teardownKeys.reportEvidence(reportId ?? ''),
+    queryFn: () => teardownApi.reports.evidence(reportId as string),
     enabled: Boolean(reportId) && enabled,
     staleTime: 30_000,
   });

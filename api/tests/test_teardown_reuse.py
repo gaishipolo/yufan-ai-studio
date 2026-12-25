@@ -14,7 +14,8 @@ from sqlalchemy import delete, select
 from db.session import get_session_factory
 from modules.teardown import worker
 from modules.teardown.builtin import builtin_template_spec
-from modules.teardown.models import TeardownItem, TeardownReport
+from modules.teardown.evidence import EVIDENCE_VERSION
+from modules.teardown.models import TeardownItem, TeardownReport, TeardownReportEvidence
 from modules.teardown.rules import report_reuse_digest, spec_digest
 
 
@@ -49,6 +50,8 @@ def _add_report(
     template_digest: str,
     reuse_digest: str,
     result: dict[str, Any] | None = None,
+    with_evidence: bool = True,
+    evidence_version: int = EVIDENCE_VERSION,
 ) -> None:
     async def run() -> None:
         async with get_session_factory()() as session:
@@ -68,6 +71,12 @@ def _add_report(
                     warnings=[],
                 )
             )
+            if status == "succeeded" and with_evidence:
+                session.add(
+                    TeardownReportEvidence(
+                        report_id=report_id, version=evidence_version, payload={}
+                    )
+                )
             await session.commit()
 
     asyncio.run(run())
@@ -76,6 +85,17 @@ def _add_report(
 def _cleanup(item_id: str) -> None:
     async def run() -> None:
         async with get_session_factory()() as session:
+            report_ids = list(
+                await session.scalars(
+                    select(TeardownReport.id).where(TeardownReport.item_id == item_id)
+                )
+            )
+            if report_ids:
+                await session.execute(
+                    delete(TeardownReportEvidence).where(
+                        TeardownReportEvidence.report_id.in_(report_ids)
+                    )
+                )
             await session.execute(delete(TeardownReport).where(TeardownReport.item_id == item_id))
             await session.execute(delete(TeardownItem).where(TeardownItem.id == item_id))
             await session.commit()
@@ -155,6 +175,62 @@ def test_reuse_skips_failed_report(client: TestClient, api: str) -> None:
         assert resp.status_code == 201, resp.text
         data = resp.json()["data"]
         assert data["id"] != report_id and data["status"] == "queued"
+    finally:
+        _cleanup(item_id)
+
+
+def test_reuse_skips_report_without_current_evidence(client: TestClient, api: str) -> None:
+    """升级前拆的报告（没有证据包 / 证据版本过旧）不复用：重新拆一次才能拿到新证据。"""
+    item_id, old_report, stale_report = _new_id(), _new_id(), _new_id()
+    _add_item(item_id)
+    digest, reuse = _digest_for(item_id)
+    _add_report(
+        old_report,
+        item_id,
+        status="succeeded",
+        template_digest=digest,
+        reuse_digest=reuse,
+        result={"shots": []},
+        with_evidence=False,
+    )
+    try:
+        resp = client.post(
+            api + f"/teardown/items/{item_id}/reports",
+            json={"templateId": "builtin"},
+            headers=admin_headers(client),
+        )
+        assert resp.status_code == 201, resp.text
+        data = resp.json()["data"]
+        assert data["id"] != old_report and data["status"] == "queued"
+
+        async def mark_failed(report_id: str) -> None:
+            async with get_session_factory()() as session:
+                row = await session.get(TeardownReport, report_id)
+                assert row is not None
+                row.status = "failed"
+                await session.commit()
+
+        asyncio.run(mark_failed(data["id"]))
+
+        # 证据包版本过旧（旧采集口径）同样不复用
+        _add_report(
+            stale_report,
+            item_id,
+            status="succeeded",
+            template_digest=digest,
+            reuse_digest=reuse,
+            result={"shots": []},
+            evidence_version=EVIDENCE_VERSION - 1,
+        )
+        again = client.post(
+            api + f"/teardown/items/{item_id}/reports",
+            json={"templateId": "builtin"},
+            headers=admin_headers(client),
+        )
+        assert again.status_code == 201, again.text
+        again_data = again.json()["data"]
+        assert again_data["id"] not in (old_report, stale_report, data["id"])
+        assert again_data["status"] == "queued"
     finally:
         _cleanup(item_id)
 

@@ -4138,7 +4138,7 @@ def test_delete_item_cleans_associations_and_gc_orphans(
 
 
 def test_extract_shot_strip_builds_three_frame_jpeg(tmp_path: Any) -> None:
-    """真实 ffmpeg 生成竖屏 MP4，三帧拼图应为 3×200px 宽（600px）的 JPEG。"""
+    """真实 ffmpeg 生成竖屏 MP4，三帧拼图应为 3×320px 宽（960px）的 JPEG。"""
     import subprocess
 
     import imageio_ffmpeg
@@ -4172,8 +4172,8 @@ def test_extract_shot_strip_builds_three_frame_jpeg(tmp_path: Any) -> None:
     data = pipeline.extract_shot_strip(video, 0.0, 3.0, target)
     assert data and target.is_file()
     with Image.open(target) as image:
-        assert image.width == 600  # 每帧 200px 宽 × 3 横向拼接
-        assert 300 <= image.height <= 420
+        assert image.width == 3 * pipeline.STRIP_FRAME_WIDTH  # 每帧 320px 宽 × 3 横向拼接
+        assert 480 <= image.height <= 660
 
 
 def test_builtin_template_v2_has_strip_fields_and_upgrades(
@@ -4293,7 +4293,7 @@ def test_run_pipeline_uses_real_strip_and_strip_fields(
         content = messages[1].content
         if isinstance(content, tuple):
             text = content[0].text
-            assert "三帧横向拼图" in text
+            assert "3 帧横向拼图" in text
             return (
                 {
                     "fields": {
@@ -4378,7 +4378,7 @@ def test_run_pipeline_vision_failure_isolation_and_resume(
     monkeypatch.setattr(pipeline, "detect_boundaries", lambda path, dur: [5.0, 10.0])
     monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
     monkeypatch.setattr(
-        pipeline, "extract_shot_strip", lambda path, start, end, target: b"strip"
+        pipeline, "extract_shot_strip", lambda path, start, end, target, **kwargs: b"strip"
     )
     monkeypatch.setattr(pipeline, "extract_audio", lambda v, a, timeout=0.0: None)
     monkeypatch.setattr(
@@ -4499,7 +4499,7 @@ def test_run_pipeline_tag_warnings_and_caps(
     monkeypatch.setattr(pipeline, "detect_boundaries", lambda path, dur: [5.0])
     monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
     monkeypatch.setattr(
-        pipeline, "extract_shot_strip", lambda path, start, end, target: b"strip"
+        pipeline, "extract_shot_strip", lambda path, start, end, target, **kwargs: b"strip"
     )
 
     groups = _pipeline_test_tag_groups()
@@ -4608,7 +4608,7 @@ def test_run_pipeline_prompt_evidence_values(
     monkeypatch.setattr(pipeline, "detect_boundaries", lambda path, dur: [5.0])
     monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
     monkeypatch.setattr(
-        pipeline, "extract_shot_strip", lambda path, start, end, target: b"strip"
+        pipeline, "extract_shot_strip", lambda path, start, end, target, **kwargs: b"strip"
     )
     monkeypatch.setattr(pipeline, "extract_audio", lambda v, a, timeout=0.0: None)
 
@@ -5554,7 +5554,9 @@ def test_repair_pipeline_reruns_only_failed_shots_and_keeps_manual_edits(
     video = tmp_path / "v.mp4"
     video.write_bytes(b"fake-video")
     monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
-    monkeypatch.setattr(pipeline, "extract_shot_strip", lambda path, s, e, target: b"strip")
+    monkeypatch.setattr(
+        pipeline, "extract_shot_strip", lambda path, s, e, target, **kwargs: b"strip"
+    )
     calls: list[tuple[str, int | None]] = []
 
     async def fake_call(
@@ -5676,7 +5678,9 @@ def test_repair_pipeline_raises_when_no_shot_repaired(
     video = tmp_path / "v.mp4"
     video.write_bytes(b"fake-video")
     monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
-    monkeypatch.setattr(pipeline, "extract_shot_strip", lambda path, s, e, target: b"strip")
+    monkeypatch.setattr(
+        pipeline, "extract_shot_strip", lambda path, s, e, target, **kwargs: b"strip"
+    )
 
     async def always_fail(model: str, messages: Any, **kwargs: Any) -> tuple[dict[str, Any], int]:
         raise ValueError("视觉模型不可用")

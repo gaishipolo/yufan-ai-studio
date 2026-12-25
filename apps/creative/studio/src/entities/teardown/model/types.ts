@@ -190,6 +190,71 @@ export interface TeardownReportRaw {
   truncated?: boolean;
 }
 
+export interface ReportEvidenceWord {
+  text: string;
+  startSec: number;
+  endSec: number;
+}
+
+export interface ReportEvidenceFrames {
+  count?: number;
+  width?: number;
+  positions?: number[];
+  stripKey?: string;
+  stripUrl?: string;
+}
+
+export interface ReportEvidenceShot {
+  index: number;
+  startSec: number;
+  endSec: number;
+  durationSec?: number;
+  frames?: ReportEvidenceFrames;
+  wordCount?: number;
+  speechChars?: number;
+  speechRate?: number;
+  pauseCount?: number;
+  pauseSec?: number;
+  words?: ReportEvidenceWord[];
+}
+
+export interface ReportEvidenceAsr {
+  status?: string;
+  provider?: string;
+  model?: string;
+  modelVersion?: string;
+  degraded?: boolean;
+  error?: string;
+  language?: string;
+  translated?: boolean;
+  /** 时间粒度：word（词级）/ segment（句级，ASR 供应商未返回词级时间）/ none（无口播） */
+  timingLevel?: string;
+  wordCount?: number;
+  speechChars?: number;
+  speechRate?: number;
+  pauseCount?: number;
+  pauseSec?: number;
+  words?: ReportEvidenceWord[];
+  segments?: { startSec: number; endSec: number; original: string; zh: string }[];
+}
+
+/** 拆解证据包（只读）：采集层原始信号（逐镜头多帧拼图、词级时间、语速/停顿），与 LLM 结论分开存 */
+export interface TeardownReportEvidence {
+  reportId: string;
+  available: boolean;
+  version: number;
+  video?: {
+    durationSec?: number;
+    width?: number;
+    height?: number;
+    fps?: number;
+    hasAudio?: boolean;
+  };
+  asr?: ReportEvidenceAsr;
+  shots?: ReportEvidenceShot[];
+  updatedAt?: string | null;
+}
+
 export interface TeardownItemMetricsView {
   itemId: string;
   matchStatus: string;

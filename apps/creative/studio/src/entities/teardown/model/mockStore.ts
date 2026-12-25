@@ -36,6 +36,7 @@ import type {
   TagStage,
   TeardownItemMetricsView,
   TeardownMetricSnapshotView,
+  TeardownReportEvidence,
   TeardownReportRaw,
   TeardownReportView,
   TeardownRuleBindings,
@@ -1788,6 +1789,69 @@ export function getReport(id: string): TeardownReportView {
   const rec = getState().reports.find((r) => r.id === id);
   if (!rec) throw new StoreError('拆解报告不存在', 404);
   return serializeReport(rec);
+}
+
+/** 证据包（mock）：按报告结果拼一份逐镜头拼图元信息 + 台词当词级证据，形状与后端一致。 */
+export function getReportEvidence(reportId: string): TeardownReportEvidence {
+  advanceState();
+  const s = getState();
+  const rec = s.reports.find((r) => r.id === reportId);
+  if (!rec) throw new StoreError('拆解报告不存在', 404);
+  const result = rec.result;
+  if (!result || rec.status !== 'succeeded') {
+    return { reportId, available: false, version: 0 };
+  }
+  const shots = result.shots.map((shot) => {
+    const durationSec = Math.max(0, Math.round((shot.endSec - shot.startSec) * 100) / 100);
+    const text = (shot.transcriptOriginal || shot.transcriptZh || '').trim();
+    const words = text ? [{ text, startSec: shot.startSec, endSec: shot.endSec }] : [];
+    const speechChars = text.replace(/\s+/g, '').length;
+    return {
+      index: shot.index,
+      startSec: shot.startSec,
+      endSec: shot.endSec,
+      durationSec,
+      frames: { count: 3, width: 320, positions: [0.12, 0.5, 0.88], stripKey: '', stripUrl: '' },
+      wordCount: words.length,
+      speechChars,
+      speechRate: durationSec > 0 ? Math.round((speechChars / durationSec) * 100) / 100 : 0,
+      pauseCount: 0,
+      pauseSec: 0,
+      words,
+    };
+  });
+  const speechChars = shots.reduce((n, sh) => n + (sh.speechChars ?? 0), 0);
+  const duration = result.shots.length
+    ? Math.max(...result.shots.map((sh) => sh.endSec))
+    : 0;
+  return {
+    reportId,
+    available: true,
+    version: 1,
+    video: { durationSec: duration, width: 1080, height: 1920, fps: 30, hasAudio: true },
+    asr: {
+      status: result.asr?.status || 'ok',
+      provider: result.asr?.provider || 'local',
+      model: result.asr?.model || 'mock',
+      language: result.transcriptLanguage || 'zh',
+      translated: result.translated,
+      timingLevel: 'segment',
+      wordCount: shots.reduce((n, sh) => n + (sh.wordCount ?? 0), 0),
+      speechChars,
+      speechRate: duration > 0 ? Math.round((speechChars / duration) * 100) / 100 : 0,
+      pauseCount: 0,
+      pauseSec: 0,
+      words: shots.flatMap((sh) => sh.words ?? []),
+      segments: result.transcriptSegments.map((seg) => ({
+        startSec: seg.startSec,
+        endSec: seg.endSec,
+        original: seg.original,
+        zh: seg.zh,
+      })),
+    },
+    shots,
+    updatedAt: null,
+  };
 }
 
 function resolveRuleTemplateId(s: StoreState, item: ItemRecord, templateId: string): string {

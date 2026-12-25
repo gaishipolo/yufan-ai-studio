@@ -361,7 +361,7 @@ async def run_repair_pipeline(
 
     async def repair_one(span: ShotSpan, root: Path) -> tuple[int, dict[str, Any], bool]:
         async with sem:
-            shot, ok, _frame, _tokens = await analyze_visual_shot(
+            shot, ok, _frame, _tokens, _strip, _positions = await analyze_visual_shot(
                 video_path,
                 span,
                 root,
