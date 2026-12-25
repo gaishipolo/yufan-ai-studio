@@ -1134,6 +1134,15 @@ def test_normalize_comparison_and_script_helpers() -> None:
     assert "忠实复刻参考视频" in prompt_msgs[0].content
     assert "严格复刻参考视频的实际场景" in prompt_user
     assert "沿用参考视频的场景" in script_msgs[0].content
+    # 对齐模板库固定模块式骨架 + 可一键封装的写法约束
+    assert "无人出镜" in prompt_user and "单人出镜" in prompt_user and "双人出镜" in prompt_user
+    assert "Wan 3.0，图文参考模式" in prompt_user
+    assert "构图与机位总则" in prompt_user and "方括号时间块" in prompt_user
+    assert "人物A｜画内（或画外）" in prompt_user
+    assert "「声音：…」" in prompt_user
+    assert "固定两行" in prompt_user
+    assert "输出前自检" in prompt_user and "同序号的条目" in prompt_user
+    assert "固定模块式" in prompt_msgs[0].content
 
     msgs = build_script_messages(
         item_title="参考视频",
