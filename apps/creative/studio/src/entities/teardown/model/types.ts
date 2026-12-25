@@ -204,6 +204,22 @@ export interface ReportEvidenceFrames {
   stripUrl?: string;
 }
 
+export interface ReportEvidenceAudio {
+  hasAudio?: boolean;
+  analyzed?: boolean;
+  durationSec?: number;
+  meanVolumeDb?: number | null;
+  maxVolumeDb?: number | null;
+  silenceThresholdDb?: number;
+  silenceMinSec?: number;
+  silenceCount?: number;
+  silenceSec?: number;
+  silenceRatio?: number;
+  /** 静音占比 ≤ 5%：全程基本连续有声（可能是 BGM 或连续人声，不代表内容结论） */
+  continuousAudio?: boolean;
+  silences?: { startSec: number; endSec: number; durationSec?: number }[];
+}
+
 export interface ReportEvidenceOcrItem {
   text: string;
   confidence?: number;
@@ -226,6 +242,13 @@ export interface ReportEvidenceShot {
   words?: ReportEvidenceWord[];
   /** 画面文字 OCR（字幕 / 贴纸 / 价格大字等，机器识别） */
   ocr?: ReportEvidenceOcrItem[];
+  /** 逐镜头音频摘要：与镜头区间重叠的静音时长 / 占比 / 有声时长 */
+  audio?: {
+    silenceSec?: number;
+    silenceRatio?: number;
+    soundSec?: number;
+    hasSound?: boolean;
+  };
 }
 
 export interface ReportEvidenceAsr {
@@ -263,6 +286,7 @@ export interface TeardownReportEvidence {
     hasAudio?: boolean;
   };
   asr?: ReportEvidenceAsr;
+  audio?: ReportEvidenceAudio;
   shots?: ReportEvidenceShot[];
   updatedAt?: string | null;
 }

@@ -42,6 +42,7 @@ from infra.llm.providers.source import (
 )
 from infra.media_probe import MediaProbeError, extract_frame
 from infra.runtime_settings.resolve import get_resolver
+from modules.teardown.audio_features import audio_summary_text, extract_audio_features
 from modules.teardown.builtin import G_FORM
 from modules.teardown.evidence import build_evidence
 from modules.teardown.llm_settings import (
@@ -785,6 +786,7 @@ def _macro_messages(
     transcript_status: str = "unknown",
     transcript_language: str = "",
     ownership: str = "unknown",
+    audio_note: str = "",
 ) -> list[LlmMessage]:
     structure_rows = "、".join(
         f"{t['id']}={t['name']}（{t.get('stage') or '未标阶段'}）" for t in structure_tags
@@ -822,6 +824,10 @@ def _macro_messages(
             "output_shape": MACRO_OUTPUT_SHAPE,
         },
     )
+    if audio_note.strip():
+        user_text = (
+            f"{user_text}\n\n音频信号（ffmpeg 客观统计，不代表内容结论）：{audio_note.strip()}"
+        )
     return [
         LlmMessage(role="system", content=system),
         LlmMessage(role="user", content=user_text),
@@ -1731,6 +1737,11 @@ async def run_pipeline(
     await report("translating", 35, None, total, None)
     await flush()
 
+    # 音频特征（音量 / 静音段）：ffmpeg 轻量统计（约 0.06s），失败不阻断拆解
+    audio_features = await extract_audio_features(
+        video_path, has_audio=meta.has_audio, duration_sec=duration
+    )
+
     # 4. 逐镜头视觉分析（并发调用模型，可续跑）
     transcript_status_value = str(asr_info.get("status") or "") or (
         "failed" if transcript_error else "unknown"
@@ -1907,6 +1918,7 @@ async def run_pipeline(
                 transcript_status=transcript_status_value,
                 transcript_language=language,
                 ownership=ownership_value,
+                audio_note=audio_summary_text(audio_features),
             ),
             max_tokens=macro_cfg.max_tokens,
             deadline=deadline,
@@ -2035,6 +2047,7 @@ async def run_pipeline(
         strip_meta=strip_meta,
         ocr_by_index=ocr_by_index,
         words_source=words_source,
+        audio=audio_features,
     )
     return PipelineOutcome(
         result=result,

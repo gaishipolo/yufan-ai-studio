@@ -121,6 +121,18 @@ def _spec() -> dict[str, Any]:
     }
 
 
+async def _fake_audio_features(video_path: Any, *, has_audio: bool, duration_sec: float) -> Any:
+    from modules.teardown.audio_features import build_audio_features
+
+    return build_audio_features(
+        has_audio=has_audio,
+        duration_sec=duration_sec,
+        mean_volume_db=-13.4,
+        max_volume_db=0.0,
+        silences=[{"startSec": 2.0, "endSec": 2.8}],
+    )
+
+
 def _llm_values() -> dict[str, str]:
     return {
         "LLM_TDTEST_BASE_URL": "https://example.com/v1",
@@ -258,6 +270,7 @@ def test_pipeline_ocr_in_prompt_and_whisper_word_timing_fallback(
     )
     monkeypatch.setattr(pipeline, "get_local_transcriber", lambda: FakeLocalTranscriber())
     monkeypatch.setattr(pipeline, "ocr_available", lambda: True)
+    monkeypatch.setattr(pipeline, "extract_audio_features", _fake_audio_features)
     monkeypatch.setattr(
         pipeline,
         "recognize_strip",
@@ -333,6 +346,11 @@ def test_pipeline_ocr_in_prompt_and_whisper_word_timing_fallback(
     assert shots[0]["transcript_original"] == "第一句口播"
     assert shots[1]["transcript_original"] == "第二句"
     assert len(local_calls) == 1
+    # 音频特征进证据包与综合提示
+    assert evidence["audio"]["meanVolumeDb"] == -13.4
+    assert evidence["audio"]["silenceCount"] == 1
+    assert evidence["shots"][0]["audio"]["silenceSec"] == 0.8
+    assert any("音频信号" in text and "平均音量 -13.4dB" in text for text in macro_prompts)
 
 
 def test_pipeline_whisper_fallback_skipped_when_no_primary_segments(

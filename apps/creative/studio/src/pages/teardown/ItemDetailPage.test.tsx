@@ -793,6 +793,8 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(screen.getByText(/口播 (词|句) /)).toBeInTheDocument();
     expect(screen.getByText(/句级时间（ASR 未返回词级）/)).toBeInTheDocument();
     expect(screen.getAllByText(/画面文字 OCR/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/音频 平均 -16\.5dB/)).toBeInTheDocument();
+    expect(screen.getByText(/全程基本连续有声/)).toBeInTheDocument();
     expect(screen.getAllByText('无拼图').length).toBeGreaterThan(0);
   });
 

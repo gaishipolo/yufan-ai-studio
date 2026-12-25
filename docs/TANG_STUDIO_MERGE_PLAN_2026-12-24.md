@@ -681,3 +681,10 @@
 - **实测（同一 36.7 秒 7 镜头样本）**：原始基线 token 15246 / 耗时 19.8s → Phase 1（抽帧升级+证据包）18484 / 19.2s → Phase 2 串行版 20190 / 34.7s（+75% 超预算）→ 改为后台并行后 20121 / 25.0s（对比原始 token +32%、耗时 +26%；对比 Phase 1 token +8.9%、耗时 +30%）。证据包 v3：7 镜全部有拼图与 OCR（合计 119 条，如「你说在别人家买的话」），词级时间 225 词（wordsSource=local_whisper）。
 - **部署**：生产 venv 安装 rapidocr-onnxruntime 1.4.4（api/pyproject.toml 增加可选依赖组 ocr）；重启 yufan-creative 生效；无数据库迁移。备份：backups/pre-phase2-20261225-060145-src.tar.gz、dist.bak-20261225-060145、backups/pre-p2opt-*-src.tar.gz。
 - **待后续**：音频节奏特征（BGM 有无 / 静音段 / 音量）未做；主 ASR 仍用 minimax（若切本地 whisper 可同时得到词级时间与转写，但文本质量需评估）；OCR 结果回指（结论 → 画面文字来源）与提示词字段改造属 Phase 3；复刻提示词生成更后。
+
+### 15. 拆细 Phase 2.5：音频特征（2026-12-25 已落地）
+- 新增 modules/teardown/audio_features.py：ffmpeg volumedetect（平均 / 峰值 dB）+ silencedetect（阈值 -35dB、最短 0.4s，静音区间裁剪到时长）；静音占比 ≤5% 记 continuousAudio（可能是 BGM 或连续人声，不臆测 BGM 结论）；无音轨 / 检测失败 analyzed=false 不臆造。
+- 证据包 v4：新增顶层 audio 与逐镜头 audio（silenceSec / silenceRatio / soundSec / hasSound，按区间重叠计算）；综合提示词末尾追加「音频信号（ffmpeg 客观统计，不代表内容结论）」；证据面板汇总行显示音频与逐镜头静音占比。
+- 实测（同一 36.7s 7 镜头样本）：token 20112（上轮 20121；vs 最初 15246 为 +31.9%），耗时 24.9s（上轮 25.0s；vs 最初 19.8s 为 +25.8%）；audio：平均 -23.6dB / 峰值 -2.1dB / 静音 0 处 / continuousAudio=true；7 镜 with_strip=7、with_ocr=7、词级时间 225 词。
+- 部署：无新依赖、无迁移；重启 yufan-creative，首页 index-9i7cC5CA.js；备份 backups/pre-audio-20261225-061836-src.tar.gz / dist.bak-20261225-061836。
+- 未做 / 后续：BGM 分类模型（YAMNet 等）未接入，只用静音占比给客观提示；语音情绪 / 重音等未做。

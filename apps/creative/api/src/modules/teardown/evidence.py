@@ -4,9 +4,12 @@
 - video：时长、分辨率、帧率、有无音轨；
 - asr：转写状态 / 模型 / 语种、时间粒度（词级 / 句级 / 无）、逐条时间、分段原文与译文、
   口播字数 / 语速 / 停顿；ASR 供应商不返回词级时间时退回「句级时间段」并标记 timingLevel；
+- audio：音量（平均 / 峰值 dB）、静音段（ffmpeg silencedetect：数量 / 总时长 / 占比 / 区间）、
+  continuousAudio（静音占比 ≤ 5% 视为连续有声，不臆测 BGM）、analyzed（是否检测成功）；
 - shots：逐镜头起止、抽帧拼图信息（帧数 / 每帧宽 / 位置 / 对象存储 key）、
   该镜头的词级时间（按词中点归属，与报告台词同口径）、字数、语速（字/秒）、停顿、
-  画面文字 OCR（屏显字幕 / 贴纸 / 价格大字，带帧号与出现时刻）。
+  画面文字 OCR（屏显字幕 / 贴纸 / 价格大字，带帧号与出现时刻）、
+  音频摘要（静音时长 / 占比 / 有声时长 / hasSound）。
 
 为什么单独存：
 1. 「拆细」的可验收物就是证据包本身：抽了多少帧、多少词、有没有时间点都能直接看；
@@ -19,9 +22,12 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from modules.teardown.audio_features import shot_silence_stats
+
 #: 证据包版本：采集口径 / 字段变化时 +1；报告复用门槛要求证据版本等于当前版本
 #: v3：逐镜头 ocr（画面文字 OCR）与 asr.wordsSource（词级时间来源）加入
-EVIDENCE_VERSION = 3
+#: v4：audio（音量 / 静音段统计与逐镜头静音占比）加入
+EVIDENCE_VERSION = 4
 #: 词间停顿阈值（秒）：相邻两词间隔不小于该值记一次停顿
 PAUSE_MIN_SEC = 0.4
 _SPEECH_PUNCT = frozenset(" \t\r\n\u3000，。！？、；：,.!?;:\"'“”‘’（）()【】[]…—~·-")
@@ -89,10 +95,12 @@ def build_evidence(
     strip_meta: Mapping[int, Mapping[str, Any]],
     ocr_by_index: Mapping[int, Sequence[Mapping[str, Any]]] | None = None,
     words_source: str = "",
+    audio: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """组装证据包。纯函数，不依赖数据库与存储；帧拼图的对象 key 由 worker 回填。
 
-    words_source：词级时间来源（provider / local_whisper / 空）；ocr_by_index：逐镜头 OCR 条目。
+    words_source：词级时间来源（provider / local_whisper / 空）；ocr_by_index：逐镜头 OCR 条目；
+    audio：全片音频特征（见 audio_features.build_audio_features），按静音区间算逐镜头摘要。
     """
     duration = float(video.get("duration_sec") or 0.0)
     segments = [
@@ -124,6 +132,10 @@ def build_evidence(
         timing_level = "none"
     total_chars = sum(speech_chars(w["text"]) for w in words)
     pause_count, pause_sec = _pause_stats(words)
+    audio_payload: dict[str, Any] = dict(audio) if isinstance(audio, Mapping) else {}
+    raw_silences = audio_payload.get("silences")
+    audio_silences = raw_silences if isinstance(raw_silences, list) else []
+    audio_on = bool(audio_payload.get("hasAudio"))
     shot_rows: list[dict[str, Any]] = []
     for shot in shots:
         if not isinstance(shot, Mapping):
@@ -180,6 +192,9 @@ def build_evidence(
                 "pauseSec": shot_pause_sec,
                 "words": own,
                 "ocr": ocr_items,
+                "audio": shot_silence_stats(start, end, audio_silences)
+                if audio_on
+                else {"silenceSec": 0.0, "silenceRatio": 0.0, "soundSec": 0.0, "hasSound": False},
             }
         )
     asr_out = {
@@ -210,6 +225,7 @@ def build_evidence(
             "fps": round(float(video.get("fps") or 0.0), 2),
             "hasAudio": bool(video.get("has_audio")),
         },
+        "audio": audio_payload,
         "asr": asr_out,
         "shots": shot_rows,
     }

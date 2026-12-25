@@ -18,6 +18,7 @@ export function ReportEvidencePanel({ reportId }: { reportId: string }) {
   const shots = data?.shots ?? [];
   const asr = data?.asr ?? {};
   const video = data?.video ?? {};
+  const audio = data?.audio ?? {};
   const timingUnit = asr.timingLevel === 'segment' ? '句' : '词';
   const timingLabel =
     asr.timingLevel === 'word'
@@ -72,6 +73,16 @@ export function ReportEvidencePanel({ reportId }: { reportId: string }) {
                   {fmt(asr.speechRate, 2)} 字/秒 · 停顿 {asr.pauseCount ?? 0} 次
                   {timingLabel ? ' · ' + timingLabel : ''}
                 </span>
+                {audio.hasAudio ? (
+                  <span>
+                    音频{' '}
+                    {audio.analyzed === false
+                      ? '检测未完成'
+                      : `平均 ${fmt(audio.meanVolumeDb ?? undefined, 1)}dB · 峰值 ${fmt(audio.maxVolumeDb ?? undefined, 1)}dB · 静音 ${audio.silenceCount ?? 0} 处（${fmt(audio.silenceSec, 1)}s，${Math.round((audio.silenceRatio ?? 0) * 100)}%）${audio.continuousAudio ? ' · 全程基本连续有声' : ''}`}
+                  </span>
+                ) : (
+                  <span>音频 无音轨</span>
+                )}
                 {asr.status && asr.status !== 'ok' && (
                   <span className="text-warn-deep">转写状态：{asr.status}</span>
                 )}
@@ -116,6 +127,10 @@ export function ReportEvidencePanel({ reportId }: { reportId: string }) {
                                 停顿 {shot.pauseCount} 次（{fmt(shot.pauseSec, 2)}s）
                               </span>
                             )}
+                            {(shot.audio?.silenceRatio ?? 0) > 0.005 && (
+                              <span>静音 {Math.round((shot.audio?.silenceRatio ?? 0) * 100)}%</span>
+                            )}
+                            {shot.audio?.hasSound === false && <span>无声</span>}
                           </div>
                           <p className="mt-1 break-words text-meta leading-relaxed text-ink-soft">
                             {words.length > 0 ? (

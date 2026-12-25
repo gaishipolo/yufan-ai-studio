@@ -1825,6 +1825,7 @@ export function getReportEvidence(reportId: string): TeardownReportEvidence {
         timeSec: shot.startSec,
         frameIndexes: [idx],
       })),
+      audio: { silenceSec: 0, silenceRatio: 0, soundSec: durationSec, hasSound: durationSec > 0.2 },
     };
   });
   const speechChars = shots.reduce((n, sh) => n + (sh.speechChars ?? 0), 0);
@@ -1836,6 +1837,20 @@ export function getReportEvidence(reportId: string): TeardownReportEvidence {
     available: true,
     version: 1,
     video: { durationSec: duration, width: 1080, height: 1920, fps: 30, hasAudio: true },
+    audio: {
+      hasAudio: true,
+      analyzed: true,
+      durationSec: duration,
+      meanVolumeDb: -16.5,
+      maxVolumeDb: -0.4,
+      silenceThresholdDb: -35,
+      silenceMinSec: 0.4,
+      silenceCount: 0,
+      silenceSec: 0,
+      silenceRatio: 0,
+      continuousAudio: true,
+      silences: [],
+    },
     asr: {
       status: result.asr?.status || 'ok',
       provider: result.asr?.provider || 'local',
