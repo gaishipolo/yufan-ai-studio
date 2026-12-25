@@ -204,7 +204,7 @@ beforeEach(() => {
   }
 });
 
-function renderWorkspace(rows: TemplateSpecOut[]) {
+function renderWorkspace(rows: TemplateSpecOut[], path = '/') {
   specs.current = rows;
   /* 页面里有一个裸 `useMutation`（把素材移进案例池），它要 QueryClient。 */
   const client = createTestQueryClient();
@@ -214,7 +214,7 @@ function renderWorkspace(rows: TemplateSpecOut[]) {
   const router = createMemoryRouter([
     { path: '/', element: <SpecWorkspace /> },
     { path: '/elsewhere', element: <p>别的页面</p> },
-  ]);
+  ], { initialEntries: [path] });
   return {
     ...render(
       <QueryClientProvider client={client}>
@@ -2430,5 +2430,40 @@ describe('模板封装 · 帧替换（截帧换元素）', () => {
     expect(
       await screen.findByText('含帧插槽的模板只能使用视频模型：doubao-image'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('模板封装 · 深链自动打开（?key=）', () => {
+  it('带 ?key= 进入时自动打开对应模板的编辑态，并把参数从地址栏去掉', async () => {
+    const item = specOf({
+      key: 'spec-deep',
+      name: '拆解封装模板',
+      status: 'draft',
+      draft: {
+        key: 'spec-deep',
+        name: '拆解封装模板',
+        description: '',
+        model: 'libtv-wan3',
+        params: {},
+        prompt: '【总体描述】自动打开的提示词',
+        slots: [],
+      },
+    });
+    renderWorkspace([item], '/?key=spec-deep');
+
+    await waitFor(() => {
+      expect(screen.getByRole('textbox', { name: '提示词' })).toHaveTextContent(
+        '自动打开的提示词',
+      );
+    });
+  });
+
+  it('?key= 找不到对应模板时给出说明，不进入编辑态', async () => {
+    renderWorkspace([specOf({ key: 'spec-1', name: '别的模板' })], '/?key=missing-key');
+
+    expect(
+      await screen.findByText(/找不到要打开的模板（missing-key）/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: '提示词' })).not.toBeInTheDocument();
   });
 });

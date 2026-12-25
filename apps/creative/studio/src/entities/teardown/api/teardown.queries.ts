@@ -22,6 +22,7 @@ import type {
   ScriptBody,
   ScriptDraft,
   ScriptBrief,
+  ScriptPackageInput,
   ShareLinkView,
   TagStage,
   TeardownItemMetricsView,
@@ -862,6 +863,18 @@ export function useUpdateScript() {
     },
   });
 }
+export function usePackageScript() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; payload: ScriptPackageInput }) =>
+      teardownApi.scripts.package(vars.id, vars.payload),
+    onSuccess: (data: ScriptDraft) => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.scriptTasks });
+      void qc.invalidateQueries({ queryKey: teardownKeys.scriptsByReport(data.reportId) });
+    },
+  });
+}
+
 export function useRetryScript() {
   const qc = useQueryClient();
   return useMutation({

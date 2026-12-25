@@ -56,6 +56,15 @@ class User(Base, UUIDMixin, TimestampMixin):
     password_changed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    #: 个人配置的 AI 工作台账号 / 加密密码（封装模板用，作用于当前用户）；
+    #: 工作台地址是全局配置（运维面板 WORKBENCH_BASE_URL）。
+    #: 密码用 CONFIG_SECRET_KEY 加密（与 runtime_settings 的密钥同一套信封），不回显。
+    workbench_username: Mapped[str] = mapped_column(
+        String(128), default="", server_default="", nullable=False
+    )
+    workbench_password_enc: Mapped[str] = mapped_column(
+        String(1024), default="", server_default="", nullable=False
+    )
 
     def __repr__(self) -> str:  # pragma: no cover
         return f"<User {self.id} {self.username!r} active={self.is_active}>"

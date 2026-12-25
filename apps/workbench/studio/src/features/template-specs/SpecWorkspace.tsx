@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useBlocker } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useBlocker, useSearchParams } from 'react-router-dom';
 import {
   ChevronLeft,
   FolderInput,
@@ -282,14 +282,14 @@ export function SpecWorkspace() {
    * 整个意义就没了。`hydrateAnchors` 按「有兜底文案 + 有单张引用」定位，
    * 存量模板不会凭空长出高亮段。
    */
-  const openDraft = (next: TemplateSpecIn) => {
+  const openDraft = useCallback((next: TemplateSpecIn) => {
     const restored: TemplateSpecIn = {
       ...next,
       prompt: hydrateAnchors(next.prompt ?? '', next.slots ?? []),
     };
     setDraft(restored);
     setBaseline(authoredFingerprint(restored));
-  };
+  }, []);
 
   const [picker, setPicker] = useState<PickTarget | null>(null);
   const [frameSwapOpen, setFrameSwapOpen] = useState(false);
@@ -420,10 +420,31 @@ export function SpecWorkspace() {
   const tags = useLibraryTags({ ...viewQuery('all'), includePackMembers: true });
   const tagOptions = useMemo(() => scopeTagOptions(tags.data ?? []), [tags.data]);
 
-  const clear = () => {
+  const clear = useCallback(() => {
     setError('');
     setHint('');
-  };
+  }, []);
+
+  /* 从创意端「已封装，去工作台修改」跳过来会带 ?key=<模板 key>：
+     列表拿到数据后自动打开那条模板的编辑态（只试一次，不反复触发；地址栏的
+     ?key= 保留，刷新后仍直接回到这条模板）。找不到就明确说一声，别让人停在
+     列表上猜。 */
+  const [searchParams] = useSearchParams();
+  const autoOpenKey = (searchParams.get('key') ?? '').trim();
+  const autoOpenTried = useRef<string | null>(null);
+  useEffect(() => {
+    if (!autoOpenKey || draft) return;
+    if (!list.data) return;
+    if (autoOpenTried.current === autoOpenKey) return;
+    autoOpenTried.current = autoOpenKey;
+    const item = (list.data.items ?? []).find(entry => entry.key === autoOpenKey);
+    if (item) {
+      openDraft(fromSpecOut(item));
+      clear();
+    } else {
+      setError(`找不到要打开的模板（${autoOpenKey}）：可能已删除或不属于当前账号`);
+    }
+  }, [autoOpenKey, draft, list.data, openDraft, clear]);
 
   const fail = (reason: unknown) =>
     setError(reason instanceof Error ? reason.message : String(reason));

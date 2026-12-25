@@ -51,6 +51,7 @@ from core.security import (
 from db.app_meta import WRITE_RETRIES, Entry, read_entry, set_json
 from db.base import utcnow
 from db.session import get_session_factory
+from infra.runtime_settings.crypto import SecretKeyMissing, encrypt_secret
 from modules.identity import policy, throttle
 from modules.identity.errors import (
     AccessSwitchForbidden,
@@ -297,6 +298,14 @@ def _permission_out(spec: PermissionSpec) -> PermissionOut:
         requires=list(page_catalog.requires_of(spec.code)) if page else [],
         route=page.route if page else "",
     )
+
+
+def _workbench_fields(user: User) -> dict[str, Any]:
+    """个人资料里的 AI 工作台配置出参：密码只回显「是否已设置」。"""
+    return {
+        "workbench_username": user.workbench_username or "",
+        "workbench_password_set": bool(user.workbench_password_enc),
+    }
 
 
 def _user_fields(user: User, roles: Sequence[Role]) -> dict[str, Any]:
@@ -896,6 +905,7 @@ class IdentityService:
     def _to_me(identity: ResolvedIdentity) -> MeOut:
         return MeOut(
             **_user_fields(identity.user, identity.roles),
+            **_workbench_fields(identity.user),
             permissions=sorted(identity.permissions),
         )
 
@@ -910,7 +920,11 @@ class IdentityService:
         """
         user = await self._require_user(actor.id)
         roles = (await self.users.roles_for([user.id])).get(user.id, [])
-        return MeOut(**_user_fields(user, roles), permissions=sorted(actor.permissions))
+        return MeOut(
+            **_user_fields(user, roles),
+            **_workbench_fields(user),
+            permissions=sorted(actor.permissions),
+        )
 
     # ------------------------------------------------------------------ #
     # 自助
@@ -930,11 +944,36 @@ class IdentityService:
         fields = payload.model_dump(exclude_unset=True)
 
         async def apply(user: Any) -> Any:
-            changed = sorted(field for field in _PROFILE_FIELDS if field in fields)
+            display_changed = sorted(field for field in _PROFILE_FIELDS if field in fields)
             for field in _PROFILE_FIELDS:
                 if field in fields:
                     setattr(user, field, fields[field])
+            workbench_fields = ("workbench_username", "workbench_password")
+            workbench_changed = [field for field in workbench_fields if field in fields]
+            if "workbench_username" in fields:
+                user.workbench_username = (fields["workbench_username"] or "").strip()[:128]
+                if not user.workbench_username:
+                    # 清空账号时同时清掉旧密码（否则留下一个没有账号的密文）
+                    user.workbench_password_enc = ""
+            if "workbench_password" in fields:
+                new_password = fields["workbench_password"] or ""
+                if new_password:
+                    try:
+                        user.workbench_password_enc = encrypt_secret(
+                            "user-workbench:" + user.id, new_password
+                        )
+                    except SecretKeyMissing as exc:
+                        raise BadRequest(
+                            "服务端未配置 CONFIG_SECRET_KEY，暂时无法保存 AI 工作台密码"
+                        ) from exc
+                else:
+                    user.workbench_password_enc = ""
+            if workbench_changed:
+                configured = bool(user.workbench_username or user.workbench_password_enc)
+                if configured and not (user.workbench_username and user.workbench_password_enc):
+                    raise BadRequest("AI 工作台账号配置不完整：需要同时填写账号和密码")
             await self.session.commit()
+            changed = sorted([*display_changed, *workbench_changed])
             if changed:
                 await self._audit_change(
                     "identity.me.update",

@@ -2474,6 +2474,36 @@ export function updateScript(id: string, script: ScriptBody): ScriptDraft {
   return rec;
 }
 
+/** 把复刻脚本的提示词封装为模板草稿（mock：只记录 templateKey/名称/跳转地址）。 */
+export function packageScript(
+  id: string,
+  payload: {
+    name?: string;
+    key?: string;
+    model?: string;
+    durationSec?: number;
+    aspectRatio?: string;
+    resolution?: string;
+    slotTagIds?: Record<string, string[]>;
+  },
+): ScriptDraft {
+  const rec = getScript(id);
+  if (rec.status !== 'succeeded') {
+    throw new StoreError('脚本尚未生成完成，暂不能封装为模板', 400);
+  }
+  if (!(rec.script.videoPrompt ?? '').trim()) {
+    throw new StoreError('这条脚本还没有生成的提示词，不能封装为模板', 400);
+  }
+  const key = (payload.key ?? '').trim();
+  if (!/^[a-z][a-z0-9_-]{0,39}$/.test(key)) {
+    throw new StoreError('模板 key 只能是小写字母开头、含小写字母/数字/下划线/连字符的 1~40 字', 400);
+  }
+  rec.templateKey = key;
+  rec.templateName = (payload.name ?? '').trim() || rec.script.title || '复刻模板';
+  rec.updatedAt = new Date().toISOString();
+  return rec;
+}
+
 /* ---------------- 报告反馈（点赞/点踩 + 评价 + 运维处理） ---------------- */
 
 const MOCK_FEEDBACK_USER = { id: 'u-demo', name: '演示管理员' };

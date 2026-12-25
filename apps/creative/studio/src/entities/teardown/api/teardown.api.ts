@@ -56,6 +56,7 @@ import type {
   ReportRevisionInput,
   ReportTagUpdateInput,
   ScriptBody,
+  ScriptPackageInput,
   ShareLinkView,
   ScriptBrief,
   ScriptDraft,
@@ -291,6 +292,8 @@ export const teardownApi = {
     get: (id: string) => api.get<ScriptDraft>(p.scripts.item(id)),
     update: (id: string, script: ScriptBody) => api.put<ScriptDraft>(p.scripts.item(id), { script }),
     retry: (id: string) => api.post<ScriptTask>(p.scripts.retry(id), {}),
+    package: (id: string, body: ScriptPackageInput) =>
+      api.post<ScriptDraft>(p.scripts.package(id), body),
   },
   mobile: {
     lanAddress: (path: string) => api.get<LanAddress>(p.mobile.lanAddress, { path }),

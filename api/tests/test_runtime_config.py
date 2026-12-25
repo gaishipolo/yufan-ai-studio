@@ -631,6 +631,17 @@ def test_module_health_warns_about_keys_never_imported(
     assert "llm_config.env_leftover" not in checks
 
 
+def test_workbench_base_url_accepts_lan_http_url() -> None:
+    """AI 工作台地址走普通 URL 校验：允许局域网地址，要求 http(s)。"""
+    assert (
+        rc.validate_value("WORKBENCH_BASE_URL", " http://192.168.77.47:8080 ")
+        == "http://192.168.77.47:8080"
+    )
+    assert rc.validate_value("WORKBENCH_BASE_URL", "") == ""
+    with pytest.raises(ValueError, match="http"):
+        rc.validate_value("WORKBENCH_BASE_URL", "192.168.77.47:8080")
+
+
 async def _seed_rows(values: dict[str, str]) -> None:
     async with get_session_factory()() as session:
         await store.write(

@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **425** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **426** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -362,7 +362,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 159 | 见下方 `4.8` |
+| 创意拆解 | 160 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -643,6 +643,8 @@ Authorization: Bearer <accessToken>
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
 | `roles` | `RoleBriefOut[]` | 否 | 拥有的角色 |
 | `permissions` | `string[]` | 否 | 展开后的权限码；含 `*` 表示超级管理员 |
+| `workbenchUsername` | `string` | 否 | 个人配置的 AI 工作台账号 |
+| `workbenchPasswordSet` | `boolean` | 否 | 是否已保存 AI 工作台密码 |
 
 #### `PATCH /api/v1/identity/me`
 
@@ -658,6 +660,8 @@ Authorization: Bearer <accessToken>
 | `avatarUrl` | `string \| null` | 否 | 头像 URL；传 null 清空 |
 | `phone` | `string \| null` | 否 | 手机号；传 null 清空 |
 | `position` | `string \| null` | 否 | 职务；传 null 清空 |
+| `workbenchUsername` | `string \| null` | 否 | AI 工作台账号；传空串清空 |
+| `workbenchPassword` | `string \| null` | 否 | AI 工作台密码；不传=不改，传空串清空 |
 
 **响应** `ApiResponse<MeOut>`（前端取 `res.data`）
 
@@ -675,6 +679,8 @@ Authorization: Bearer <accessToken>
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
 | `roles` | `RoleBriefOut[]` | 否 | 拥有的角色 |
 | `permissions` | `string[]` | 否 | 展开后的权限码；含 `*` 表示超级管理员 |
+| `workbenchUsername` | `string` | 否 | 个人配置的 AI 工作台账号 |
+| `workbenchPasswordSet` | `boolean` | 否 | 是否已保存 AI 工作台密码 |
 
 #### `GET /api/v1/identity/me/logins`
 
@@ -3486,7 +3492,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（159 个）
+### 4.8 创意拆解（160 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3621,6 +3627,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/scripts` | 复刻任务列表（翻拍清单，最新在前） | 🔒 |
 | `GET` | `/api/v1/teardown/scripts/{script_id}` | 同款脚本草稿详情 | 🔒 |
 | `PUT` | `/api/v1/teardown/scripts/{script_id}` | 保存同款脚本草稿 | 🔒 |
+| `POST` | `/api/v1/teardown/scripts/{script_id}/package-template` | 把复刻脚本的提示词封装为模板草稿（不发布、不生成） | 🔒 |
 | `POST` | `/api/v1/teardown/scripts/{script_id}/retry` | 重试失败的复刻任务 | 🔒 |
 | `GET` | `/api/v1/teardown/share-links` | 分享链接列表 | 🔒 |
 | `POST` | `/api/v1/teardown/share-links` | 创建分享链接（指定素材 1–30 条或全部已拆解；只读/可写） | 🔒 |
@@ -6836,6 +6843,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 否 |  |
 | `[].errorMessage` | `string` | 否 |  |
 | `[].finishedAt` | `string \| null` | 否 |  |
+| `[].templateKey` | `string` | 否 |  |
+| `[].templateName` | `string` | 否 |  |
+| `[].templateEditUrl` | `string` | 否 |  |
 | `[].updatedAt` | `string` | 是 |  |
 
 #### `POST /api/v1/teardown/reports/{report_id}/scripts`
@@ -6871,6 +6881,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 否 |  |
 | `errorMessage` | `string` | 否 |  |
 | `finishedAt` | `string \| null` | 否 |  |
+| `templateKey` | `string` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateEditUrl` | `string` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
 
 #### `PUT /api/v1/teardown/reports/{report_id}/tags`
@@ -6978,6 +6991,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].errorMessage` | `string` | 否 |  |
 | `[].finishedAt` | `string \| null` | 否 |  |
 | `[].updatedAt` | `string` | 是 |  |
+| `[].templateKey` | `string` | 否 |  |
+| `[].templateName` | `string` | 否 |  |
+| `[].templateEditUrl` | `string` | 否 |  |
 | `[].shots` | `TeardownScriptShotOut[]` | 否 |  |
 
 #### `GET /api/v1/teardown/scripts/{script_id}`
@@ -7001,6 +7017,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 否 |  |
 | `errorMessage` | `string` | 否 |  |
 | `finishedAt` | `string \| null` | 否 |  |
+| `templateKey` | `string` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateEditUrl` | `string` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
 
 #### `PUT /api/v1/teardown/scripts/{script_id}`
@@ -7030,6 +7049,47 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 否 |  |
 | `errorMessage` | `string` | 否 |  |
 | `finishedAt` | `string \| null` | 否 |  |
+| `templateKey` | `string` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateEditUrl` | `string` | 否 |  |
+| `updatedAt` | `string` | 是 |  |
+
+#### `POST /api/v1/teardown/scripts/{script_id}/package-template`
+
+**把复刻脚本的提示词封装为模板草稿（不发布、不生成）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `script_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownScriptPackageIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 否 |  |
+| `key` | `string` | 否 |  |
+| `model` | `string` | 否 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `aspectRatio` | `string` | 否 |  |
+| `resolution` | `string` | 否 |  |
+| `slotTagIds` | `Record<string, string[]>` | 否 |  |
+
+**响应** `ApiResponse<TeardownScriptOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `reportId` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `brief` | `ScriptBriefIn` | 是 |  |
+| `script` | `ScriptBodyIn` | 是 |  |
+| `model` | `string` | 否 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 否 |  |
+| `errorMessage` | `string` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `templateKey` | `string` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateEditUrl` | `string` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
 
 #### `POST /api/v1/teardown/scripts/{script_id}/retry`
@@ -7056,6 +7116,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `errorMessage` | `string` | 否 |  |
 | `finishedAt` | `string \| null` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
+| `templateKey` | `string` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateEditUrl` | `string` | 否 |  |
 | `shots` | `TeardownScriptShotOut[]` | 否 |  |
 
 #### `GET /api/v1/teardown/share-links`
@@ -12887,6 +12950,8 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
 | `roles` | `RoleBriefOut[]` | 否 | 拥有的角色 |
 | `permissions` | `string[]` | 否 | 展开后的权限码；含 `*` 表示超级管理员 |
+| `workbenchUsername` | `string` | 否 | 个人配置的 AI 工作台账号 |
+| `workbenchPasswordSet` | `boolean` | 否 | 是否已保存 AI 工作台密码 |
 
 ### `MixcutAssetCopyIn`
 
@@ -14263,6 +14328,8 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `avatarUrl` | `string \| null` | 否 | 头像 URL；传 null 清空 |
 | `phone` | `string \| null` | 否 | 手机号；传 null 清空 |
 | `position` | `string \| null` | 否 | 职务；传 null 清空 |
+| `workbenchUsername` | `string \| null` | 否 | AI 工作台账号；传空串清空 |
+| `workbenchPassword` | `string \| null` | 否 | AI 工作台密码；不传=不改，传空串清空 |
 
 ### `ProviderTestOut`
 
@@ -17080,7 +17147,24 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 否 |  |
 | `errorMessage` | `string` | 否 |  |
 | `finishedAt` | `string \| null` | 否 |  |
+| `templateKey` | `string` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateEditUrl` | `string` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
+
+### `TeardownScriptPackageIn`
+
+复刻脚本封装为模板草稿的入参（名称/key/模型/参数/每个参考槽位的候选标签）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 否 |  |
+| `key` | `string` | 否 |  |
+| `model` | `string` | 否 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `aspectRatio` | `string` | 否 |  |
+| `resolution` | `string` | 否 |  |
+| `slotTagIds` | `Record<string, string[]>` | 否 |  |
 
 ### `TeardownScriptShotOut`
 
@@ -17113,6 +17197,9 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `errorMessage` | `string` | 否 |  |
 | `finishedAt` | `string \| null` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
+| `templateKey` | `string` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateEditUrl` | `string` | 否 |  |
 | `shots` | `TeardownScriptShotOut[]` | 否 |  |
 
 ### `TeardownScriptUpdateIn`

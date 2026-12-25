@@ -1534,6 +1534,10 @@ export interface MeOut {
   roles?: RoleBriefOut[];
   /** 展开后的权限码；含 `*` 表示超级管理员 */
   permissions?: string[];
+  /** 个人配置的 AI 工作台账号 */
+  workbenchUsername?: string;
+  /** 是否已保存 AI 工作台密码 */
+  workbenchPasswordSet?: boolean;
 }
 
 /** 把选中的引用复制到目标位置：类别与标签从源引用克隆，不复制字节。 */
@@ -2777,6 +2781,10 @@ export interface ProfileUpdateIn {
   phone?: string | null;
   /** 职务；传 null 清空 */
   position?: string | null;
+  /** AI 工作台账号；传空串清空 */
+  workbenchUsername?: string | null;
+  /** AI 工作台密码；不传=不改，传空串清空 */
+  workbenchPassword?: string | null;
 }
 
 /** ProviderTestOut */
@@ -5328,7 +5336,21 @@ export interface TeardownScriptOut {
   status?: "queued" | "running" | "succeeded" | "failed";
   errorMessage?: string;
   finishedAt?: string | null;
+  templateKey?: string;
+  templateName?: string;
+  templateEditUrl?: string;
   updatedAt: string;
+}
+
+/** 复刻脚本封装为模板草稿的入参（名称/key/模型/参数/每个参考槽位的候选标签）。 */
+export interface TeardownScriptPackageIn {
+  name?: string;
+  key?: string;
+  model?: string;
+  durationSec?: number | null;
+  aspectRatio?: string;
+  resolution?: string;
+  slotTagIds?: Record<string, string[]>;
 }
 
 /** 复刻任务所选的单个镜头摘要（供翻拍任务列表查看）。 */
@@ -5355,6 +5377,9 @@ export interface TeardownScriptTaskOut {
   errorMessage?: string;
   finishedAt?: string | null;
   updatedAt: string;
+  templateKey?: string;
+  templateName?: string;
+  templateEditUrl?: string;
   shots?: TeardownScriptShotOut[];
 }
 
@@ -7241,6 +7266,8 @@ export interface EndpointData {
   "GET /api/v1/teardown/scripts/{script_id}": TeardownScriptOut;
   /** 保存同款脚本草稿 */
   "PUT /api/v1/teardown/scripts/{script_id}": TeardownScriptOut;
+  /** 把复刻脚本的提示词封装为模板草稿（不发布、不生成） */
+  "POST /api/v1/teardown/scripts/{script_id}/package-template": TeardownScriptOut;
   /** 重试失败的复刻任务 */
   "POST /api/v1/teardown/scripts/{script_id}/retry": TeardownScriptTaskOut;
   /** 分享链接列表 */

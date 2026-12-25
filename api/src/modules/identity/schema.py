@@ -68,6 +68,9 @@ class MeOut(UserOut):
     permissions: list[str] = Field(
         default_factory=list, description="展开后的权限码；含 `*` 表示超级管理员"
     )
+    #: 个人资料里的 AI 工作台账号（封装模板用；地址是全局配置）；密码只回显「是否已设置」
+    workbench_username: str = Field(default="", description="个人配置的 AI 工作台账号")
+    workbench_password_set: bool = Field(default=False, description="是否已保存 AI 工作台密码")
 
 
 class TokenOut(CamelModel):
@@ -210,11 +213,23 @@ class ProfileUpdateIn(CamelModel):
     position: str | None = Field(
         default=None, max_length=64, description="职务；传 null 清空"
     )
+    #: 个人资料里的 AI 工作台账号/密码：不传=不改，传空串清空；清空账号会一起清掉已存密码
+    workbench_username: str | None = Field(
+        default=None, max_length=128, description="AI 工作台账号；传空串清空"
+    )
+    workbench_password: str | None = Field(
+        default=None, max_length=128, description="AI 工作台密码；不传=不改，传空串清空"
+    )
 
     @field_validator("avatar_url")
     @classmethod
     def _avatar(cls, v: str | None) -> str | None:
         return check_avatar_url(v)
+
+    @field_validator("workbench_username", mode="before")
+    @classmethod
+    def _strip_username(cls, v: object) -> object:
+        return v.strip() if isinstance(v, str) else v
 
 
 class UserRolesIn(CamelModel):

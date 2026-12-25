@@ -46,6 +46,9 @@ export interface ProfilePatch {
   /** 改邮箱（含清空）时必填：邮箱是找回入口，后端要再验一次当前口令。 */
   currentPassword?: string;
   avatarUrl?: string | null;
+  /** AI 工作台账号密码（个人资料里，作用于当前用户；地址是全局配置；密码不回显，留空=不改） */
+  workbenchUsername?: string;
+  workbenchPassword?: string;
 }
 
 /** `POST /identity/me/password` 入参（后端字段是 oldPassword / newPassword） */

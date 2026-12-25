@@ -258,6 +258,21 @@ _ALLOWLIST_FIELDS: tuple[ConfigField, ...] = (
     ),
 )
 
+# AI 工作台：全局配置（运维面板）。既用作跨服务器调接口的地址（/api/v1/...），
+# 也用来拼「已封装，去工作台修改」的跳转链接；只做协议校验（允许局域网 / http 地址）。
+_WORKBENCH_GROUP = "工作台"
+_WORKBENCH_FIELDS: tuple[ConfigField, ...] = (
+    ConfigField(
+        "WORKBENCH_BASE_URL",
+        "AI 工作台地址",
+        _WORKBENCH_GROUP,
+        secret=False,
+        validate=_validate_url,
+        hint="AI 工作台服务的根地址（如 http://8.148.228.101:8080）；"
+        "封装模板调它下面的 /api/v1 接口，「去工作台修改」链接也按它拼",
+    ),
+)
+
 # 混剪范围限制：键名 / 默认值 / 区间必须与 `modules.mixcut.scope_config` 一致
 # （守卫在 `tests/test_mixcut_scope_config.py`）。这里是**唯一**的校验口径：
 # 访问器只做容错回读，不做第二套规则。
@@ -677,6 +692,7 @@ def _build_fields() -> tuple[ConfigField, ...]:
 
     fields = (
         _ALLOWLIST_FIELDS
+        + _WORKBENCH_FIELDS
         + (_MIXCUT_FIELDS if module_available("mixcut") else ())
         + (_YOUMI_FIELDS if module_available("teardown") else ())
         + _BROWSER_LOGIN_FIELDS

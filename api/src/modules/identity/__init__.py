@@ -15,6 +15,7 @@ from core.ports.accounts import register_account_status_checker
 from core.ports.org_directory import register_org_directory
 from core.ports.permission_directory import register_permission_directory
 from core.ports.reviewer_directory import register_reviewer_directory
+from core.ports.user_workbench import register_user_workbench
 from modules.identity.account_status import IdentityAccountStatus
 from modules.identity.cli import register as register_cli
 from modules.identity.health import check as health_check
@@ -25,6 +26,7 @@ from modules.identity.principal import IdentityPrincipalResolver
 from modules.identity.reviewer_directory import SqlReviewerDirectory
 from modules.identity.router import router
 from modules.identity.seed import seed as seed_demo
+from modules.identity.workbench_config import USER_WORKBENCH
 
 # 必须在模块被 import 时注册（发现流程 import 本包即生效）
 register_principal_resolver(IdentityPrincipalResolver())
@@ -36,6 +38,8 @@ register_org_directory(IdentityOrgDirectory())
 register_permission_directory(IdentityPermissionDirectory())
 # 跨模块按权限列用户（混剪下单选审片人），核心不认识本模块
 register_reviewer_directory(SqlReviewerDirectory())
+# 拆解模块封装模板时要读当前用户在个人资料里配的 AI 工作台账号/密码
+register_user_workbench(USER_WORKBENCH)
 
 
 async def _bootstrap() -> None:

@@ -177,6 +177,13 @@ class TeardownScript(Base, UUIDMixin, TimestampMixin):
         String(300), default="", server_default="", nullable=False
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: 已封装的模板草稿 key / 名称（空 = 还没封装过；只记草稿，不代表已发布）
+    template_key: Mapped[str] = mapped_column(
+        String(64), default="", server_default="", nullable=False
+    )
+    template_name: Mapped[str] = mapped_column(
+        String(160), default="", server_default="", nullable=False
+    )
 
 
 class TeardownInsight(Base, UUIDMixin, TimestampMixin):

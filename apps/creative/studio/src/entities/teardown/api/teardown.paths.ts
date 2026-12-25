@@ -96,6 +96,7 @@ export const teardownPaths = {
     list: P + '/scripts',
     item: (id: string) => P + '/scripts/' + enc(id),
     retry: (id: string) => P + '/scripts/' + enc(id) + '/retry',
+    package: (id: string) => P + '/scripts/' + enc(id) + '/package-template',
   },
   mobile: {
     lanAddress: P + '/lan-address',

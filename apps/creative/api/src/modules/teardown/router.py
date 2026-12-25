@@ -86,6 +86,7 @@ from modules.teardown.schema import (
     TeardownReportRestoreIn,
     TeardownReportRevisionIn,
     TeardownScriptOut,
+    TeardownScriptPackageIn,
     TeardownScriptTaskOut,
     TeardownScriptUpdateIn,
     TeardownTagIn,
@@ -1006,6 +1007,21 @@ async def update_script(
     actor: TeardownManageDep,
 ) -> ApiResponse[TeardownScriptOut]:
     return ApiResponse.ok(await service.update_script(script_id, payload))
+
+
+@router.post(
+    "/scripts/{script_id}/package-template",
+    summary="把复刻脚本的提示词封装为模板草稿（不发布、不生成）",
+    dependencies=[Depends(rate_limit("teardown.script.package", limit=20))],
+)
+async def package_script_template(
+    script_id: str,
+    payload: TeardownScriptPackageIn,
+    service: TeardownServiceDep,
+    # 工作台侧的模板权限由 AI 工作台用该用户配置的工作台账号校验（403 会原样提示）
+    actor: Annotated[CurrentUser, Depends(require("teardown:manage"))],
+) -> ApiResponse[TeardownScriptOut]:
+    return ApiResponse.ok(await service.package_script_template(script_id, payload, actor))
 
 
 # ---------------- AI 洞察 ----------------

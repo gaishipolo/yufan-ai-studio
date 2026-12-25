@@ -89,6 +89,7 @@ from core.ports.template_catalog import has_template_catalog
 from core.ports.template_directory import has_template_directory
 from core.ports.template_usage import has_template_usage
 from core.ports.usage_metrics import has_usage_metrics
+from core.ports.user_workbench import has_user_workbench
 from core.ports.yyt_materials import has_yyt_materials_source
 
 __all__ = ["PORT_CATALOG", "PortSpec", "port_status"]
@@ -287,6 +288,14 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         implementer="modules/identity（遍历启用账号，用 effective_permissions 判定审片权限）",
         when_unregistered="返回空列表：审片人下拉只剩「自己」，不影响已指派工单的审核",
         is_registered=has_reviewer_directory,
+    ),
+    PortSpec(
+        name="user-workbench",
+        module="core.ports.user_workbench",
+        protocol="UserWorkbenchDirectory",
+        implementer="modules/identity（读取用户个人资料里的 AI 工作台账号，解密密码）",
+        when_unregistered="返回 None：拆解封装接口按「还没有配置 AI 工作台」提示",
+        is_registered=has_user_workbench,
     ),
     PortSpec(
         name="template-catalog",

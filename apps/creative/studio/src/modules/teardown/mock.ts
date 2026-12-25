@@ -43,6 +43,7 @@ import {
   listTagGroups,
   listTemplates,
   linkItemMetric,
+  packageScript,
   listTaskBatches,
   getTaskBatch,
   refreshComparison,
@@ -110,6 +111,7 @@ const FEEDBACK_HANDLE_RE = /^\/teardown\/feedback\/([^/]+)\/handle$/;
 const REPORT_SCRIPTS_RE = /^\/teardown\/reports\/([^/]+)\/scripts$/;
 const SCRIPT_RE = /^\/teardown\/scripts\/([^/]+)$/;
 const SCRIPT_RETRY_RE = /^\/teardown\/scripts\/([^/]+)\/retry$/;
+const SCRIPT_PACKAGE_RE = /^\/teardown\/scripts\/([^/]+)\/package-template$/;
 const COMPARE_RE = /^\/teardown\/compare\/([^/]+)$/;
 const COMPARE_REFRESH_RE = /^\/teardown\/compare\/([^/]+)\/refresh$/;
 const REMAKE_RE = /^\/teardown\/remake-items\/([^/]+)$/;
@@ -402,6 +404,22 @@ export const routes: MockRoute[] = [
     method: 'PUT',
     pattern: SCRIPT_RE,
     handler: (ctx) => guard(() => updateScript(idFrom(ctx.path, SCRIPT_RE), ctx.body.script as ScriptBody)),
+  },
+  {
+    method: 'POST',
+    pattern: SCRIPT_PACKAGE_RE,
+    handler: (ctx) =>
+      guard(() =>
+        packageScript(idFrom(ctx.path, SCRIPT_PACKAGE_RE), {
+          name: str(ctx.body.name),
+          key: str(ctx.body.key),
+          model: str(ctx.body.model),
+          durationSec: num(ctx.body.durationSec),
+          aspectRatio: str(ctx.body.aspectRatio),
+          resolution: str(ctx.body.resolution),
+          slotTagIds: (ctx.body.slotTagIds as Record<string, string[]> | undefined) ?? {},
+        }),
+      ),
   },
 
   /* 拆片对比 */

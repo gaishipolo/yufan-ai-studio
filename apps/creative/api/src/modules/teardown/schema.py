@@ -886,6 +886,19 @@ class ScriptBodyIn(CamelModel):
     reference_slots: list[ScriptReferenceSlotIn] = Field(default_factory=list)
 
 
+class TeardownScriptPackageIn(CamelModel):
+    """复刻脚本封装为模板草稿的入参（名称/key/模型/参数/每个参考槽位的候选标签）。"""
+
+    name: str = ""
+    key: str = ""
+    model: str = ""
+    duration_sec: float | None = None
+    aspect_ratio: str = "9:16"
+    resolution: str = "720P"
+    #: {"1": [资产库标签 id…]}，key 为参考槽位序号（1 起）
+    slot_tag_ids: dict[str, list[str]] = Field(default_factory=dict)
+
+
 class TeardownScriptOut(CamelModel):
     id: str
     report_id: str
@@ -896,6 +909,10 @@ class TeardownScriptOut(CamelModel):
     status: Literal["queued", "running", "succeeded", "failed"] = "succeeded"
     error_message: str = ""
     finished_at: UtcDateTime | None = None
+    #: 已封装的模板草稿（空 = 还没封装过）；template_edit_url 按运维面板的 AI 工作台地址拼
+    template_key: str = ""
+    template_name: str = ""
+    template_edit_url: str = ""
     updated_at: UtcDateTime
 
 
@@ -926,6 +943,9 @@ class TeardownScriptTaskOut(CamelModel):
     error_message: str = ""
     finished_at: UtcDateTime | None = None
     updated_at: UtcDateTime
+    template_key: str = ""
+    template_name: str = ""
+    template_edit_url: str = ""
     shots: list[TeardownScriptShotOut] = Field(default_factory=list)
 
 

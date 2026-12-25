@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,7 +24,9 @@ from core.context import CurrentUser
 from core.exceptions import BadRequest, Conflict, NotFound, Unavailable, UpstreamError
 from core.logging import get_logger
 from core.ports.org_directory import user_names
+from core.ports.user_workbench import user_workbench_config
 from core.redact import redact_data
+from core.template_spec.prompt_pack import build_prompt_template_payload
 from db.app_meta import get_json, set_json
 from db.base import utcnow
 from infra import get_queue, get_storage
@@ -177,6 +180,7 @@ from modules.teardown.schema import (
     TeardownRuleBindingsOut,
     TeardownRuleParamsOut,
     TeardownScriptOut,
+    TeardownScriptPackageIn,
     TeardownScriptShotOut,
     TeardownScriptTaskOut,
     TeardownScriptUpdateIn,
@@ -208,6 +212,7 @@ from modules.teardown.search import (
     refresh_item_search_text,
     refresh_item_search_text_from_db,
 )
+from modules.teardown.workbench_client import WorkbenchError, create_template_draft
 
 logger = get_logger(__name__)
 
@@ -288,6 +293,63 @@ async def _report_out(row: TeardownReport) -> ReportOut:
         shots_total=row.shots_total,
         result=result,
         warnings=list(row.warnings or []),
+    )
+
+
+def _workbench_base_url() -> str:
+    """AI 工作台地址（运维面板全局配置 WORKBENCH_BASE_URL）：调接口与跳转链接共用。
+
+    读运行时配置快照；读不到返回空串 —— 拿不到地址只影响「去工作台修改」链接与封装
+    时的提示，不能让脚本列表 / 详情整个报错。
+    """
+    try:
+        from infra.runtime_settings.resolve import get_resolver
+
+        value, _source = get_resolver().effective("WORKBENCH_BASE_URL", "")
+    except Exception:  # noqa: BLE001
+        return ""
+    return str(value or "").strip().rstrip("/")
+
+
+def _template_edit_url(template_key: str) -> str:
+    key = (template_key or "").strip()
+    base = _workbench_base_url()
+    if not key or not base:
+        return ""
+    return f"{base}/templates/specs?key={quote(key, safe='')}"
+
+
+def _workbench_package_error(exc: WorkbenchError) -> Exception:
+    """把调 AI 工作台的失败翻译成用户能照着改的提示。"""
+    message = exc.message.strip() or "调用失败"
+    if exc.stage == "network":
+        return Unavailable(
+            "连接 AI 工作台失败：请检查运维面板全局配置的「AI 工作台地址」以及服务器网络（"
+            + message
+            + "）"
+        )
+    if exc.stage == "login":
+        if exc.status_code in (400, 401, 403):
+            return BadRequest(
+                "登录 AI 工作台失败（"
+                + message
+                + "）：请检查个人资料里的工作台账号和密码"
+            )
+        return Unavailable(
+            "AI 工作台登录接口异常（HTTP " + str(exc.status_code) + "）：" + message
+        )
+    if exc.status_code == 409:
+        return Conflict("AI 工作台：" + message)
+    if exc.status_code == 403:
+        return BadRequest(
+            "AI 工作台拒绝（403）："
+            + message
+            + "（请确认该账号拥有模板封装权限 template_pack:create）"
+        )
+    if exc.status_code in (400, 401, 404, 422):
+        return BadRequest("AI 工作台：" + message)
+    return Unavailable(
+        "AI 工作台返回异常（HTTP " + str(exc.status_code) + "）：" + message
     )
 
 
@@ -2382,6 +2444,9 @@ class TeardownService:
             status=row.status,
             error_message=row.error_message,
             finished_at=row.finished_at,
+            template_key=row.template_key or "",
+            template_name=row.template_name or "",
+            template_edit_url=_template_edit_url(row.template_key or ""),
             updated_at=row.updated_at,
         )
 
@@ -2448,6 +2513,9 @@ class TeardownService:
             status=row.status,
             error_message=row.error_message,
             finished_at=row.finished_at,
+            template_key=row.template_key or "",
+            template_name=row.template_name or "",
+            template_edit_url=_template_edit_url(row.template_key or ""),
             updated_at=row.updated_at,
             shots=shots,
         )
@@ -2708,6 +2776,98 @@ class TeardownService:
             "video_prompt": body.video_prompt.strip()[:8000],
             "reference_slots": slots,
         }
+        await self.session.commit()
+        await self.session.refresh(row)
+        return self._script_out(row)
+
+    async def package_script_template(
+        self, script_id: str, payload: TeardownScriptPackageIn, actor: CurrentUser
+    ) -> TeardownScriptOut:
+        """把复刻脚本的提示词封装为模板草稿（只存草稿，不发布、不生成）。"""
+        row = await self.session.get(TeardownScript, script_id)
+        if row is None:
+            raise NotFound("脚本草稿不存在")
+        if row.status != "succeeded":
+            raise BadRequest("脚本尚未生成完成，暂不能封装为模板")
+        script = row.script or {}
+        prompt = str(script.get("video_prompt") or "").strip()
+        if not prompt:
+            raise BadRequest("这条脚本还没有生成的提示词，不能封装为模板")
+
+        brief = row.brief or {}
+        title = str(script.get("title") or "").strip()
+        name = (payload.name or title or "未命名模板").strip()[:160]
+        default_key = "td-" + str(row.id).replace("-", "").lower()[:16]
+        key = (payload.key or default_key).strip()
+        model = (payload.model or "").strip()
+
+        duration: float | None = payload.duration_sec
+        if duration is None:
+            raw = _num_or_none(brief.get("duration_sec"))
+            duration = float(int(raw + 0.5)) if raw and raw > 0 else None
+        params: dict[str, Any] = {
+            "aspectRatio": (payload.aspect_ratio or "9:16").strip() or "9:16",
+            "resolution": (payload.resolution or "720P").strip() or "720P",
+        }
+        if duration is not None and duration > 0:
+            params["durationSec"] = duration
+
+        item_title = ""
+        item = await self.session.get(TeardownItem, row.item_id)
+        if item is not None:
+            item_title = item.title
+        parts = [f"由拆解复刻脚本封装（脚本 {row.id}）"]
+        if item_title:
+            parts.append(f"参考视频：{item_title}")
+        product_name = str(brief.get("product_name") or "").strip()
+        if product_name:
+            parts.append(f"产品：{product_name}")
+        selling = str(brief.get("selling_points") or "").strip()
+        if selling:
+            parts.append(f"卖点：{selling}")
+
+        try:
+            template_payload = build_prompt_template_payload(
+                key=key,
+                name=name,
+                description="\n".join(parts)[:2000],
+                model=model,
+                params=params,
+                prompt=prompt,
+                reference_slots=list(script.get("reference_slots") or []),
+                slot_tag_ids=payload.slot_tag_ids,
+            )
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
+
+        base_url = _workbench_base_url()
+        if not base_url:
+            raise BadRequest(
+                "还没有配置 AI 工作台地址：请管理员在运维面板 → 工作台 里填写 AI 工作台地址"
+            )
+        try:
+            config = await user_workbench_config(self.session, actor.id)
+        except Exception as exc:  # noqa: BLE001 - 解密失败等统一给可操作提示
+            raise BadRequest(
+                "读取个人资料里的 AI 工作台账号失败，请重新填写工作台密码后再试"
+            ) from exc
+        if config is None:
+            raise BadRequest(
+                "还没有配置 AI 工作台账号：请在头像 → 个人资料 里填写工作台账号和密码"
+            )
+        try:
+            saved = await create_template_draft(
+                base_url=base_url,
+                username=config.username,
+                password=config.password,
+                payload=template_payload,
+            )
+        except WorkbenchError as exc:
+            raise _workbench_package_error(exc) from exc
+        saved_key = str(saved.get("key") or "").strip()
+        saved_name = str(saved.get("name") or name).strip()
+        row.template_key = saved_key[:64]
+        row.template_name = saved_name[:160]
         await self.session.commit()
         await self.session.refresh(row)
         return self._script_out(row)

@@ -878,6 +878,23 @@ export interface ScriptDraft {
   errorMessage?: string;
   finishedAt?: string | null;
   updatedAt: string;
+  /** 已封装的模板草稿 key（空 = 还没封装过） */
+  templateKey?: string;
+  /** 去 AI 工作台修改模板的链接（后端用全局 AI 工作台地址拼；未配置地址为空串） */
+  templateEditUrl?: string;
+  templateName?: string;
+}
+
+/** 复刻脚本封装为模板草稿的入参 */
+export interface ScriptPackageInput {
+  name?: string;
+  key?: string;
+  model?: string;
+  durationSec?: number;
+  aspectRatio?: string;
+  resolution?: string;
+  /** {参考图序号: [资产库标签 id…]}，序号字符串 1 起 */
+  slotTagIds?: Record<string, string[]>;
 }
 
 export interface ScriptTaskShot {

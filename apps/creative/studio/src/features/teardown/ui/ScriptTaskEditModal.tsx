@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Save } from 'lucide-react';
+import { Layers3, Save } from 'lucide-react';
 import { Button, Modal, Notice } from '@/shared/ui';
+import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
 import { useUpdateScript } from '@app/entities/teardown/api/teardown.queries';
 import type { ScriptBody, ScriptTask } from '@app/entities/teardown/model/types';
+import { PackageTemplateModal } from './PackageTemplateModal';
+import { PackagedTemplateLink } from './PackagedTemplateLink';
 import { ScriptEditorPanel } from './ScriptEditorPanel';
 
 function cloneScript(script: ScriptBody): ScriptBody {
@@ -25,14 +28,17 @@ export function ScriptTaskEditModal({
   onClose: () => void;
 }) {
   const update = useUpdateScript();
+  const canPackage = useCan('teardown:manage');
   const [script, setScript] = useState<ScriptBody | null>(null);
   const [error, setError] = useState('');
+  const [packOpen, setPackOpen] = useState(false);
   const { reset } = update;
 
   useEffect(() => {
     if (!open || !task) return;
     setScript(cloneScript(task.script));
     setError('');
+    setPackOpen(false);
     reset();
   }, [open, task, reset]);
 
@@ -77,10 +83,24 @@ export function ScriptTaskEditModal({
               : '—'}
           </span>
           <span>· 目标 {task.brief.durationSec} 秒</span>
+          <PackagedTemplateLink script={task} />
         </div>
         <ScriptEditorPanel script={script} onPatchScript={patchScript} onPatchShot={patchShot} />
         {error && <Notice tone="error">{error}</Notice>}
         <div className="flex justify-end gap-2 border-t border-line-soft pt-3">
+          {canPackage && task.status === 'succeeded' && (
+            <Button
+              size="sm"
+              icon={<Layers3 size={13} />}
+              disabled={!script.videoPrompt?.trim()}
+              title={
+                script.videoPrompt?.trim() ? undefined : '这条脚本还没有生成的提示词'
+              }
+              onClick={() => setPackOpen(true)}
+            >
+              封装为模板
+            </Button>
+          )}
           <Button size="sm" variant="ghost" onClick={onClose}>
             取消
           </Button>
@@ -95,6 +115,17 @@ export function ScriptTaskEditModal({
           </Button>
         </div>
       </div>
+      {packOpen && (
+        <PackageTemplateModal
+          task={task}
+          script={script}
+          onClose={() => setPackOpen(false)}
+          onPackaged={() => {
+            setPackOpen(false);
+            onClose();
+          }}
+        />
+      )}
     </Modal>
   );
 }

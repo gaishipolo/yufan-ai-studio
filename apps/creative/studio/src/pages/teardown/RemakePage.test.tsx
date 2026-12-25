@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ const spies = vi.hoisted(() => ({
   retryMutate: vi.fn(),
   updateMutateAsync: vi.fn(),
   updateReset: vi.fn(),
+  packageMutateAsync: vi.fn(),
   toast: vi.fn(),
 }));
 
@@ -22,6 +23,10 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
     isPending: false,
     reset: spies.updateReset,
   }),
+  usePackageScript: () => ({
+    mutateAsync: spies.packageMutateAsync,
+    isPending: false,
+  }),
   // TeardownShell 内弹窗所依赖的 hooks
   useTemplates: () => ({ data: [] }),
   useYoumiStatus: () => ({ data: { status: 'disabled' } }),
@@ -33,6 +38,21 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useImportLinks: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useBackfillCreative: () => ({ mutate: vi.fn(), isPending: false }),
   useLanAddress: (path: string) => ({ data: { url: 'http://localhost:5173' + path, candidates: [] } }),
+}));
+
+/* 封装修复弹窗会读模型目录与资产库标签：给一份固定的假数据，不打真实网络。 */
+vi.mock('@/entities/model/api/model.queries', () => ({
+  useModels: () => [],
+}));
+vi.mock('@/entities/library/api/library.queries', () => ({
+  useLibraryTags: () => ({
+    data: [
+      { id: 'tag-product', name: '产品', parentId: null, createdAt: '' },
+      { id: 'tag-outfit', name: '服装', parentId: null, createdAt: '' },
+    ],
+    isError: false,
+    error: null,
+  }),
 }));
 
 function makeTask(over: Partial<ScriptTask> = {}): ScriptTask {
@@ -99,6 +119,7 @@ describe('翻拍片单 · 复刻任务列表', () => {
     spies.retryMutate.mockReset();
     spies.updateMutateAsync.mockReset();
     spies.updateReset.mockReset();
+    spies.packageMutateAsync.mockReset();
     spies.toast.mockReset();
   });
 
@@ -170,5 +191,76 @@ describe('翻拍片单 · 复刻任务列表', () => {
       ),
     );
     expect(spies.toast).toHaveBeenCalledWith('复刻任务已保存', 'success');
+  });
+});
+
+describe('翻拍片单 · 封装为模板', () => {
+  const slottedTask = () =>
+    makeTask({
+      script: {
+        title: '复刻脚本',
+        summary: '概述',
+        shots: [{ index: 1, durationSec: 13, voiceover: '口播', visualPrompt: '画面' }],
+        videoPrompt: '【产品】参考图1（产品正面图）为产品正面主参考。',
+        referenceSlots: [{ index: 1, role: '产品正面图', note: '锁定款式' }],
+      },
+    });
+
+  it('已封装的任务显示「已封装，去工作台修改」链接', () => {
+    spies.tasks.current = [
+      makeTask({
+        templateKey: 'td-scr1',
+        templateName: '复刻脚本',
+        templateEditUrl: 'http://wb.local:8080/templates/specs?key=td-scr1',
+      }),
+    ];
+    renderPage();
+
+    const link = screen.getByRole('link', { name: /已封装，去工作台修改/ });
+    expect(link).toHaveAttribute(
+      'href',
+      'http://wb.local:8080/templates/specs?key=td-scr1',
+    );
+  });
+
+  it('编辑弹窗点「封装为模板」→ 确认封装：先保存脚本，再调封装接口并带上默认参数与槽位标签', async () => {
+    const task = slottedTask();
+    spies.tasks.current = [task];
+    spies.updateMutateAsync.mockResolvedValue(task);
+    spies.packageMutateAsync.mockResolvedValue({
+      ...task,
+      templateKey: 'td-scr1',
+      templateName: '复刻脚本',
+    });
+    renderPage();
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+    await screen.findByRole('dialog', { name: '编辑复刻任务' });
+    fireEvent.click(screen.getByRole('button', { name: '封装为模板' }));
+
+    const dialog = await screen.findByRole('dialog', { name: '封装为模板' });
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByDisplayValue('td-scr1')).toBeInTheDocument();
+    expect(within(dialog).getByDisplayValue('13')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '确认封装' }));
+
+    await waitFor(() => expect(spies.packageMutateAsync).toHaveBeenCalledTimes(1));
+    expect(spies.updateMutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'scr-1' }),
+    );
+    expect(spies.packageMutateAsync).toHaveBeenCalledWith({
+      id: 'scr-1',
+      payload: expect.objectContaining({
+        name: '复刻脚本',
+        key: 'td-scr1',
+        model: 'libtv-wan3.0',
+        durationSec: 13,
+        aspectRatio: '9:16',
+        resolution: '720P',
+        slotTagIds: { '1': ['tag-product'] },
+      }),
+    });
+    expect(spies.toast).toHaveBeenCalledWith('已保存为模板草稿', 'success');
   });
 });

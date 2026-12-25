@@ -26,6 +26,7 @@ import {
 } from '@app/entities/teardown/model/format';
 import type { ScriptStatus, ScriptTask, ScriptTaskShot } from '@app/entities/teardown/model/types';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
+import { PackagedTemplateLink } from '@app/features/teardown/ui/PackagedTemplateLink';
 import { ScriptTaskEditModal } from '@app/features/teardown/ui/ScriptTaskEditModal';
 
 const STATUS_META: Record<ScriptStatus, { label: string; cls: string }> = {
@@ -154,6 +155,7 @@ function TaskCard({
                 {totalSec > 0 ? ` · 合计 ${Math.round(totalSec * 100) / 100} 秒` : ''}
               </span>
               <span>更新 {formatDateTime(task.updatedAt)}</span>
+              <PackagedTemplateLink script={task} />
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
