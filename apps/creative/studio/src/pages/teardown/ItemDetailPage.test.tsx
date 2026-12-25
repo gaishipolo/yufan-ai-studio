@@ -836,6 +836,50 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(screen.getByTestId('location').textContent).toBe('/teardown/ai-insight?items=it-01');
   });
 
+  it('口播文案：左栏独立滚动限高；可一键复制全部，划词时点击段落不跳转，普通点击可跳转', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const report = store.getReport('r-it-01-1');
+    const segs = report.result!.transcriptSegments;
+    renderDetail('it-01', ['*']);
+
+    // 左栏在桌面端限高在视口内并可独立滚动
+    const leftColumn = screen.getByRole('heading', { name: '当前镜头' }).closest('section')!.parentElement!;
+    expect(leftColumn.className).toContain('lg:max-h-[calc(100vh-2rem)]');
+    expect(leftColumn.className).toContain('lg:overflow-y-auto');
+
+    // 一键复制口播全文（含原文/译文对照）
+    fireEvent.click(screen.getByRole('button', { name: '复制文案' }));
+    const expected = segs
+      .map((seg) => {
+        const time = formatClock(seg.startSec);
+        return seg.original !== seg.zh
+          ? `${time} 原文：${seg.original}\n译文：${seg.zh || seg.original}`
+          : `${time} ${seg.zh || seg.original}`;
+      })
+      .join('\n');
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expected));
+
+    // 每条口播文案是可选中的文本（不是原生 button）
+    const rows = screen.getAllByTitle('点击从这句播放；可拖动选中复制文案');
+    expect(rows.length).toBe(segs.length);
+    expect(rows[0].tagName).toBe('DIV');
+    expect(rows[0].className).toContain('select-text');
+
+    // 划词选中时点击段落不触发跳转
+    expect(screen.getByText('0:00 / 0:32')).toBeInTheDocument();
+    const selSpy = vi
+      .spyOn(window, 'getSelection')
+      .mockReturnValue({ toString: () => '选中了文案' } as unknown as Selection);
+    fireEvent.click(rows[1]);
+    expect(screen.getByText('0:00 / 0:32')).toBeInTheDocument();
+    selSpy.mockRestore();
+
+    // 未划词时点击段落仍从该句播放
+    fireEvent.click(rows[1]);
+    expect(screen.getByText(formatClock(segs[1].startSec) + ' / 0:32')).toBeInTheDocument();
+  });
+
   it('未完成报告不显示交给 AI 洞察；报告 warnings 照常展示提示', () => {
     renderDetail('it-06');
     expect(screen.queryByRole('button', { name: '交给 AI 洞察' })).toBeNull();

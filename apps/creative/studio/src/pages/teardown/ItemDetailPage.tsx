@@ -6,6 +6,7 @@ import {
   Activity,
   ArrowLeft,
   ChevronRight,
+  Copy,
   Download,
   ExternalLink,
   GitCompareArrows,
@@ -635,6 +636,25 @@ export default function ItemDetailPage() {
   const stepIdx = activeReport ? STAGE_STEP[activeReport.stage] ?? 0 : 0;
 
   const res = completed && activeReport?.result ? activeReport.result : null;
+  const transcriptCopyText = res
+    ? res.transcriptSegments
+        .map((seg) => {
+          const both = seg.original !== seg.zh;
+          const time = formatClock(seg.startSec);
+          if (both) return `${time} 原文：${seg.original}\n译文：${seg.zh || seg.original}`;
+          return `${time} ${seg.zh || seg.original}`;
+        })
+        .join('\n')
+    : '';
+  const copyTranscript = async () => {
+    if (!transcriptCopyText) return;
+    try {
+      await navigator.clipboard.writeText(transcriptCopyText);
+      toast('已复制口播文案', 'success');
+    } catch {
+      toast('复制失败，请手动选中文案复制', 'error');
+    }
+  };
   const failedShotCount = res ? res.shots.filter((shot) => shot.visionFailed).length : 0;
   const isRepairing = Boolean(activeReport && activeReport.result && isAnalyzing);
   const usageDetail = activeReport?.usageDetail;
@@ -1025,8 +1045,8 @@ export default function ItemDetailPage() {
       </div>
 
       <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start">
-        {/* 左栏：播放器 + 口播对照 */}
-        <div className="flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-4 lg:w-[300px]">
+        {/* 左栏：播放器 + 口播对照。桌面端限高在视口内并独立滚动，不用先滚完右侧报告 */}
+        <div className="scroll-thin flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:w-[300px] lg:overflow-y-auto lg:overscroll-contain lg:pr-1">
           <Panel className="p-3">
             {awaitsSource && (
               <p
@@ -1174,7 +1194,21 @@ export default function ItemDetailPage() {
           )}
 
           <Panel className="p-3.5">
-            <PanelHeader title="口播原文 / 中文对照" />
+            <PanelHeader
+              title="口播原文 / 中文对照"
+              actions={
+                res && res.transcriptSegments.length > 0 ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={<Copy size={13} />}
+                    onClick={() => void copyTranscript()}
+                  >
+                    复制文案
+                  </Button>
+                ) : undefined
+              }
+            />
             {res ? (
               <>
                 {res.transcriptSegments.length === 0 ? (
@@ -1184,17 +1218,29 @@ export default function ItemDetailPage() {
                 ) : (
                   <p className="mb-2 text-meta text-ink-mute">已自动翻译为中文，原文保留对照</p>
                 )}
-                <div className="flex max-h-[360px] flex-col gap-1 overflow-y-auto pr-0.5">
+                <div className="scroll-thin flex max-h-[360px] flex-col gap-1 overflow-y-auto pr-0.5 lg:max-h-none lg:overflow-visible">
                   {res.transcriptSegments.map((seg, idx) => {
                     const on = currentTime >= seg.startSec && currentTime < seg.endSec;
                     const both = seg.original !== seg.zh;
                     return (
-                      <button
+                      <div
                         key={idx}
-                        type="button"
-                        onClick={() => seek(seg.startSec)}
+                        role="button"
+                        tabIndex={0}
+                        title="点击从这句播放；可拖动选中复制文案"
+                        onClick={() => {
+                          // 划词复制时不触发跳转
+                          if (window.getSelection()?.toString()) return;
+                          seek(seg.startSec);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            seek(seg.startSec);
+                          }
+                        }}
                         className={cn(
-                          'rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                          'cursor-pointer select-text rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
                           on ? 'bg-primary-soft/60' : 'hover:bg-panel-soft',
                         )}
                       >
@@ -1209,7 +1255,7 @@ export default function ItemDetailPage() {
                           {both && <span className="mr-1 font-mono text-micro text-ink-mute">译文</span>}
                           {seg.zh || seg.original}
                         </span>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
