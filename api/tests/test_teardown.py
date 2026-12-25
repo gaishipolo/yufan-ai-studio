@@ -398,7 +398,16 @@ def test_builtin_taxonomy_and_template_registered(client: TestClient, api: str) 
         "price_mechanism",
         "audience",
         "viral_attribution",
+        "content_direction",
+        "product_info",
+        "core_selling_points",
+        "pain_points",
+        "trust_evidence",
     ]
+    by_key = {f["key"]: f for f in builtin["spec"]["videoFields"]}
+    assert by_key["core_selling_points"]["type"] == "list"
+    for key in ("content_direction", "product_info", "pain_points", "trust_evidence"):
+        assert by_key[key]["type"] == "text"
 
 
 def test_upload_rejects_empty_and_invalid_video(client: TestClient, api: str) -> None:
@@ -4185,10 +4194,10 @@ def test_extract_shot_strip_builds_three_frame_jpeg(tmp_path: Any) -> None:
         assert 480 <= image.height <= 660
 
 
-def test_builtin_template_v2_has_strip_fields_and_upgrades(
+def test_builtin_template_v3_has_strip_fields_and_upgrades(
     client: TestClient, api: str
 ) -> None:
-    """内置模板 v2 带 景别/运镜/动作/道具，且旧 revision 的库内行会被 ensure_builtin 升级。"""
+    """内置模板 v3 带逐镜字段与新增整条字段；旧 revision 的库内行会被 ensure_builtin 升级。"""
     from modules.teardown import builtin as builtin_module
     from modules.teardown.models import TeardownTemplate
     from modules.teardown.seed import ensure_builtin
@@ -4203,7 +4212,7 @@ def test_builtin_template_v2_has_strip_fields_and_upgrades(
         "scene",
         "character",
     ]
-    assert builtin_module.TEMPLATES[0]["revision"] == 2
+    assert builtin_module.TEMPLATES[0]["revision"] == 3
 
     async def downgrade_then_upgrade() -> Any:
         async with get_session_factory()() as session:
@@ -4223,14 +4232,23 @@ def test_builtin_template_v2_has_strip_fields_and_upgrades(
             ]
 
     revision, upgraded_keys = asyncio.run(downgrade_then_upgrade())
-    assert revision == 2
+    assert revision == 3
     assert "camera_move" in upgraded_keys and "action" in upgraded_keys
 
     listed = client.get(api + "/teardown/templates")
     assert listed.status_code == 200, listed.text
     builtin = next(t for t in listed.json()["data"] if t["id"] == "builtin")
-    assert builtin["revision"] == 2
+    assert builtin["revision"] == 3
     assert "景别" in [f["label"] for f in builtin["spec"]["shotFields"]]
+    video_keys = [f["key"] for f in builtin["spec"]["videoFields"]]
+    for key in (
+        "content_direction",
+        "product_info",
+        "core_selling_points",
+        "pain_points",
+        "trust_evidence",
+    ):
+        assert key in video_keys
 
 
 def test_run_pipeline_uses_real_strip_and_strip_fields(

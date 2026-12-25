@@ -48,7 +48,7 @@ describe('创意拆解 mock 数据仓', () => {
     const structure = groups.find((g) => g.purpose === 'structure');
     expect(structure?.tags.find((t) => t.name === '对比悬念')?.stage).toBe('opening');
     const tpl = listTemplates().find((t) => t.builtIn)!;
-    expect(tpl.spec.videoFields.map((f) => f.label)).toEqual(['5秒钩子', '中部卖点', '尾部引导', '价格机制', '视频人群', '爆点归因']);
+    expect(tpl.spec.videoFields.map((f) => f.label)).toEqual(['5秒钩子', '中部卖点', '尾部引导', '价格机制', '视频人群', '爆点归因', '内容方向', '产品信息', '核心卖点', '痛点', '信任证据']);
     expect(tpl.spec.videoFields.find((f) => f.key === 'audience')?.badge).toBe('ai_guess');
 
     const report = getReport('r-it-01-1');
@@ -88,7 +88,7 @@ describe('创意拆解 mock 数据仓', () => {
     const done = getReport(queued.id);
     expect(done.status).toBe('succeeded');
     expect(done.result?.structureSegments.every((s) => s.tagId && s.label)).toBe(true);
-    expect(done.result?.videoFields.map((f) => f.label)).toEqual(['5秒钩子', '中部卖点', '尾部引导', '价格机制', '视频人群', '爆点归因']);
+    expect(done.result?.videoFields.map((f) => f.label)).toEqual(['5秒钩子', '中部卖点', '尾部引导', '价格机制', '视频人群', '爆点归因', '内容方向', '产品信息', '核心卖点', '痛点', '信任证据']);
     expect(done.result?.videoTags.find((g) => g.groupId === 'g-custom')?.tags).toEqual([]);
 
     const nullSeg = getReport('r-it-04-1');

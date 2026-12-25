@@ -225,6 +225,11 @@ function builtinSpec(): TemplateSpec {
       { key: 'price_mechanism', label: '价格机制', type: 'text', source: 'text', badge: '', instruction: '价格、优惠、赠品机制' },
       { key: 'audience', label: '视频人群', type: 'text', source: 'text', badge: 'ai_guess', instruction: '目标人群推测' },
       { key: 'viral_attribution', label: '爆点归因', type: 'text', source: 'text', badge: 'ai_draft', instruction: '为什么能跑起来：钩子/节奏/卖点/价格链路' },
+      { key: 'content_direction', label: '内容方向', type: 'text', source: 'text', badge: '', instruction: '内容方向/主题定位（种草测评、剧情反转、活动促销、口播讲解等），一句话' },
+      { key: 'product_info', label: '产品信息', type: 'text', source: 'text', badge: '', instruction: '视频里展示或口播提到的产品信息（品牌/品类/款式/规格/颜色等）；没有写「未体现」' },
+      { key: 'core_selling_points', label: '核心卖点', type: 'list', source: 'text', badge: '', instruction: '整条视频主打的核心卖点，短词条数组，按出现顺序；不编造' },
+      { key: 'pain_points', label: '痛点', type: 'text', source: 'text', badge: '', instruction: '视频里提到或演示的用户痛点/需求场景；没有写「未体现」' },
+      { key: 'trust_evidence', label: '信任证据', type: 'text', source: 'text', badge: '', instruction: '视频里的信任背书证据（实测对比、检测认证、销量口碑等）；没有写「未体现」' },
     ],
     videoTagGroupIds: [G_FORM, G_TECH_OPEN, G_TECH_MID, G_TECH_END, G_CUSTOM],
     shotTagGroupId: G_FUNCTION,
@@ -485,6 +490,16 @@ function buildResult(item: ItemRecord, spec: TemplateSpec, state: StoreState, op
       value = null;
     } else if (f.key === 'hook_5s') {
       value = '前5秒直接用「' + (productName || '这款') + '到底值不值」的强对比提问开场，抛出「小但更亮」的反差结论，先把目标人群留住。';
+    } else if (f.key === 'content_direction') {
+      value = '实测对比型种草口播：先用强对比提问抛结论，再用实拍展示亮度和功能，最后用低价引导下单。';
+    } else if (f.key === 'product_info') {
+      value = '主推便携小手电：尾部磁吸、伸缩变焦、三档调光、USB 充电。';
+    } else if (f.key === 'core_selling_points') {
+      value = ['小但更亮', '多档调光', '定焦远射', '户外防水'];
+    } else if (f.key === 'pain_points') {
+      value = '普通小手电体积大不好带，夜钓、巡逻、赶路时看不清远处，续航也不够用。';
+    } else if (f.key === 'trust_evidence') {
+      value = '中段用远近实拍对比亮度，防水实测演示，并附带备用镜片赠送。';
     } else if (f.key === 'mid_selling_points' || (f.type === 'list' && f.label.includes('卖点'))) {
       value = ['轻小便携', '亮度', '多档位', '定焦远射', '大泛光', '户外适用'];
     } else if (f.key === 'ending_guide') {

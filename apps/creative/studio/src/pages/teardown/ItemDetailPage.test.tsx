@@ -246,12 +246,12 @@ describe('视频详情与拆解报告（mock）', () => {
     });
   });
 
-  it('已拆解：信息行、整条 6 块与 AI 标注、逐镜头列顺序、时间轴按镜头切块并可跳转', () => {
+  it('已拆解：信息行、整条 11 块与 AI 标注、逐镜头列顺序、时间轴按镜头切块并可跳转', () => {
     renderDetail('it-01');
     expect(screen.getByRole('heading', { name: /【商城】-12.28-怡鸿-天火546--10.mp4/ })).toBeInTheDocument();
     expect(screen.getByText('户外照明·天火')).toBeInTheDocument();
     expect(screen.getByText('整条怎么搭的')).toBeInTheDocument();
-    for (const label of ['5秒钩子', '中部卖点', '尾部引导', '价格机制', '视频人群', '爆点归因']) {
+    for (const label of ['5秒钩子', '中部卖点', '尾部引导', '价格机制', '视频人群', '爆点归因', '内容方向', '产品信息', '核心卖点', '痛点', '信任证据']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
     expect(screen.getByText('AI 猜的')).toBeInTheDocument();

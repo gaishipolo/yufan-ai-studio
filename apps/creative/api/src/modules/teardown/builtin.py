@@ -242,6 +242,55 @@ def builtin_template_spec() -> dict[str, Any]:
                 "badge": "ai_draft",
                 "instruction": "为什么能跑起来：钩子/节奏/卖点/价格链路",
             },
+            {
+                "key": "content_direction",
+                "label": "内容方向",
+                "type": "text",
+                "source": "text",
+                "badge": "",
+                "instruction": (
+                    "内容方向/主题定位（种草测评、剧情反转、活动促销、口播讲解等），"
+                    "一句话"
+                ),
+            },
+            {
+                "key": "product_info",
+                "label": "产品信息",
+                "type": "text",
+                "source": "text",
+                "badge": "",
+                "instruction": (
+                    "视频里展示或口播提到的产品信息（品牌/品类/款式/规格/颜色等）；"
+                    "没有写「未体现」"
+                ),
+            },
+            {
+                "key": "core_selling_points",
+                "label": "核心卖点",
+                "type": "list",
+                "source": "text",
+                "badge": "",
+                "instruction": "整条视频主打的核心卖点，短词条数组，按出现顺序；不编造",
+            },
+            {
+                "key": "pain_points",
+                "label": "痛点",
+                "type": "text",
+                "source": "text",
+                "badge": "",
+                "instruction": "视频里提到或演示的用户痛点/需求场景；没有写「未体现」",
+            },
+            {
+                "key": "trust_evidence",
+                "label": "信任证据",
+                "type": "text",
+                "source": "text",
+                "badge": "",
+                "instruction": (
+                    "视频里的信任背书证据（实测对比、检测认证、销量口碑等）；"
+                    "没有写「未体现」"
+                ),
+            },
         ],
         "video_tag_group_ids": [G_FORM, G_TECH_OPEN, G_TECH_MID, G_TECH_END, G_CUSTOM],
         "shot_tag_group_id": G_FUNCTION,
@@ -255,6 +304,6 @@ TEMPLATES: tuple[dict[str, Any], ...] = (
         "description": "拆镜头、结构、标签与整条打法",
         "spec": builtin_template_spec(),
         "built_in": True,
-        "revision": 2,
+        "revision": 3,
     },
 )
