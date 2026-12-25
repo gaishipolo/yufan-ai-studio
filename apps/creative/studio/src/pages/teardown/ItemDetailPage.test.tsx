@@ -819,6 +819,10 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(bandButtons).toHaveLength(shots.length);
     expect(bandButtons[0].textContent).toContain(String(shots[0].index));
     expect(screen.getByLabelText('镜头 ' + shots[0].index + ' 已人工改过')).toBeInTheDocument();
+    // 色带块只显示镜头编号，不再塞入会截断的段落/功能标签；完整信息在悬停提示里
+    const firstGroup = screen.getAllByLabelText(/^段落色带 /)[0];
+    expect(firstGroup.textContent?.trim()).toMatch(/^\d+(改)?$/);
+    expect(bandButtons[0].getAttribute('title')).toMatch(/^镜 1 · .+ · .+/);
   });
 
   it('复制链接复制当前页地址；已完成可交给 AI 洞察；?shot 深链定位高亮并跳转', async () => {

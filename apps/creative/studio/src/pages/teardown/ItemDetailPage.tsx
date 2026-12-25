@@ -1406,7 +1406,7 @@ export default function ItemDetailPage() {
                 </div>
 
                 <div className="mt-3 overflow-x-auto">
-                  <div className="flex h-12 min-w-[420px] items-stretch gap-1 rounded-lg border border-line bg-panel-soft/60 p-1">
+                  <div className="flex h-9 min-w-[420px] items-stretch gap-1 rounded-lg border border-line bg-panel-soft/60 p-1">
                     {shotGroups.map((group) => (
                       <div
                         key={group.key}
@@ -1417,12 +1417,6 @@ export default function ItemDetailPage() {
                           stageBlockClass(group.stage),
                         )}
                       >
-                        <span className="pointer-events-none absolute inset-x-0 top-0 z-10 flex overflow-hidden px-1.5">
-                          <span className="truncate text-meta leading-4">
-                            {group.label}
-                            {group.tag ? ' · ' + group.tag : ''}
-                          </span>
-                        </span>
                         {group.blocks.map((block, i) => {
                           const on =
                             currentTime >= block.shot.startSec &&
@@ -1445,12 +1439,12 @@ export default function ItemDetailPage() {
                               }
                               aria-label={'跳到镜头 ' + block.shot.index + ' ' + block.label}
                               className={cn(
-                                'relative flex min-w-0 items-end justify-center px-0 pb-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                                'relative flex min-w-6 items-center justify-center px-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
                                 i > 0 && 'border-l border-line',
                                 on && 'bg-panel/50 ring-2 ring-inset ring-primary/70',
                               )}
                             >
-                              <span className="pointer-events-none inline-flex items-center gap-0.5 font-mono text-meta tabular-nums text-ink-soft/80">
+                              <span className="pointer-events-none inline-flex items-center gap-0.5 font-mono text-meta tabular-nums text-ink-soft">
                                 {block.shot.index}
                                 {shotEdited(block.shot.index) && (
                                   <span
@@ -1475,7 +1469,7 @@ export default function ItemDetailPage() {
                       {STAGE_LABEL[st]}
                     </span>
                   ))}
-                  <span>块宽 = 镜头时长，按段落 + 功能标签合块，点一下跳过去</span>
+                  <span>块宽 = 镜头时长，按段落 + 功能标签合块；悬停看段落与功能标签，点一下跳过去</span>
                 </div>
 
                 <div className="mt-4 flex flex-col gap-2.5 border-t border-line-soft pt-3.5">
