@@ -109,7 +109,7 @@ class ModelRouter:
         能拿到实现（离线联调与替换链都不受影响），但不会在用户毫不知情时
         替他选了不能用的模型。
         """
-        if spec.internal or spec.placeholder:
+        if spec.internal or spec.placeholder or spec.retired:
             return
         self._default.setdefault(spec.capability, spec.id)
 
@@ -132,6 +132,7 @@ class ModelRouter:
                 if spec.capability is capability
                 and not spec.internal
                 and not spec.placeholder
+                and not spec.retired
             ]
             if not candidates:
                 logger.warning(
@@ -232,7 +233,7 @@ class ModelRouter:
         return tuple(sorted(specs, key=lambda s: (s.capability, s.id)))
 
     def public_models(self, capability: Capability | None = None) -> tuple[ModelSpec, ...]:
-        """能出现在「模型选择器」里的模型：过滤掉 `internal=True` 与 `placeholder=True`。
+        """能出现在「模型选择器」里的模型：过滤掉 `internal` / `placeholder` / `retired`。
 
         凡是给人挑的地方（`GET /models`、统一门面的模型清单）都用这个；凡是
         「按 id 找实现」的地方（`resolve` / `provider_for` / 巡检）仍然走
@@ -251,7 +252,7 @@ class ModelRouter:
         return tuple(
             spec
             for spec in self.models(capability)
-            if not spec.internal and not spec.placeholder
+            if not spec.internal and not spec.placeholder and not spec.retired
         )
 
     def replace_specs(self, provider_name: str, specs: tuple[ModelSpec, ...]) -> None:

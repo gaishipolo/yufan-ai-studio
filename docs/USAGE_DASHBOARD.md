@@ -234,3 +234,24 @@ modules/usage/service.py         ← 只认契约，把各来源结果合并成�
 | 前端页面 | `studio/src/pages/usage/**`（`UsagePage` / `SummarySection` / `OverviewSection` / `RecordsSection` / `range`） |
 | 共享基元改动 | `studio/src/shared/ui/Segmented.tsx`（选项文字不许换行）、`Panel.tsx`（`stackActions`） |
 | 测试 | `api/tests/test_usage_api.py`（10 条）、`studio/src/pages/usage/UsagePage.test.tsx`（8 条） |
+
+## 6. 封装页签（2026-12-25）
+
+回答「这段时间谁封装了多少个模板、每个模板被用得怎么样」：
+
+- **模板清单**按首次公开发布时间（`first_published_at`）落在 UTC 区间筛选；已软删除、
+  从未公开发布的草稿不计入；首发后转测试 / 下架的仍计入，并展示当前状态。
+- **使用数据**（尝试 / 成功 / 失败 / 进行中 / 成功率 / 产出 / 时长）是区间内模板被
+  **所有人**使用的总量（`UsageQuery.cross_actor=True`，不按任务发起人过滤）；视频与
+  生图按来源拆开（数量单位不同：条 / 张）。零使用的模板也列出（补 0）。
+- **作者归属**：`template_specs.owner_id`；作者名实时取组织目录。
+- **权限**：`scope=mine` 只看自己的封装（`usage:read`）；`scope=all` 看全部作者
+  （`usage:read:all`，缺权限时沿用越权降级为 mine）。封装页签下「数据范围」显示为
+  「我的封装 / 全部作者」。时间筛选沿用看板的 UTC 区间；没有趋势图，不显示趋势粒度。
+- **数据来源**：
+  - 模板目录：`core.ports.template_directory`（`modules.template_pack` 注册；按
+    `first_published_at` 查 `template_specs`，只返回 key / 名称 / 作者 / 状态 / 版本 / 首发时间）；
+  - 使用数据：`core.ports.usage_metrics` 的 `UsageAggregate.template_stats`（`aggregate_rows`
+    按 `template_key` 汇总状态；来源方在 `cross_actor` 时不做发起人过滤）。
+- **接口**：`GET /api/v1/usage/template-authors?start=&end=&scope=`；前端页签 `tab=templates`
+  （组件 `pages/usage/TemplateAuthorsSection.tsx`）。

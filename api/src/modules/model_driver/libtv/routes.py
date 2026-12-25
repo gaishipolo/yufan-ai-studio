@@ -33,6 +33,7 @@ from core.ports.task_external_ids import visible_external_ids
 from core.response import ApiResponse
 from modules.model_driver.libtv import account as libtv_api
 from modules.model_driver.libtv.schema import (
+    LibTvAccountItemOut,
     LibTvAccountOut,
     LibTvAssetOut,
     LibTvBenefitOut,
@@ -64,38 +65,62 @@ def _benefit_out(item: dict[str, Any]) -> LibTvBenefitOut:
     )
 
 
-@router.get("/account", summary="LibTV 账号额度、免费权益与队列名额")
+def _account_item_out(snapshot: dict[str, Any]) -> LibTvAccountItemOut:
+    asset = snapshot.get("asset")
+    return LibTvAccountItemOut(
+        account=snapshot["account"],
+        asset=(
+            LibTvAssetOut(
+                usable_power=asset.usable_power,
+                free_usable_power=asset.free_usable_power,
+                used_power=asset.used_power,
+                total_power=asset.total_power,
+                task_can_submit=asset.task_can_submit,
+                concurrent=asset.concurrent,
+                member_level=asset.name,
+                expire_date=asset.expire_date,
+            )
+            if asset is not None
+            else None
+        ),
+        free_power=snapshot.get("freePower") or 0,
+        free_power_expire_at=snapshot.get("freePowerExpireAt"),
+        zero_power_benefits=[
+            _benefit_out(item) for item in snapshot.get("zeroPowerBenefits") or []
+        ],
+    )
+
+
+@router.get("/account", summary="LibTV 账号额度、免费权益与队列名额（全部已配置账号）")
 async def libtv_account(
     actor: DriverReadDep,
     account: Annotated[
-        str, Query(description="CDP 地址，留空按计费模式挑（积分→9412，免费→第一个在线）")
+        str, Query(description="CDP 地址；留空返回所有已配置账号（免费池 + 积分池去重）")
     ] = "",
     _: None = Depends(rate_limit("model_driver.libtv_account", limit=30)),
 ) -> ApiResponse[LibTvAccountOut]:
-    snapshot = await libtv_api.snapshot(account)
-    asset = snapshot.get("asset")
+    """返回配置过的每个账号的快照（`accounts`）；顶层字段是默认账号，兼容旧调用。
+
+    传 `account=` 时只看这一个账号（运维排查用），`accounts` 也只有它自己。
+    """
+    if account:
+        snapshots = [await libtv_api.snapshot(account)]
+        primary = snapshots[0]
+    else:
+        snapshots = await libtv_api.snapshot_all()
+        default_addr = libtv_api.default_account()
+        primary = next(
+            (item for item in snapshots if item["account"] == default_addr), snapshots[0]
+        )
+    primary_out = _account_item_out(primary)
     return ApiResponse.ok(
         LibTvAccountOut(
-            account=snapshot["account"],
-            asset=(
-                LibTvAssetOut(
-                    usable_power=asset.usable_power,
-                    free_usable_power=asset.free_usable_power,
-                    used_power=asset.used_power,
-                    total_power=asset.total_power,
-                    task_can_submit=asset.task_can_submit,
-                    concurrent=asset.concurrent,
-                    member_level=asset.name,
-                    expire_date=asset.expire_date,
-                )
-                if asset is not None
-                else None
-            ),
-            free_power=snapshot.get("freePower") or 0,
-            free_power_expire_at=snapshot.get("freePowerExpireAt"),
-            zero_power_benefits=[
-                _benefit_out(item) for item in snapshot.get("zeroPowerBenefits") or []
-            ],
+            account=primary_out.account,
+            asset=primary_out.asset,
+            free_power=primary_out.free_power,
+            free_power_expire_at=primary_out.free_power_expire_at,
+            zero_power_benefits=primary_out.zero_power_benefits,
+            accounts=[_account_item_out(item) for item in snapshots],
         )
     )
 

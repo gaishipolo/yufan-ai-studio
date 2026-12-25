@@ -306,6 +306,32 @@ def _default_account(billing_mode: str = "credits") -> str:
     return executor.select_browser("free", has_task=False)
 
 
+def default_account(billing_mode: str = "credits") -> str:
+    """默认账号（公开别名；路由取「主快照」时用，不直接碰私有函数）。"""
+    return _default_account(billing_mode)
+
+
+def configured_accounts() -> tuple[str, ...]:
+    """任务中心额度条要展示的账号清单：免费池 + 积分池里**显式配置过**的地址。
+
+    去重保序（免费池在前、积分池独有地址接后）；两个池都没配时退回单账号
+    （默认账号），保持老部署只显示一条的行为。
+    """
+    urls = (*executor.configured_browser_urls(), *executor.credit_account_urls())
+    ordered = tuple(dict.fromkeys(urls))
+    return ordered or (_default_account(),)
+
+
+async def snapshot_all() -> list[dict[str, Any]]:
+    """对每个已配置账号各取一份快照（并发）。
+
+    单账号失败不会影响其余账号：`snapshot()` 内部每项查询各自吞掉
+    UpstreamError，这里只负责把「配置过的每个号」都列出来。
+    """
+    accounts = configured_accounts()
+    return list(await asyncio.gather(*(snapshot(addr) for addr in accounts)))
+
+
 # --------------------------------------------------------------------------- #
 # 查询
 # --------------------------------------------------------------------------- #

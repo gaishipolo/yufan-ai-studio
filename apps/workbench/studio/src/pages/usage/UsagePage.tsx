@@ -10,11 +10,17 @@ import {
   TextInput,
   type TabItem,
 } from '@/shared/ui';
-import { useUsageCost, useUsageOverview, useUsageRecords } from '@app/entities/usage/api/usage.queries';
+import {
+  useUsageCost,
+  useUsageOverview,
+  useUsageRecords,
+  useUsageTemplates,
+} from '@app/entities/usage/api/usage.queries';
 import type { UsageGranularity, UsageScope } from '@app/entities/usage/model/types';
 import { OverviewSection } from './OverviewSection';
 import CostSection from './CostSection';
 import { RecordsSection } from './RecordsSection';
+import { TemplateAuthorsSection } from './TemplateAuthorsSection';
 import {
   GRANULARITY_OPTIONS,
   MAX_RANGE_DAYS,
@@ -33,7 +39,13 @@ import {
 /** 明细每页条数。后端上限 100，这里取 20 —— 一屏能扫完，又不至于一次拉太多。 */
 const PAGE_SIZE = 20;
 
-type TabKey = 'overview' | 'cost' | 'records';
+/** 封装页签的「数据范围」是作者范围：选项文案跟着页签换，避免与概览的「全部成员」混淆。 */
+const TEMPLATE_SCOPE_OPTIONS: { value: UsageScope; label: string }[] = [
+  { value: 'mine', label: '我的封装' },
+  { value: 'all', label: '全部作者' },
+];
+
+type TabKey = 'overview' | 'templates' | 'cost' | 'records';
 
 /**
  * 用量看板。
@@ -76,7 +88,13 @@ export default function UsagePage() {
   const scope: UsageScope = requestedScope === 'all' && canReadAll ? 'all' : 'mine';
   const tabParam = searchParams.get('tab');
   const tab: TabKey =
-    tabParam === 'records' ? 'records' : tabParam === 'cost' ? 'cost' : 'overview';
+    tabParam === 'records'
+      ? 'records'
+      : tabParam === 'cost'
+        ? 'cost'
+        : tabParam === 'templates'
+          ? 'templates'
+          : 'overview';
   const page = Math.max(1, Math.floor(Number(searchParams.get('page') ?? '1') || 1));
 
   const patchParams = useCallback(
@@ -149,8 +167,15 @@ export default function UsagePage() {
     [costBounds.start, costBounds.end, granularity, scope],
   );
 
+  /* 封装页签只按 UTC 区间 + 作者范围请求，不传粒度（没有趋势图）。 */
+  const templatesParams = useMemo(
+    () => ({ start: bounds.start, end: bounds.end, scope }),
+    [bounds.start, bounds.end, scope],
+  );
+
   const overview = useUsageOverview(overviewParams, tab === 'overview');
   const cost = useUsageCost(costParams, tab === 'cost');
+  const templates = useUsageTemplates(templatesParams, tab === 'templates');
   const records = useUsageRecords(recordsParams, tab === 'records');
 
   /* 换区间时旧数据留在屏上（`keepPreviousData`），页面不再塌成骨架 ——
@@ -159,16 +184,25 @@ export default function UsagePage() {
   const refreshing =
     (tab === 'overview' && overview.isFetching && !overview.isLoading) ||
     (tab === 'cost' && cost.isFetching && !cost.isLoading) ||
+    (tab === 'templates' && templates.isFetching && !templates.isLoading) ||
     (tab === 'records' && records.isFetching && !records.isLoading);
 
   const tabItems: TabItem<TabKey>[] = [
     { value: 'overview', label: '概览' },
+    { value: 'templates', label: '封装' },
     { value: 'cost', label: '花费' },
     { value: 'records', label: '明细' },
   ];
 
   const rangeLabel = RANGE_OPTIONS.find((option) => option.value === range)?.label ?? '近 30 天';
-  const scopeLabel = scope === 'all' ? '全部成员' : '我的';
+  const scopeLabel =
+    tab === 'templates'
+      ? scope === 'all'
+        ? '全部作者'
+        : '我的封装'
+      : scope === 'all'
+        ? '全部成员'
+        : '我的';
   /* 表头的日期跟着页签走：概览与明细的桶按 UTC 归日，花费按上海日历归日。
      花费页签继续写「UTC」就是把上海日说成 UTC 日 —— 上海 0–8 点差一天，
      用户照表头核对区间会核对错。 */
@@ -263,7 +297,7 @@ export default function UsagePage() {
             />
           </div>
         )}
-        {tab !== 'records' && (
+        {(tab === 'overview' || tab === 'cost') && (
           <Segmented
             className="max-sm:w-full"
             options={GRANULARITY_OPTIONS}
@@ -277,15 +311,19 @@ export default function UsagePage() {
              auto margin 在可换行的 flex 行里，「贴右」和「换行」是两件事 ——
              窗口宽度一变，它就会跳到下一行去。 */
           className="max-sm:w-full"
-          options={SCOPE_OPTIONS}
+          options={tab === 'templates' ? TEMPLATE_SCOPE_OPTIONS : SCOPE_OPTIONS}
           value={scope}
           onChange={(value) => patchFilter({ scope: value === 'mine' ? undefined : value })}
           disabledValues={canReadAll ? undefined : ['all']}
           hints={{
-            all: canReadAll ? '包含所有成员的用量' : '需要「查看全部用量」权限',
-            mine: '只看自己的用量',
+            all: canReadAll
+              ? tab === 'templates'
+                ? '包含所有作者的封装'
+                : '包含所有成员的用量'
+              : '需要「查看全部用量」权限',
+            mine: tab === 'templates' ? '只看自己封装的模板' : '只看自己的用量',
           }}
-          aria-label="数据范围"
+          aria-label={tab === 'templates' ? '作者范围' : '数据范围'}
         />
       </div>
 
@@ -361,6 +399,21 @@ export default function UsagePage() {
               <OverviewSection data={overview.data} granularity={granularity} />
             </>
           ) : null}
+        </div>
+      ) : tab === 'templates' ? (
+        <div className="mt-3.5">
+          {templates.data?.clamped && (
+            <Notice tone="warning" className="mb-3">
+              区间超过 {MAX_RANGE_DAYS} 天，已按最近 {MAX_RANGE_DAYS} 天统计。
+            </Notice>
+          )}
+          <TemplateAuthorsSection
+            data={templates.data}
+            isPending={templates.isLoading}
+            error={templates.error}
+            onRetry={() => void templates.refetch()}
+            retrying={templates.isFetching}
+          />
         </div>
       ) : tab === 'cost' ? (
         <div className="mt-3.5">

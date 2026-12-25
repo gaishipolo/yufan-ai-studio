@@ -16,7 +16,7 @@
     "libtv/prompts/character.template.zh.txt": "314ef005f976ec1ebbc201ce9cc02b7c830c383c88a0d7fc0063d460655debeb",
     "libtv/prompts/product.template.zh.txt": "076e73e403d19563937b668990d8007507b0f2f940ea841732c7742f3ae08281",
     "libtv/prompts/scene.template.zh.txt": "608d18fd351dfa026c3361094bc4e088bdfc8be2aadc2b6f0ad688f819399d9e",
-    "libtv/workbench/submit.mjs": "9d132390fcfe2a062d474ca3b167232ca5897efd0f7220cca4bb93c33fd3d2ff",
+    "libtv/workbench/submit.mjs": "6e26daebebfa7c6232f27dab90a3254974c0bf8002668ad9373523ce7bbfc53c",
     "tools/js-reverse-mcp/canvas-run.mjs": "6df572ce1bde0187f7b181dee9e6915f486305c0d627b8858ab26a5f5bedab88",
     "tools/js-reverse-mcp/canvas-transport.mjs": "b5de2f05096409fa9723ebe1e65a7a693bc123de04bf1e67dec50d1a879201c3",
     "tools/js-reverse-mcp/release.json": "7ba4e6f2639e19270221d45b6f6a622e74ce22d8fd427c041234fd9c6e90f02b"

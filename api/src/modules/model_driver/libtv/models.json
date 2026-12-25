@@ -59,5 +59,43 @@
     "mixed2video": {"imageMax": 9, "videoMax": 3, "audioMax": 3, "totalMax": 15},
     "aliases": [],
     "bridgeAliases": ["star-video2", "seedance2.0-vip", "seedance-2.0-vip", "2.0vip"]
+  },
+  {
+    "id": "libtv-seedance-2.6",
+    "label": "LibTV · Seedance 2.6 VIP",
+    "description": "Seedance 2.6 VIP（默认 720p，支持 720p–4k 与混合多参考，4–30 秒）",
+    "upstreamModel": "star-video2.6",
+    "upstreamProvider": "star-video2.6",
+    "family": "seedance",
+    "resolutions": ["720p", "1080p", "4k"],
+    "defaultResolution": "720p",
+    "duration": {"min": 4, "max": 30},
+    "referenceDuration": {
+      "video": {"min": 2, "max": 30, "totalMax": 30},
+      "audio": {"min": 2, "max": 30, "totalMax": 30}
+    },
+    "maxReferences": 50,
+    "mixed2video": {"imageMax": 30, "videoMax": 10, "audioMax": 10, "totalMax": 50},
+    "aliases": [],
+    "bridgeAliases": ["star-video2.6", "seedance2.6", "seedance-2.6", "2.6vip"]
+  },
+  {
+    "id": "libtv-seedance-2.6-flash",
+    "label": "LibTV · Seedance 2.6 Flash",
+    "description": "Seedance 2.6 Flash（默认 480p 节省积分，支持 480p/720p/1080p 与 4–30 秒）",
+    "upstreamModel": "star-video2.6-flash",
+    "upstreamProvider": "star-video2.6",
+    "family": "seedance",
+    "resolutions": ["480p", "720p", "1080p"],
+    "defaultResolution": "480p",
+    "duration": {"min": 4, "max": 30},
+    "referenceDuration": {
+      "video": {"min": 2, "max": 30, "totalMax": 30},
+      "audio": {"min": 2, "max": 30, "totalMax": 30}
+    },
+    "maxReferences": 20,
+    "mixed2video": {"imageMax": 10, "videoMax": 5, "audioMax": 5, "totalMax": 20},
+    "aliases": [],
+    "bridgeAliases": ["star-video2.6-flash", "seedance2.6-flash", "seedance-2.6-flash", "2.6flash"]
   }
 ]

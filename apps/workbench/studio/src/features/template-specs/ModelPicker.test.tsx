@@ -6,9 +6,9 @@ import type {ModelSpec} from '@/entities/model/model/types';
 import {ModelPicker} from './ModelPicker';
 
 const models: ModelSpec[] = [
-  {id: 'libtv', label: 'LibTV 换脸'} as ModelSpec,
-  {id: 'bailian', label: '百炼 替换'} as ModelSpec,
-  {id: 'agnes', label: 'Agnes 图生图'} as ModelSpec,
+  {id: 'libtv', label: 'LibTV 换脸', capability: 'video'} as ModelSpec,
+  {id: 'bailian', label: '百炼 替换', capability: 'video'} as ModelSpec,
+  {id: 'agnes', label: 'Agnes 图生图', capability: 'image'} as ModelSpec,
 ];
 
 function Harness({initial = [] as string[]}) {
@@ -71,6 +71,20 @@ describe('ModelPicker · 勾选顺序即默认序', () => {
   it('没勾时收起态是提示文案', () => {
     render(<Harness />);
     expect(screen.getByLabelText('模型').textContent).toContain('选择模型');
+  });
+
+  it('每个选项显示能力类别（视频 / 图片）', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByLabelText('模型'));
+    const items = screen.getAllByRole('listitem');
+    expect(items[0].textContent).toContain('LibTV 换脸');
+    expect(items[0].textContent).toContain('视频');
+    expect(items[1].textContent).toContain('百炼 替换');
+    expect(items[1].textContent).toContain('视频');
+    expect(items[2].textContent).toContain('Agnes 图生图');
+    expect(items[2].textContent).toContain('图片');
   });
 
   it('已勾的排在列表前面（顺序即默认序，一眼看得见）', async () => {

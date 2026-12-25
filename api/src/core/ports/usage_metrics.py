@@ -83,6 +83,14 @@ class UsageQuery(CamelModel):
         default=False, description="来源方自己的跨用户开关；false 时 scope 一律降级为只看本人"
     )
     scope: UsageScope = Field(default="mine", description="数据范围：mine / all")
+    #: 跨发起人统计：true 时来源方**不按任务发起人过滤**。
+    #: 用量看板的按人 / 按模板维度走 scope；「封装」页签要的是模板被所有人使用的
+    #: 总量（作者看自己模板的整体用量，管理员看每个作者模板的整体用量），不能
+    #: 用 scope=mine 把别人的使用漏掉——所以单独给这一个开关，与权限无关。
+    cross_actor: bool = Field(
+        default=False,
+        description="跨发起人统计：true 时不按 actor/scope 过滤（只给按模板整体统计用）",
+    )
     start: UtcDateTime = Field(description="区间起点（含）")
     end: UtcDateTime = Field(description="区间终点（含）")
     granularity: UsageGranularity = Field(default="day", description="时间桶粒度")
@@ -190,8 +198,24 @@ class TemplateUserUsage(CamelModel):
     quantity: int = 0
 
 
+class TemplateUsageStat(CamelModel):
+    """一张模板在区间内的用量（按来源各一份；看板合并时按 template_key 相加）。
+
+    与 `TemplateUserUsage` 的区别：那个按「模板 × 任务发起人」切，受 scope 影响；
+    这里**只按模板**聚合，用来回答「这张模板被用得怎么样」。
+    """
+
+    template_key: str
+    total: int = 0
+    succeeded: int = 0
+    failed: int = 0
+    pending: int = 0
+    quantity: int = 0
+    duration_sec: int = 0
+
+
 class UsageAggregate(CamelModel):
-    """一份来源的聚合结果：汇总 + 趋势 + 构成 + 模板×使用人。"""
+    """一份来源的聚合结果：汇总 + 趋势 + 构成 + 模板×使用人 + 按模板用量。"""
 
     source: str = Field(description="来源标识")
     summary: UsageSourceSummary = Field(default_factory=UsageSourceSummary, description="汇总")
@@ -199,6 +223,9 @@ class UsageAggregate(CamelModel):
     breakdown: list[UsageBreakdownItem] = Field(default_factory=list, description="构成行")
     template_users: list[TemplateUserUsage] = Field(
         default_factory=list, description="模板 × 使用人"
+    )
+    template_stats: list[TemplateUsageStat] = Field(
+        default_factory=list, description="按模板的区间用量（不分发起人）"
     )
 
 
@@ -303,6 +330,7 @@ def aggregate_rows(
     trend: dict[str, UsageTrendPoint] = {}
     buckets: dict[tuple[str, str], UsageBreakdownItem] = {}
     template_users: dict[tuple[str, str], TemplateUserUsage] = {}
+    template_stats: dict[str, TemplateUsageStat] = {}
 
     def _slot(dimension: UsageDimension, key: str, label: str) -> UsageBreakdownItem:
         item = buckets.get((dimension, key))
@@ -383,6 +411,19 @@ def aggregate_rows(
             if bucket == "succeeded":
                 cell.succeeded += row.attempts
                 cell.quantity += row.quantity
+            stat = template_stats.get(row.template_key)
+            if stat is None:
+                stat = TemplateUsageStat(template_key=row.template_key)
+                template_stats[row.template_key] = stat
+            stat.total += row.attempts
+            if bucket == "succeeded":
+                stat.succeeded += row.attempts
+                stat.quantity += row.quantity
+                stat.duration_sec += row.duration_sec
+            elif bucket == "failed":
+                stat.failed += row.attempts
+            else:
+                stat.pending += row.attempts
 
     return UsageAggregate(
         source=source,
@@ -391,6 +432,9 @@ def aggregate_rows(
         breakdown=list(buckets.values()),
         template_users=sorted(
             template_users.values(), key=lambda item: (-item.total, item.template_key)
+        ),
+        template_stats=sorted(
+            template_stats.values(), key=lambda item: (-item.total, item.template_key)
         ),
     )
 
@@ -409,6 +453,7 @@ __all__ = [
     "UsageScope",
     "UsageSourceSummary",
     "UsageTrendPoint",
+    "TemplateUsageStat",
     "aggregate_rows",
     "as_utc",
     "bucket_key",

@@ -251,6 +251,71 @@ class UsageRecordOut(CamelModel):
     )
 
 
+# --------------------------------------------------------------------------- #
+# 封装（模板）用量
+# --------------------------------------------------------------------------- #
+# 口径：模板清单按首次公开发布时间（`first_published_at`）落在区间筛选；
+# 使用数据是模板在区间内被所有人使用的总量（不按任务发起人过滤）。
+
+
+class UsageTemplateSourceOut(CamelModel):
+    """一张模板在某一路来源（视频 / 生图）上的区间用量。"""
+
+    source: str = Field(description="来源标识")
+    total: int = Field(description="尝试次数")
+    succeeded: int = Field(description="成功次数")
+    failed: int = Field(description="失败次数")
+    pending: int = Field(description="排队 / 进行中")
+    success_rate: float = Field(description="成功率，0-1")
+    quantity: int = Field(description="已产出数量（视频条数 / 图片张数）")
+    duration_sec: int = Field(description="已产出视频总时长（秒）")
+
+
+class UsageTemplateItemOut(CamelModel):
+    """区间内首次公开发布的一张模板（封装）及其区间使用数据。"""
+
+    template_key: str = Field(description="模板 key")
+    template_name: str = Field(description="模板当前名称")
+    status: str = Field(description="模板当前状态：published / testing / disabled")
+    current_version: int = Field(description="当前已发布版本号；0 = 从未发布")
+    first_published_at: UtcDateTime = Field(description="首次公开发布时间（UTC）")
+    total: int = Field(description="尝试次数（所有来源合计）")
+    succeeded: int = Field(description="成功次数")
+    failed: int = Field(description="失败次数")
+    pending: int = Field(description="排队 / 进行中")
+    success_rate: float = Field(description="成功率，0-1")
+    sources: list[UsageTemplateSourceOut] = Field(
+        description="按来源拆分的用量（只含有数据的来源）"
+    )
+
+
+class UsageTemplateAuthorOut(CamelModel):
+    """一个封装作者在区间内的首发模板及用量。"""
+
+    owner_id: str = Field(description="作者账号 ID")
+    owner_name: str = Field(description="作者可读名；目录不可用时为空")
+    template_count: int = Field(description="区间内首次公开发布的模板数")
+    templates: list[UsageTemplateItemOut] = Field(description="模板清单（含零使用）")
+
+
+class UsageTemplateAuthorsOut(CamelModel):
+    """封装（模板）用量看板：区间汇总 + 按作者分组。"""
+
+    start: UtcDateTime = Field(description="区间起点（UTC，含当日）")
+    end: UtcDateTime = Field(description="区间终点（UTC，含当日）")
+    scope: UsageScope = Field(description="**实际生效**的作者范围（越权会被降级为 mine）")
+    clamped: bool = Field(description="请求区间超过上限被截断；前端据此提示")
+    template_count: int = Field(description="区间内首次公开发布的模板数")
+    author_count: int = Field(description="区间内有首次公开发布模板的作者数")
+    total: int = Field(description="尝试次数合计")
+    succeeded: int = Field(description="成功次数合计")
+    failed: int = Field(description="失败次数合计")
+    pending: int = Field(description="排队 / 进行中合计")
+    success_rate: float = Field(description="成功率，0-1")
+    authors: list[UsageTemplateAuthorOut] = Field(description="按作者分组；mine 时只有本人")
+    sources: list[str] = Field(description="实际接上的数据来源标识（含取数失败的来源）")
+
+
 __all__ = [
     "UsageBreakdownItemOut",
     "UsageCostGroupOut",
@@ -265,6 +330,10 @@ __all__ = [
     "UsageScope",
     "UsageSourceOut",
     "UsageSummaryOut",
+    "UsageTemplateAuthorOut",
+    "UsageTemplateAuthorsOut",
+    "UsageTemplateItemOut",
+    "UsageTemplateSourceOut",
     "UsageTemplateUserOut",
     "UsageTrendPointOut",
 ]

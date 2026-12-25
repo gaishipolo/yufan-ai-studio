@@ -17,7 +17,7 @@ import { useCan } from '@/shared/access/use-access';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { TaskCard } from '@/entities/task/ui/TaskCard';
 import { ImageTaskCard } from '@/entities/task/ui/ImageTaskCard';
-import { LibTvAccountStrip } from '@app/entities/libtv/ui/LibTvAccountStrip';
+import { LibTvAccountStrips } from '@app/entities/libtv/ui/LibTvAccountStrip';
 import { useLibtvAccount, useLibtvQueue } from '@app/entities/libtv/api/libtv.queries';
 import { useModels } from '@/entities/model/api/model.queries';
 import {
@@ -430,7 +430,7 @@ export default function TaskCenterPage() {
       ))}
 
       {libtvAccount ? (
-        <LibTvAccountStrip
+        <LibTvAccountStrips
           account={libtvAccount}
           queue={{ queued: queuedCount, limit: queueData?.items[0]?.queueLimit ?? 10 }}
         />

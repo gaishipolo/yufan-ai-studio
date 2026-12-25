@@ -63,6 +63,19 @@ async def _revision() -> int:
         return await read_revision(session)
 
 
+async def test_libtv_queue_pool_labels_are_distinguished() -> None:
+    """运维页两个「队列账号池」展示名必须不同：用「免费 / 积分」前缀区分。
+
+    `credits_browser_urls` 也包含 `browser_urls`；按元组顺序取第一个命中会把
+    积分池错标成同名的「队列账号池」，用户分不清哪个是哪个。
+    """
+    items = await _items()
+    assert items["LIBTV_BROWSER_URLS"].label == "LIBTV 免费队列账号池"
+    assert items["LIBTV_CREDITS_BROWSER_URLS"].label == "LIBTV 积分队列账号池"
+    assert items["LIBTV_CREDITS_BROWSER_URL"].label == "LIBTV 积分队列账号"
+    assert items["LIBTV_BROWSER_URL"].label == "LIBTV 兜底队列账号"
+
+
 # --------------------------------------------------------------------------- #
 # 密钥：落库加密、出参只有掩码与指纹
 # --------------------------------------------------------------------------- #

@@ -73,8 +73,8 @@ def test_all_public_model_labels_follow_vendor_dot_model() -> None:
             continue
         module = importlib.import_module(f"modules.model_driver.drivers.{path.stem}")
         for spec in getattr(module, "MODELS", ()):
-            # echo 是 placeholder 示例驱动，不出现在任何模型选择器里。
-            if spec.placeholder or spec.internal:
+            # echo 是 placeholder 示例驱动、已下线的模型也不出现在任何模型选择器里。
+            if spec.placeholder or spec.internal or spec.retired:
                 continue
             assert " · " in spec.label, f"{spec.id} 的显示名 {spec.label!r} 不是『供应商 · 模型』"
             checked += 1
@@ -96,3 +96,31 @@ def test_legacy_grsai_labels_still_resolve() -> None:
     assert router.resolve("Agnes Image 2.5 Flash") is not None
     assert router.resolve("Wan 3.0") is not None
     reset_model_router()
+
+
+def test_grsai_video_model_is_retired_from_public_catalog() -> None:
+    """Grsai 视频模型已下线：目录里看不到，但存量任务仍能按 id 解析；新建会被拒。"""
+    from core.exceptions import BadRequest
+    from infra.ai.base import Capability
+    from modules.catalog.service import CatalogService
+    from modules.model_driver.drivers import grsai_video
+    from modules.task.params import resolve_model
+
+    spec = next(m for m in grsai_video.MODELS if m.id == "grsai_video-wan-3.0")
+    assert spec.retired is True
+
+    reset_model_router()
+    try:
+        registry.ensure_drivers_registered()
+        router = get_model_router()
+        assert "grsai_video-wan-3.0" not in {
+            m.id for m in router.public_models(Capability.VIDEO)
+        }
+        listed = CatalogService(router).list_models(Capability.VIDEO)
+        assert "grsai_video-wan-3.0" not in {m.id for m in listed.items}
+        # 存量任务轮询 / 对账仍按 id 解析得到；只是不能拿来新建任务
+        assert router.resolve("grsai_video-wan-3.0") is not None
+        with pytest.raises(BadRequest, match="已下线"):
+            resolve_model(router, "grsai_video-wan-3.0", capability=Capability.VIDEO)
+    finally:
+        reset_model_router()

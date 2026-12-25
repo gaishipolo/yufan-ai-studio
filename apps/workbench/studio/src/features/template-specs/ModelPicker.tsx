@@ -8,6 +8,13 @@ import {findModelSpec, type ModelSpec} from '@/entities/model/model/types';
 /** 浮层大致高度：列表 + 内边距。下方不够就朝上展开。 */
 const POPOVER_MIN_SPACE = 250;
 
+/** 模型能力类别的展示名：视频 / 图片 / 音频。 */
+const CAPABILITY_LABELS: Record<string, string> = {
+  video: '视频',
+  image: '图片',
+  audio: '音频',
+};
+
 export interface ModelPickerProps {
   /** 模型目录里的全部模型（视频 + 生图） */
   models: ModelSpec[];
@@ -69,8 +76,18 @@ export function ModelPicker({models, value, onChange}: ModelPickerProps) {
   );
   const rest = models.filter(item => !selectedSpecs.has(item.id));
   const rows = [
-    ...selected.map(id => ({id, label: labelOf(id), picked: true})),
-    ...rest.map(item => ({id: item.id, label: item.label, picked: false})),
+    ...selected.map(id => ({
+      id,
+      label: labelOf(id),
+      capability: findModelSpec(models, id)?.capability,
+      picked: true,
+    })),
+    ...rest.map(item => ({
+      id: item.id,
+      label: item.label,
+      capability: item.capability,
+      picked: false,
+    })),
   ];
 
   const toggle = (id: string) => {
@@ -205,6 +222,14 @@ export function ModelPicker({models, value, onChange}: ModelPickerProps) {
                       aria-label={row.label}
                     />
                     <span className="min-w-0 flex-1 truncate text-xs text-ink">{row.label}</span>
+                    {row.capability && (
+                      <span
+                        className="shrink-0 rounded bg-panel-soft px-1 py-px text-micro text-ink-soft"
+                        title={`能力：${CAPABILITY_LABELS[row.capability] ?? row.capability}`}
+                      >
+                        {CAPABILITY_LABELS[row.capability] ?? row.capability}
+                      </span>
+                    )}
                     {isDefault && (
                       <span className="shrink-0 rounded bg-primary-soft px-1 py-px text-micro text-primary">
                         默认

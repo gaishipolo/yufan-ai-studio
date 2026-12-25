@@ -170,7 +170,9 @@ async def prepare_inputs(self, run_id: str, model: str = "") -> dict: ...   # �
 「总时长 2–12 秒」是合计，三段各 5 秒单看都合规。没有声明时就退回
 `core/reference_limits.py` 的兜底 1–15 秒（原 `modules/task/service.py` 常量已上移；
 单段 1–15 秒、同类型合计 15 秒；2026-12-16 起 `libtv-seedance-2.5-flash` 显式声明
-参考视频单段 1–30 秒、同类合计 30 秒，其余模型仍走兜底），**别把兜底
+参考视频单段 1–30 秒、同类合计 30 秒；2026-12-25 起 `libtv-seedance-2.6` /
+`libtv-seedance-2.6-flash` 按上游声明视频与音频均单段/同类合计 2–30 秒 / 30 秒，
+其余模型仍走兜底），**别把兜底
 当成 Agnes 的规矩**：它比 Agnes 宽，会把 1.5 秒的音频放过去，到上游才 400。
 
 这份声明还会**经目录接口下发给前端**（`GET /models` 的 `referenceLimits`，
@@ -226,6 +228,19 @@ Agnes 视频用 `<Picture 1>`（上游只认这个写法）。两边各写一份
 标 internal」，而是「不能标 internal/placeholder、必须声明 `paramSchema` 与
 `maxReferences`、且不能抢默认模型」。`internal` 这个开关本身保留，给将来真正
 只服务某条业务链的模型用。
+
+### 2.5.2 对外下线：`retired=True`（2026-12-25）
+
+`ModelSpec(..., retired=True)` 的模型**对外下线**：
+
+- 不进任何给人挑的目录（`public_models()` 过滤，`GET /models` / 统一门面模型清单都看不到），
+  也不当默认模型；
+- 通用入口（视频 / 生图新建、任务重试）与模板规格发布校验都明确报「已下线」；
+- 但仍在注册表里，`resolve()` / `provider_for()` 仍能按 id 解析 —— 存量任务可以继续
+  轮询 / 取消 / 对账，不会因为模型下线而断掉。
+
+下线一个驱动的唯一模型时用这个标记，不要清空 `MODELS`：`validate_driver` 要求
+驱动至少声明一个模型，清空会让整个驱动加载失败。
 
 ## 3. 两种供应商形态
 

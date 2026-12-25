@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **424** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **425** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -370,7 +370,7 @@ Authorization: Bearer <accessToken>
 | LLM 配置 | 7 | 见下方 `4.13` |
 | 模型驱动 | 14 | 见下方 `4.14` |
 | 模板封装 | 40 | 见下方 `4.15` |
-| 用量看板 | 3 | 见下方 `4.16` |
+| 用量看板 | 4 | 见下方 `4.16` |
 
 ### 4.1 身份（42 个）
 
@@ -9832,7 +9832,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `GET` | `/api/v1/model-driver/config` | 运行时配置清单（密钥脱敏） | 🔒 |
 | `PUT` | `/api/v1/model-driver/config` | 修改运行时配置，下一次请求即生效 | 🔒 |
 | `GET` | `/api/v1/model-driver/drivers` | 已自动载入的模型驱动清单 | 🔒 |
-| `GET` | `/api/v1/model-driver/libtv/account` | LibTV 账号额度、免费权益与队列名额 | 🔒 |
+| `GET` | `/api/v1/model-driver/libtv/account` | LibTV 账号额度、免费权益与队列名额（全部已配置账号） | 🔒 |
 | `GET` | `/api/v1/model-driver/libtv/consumption` | 积分消耗明细（含上游 task_id，对账用） | 🔒 |
 | `POST` | `/api/v1/model-driver/libtv/progress` | 批量查上游进度与排队位次（只读，不触发下载） | 🔒 |
 | `GET` | `/api/v1/model-driver/models` | 统一生成接口可用的模型目录 | 🔒 |
@@ -9903,21 +9903,26 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 
 #### `GET /api/v1/model-driver/libtv/account`
 
-**LibTV 账号额度、免费权益与队列名额**
+**LibTV 账号额度、免费权益与队列名额（全部已配置账号）**
+
+返回配置过的每个账号的快照（`accounts`）；顶层字段是默认账号，兼容旧调用。
+
+传 `account=` 时只看这一个账号（运维排查用），`accounts` 也只有它自己。
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `account` | query | `string` | 否 | CDP 地址，留空按计费模式挑（积分→9412，免费→第一个在线） |
+| `account` | query | `string` | 否 | CDP 地址；留空返回所有已配置账号（免费池 + 积分池去重） |
 
 **响应** `ApiResponse<LibTvAccountOut>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `account` | `string` | 否 | 查询用的 CDP 地址（9411 免费队列 / 9412 积分队列） |
+| `account` | `string` | 否 | 查询用的 CDP 地址（如 http://127.0.0.1:9411） |
 | `asset` | `LibTvAssetOut \| null` | 否 |  |
 | `freePower` | `number` | 否 |  |
 | `freePowerExpireAt` | `string \| null` | 否 |  |
 | `zeroPowerBenefits` | `LibTvBenefitOut[]` | 否 |  |
+| `accounts` | `LibTvAccountItemOut[]` | 否 | 配置过的每个账号各一份快照（免费池 + 积分池去重）；单账号时只有自己 |
 
 #### `GET /api/v1/model-driver/libtv/consumption`
 
@@ -11297,13 +11302,14 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `frameImageModel` | `string` | 否 |  |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
-### 4.16 用量看板（3 个）
+### 4.16 用量看板（4 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
 | `GET` | `/api/v1/usage/cost` | 用量花费（趋势 / 用户 / 模板） | 🔒 |
 | `GET` | `/api/v1/usage/overview` | 用量总览（汇总 / 趋势 / 构成） | 🔒 |
 | `GET` | `/api/v1/usage/records` | 用量明细 | 🔒 |
+| `GET` | `/api/v1/usage/template-authors` | 封装（模板）用量：按作者汇总，含每张模板的区间使用数据 | 🔒 |
 
 #### `GET /api/v1/usage/cost`
 
@@ -11366,6 +11372,34 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `total` | `number` | 是 | 总条数（用于分页器） |
 | `page` | `number` | 是 | 当前页码，从 1 开始 |
 | `pageSize` | `number` | 是 | 每页条数 |
+
+#### `GET /api/v1/usage/template-authors`
+
+**封装（模板）用量：按作者汇总，含每张模板的区间使用数据**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `start` | query | `string | null` | 否 | 区间起点（含，YYYY-MM-DD）。默认：结束日往前推 30 天 |
+| `end` | query | `string | null` | 否 | 区间终点（含，YYYY-MM-DD）。默认：今天 |
+| `scope` | query | `UsageScope` | 否 | 数据范围：mine（自己）/ all（全部成员，需要 usage:read:all） |
+
+**响应** `ApiResponse<UsageTemplateAuthorsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `start` | `string` | 是 | 区间起点（UTC，含当日） |
+| `end` | `string` | 是 | 区间终点（UTC，含当日） |
+| `scope` | `UsageScope` | 是 | **实际生效**的作者范围（越权会被降级为 mine） |
+| `clamped` | `boolean` | 是 | 请求区间超过上限被截断；前端据此提示 |
+| `templateCount` | `number` | 是 | 区间内首次公开发布的模板数 |
+| `authorCount` | `number` | 是 | 区间内有首次公开发布模板的作者数 |
+| `total` | `number` | 是 | 尝试次数合计 |
+| `succeeded` | `number` | 是 | 成功次数合计 |
+| `failed` | `number` | 是 | 失败次数合计 |
+| `pending` | `number` | 是 | 排队 / 进行中合计 |
+| `successRate` | `number` | 是 | 成功率，0-1 |
+| `authors` | `UsageTemplateAuthorOut[]` | 是 | 按作者分组；mine 时只有本人 |
+| `sources` | `string[]` | 是 | 实际接上的数据来源标识（含取数失败的来源） |
 
 ---
 
@@ -12349,15 +12383,30 @@ select 项的一个互斥选项。
 | `latestTime` | `string \| null` | 否 |  |
 | `hasData` | `boolean` | 否 |  |
 
-### `LibTvAccountOut`
+### `LibTvAccountItemOut`
+
+单个 LibTV 账号的快照（多账号展示时每号一份）。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `account` | `string` | 否 | 查询用的 CDP 地址（9411 免费队列 / 9412 积分队列） |
+| `account` | `string` | 否 | 查询用的 CDP 地址（如 http://127.0.0.1:9411） |
 | `asset` | `LibTvAssetOut \| null` | 否 |  |
 | `freePower` | `number` | 否 |  |
 | `freePowerExpireAt` | `string \| null` | 否 |  |
 | `zeroPowerBenefits` | `LibTvBenefitOut[]` | 否 |  |
+
+### `LibTvAccountOut`
+
+账号额度响应：顶层是默认账号（兼容旧调用），`accounts` 是每个已配置账号。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `account` | `string` | 否 | 查询用的 CDP 地址（如 http://127.0.0.1:9411） |
+| `asset` | `LibTvAssetOut \| null` | 否 |  |
+| `freePower` | `number` | 否 |  |
+| `freePowerExpireAt` | `string \| null` | 否 |  |
+| `zeroPowerBenefits` | `LibTvBenefitOut[]` | 否 |  |
+| `accounts` | `LibTvAccountItemOut[]` | 否 | 配置过的每个账号各一份快照（免费池 + 积分池去重）；单账号时只有自己 |
 
 ### `LibTvAssetOut`
 
@@ -17878,6 +17927,70 @@ null 不是 0。
 | `avgDurationSec` | `number` | 是 | 平均单条视频时长（秒） |
 | `sources` | `UsageSourceOut[]` | 是 | 各来源分项 |
 | `clamped` | `boolean` | 否 | 请求区间超过上限（365 天）被服务端截断；前端据此提示而不是画一段空白 |
+
+### `UsageTemplateAuthorOut`
+
+一个封装作者在区间内的首发模板及用量。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ownerId` | `string` | 是 | 作者账号 ID |
+| `ownerName` | `string` | 是 | 作者可读名；目录不可用时为空 |
+| `templateCount` | `number` | 是 | 区间内首次公开发布的模板数 |
+| `templates` | `UsageTemplateItemOut[]` | 是 | 模板清单（含零使用） |
+
+### `UsageTemplateAuthorsOut`
+
+封装（模板）用量看板：区间汇总 + 按作者分组。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `start` | `string` | 是 | 区间起点（UTC，含当日） |
+| `end` | `string` | 是 | 区间终点（UTC，含当日） |
+| `scope` | `UsageScope` | 是 | **实际生效**的作者范围（越权会被降级为 mine） |
+| `clamped` | `boolean` | 是 | 请求区间超过上限被截断；前端据此提示 |
+| `templateCount` | `number` | 是 | 区间内首次公开发布的模板数 |
+| `authorCount` | `number` | 是 | 区间内有首次公开发布模板的作者数 |
+| `total` | `number` | 是 | 尝试次数合计 |
+| `succeeded` | `number` | 是 | 成功次数合计 |
+| `failed` | `number` | 是 | 失败次数合计 |
+| `pending` | `number` | 是 | 排队 / 进行中合计 |
+| `successRate` | `number` | 是 | 成功率，0-1 |
+| `authors` | `UsageTemplateAuthorOut[]` | 是 | 按作者分组；mine 时只有本人 |
+| `sources` | `string[]` | 是 | 实际接上的数据来源标识（含取数失败的来源） |
+
+### `UsageTemplateItemOut`
+
+区间内首次公开发布的一张模板（封装）及其区间使用数据。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `templateKey` | `string` | 是 | 模板 key |
+| `templateName` | `string` | 是 | 模板当前名称 |
+| `status` | `string` | 是 | 模板当前状态：published / testing / disabled |
+| `currentVersion` | `number` | 是 | 当前已发布版本号；0 = 从未发布 |
+| `firstPublishedAt` | `string` | 是 | 首次公开发布时间（UTC） |
+| `total` | `number` | 是 | 尝试次数（所有来源合计） |
+| `succeeded` | `number` | 是 | 成功次数 |
+| `failed` | `number` | 是 | 失败次数 |
+| `pending` | `number` | 是 | 排队 / 进行中 |
+| `successRate` | `number` | 是 | 成功率，0-1 |
+| `sources` | `UsageTemplateSourceOut[]` | 是 | 按来源拆分的用量（只含有数据的来源） |
+
+### `UsageTemplateSourceOut`
+
+一张模板在某一路来源（视频 / 生图）上的区间用量。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `source` | `string` | 是 | 来源标识 |
+| `total` | `number` | 是 | 尝试次数 |
+| `succeeded` | `number` | 是 | 成功次数 |
+| `failed` | `number` | 是 | 失败次数 |
+| `pending` | `number` | 是 | 排队 / 进行中 |
+| `successRate` | `number` | 是 | 成功率，0-1 |
+| `quantity` | `number` | 是 | 已产出数量（视频条数 / 图片张数） |
+| `durationSec` | `number` | 是 | 已产出视频总时长（秒） |
 
 ### `UsageTemplateUserOut`
 

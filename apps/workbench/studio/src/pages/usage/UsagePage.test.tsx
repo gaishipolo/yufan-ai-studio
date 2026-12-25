@@ -7,12 +7,14 @@ import type {
   UsageCostOut,
   UsageOverviewOut,
   UsageRecordOut,
+  UsageTemplateAuthorsOut,
   UsageTemplateUserOut,
 } from '@app/entities/usage/model/types';
 import type {
   UsageCostParams,
   UsageOverviewParams,
   UsageRecordsParams,
+  UsageTemplatesParams,
 } from '@app/entities/usage/api/usage.api';
 import UsagePage from './UsagePage';
 
@@ -20,12 +22,15 @@ const mock = vi.hoisted(() => ({
   overviewParams: {} as UsageOverviewParams,
   recordsParams: {} as UsageRecordsParams,
   costParams: {} as UsageCostParams,
+  templatesParams: {} as UsageTemplatesParams,
   overviewEnabled: true,
   recordsEnabled: true,
   costEnabled: false,
+  templatesEnabled: false,
   overview: {} as unknown,
   records: {} as unknown,
   cost: {} as unknown,
+  templates: {} as unknown,
 }));
 
 vi.mock('@app/entities/usage/api/usage.queries', () => ({
@@ -43,6 +48,11 @@ vi.mock('@app/entities/usage/api/usage.queries', () => ({
     mock.costParams = params;
     mock.costEnabled = enabled;
     return mock.cost;
+  },
+  useUsageTemplates: (params: UsageTemplatesParams, enabled = true) => {
+    mock.templatesParams = params;
+    mock.templatesEnabled = enabled;
+    return mock.templates;
   },
 }));
 
@@ -119,6 +129,71 @@ function costResult(overrides: Partial<UsageCostOut> = {}): UsageCostOut {
   };
 }
 
+function templatesResult(overrides: Partial<UsageTemplateAuthorsOut> = {}): UsageTemplateAuthorsOut {
+  return {
+    start: '2026-11-01T00:00:00Z',
+    end: '2026-11-30T23:59:59Z',
+    scope: 'all',
+    clamped: false,
+    templateCount: 2,
+    authorCount: 2,
+    total: 5,
+    succeeded: 3,
+    failed: 1,
+    pending: 1,
+    successRate: 0.6,
+    authors: [
+      {
+        ownerId: 'u_1',
+        ownerName: '我',
+        templateCount: 1,
+        templates: [
+          {
+            templateKey: 'tpl-a',
+            templateName: '模板 A',
+            status: 'published',
+            currentVersion: 1,
+            firstPublishedAt: '2026-11-10T02:00:00Z',
+            total: 4,
+            succeeded: 2,
+            failed: 1,
+            pending: 1,
+            successRate: 0.5,
+            sources: [
+              { source: 'video', total: 3, succeeded: 1, failed: 1, pending: 1, successRate: 1 / 3, quantity: 1, durationSec: 12 },
+              { source: 'image', total: 1, succeeded: 1, failed: 0, pending: 0, successRate: 1, quantity: 3, durationSec: 0 },
+            ],
+          },
+        ],
+      },
+      {
+        ownerId: 'u_2',
+        ownerName: '同事',
+        templateCount: 1,
+        templates: [
+          {
+            templateKey: 'tpl-b',
+            templateName: '模板 B',
+            status: 'published',
+            currentVersion: 1,
+            firstPublishedAt: '2026-11-12T02:00:00Z',
+            total: 1,
+            succeeded: 1,
+            failed: 0,
+            pending: 0,
+            successRate: 1,
+            sources: [
+              { source: 'video', total: 1, succeeded: 1, failed: 0, pending: 0, successRate: 1, quantity: 1, durationSec: 8 },
+            ],
+          },
+        ],
+      },
+    ],
+    sources: ['video', 'image'],
+    ...overrides,
+  };
+}
+
 const record: UsageRecordOut = {
   id: 'task1',
   source: 'video',
@@ -168,6 +243,15 @@ beforeEach(() => {
   mock.overviewEnabled = true;
   mock.recordsEnabled = true;
   mock.costEnabled = false;
+  mock.templatesEnabled = false;
+  mock.templates = {
+    data: templatesResult(),
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  };
   mock.overview = {
     data: overviewResult(),
     isLoading: false,
@@ -682,5 +766,74 @@ describe('用量看板 · 查看更多', () => {
     const dialog = screen.getByRole('dialog', { name: '模板 × 使用人 · 全部' });
     expect(within(dialog).getByText('用户 11')).toBeInTheDocument();
     expect(within(dialog).getByText(/共 1 个模板 × 11 位使用人/)).toBeInTheDocument();
+  });
+});
+
+describe('用量看板 · 封装页签', () => {
+  it('封装页签只请求封装接口，并展示作者与每个封装的用量', () => {
+    render(<App entry="/usage?tab=templates&scope=all" permissions={['usage:read', 'usage:read:all']} />);
+    expect(mock.templatesEnabled).toBe(true);
+    expect(mock.overviewEnabled).toBe(false);
+    expect(mock.costEnabled).toBe(false);
+    expect(mock.recordsEnabled).toBe(false);
+    expect(mock.templatesParams.scope).toBe('all');
+
+    /* 汇总卡：区间内首发封装数、使用尝试、成功率 */
+    expect(screen.getByText('封装数')).toBeInTheDocument();
+    expect(screen.getByText('60.0%')).toBeInTheDocument();
+
+    /* 按作者分组：每个作者一个面板，下面是他的封装 */
+    expect(screen.getByText('模板 A')).toBeInTheDocument();
+    expect(screen.getByText('tpl-a')).toBeInTheDocument();
+    expect(screen.getByText('模板 B')).toBeInTheDocument();
+    expect(screen.getByText('同事')).toBeInTheDocument();
+    expect(screen.getAllByText('50.0%').length).toBeGreaterThan(0);
+    /* 产出按来源标单位：视频条 / 图片张 */
+    expect(screen.getByText('1 条 / 3 张')).toBeInTheDocument();
+  });
+
+  it('没有 usage:read:all 时封装页签按 mine 请求、只显示自己的封装', () => {
+    mock.templates = {
+      data: templatesResult({
+        scope: 'mine',
+        authorCount: 1,
+        templateCount: 1,
+        authors: [templatesResult().authors[0]],
+      }),
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+    render(<App entry="/usage?tab=templates" />);
+    expect(mock.templatesEnabled).toBe(true);
+    expect(mock.templatesParams.scope).toBe('mine');
+    /* 页头的范围标签和面板标题都写「我的封装」，按全部命中校验 */
+    expect(screen.getAllByText('我的封装').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('模板 A')).toBeInTheDocument();
+    expect(screen.queryByText('模板 B')).toBeNull();
+  });
+
+  it('该区间没有首次公开发布的封装时给出空态', () => {
+    mock.templates = {
+      data: templatesResult({
+        templateCount: 0,
+        authorCount: 0,
+        total: 0,
+        succeeded: 0,
+        failed: 0,
+        pending: 0,
+        successRate: 0,
+        authors: [],
+      }),
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+    render(<App entry="/usage?tab=templates" />);
+    expect(screen.getByText('该区间没有首次公开发布的封装')).toBeInTheDocument();
   });
 });

@@ -51,7 +51,8 @@ def _conditions(query: UsageQuery) -> list[Any]:
     ]
     # 数据范围只在来源方自己有跨用户开关时生效。没有 `usage:read:all` 的人
     # 即便被看板传了 scope=all，也只能看自己的作业。
-    if not (query.can_read_all and query.scope != "mine"):
+    # `cross_actor`：看板按模板整体统计时不受发起人限制（同视频侧）。
+    if not query.cross_actor and not (query.can_read_all and query.scope != "mine"):
         conditions.append(ImageJob.owner_id == query.actor_id)
     return conditions
 

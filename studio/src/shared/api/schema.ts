@@ -1066,14 +1066,26 @@ export interface InvestmentOverviewOut {
   hasData?: boolean;
 }
 
-/** LibTvAccountOut */
-export interface LibTvAccountOut {
-  /** 查询用的 CDP 地址（9411 免费队列 / 9412 积分队列） */
+/** 单个 LibTV 账号的快照（多账号展示时每号一份）。 */
+export interface LibTvAccountItemOut {
+  /** 查询用的 CDP 地址（如 http://127.0.0.1:9411） */
   account?: string;
   asset?: LibTvAssetOut | null;
   freePower?: number;
   freePowerExpireAt?: string | null;
   zeroPowerBenefits?: LibTvBenefitOut[];
+}
+
+/** 账号额度响应：顶层是默认账号（兼容旧调用），`accounts` 是每个已配置账号。 */
+export interface LibTvAccountOut {
+  /** 查询用的 CDP 地址（如 http://127.0.0.1:9411） */
+  account?: string;
+  asset?: LibTvAssetOut | null;
+  freePower?: number;
+  freePowerExpireAt?: string | null;
+  zeroPowerBenefits?: LibTvBenefitOut[];
+  /** 配置过的每个账号各一份快照（免费池 + 积分池去重）；单账号时只有自己 */
+  accounts?: LibTvAccountItemOut[];
 }
 
 /** LibTvAssetOut */
@@ -6129,6 +6141,94 @@ export interface UsageSummaryOut {
   clamped?: boolean;
 }
 
+/** 一个封装作者在区间内的首发模板及用量。 */
+export interface UsageTemplateAuthorOut {
+  /** 作者账号 ID */
+  ownerId: string;
+  /** 作者可读名；目录不可用时为空 */
+  ownerName: string;
+  /** 区间内首次公开发布的模板数 */
+  templateCount: number;
+  /** 模板清单（含零使用） */
+  templates: UsageTemplateItemOut[];
+}
+
+/** 封装（模板）用量看板：区间汇总 + 按作者分组。 */
+export interface UsageTemplateAuthorsOut {
+  /** 区间起点（UTC，含当日） */
+  start: string;
+  /** 区间终点（UTC，含当日） */
+  end: string;
+  /** **实际生效**的作者范围（越权会被降级为 mine） */
+  scope: UsageScope;
+  /** 请求区间超过上限被截断；前端据此提示 */
+  clamped: boolean;
+  /** 区间内首次公开发布的模板数 */
+  templateCount: number;
+  /** 区间内有首次公开发布模板的作者数 */
+  authorCount: number;
+  /** 尝试次数合计 */
+  total: number;
+  /** 成功次数合计 */
+  succeeded: number;
+  /** 失败次数合计 */
+  failed: number;
+  /** 排队 / 进行中合计 */
+  pending: number;
+  /** 成功率，0-1 */
+  successRate: number;
+  /** 按作者分组；mine 时只有本人 */
+  authors: UsageTemplateAuthorOut[];
+  /** 实际接上的数据来源标识（含取数失败的来源） */
+  sources: string[];
+}
+
+/** 区间内首次公开发布的一张模板（封装）及其区间使用数据。 */
+export interface UsageTemplateItemOut {
+  /** 模板 key */
+  templateKey: string;
+  /** 模板当前名称 */
+  templateName: string;
+  /** 模板当前状态：published / testing / disabled */
+  status: string;
+  /** 当前已发布版本号；0 = 从未发布 */
+  currentVersion: number;
+  /** 首次公开发布时间（UTC） */
+  firstPublishedAt: string;
+  /** 尝试次数（所有来源合计） */
+  total: number;
+  /** 成功次数 */
+  succeeded: number;
+  /** 失败次数 */
+  failed: number;
+  /** 排队 / 进行中 */
+  pending: number;
+  /** 成功率，0-1 */
+  successRate: number;
+  /** 按来源拆分的用量（只含有数据的来源） */
+  sources: UsageTemplateSourceOut[];
+}
+
+/** 一张模板在某一路来源（视频 / 生图）上的区间用量。 */
+export interface UsageTemplateSourceOut {
+  /** 来源标识 */
+  source: string;
+  /** 尝试次数 */
+  total: number;
+  /** 成功次数 */
+  succeeded: number;
+  /** 失败次数 */
+  failed: number;
+  /** 排队 / 进行中 */
+  pending: number;
+  /** 成功率，0-1 */
+  successRate: number;
+  /** 已产出数量（视频条数 / 图片张数） */
+  quantity: number;
+  /** 已产出视频总时长（秒） */
+  durationSec: number;
+}
+
 /** 模板 × 使用人的一格。 */
 export interface UsageTemplateUserOut {
   /** 模板 key */
@@ -6829,7 +6929,7 @@ export interface EndpointData {
   "PUT /api/v1/model-driver/config": ConfigUpdateOut;
   /** 已自动载入的模型驱动清单 */
   "GET /api/v1/model-driver/drivers": DriverListOut;
-  /** LibTV 账号额度、免费权益与队列名额 */
+  /** LibTV 账号额度、免费权益与队列名额（全部已配置账号） */
   "GET /api/v1/model-driver/libtv/account": LibTvAccountOut;
   /** 积分消耗明细（含上游 task_id，对账用） */
   "GET /api/v1/model-driver/libtv/consumption": LibTvConsumptionOut;
@@ -7283,6 +7383,8 @@ export interface EndpointData {
   "GET /api/v1/usage/overview": UsageOverviewOut;
   /** 用量明细 */
   "GET /api/v1/usage/records": Page<UsageRecordOut>;
+  /** 封装（模板）用量：按作者汇总，含每张模板的区间使用数据 */
+  "GET /api/v1/usage/template-authors": UsageTemplateAuthorsOut;
   /** 平台下已授权账户（支持关键词搜索） */
   "GET /api/v1/yyt/accounts": AccountsOut;
   /** 按团队 / 小组 / 成员查看每个素材的投放表现（分页） */

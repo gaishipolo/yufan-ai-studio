@@ -15,14 +15,35 @@ export function LibTvAccountStrip({
   account,
   queue,
   className,
+  showEndpoint = false,
 }: {
   account: LibTvAccount;
   /** 在跑的任务数（有排队时给一句"当前 N 个在队列里"） */
   queue?: { queued: number; limit: number } | null;
   className?: string;
+  /** 多账号时把账号地址（host:port）露出来，区分是哪一条 */
+  showEndpoint?: boolean;
 }) {
   const asset = account.asset;
-  if (!asset) return null;
+  const endpoint = account.account.replace(/^https?:\/\//, '');
+  if (!asset) {
+    // 单账号取不到额度时整条隐藏（增强信息，不留错误）；多账号时仍要列出这一号
+    if (!showEndpoint) return null;
+    return (
+      <div
+        data-account={endpoint}
+        className={cn(
+          'mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card border border-line-soft bg-panel',
+          'px-3 py-2 text-micro text-ink-mute',
+          className,
+        )}
+      >
+        <span className="font-medium text-ink">LibTV</span>
+        <span className="font-mono text-ink-soft">{endpoint}</span>
+        <span>暂时取不到额度</span>
+      </div>
+    );
+  }
 
   // 只显示最近到期的那一条：权益列表有 7 条，但它们的到期时间是同一个活动，
   // 全部铺开会把这条挤成两行。
@@ -30,10 +51,9 @@ export function LibTvAccountStrip({
     ?.map(item => item.endTime)
     .filter(Boolean)
     .sort()[0];
-  const endpoint = account.account.replace(/^https?:\/\//, '');
-
   return (
     <div
+      data-account={endpoint}
       className={cn(
         'mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card border border-line-soft bg-panel',
         'px-3 py-2 text-micro text-ink-mute',
@@ -41,6 +61,7 @@ export function LibTvAccountStrip({
       )}
     >
       <span className="font-medium text-ink">LibTV · {asset.memberLevel || '账号'}</span>
+      {showEndpoint ? <span className="font-mono text-ink-soft">{endpoint}</span> : null}
       <span>
         可用{' '}
         <b className="font-mono tabular-nums text-ink">{formatNumber(asset.usablePower)}</b> 积分
@@ -57,9 +78,41 @@ export function LibTvAccountStrip({
         </span>
       ) : null}
       {/* 内网地址只在本机开发时露出来：演示给客户看时它是纯信息泄露 */}
-      {import.meta.env.DEV ? (
+      {import.meta.env.DEV && !showEndpoint ? (
         <span className="ml-auto font-mono text-ink-mute">{endpoint}</span>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * 多个已配置账号的额度条列表。
+ *
+ * 后端 `/model-driver/libtv/account` 顶层仍是默认账号（兼容旧调用），
+ * `accounts` 是免费池 + 积分池去重后的每个账号。这里逐个渲染；只有一条时
+ * 保持旧的单条外观（不在生产露内网地址）。
+ */
+export function LibTvAccountStrips({
+  account,
+  queue,
+  className,
+}: {
+  account: LibTvAccount;
+  queue?: { queued: number; limit: number } | null;
+  className?: string;
+}) {
+  const list = account.accounts && account.accounts.length > 0 ? account.accounts : [account];
+  return (
+    <div className={cn('mt-3 space-y-1.5', className)}>
+      {list.map((item, index) => (
+        <LibTvAccountStrip
+          key={item.account || String(index)}
+          account={item}
+          queue={index === 0 ? queue : undefined}
+          showEndpoint={list.length > 1}
+          className="mt-0"
+        />
+      ))}
     </div>
   );
 }

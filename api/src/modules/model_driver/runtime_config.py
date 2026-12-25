@@ -511,7 +511,18 @@ _FIELD_LABELS: tuple[tuple[str, str, str], ...] = (
         "网关地址",
         "供应商 API 地址，必须是完整的公网 http(s) URL（不能指向内网或本机）",
     ),
-    ("browser_urls", "队列账号池", "逗号分隔的浏览器调试地址；换账号不必重启"),
+    # 前缀区分「免费 / 积分」两个池子：`credits_browser_urls` 也含 `browser_urls`，
+    # 按字段名做「最长匹配」（见 _discover_vendor_fields），不再靠元组顺序抢先命中。
+    (
+        "credits_browser_urls",
+        "积分队列账号池",
+        "积分队列的浏览器调试地址池，逗号分隔；换账号不必重启",
+    ),
+    (
+        "browser_urls",
+        "免费队列账号池",
+        "免费队列的浏览器调试地址池，逗号分隔；换账号不必重启",
+    ),
     (
         "credits_browser_url",
         "积分队列账号",
@@ -582,9 +593,18 @@ def _discover_vendor_fields() -> tuple[ConfigField, ...]:
             if kind is None:
                 continue
             key = f"{prefix}{name.upper()}"
-            label_extra, hint = next(
-                (text, note) for part, text, note in _FIELD_LABELS if part in lower
+            # 取**最长**命中的字段名：`credits_browser_urls` 同时包含
+            # `credits_browser_url` 与 `browser_urls`，按元组顺序取第一个会把
+            # 积分池错标成免费池（两个「队列账号池」分不清）。
+            best = max(
+                (
+                    (len(part), text, note)
+                    for part, text, note in _FIELD_LABELS
+                    if part in lower
+                ),
+                key=lambda item: item[0],
             )
+            label_extra, hint = best[1], best[2]
             label = f"{prefix.rstrip('_')} {label_extra}"
             found[key] = ConfigField(
                 key=key,

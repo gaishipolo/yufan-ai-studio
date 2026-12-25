@@ -32,6 +32,8 @@ export const LIBTV_MODEL_ID = 'libtv-wan3.0';
 export const LIBTV_MODEL_IDS: ReadonlySet<string> = new Set([
   'libtv-wan3.0',
   'libtv-wan3-replacement',
+  'libtv-seedance-2.6',
+  'libtv-seedance-2.6-flash',
   'libtv-seedance-2.5',
   'libtv-seedance-2.5-flash',
   'libtv-seedance-2.0',
@@ -70,12 +72,18 @@ export interface LibTvBenefit {
   tags: string[];
 }
 
-export interface LibTvAccount {
+/** 单个已配置账号的快照。 */
+export interface LibTvAccountItem {
   account: string;
   asset?: LibTvAsset | null;
   freePower: number;
   freePowerExpireAt?: string | null;
   zeroPowerBenefits: LibTvBenefit[];
+}
+
+export interface LibTvAccount extends LibTvAccountItem {
+  /** 每个已配置账号各一份快照（免费池 + 积分池去重）；旧接口无此字段时退回顶层 */
+  accounts?: LibTvAccountItem[];
 }
 
 /** 排队中才算「有事可说」：`queueReason` 空串表示真在生成 */

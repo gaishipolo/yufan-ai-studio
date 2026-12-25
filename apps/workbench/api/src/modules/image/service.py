@@ -275,6 +275,8 @@ class ImageService:
         # `resolve()` 按 id 能拿到内部/占位模型（替换链、离线联调需要），但通用
         # 生图入口不能放行：占位供应商会返回 example.com 的假图且状态 succeeded，
         # 内部模型则必然「调用档案标识不匹配」——两种都是全程没有有效报错的坏结果。
+        if spec.retired:
+            raise BadRequest(f"模型「{spec.label}」已下线，请换一个模型")
         if spec.internal or spec.placeholder:
             raise BadRequest(f"模型 {model_id!r} 不能用于通用生图入口")
         # 供应商未接入时在这里就暴露（provider_for 会抛 BadRequest）

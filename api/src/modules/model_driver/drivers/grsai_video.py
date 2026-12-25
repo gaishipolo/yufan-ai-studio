@@ -147,6 +147,9 @@ MODELS: tuple[ModelSpec, ...] = (
         max_references=_MAX_REFERENCES,
         # 参考音频：上游收 mp3 等音频链接或 base64。
         reference_kinds=("image", "audio"),
+        # 2026-12-25 下线：从所有模型选择器移除（不能新建 / 重试 / 存模板），
+        # 但保留注册与按 id 解析 —— 存量任务还能继续轮询 / 取消 / 对账。
+        retired=True,
     ),
 )
 

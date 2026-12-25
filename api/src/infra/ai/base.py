@@ -136,6 +136,14 @@ class ModelSpec:
     # 之前，老链路按 id 提交照常能跑（只是拿占位结果）。区别只在于
     # **不给人挑**（`public_models()` 过滤掉）。
     placeholder: bool = False
+    # 已下线（对外停用）：模型仍注册、仍能被 `resolve()` / `provider_for()` 解析，
+    # 存量任务的轮询 / 取消 / 对账不会因为模型下线而断掉；但它**不进入任何
+    # 给人挑的目录**（`GET /models`、统一门面模型清单），且通用入口（视频 / 生图
+    # 新建、重试）与模板规格校验都会明确拒绝它。
+    #
+    # 与 `internal` / `placeholder` 的区别：那两个分别是「只给业务链内部用」与
+    # 「占位假实现」，`retired` 是「对外下线」。
+    retired: bool = False
     # 这个模型最多收几张参考图（图生图 / 多图合成）。`0` = 纯文生图。
     #
     # 为什么放在 ModelSpec 而不是 `param_schema`：参数 schema 的值域只有

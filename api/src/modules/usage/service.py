@@ -28,7 +28,9 @@ from core.exceptions import BadRequest
 from core.logging import get_logger
 from core.ports.billing import CostBucket, CostGroup, CostQuery, TaskCost, billing
 from core.ports.host import SourceFailure, call_sources
+from core.ports.template_directory import published_templates_between
 from core.ports.usage_metrics import (
+    TemplateUsageStat,
     UsageBreakdownItem,
     UsageQuery,
     UsageRecord,
@@ -51,6 +53,10 @@ from modules.usage.schema import (
     UsageScope,
     UsageSourceOut,
     UsageSummaryOut,
+    UsageTemplateAuthorOut,
+    UsageTemplateAuthorsOut,
+    UsageTemplateItemOut,
+    UsageTemplateSourceOut,
     UsageTemplateUserOut,
     UsageTrendPointOut,
 )
@@ -411,6 +417,139 @@ class UsageService:
         return sorted(
             merged.values(),
             key=lambda item: (-item.total, item.template_key, item.owner_id),
+        )
+
+    # ------------------------------------------------------------------ #
+    # 封装（模板）用量
+    # ------------------------------------------------------------------ #
+    async def template_authors(
+        self,
+        *,
+        start: date | None = None,
+        end: date | None = None,
+        scope: UsageScope = UsageScope.MINE,
+    ) -> UsageTemplateAuthorsOut:
+        """区间内首次公开发布的封装（模板规格）：按作者汇总 + 每张模板的区间用量。
+
+        口径：
+        - 模板清单按首次公开发布时间落在 UTC 闭区间筛选（目录端口保证：
+          已软删除、从未发布的草稿/测试中不计入；曾首发后下架的仍计入）；
+        - 每张模板的尝试 / 成功 / 失败 / 进行中 / 成功率是该模板在区间内**被所有人
+          生成**的合计（`cross_actor=True`），不是当前账号发起的量——作者看的是
+          自己模板的整体使用情况，管理员看的是每个作者模板的整体使用情况；
+        - `scope=mine` 只看自己的封装；`scope=all` 需要 `usage:read:all`，否则降级；
+        - 零使用的模板也列出（使用数据补 0）。
+        """
+        effective_scope = self._resolve_scope(scope)
+        start_at, end_at, clamped = self._resolve_range(start, end)
+
+        templates = await published_templates_between(start_at, end_at)
+        if effective_scope == UsageScope.MINE:
+            templates = [item for item in templates if item.owner_id == self._actor.id]
+
+        # 使用数据跨发起人统计：只取各来源 aggregate 的 template_stats（按模板），
+        # 与 overview 的 scope 语义分开，避免作者的模板只统计到「作者自己发起的任务」。
+        query = UsageQuery(
+            actor_id=self._actor.id,
+            can_read_all=False,
+            scope="mine",
+            cross_actor=True,
+            start=start_at,
+            end=end_at,
+            granularity="day",
+        )
+        ok, failures = await call_sources(
+            usage_metrics_providers(),
+            lambda provider: provider.aggregate(query),
+        )
+        by_key: dict[str, dict[str, TemplateUsageStat]] = {}
+        for source, aggregate in ok:
+            for stat in aggregate.template_stats:
+                by_key.setdefault(stat.template_key, {})[source] = stat
+
+        grouped: dict[str, list[UsageTemplateItemOut]] = {}
+        owner_names: dict[str, str] = {}
+        for item in templates:
+            if item.owner_name:
+                owner_names.setdefault(item.owner_id, item.owner_name)
+            source_out = [
+                UsageTemplateSourceOut(
+                    source=source,
+                    total=stat.total,
+                    succeeded=stat.succeeded,
+                    failed=stat.failed,
+                    pending=stat.pending,
+                    success_rate=(stat.succeeded / stat.total) if stat.total else 0.0,
+                    quantity=stat.quantity,
+                    duration_sec=stat.duration_sec,
+                )
+                for source, stat in sorted(by_key.get(item.template_key, {}).items())
+            ]
+            total = sum(row.total for row in source_out)
+            succeeded = sum(row.succeeded for row in source_out)
+            grouped.setdefault(item.owner_id, []).append(
+                UsageTemplateItemOut(
+                    template_key=item.template_key,
+                    template_name=item.name,
+                    status=item.status,
+                    current_version=item.current_version,
+                    first_published_at=as_utc(item.first_published_at),
+                    total=total,
+                    succeeded=succeeded,
+                    failed=sum(row.failed for row in source_out),
+                    pending=sum(row.pending for row in source_out),
+                    success_rate=(succeeded / total) if total else 0.0,
+                    sources=source_out,
+                )
+            )
+
+        authors: list[UsageTemplateAuthorOut] = []
+        for owner_id, items in grouped.items():
+            items.sort(
+                key=lambda item: (
+                    -item.total,
+                    -item.succeeded,
+                    item.first_published_at,
+                    item.template_key,
+                )
+            )
+            authors.append(
+                UsageTemplateAuthorOut(
+                    owner_id=owner_id,
+                    owner_name=owner_names.get(owner_id, ""),
+                    template_count=len(items),
+                    templates=items,
+                )
+            )
+        authors.sort(
+            key=lambda author: (
+                -author.template_count,
+                -sum(item.total for item in author.templates),
+                author.owner_id,
+            )
+        )
+
+        all_items = [item for author in authors for item in author.templates]
+        total = sum(item.total for item in all_items)
+        succeeded = sum(item.succeeded for item in all_items)
+        return UsageTemplateAuthorsOut(
+            start=start_at,
+            end=end_at,
+            scope=effective_scope,
+            clamped=clamped,
+            template_count=len(all_items),
+            author_count=len(authors),
+            total=total,
+            succeeded=succeeded,
+            failed=sum(item.failed for item in all_items),
+            pending=sum(item.pending for item in all_items),
+            success_rate=(succeeded / total) if total else 0.0,
+            authors=authors,
+            # 取数失败的来源也要列出来（同 overview）：少了它会被读成「这一路本来就是 0」。
+            sources=sorted(
+                [aggregate.source for _key, aggregate in ok]
+                + [failure.source for failure in failures]
+            ),
         )
 
     # ------------------------------------------------------------------ #

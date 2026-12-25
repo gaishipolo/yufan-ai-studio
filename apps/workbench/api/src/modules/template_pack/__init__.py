@@ -39,6 +39,7 @@ from core.ports.library_references import (
     bind_library_reference_sources,
 )
 from core.ports.template_catalog import register_template_catalog
+from core.ports.template_directory import register_template_directory
 from modules.template_pack.case_router import router as case_router
 from modules.template_pack.frame_router import router as frame_router
 from modules.template_pack.library_references import (
@@ -97,6 +98,10 @@ register_frame_reference_resolver(SpecFrameReferenceResolver())
 from modules.template_pack.template_catalog import TEMPLATE_CATALOG  # noqa: E402
 
 register_template_catalog(TEMPLATE_CATALOG)
+
+from modules.template_pack.template_directory import TEMPLATE_DIRECTORY  # noqa: E402
+
+register_template_directory(TEMPLATE_DIRECTORY)
 
 module = ModuleSpec(
     name="template_pack",

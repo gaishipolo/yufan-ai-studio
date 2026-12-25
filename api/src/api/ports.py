@@ -86,6 +86,7 @@ from core.ports.reviewer_directory import has_reviewer_directory
 from core.ports.submission_ledger import has_submission_ledger
 from core.ports.task_external_ids import has_task_external_id_lookup
 from core.ports.template_catalog import has_template_catalog
+from core.ports.template_directory import has_template_directory
 from core.ports.template_usage import has_template_usage
 from core.ports.usage_metrics import has_usage_metrics
 from core.ports.yyt_materials import has_yyt_materials_source
@@ -295,6 +296,15 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         when_unregistered="任务受理时不落 template_key/version/name：宁可少统计，"
         "也不让客户端自报的 key 把使用次数刷高；任务本身照常创建",
         is_registered=has_template_catalog,
+    ),
+    PortSpec(
+        name="template-directory",
+        module="core.ports.template_directory",
+        protocol="TemplateDirectory",
+        implementer="modules/template_pack（按首次公开发布时间查模板规格，含作者名）",
+        when_unregistered="返回空列表：用量看板「封装」页签显示为空，不报错、"
+        "也不假装「没有作者」",
+        is_registered=has_template_directory,
     ),
     PortSpec(
         name="frame-image-generation",

@@ -31,6 +31,7 @@ from modules.usage.schema import (
     UsageOverviewOut,
     UsageRecordOut,
     UsageScope,
+    UsageTemplateAuthorsOut,
 )
 from modules.usage.service import UsageService
 
@@ -85,6 +86,22 @@ async def usage_overview(
 ) -> ApiResponse[UsageOverviewOut]:
     return ApiResponse.ok(
         await service.overview(start=start, end=end, granularity=granularity, scope=scope)
+    )
+
+
+@router.get(
+    "/template-authors",
+    summary="封装（模板）用量：按作者汇总，含每张模板的区间使用数据",
+    dependencies=[Depends(rate_limit("usage.template-authors", limit=30))],
+)
+async def usage_template_authors(
+    service: UsageServiceDep,
+    start: StartQuery = None,
+    end: EndQuery = None,
+    scope: ScopeQuery = UsageScope.MINE,
+) -> ApiResponse[UsageTemplateAuthorsOut]:
+    return ApiResponse.ok(
+        await service.template_authors(start=start, end=end, scope=scope)
     )
 
 

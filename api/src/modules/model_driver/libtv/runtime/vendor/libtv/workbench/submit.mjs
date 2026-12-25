@@ -10,6 +10,8 @@ const WORKBENCH_MODELS = {
   'wanx3.0': {provider: 'Wan', resolutions: ['480P', '720P', '1080P'], min: 2, max: 30},
   'star-video2.5': {provider: 'star-video2.5', resolutions: ['480p', '720p', '1080p', '4k'], min: 4, max: 30},
   'star-video2.5-flash': {provider: 'star-video2.5', resolutions: ['480p', '720p'], min: 4, max: 30},
+  'star-video2.6': {provider: 'star-video2.6', resolutions: ['720p', '1080p', '4k'], min: 4, max: 30},
+  'star-video2.6-flash': {provider: 'star-video2.6', resolutions: ['480p', '720p', '1080p'], min: 4, max: 30},
   'star-video2': {provider: 'star-video2', resolutions: ['480p', '720p', '1080p', '4k'], min: 4, max: 15},
 };
 

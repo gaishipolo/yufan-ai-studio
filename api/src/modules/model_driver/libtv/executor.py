@@ -143,6 +143,19 @@ def account_urls() -> tuple[str, ...]:
     return tuple(dict.fromkeys(urls))
 
 
+def configured_browser_urls() -> tuple[str, ...]:
+    """显式配置的免费队列账号池（不含 `browser_url` 兜底）。
+
+    与 `account_urls()` 的区别：那个在没配池子时会回退到 `browser_url`（默认
+    9226），用于选号兜底；这里只回消费者真正在配置里写过的地址——展示账号状态
+    时不能把一个没在用的兜底账号也列出来。
+    """
+    settings = get_libtv_settings()
+    raw = str(settings.browser_urls or "").replace(";", ",").replace("\n", ",")
+    urls = [_normalize_url(item) for item in raw.split(",") if item.strip()]
+    return tuple(dict.fromkeys(urls))
+
+
 def credit_account_urls() -> tuple[str, ...]:
     """积分队列可用的账号，按配置顺序去重。
 

@@ -4,6 +4,7 @@ import {
   type UsageCostParams,
   type UsageOverviewParams,
   type UsageRecordsParams,
+  type UsageTemplatesParams,
 } from './usage.api';
 
 export const usageKeys = {
@@ -11,6 +12,7 @@ export const usageKeys = {
   overview: (params: UsageOverviewParams) => [...usageKeys.all, 'overview', params] as const,
   cost: (params: UsageCostParams) => [...usageKeys.all, 'cost', params] as const,
   records: (params: UsageRecordsParams) => [...usageKeys.all, 'records', params] as const,
+  templates: (params: UsageTemplatesParams) => [...usageKeys.all, 'templates', params] as const,
 };
 
 /**
@@ -31,6 +33,22 @@ export function useUsageOverview(params: UsageOverviewParams, enabled = true) {
     /* 换区间时沿用上一次的 data：区间一变 queryKey 就变，新 query 没有缓存，
        isLoading 会变 true —— 整页塌成骨架再撑回来，就是「改一下日期抖一下」。
        任务中心用的是同一套做法（`task.queries.ts` 的 keepPreviousData）。 */
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * 封装页签：区间内首次公开发布的封装，按作者汇总 + 每张模板的区间使用数据。
+ *
+ * 和花费一样按页签懒加载；换区间时旧数据留在屏上（`keepPreviousData`）。
+ * 使用数据的口径是「模板被所有人使用的总量」，与 scope（作者范围）无关。
+ */
+export function useUsageTemplates(params: UsageTemplatesParams, enabled = true) {
+  return useQuery({
+    queryKey: usageKeys.templates(params),
+    queryFn: () => usageApi.templates(params),
+    staleTime: 60_000,
+    enabled,
     placeholderData: keepPreviousData,
   });
 }

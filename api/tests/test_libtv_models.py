@@ -64,7 +64,7 @@ def test_free_queue_flag_rebuilds_billing_schema(client: TestClient, api: str) -
         refresh_dynamic_models()
 
 
-def test_catalog_exposes_all_four_libtv_models_with_480p_default_for_seedance(
+def test_catalog_exposes_all_six_libtv_models_with_expected_defaults(
     client: TestClient, api: str
 ) -> None:
     response = client.get(f"{api}/models", params={"capability": "video"})
@@ -74,6 +74,8 @@ def test_catalog_exposes_all_four_libtv_models_with_480p_default_for_seedance(
     assert "libtv-wan3-replacement" not in by_id, "旧 id 应只保留为解析别名，不再重复挂在公开目录里"
     for expected in (
         "libtv-wan3.0",
+        "libtv-seedance-2.6",
+        "libtv-seedance-2.6-flash",
         "libtv-seedance-2.5",
         "libtv-seedance-2.5-flash",
         "libtv-seedance-2.0",
@@ -103,6 +105,34 @@ def test_catalog_exposes_all_four_libtv_models_with_480p_default_for_seedance(
     assert s20["paramSchema"]["resolution"]["options"] == ["480p", "720p", "1080p", "4k"]
     assert s20["paramSchema"]["durationSec"]["min"] == 4
     assert s20["paramSchema"]["durationSec"]["max"] == 15
+
+    # Seedance 2.6 VIP：上游没有 480p，默认 720p；参考素材 30 图 + 10 视频 + 10 音频（共 50）
+    s26 = by_id["libtv-seedance-2.6"]
+    assert s26["label"] == "LibTV · Seedance 2.6 VIP"
+    assert s26["paramSchema"]["resolution"]["default"] == "720p"
+    assert s26["paramSchema"]["resolution"]["options"] == ["720p", "1080p", "4k"]
+    assert s26["paramSchema"]["durationSec"]["min"] == 4
+    assert s26["paramSchema"]["durationSec"]["max"] == 30
+    assert s26["maxReferences"] == 50
+    assert s26["referenceLimits"]["image"]["maxCount"] == 30
+    assert s26["referenceLimits"]["video"]["maxCount"] == 10
+    assert s26["referenceLimits"]["audio"]["maxCount"] == 10
+    assert s26["referenceLimits"]["video"]["minSeconds"] == 2
+    assert s26["referenceLimits"]["video"]["maxSeconds"] == 30
+    assert s26["referenceLimits"]["video"]["maxTotalSeconds"] == 30
+
+    # Seedance 2.6 Flash：支持 480p/720p/1080p（沿用平台 480p 省积分默认）
+    # 参考素材 10 图 + 5 视频 + 5 音频（共 20）
+    flash26 = by_id["libtv-seedance-2.6-flash"]
+    assert flash26["label"] == "LibTV · Seedance 2.6 Flash"
+    assert flash26["paramSchema"]["resolution"]["default"] == "480p"
+    assert flash26["paramSchema"]["resolution"]["options"] == ["480p", "720p", "1080p"]
+    assert flash26["paramSchema"]["durationSec"]["min"] == 4
+    assert flash26["paramSchema"]["durationSec"]["max"] == 30
+    assert flash26["maxReferences"] == 20
+    assert flash26["referenceLimits"]["image"]["maxCount"] == 10
+    assert flash26["referenceLimits"]["video"]["maxCount"] == 5
+    assert flash26["referenceLimits"]["audio"]["maxCount"] == 5
 
 
 def test_legacy_libtv_id_and_label_still_resolve_to_wan3(client: TestClient, api: str) -> None:
@@ -141,6 +171,34 @@ def test_seedance_task_creation_respects_resolution_and_duration_bounds(
     )
     assert bad_s20_duration.status_code == 400
 
+    # 2.6 VIP 没有 480p；2.6 Flash 补齐到 1080p
+    bad_s26_res = client.post(
+        f"{api}/tasks",
+        json={
+            "prompt": "2.6 VIP 不支持 480p",
+            "model": "libtv-seedance-2.6",
+            "params": {"resolution": "480p"},
+        },
+    )
+    assert bad_s26_res.status_code == 400
+    s26_ok = client.post(
+        f"{api}/tasks",
+        json={"prompt": "2.6 VIP 默认 720p", "model": "libtv-seedance-2.6", "durationSec": 6},
+    )
+    assert s26_ok.status_code == 201, s26_ok.text
+    assert s26_ok.json()["data"]["modelId"] == "libtv-seedance-2.6"
+    flash26_ok = client.post(
+        f"{api}/tasks",
+        json={
+            "prompt": "2.6 Flash 支持 1080p",
+            "model": "libtv-seedance-2.6-flash",
+            "durationSec": 6,
+            "params": {"resolution": "1080p"},
+        },
+    )
+    assert flash26_ok.status_code == 201, flash26_ok.text
+    assert flash26_ok.json()["data"]["modelId"] == "libtv-seedance-2.6-flash"
+
 
 def test_seedance_20_rejects_over_nine_images_at_acceptance_time(
     client: TestClient, api: str
@@ -171,6 +229,8 @@ def test_seedance_20_rejects_over_nine_images_at_acceptance_time(
         ("libtv-seedance-2.5", "480p", "720P"),
         ("libtv-seedance-2.5-flash", "480p", "720p"),
         ("libtv-seedance-2.0", "480p", "4K"),
+        ("libtv-seedance-2.6", "720p", "1080P"),
+        ("libtv-seedance-2.6-flash", "480p", "1080p"),
     ],
 )
 def test_materialize_writes_model_default_and_normalized_resolution(
@@ -252,6 +312,8 @@ def test_node_bridge_builds_and_validates_all_four_models() -> None:
       ['libtv-seedance-2.5', 'star-video2.5', 'star-video2.5', '480p', true],
       ['libtv-seedance-2.5-flash', 'star-video2.5-flash', 'star-video2.5', '480p', true],
       ['libtv-seedance-2.0', 'star-video2', 'star-video2', '480p', true],
+      ['libtv-seedance-2.6', 'star-video2.6', 'star-video2.6', '720p', true],
+      ['libtv-seedance-2.6-flash', 'star-video2.6-flash', 'star-video2.6', '480p', true],
     ];
     for (const [catalogId, upstream, provider, defRes, isSeedance] of cases) {{
       const spec = resolveLibtvVideoModel(catalogId);
@@ -302,6 +364,15 @@ def test_node_bridge_builds_and_validates_all_four_models() -> None:
     }}
     if (!flashRejected) throw Error('Flash must reject 1080p');
 
+    let vip26Rejected = false;
+    try {{
+      const vip = resolveLibtvVideoModel('libtv-seedance-2.6');
+      buildLibtvModelParams(vip, {{resolution: '480p'}}, {{}});
+    }} catch {{
+      vip26Rejected = true;
+    }}
+    if (!vip26Rejected) throw Error('Seedance 2.6 must reject 480p');
+
     console.log(JSON.stringify({{ok: true, submitPath: {json.dumps(str(SUBMIT))}}}));
     """
     completed = subprocess.run(
@@ -313,7 +384,7 @@ def test_node_bridge_builds_and_validates_all_four_models() -> None:
     )
     assert completed.returncode == 0, completed.stderr[-600:]
     assert json.loads(completed.stdout)["ok"] is True
-    assert len(LIBTV_PROFILES) == 4
+    assert len(LIBTV_PROFILES) == 6
 
 
 def test_vendor_submit_models_match_single_source_models_json() -> None:
@@ -357,7 +428,7 @@ def test_seedance_25_flash_declares_reference_video_seconds() -> None:
         profile = resolve_libtv_profile(model_id)
         assert profile is not None
         assert dict(profile.reference_durations) == {}
-    assert len(LIBTV_PROFILES) == 4
+    assert len(LIBTV_PROFILES) == 6
 
 
 def test_reference_duration_config_must_be_consistent() -> None:
@@ -402,10 +473,38 @@ def test_reference_duration_config_must_be_consistent() -> None:
         )
 
 
-def test_libtv_provider_exposes_reference_seconds_for_flash_only() -> None:
+def test_libtv_provider_exposes_reference_seconds_per_model_profile() -> None:
     from modules.model_driver.drivers.libtv import LibTVProvider
 
     provider = LibTVProvider()
+    # Seedance 2.6 系列：上游声明视频/音频参考各 2–30 秒、同类合计 30 秒
+    vip26 = provider.reference_limits_for("libtv-seedance-2.6")
+    assert (
+        vip26["video"].max_count,
+        vip26["video"].min_seconds,
+        vip26["video"].max_seconds,
+        vip26["video"].max_total_seconds,
+    ) == (10, 2.0, 30.0, 30.0)
+    assert (
+        vip26["audio"].max_count,
+        vip26["audio"].min_seconds,
+        vip26["audio"].max_seconds,
+        vip26["audio"].max_total_seconds,
+    ) == (10, 2.0, 30.0, 30.0)
+    flash26 = provider.reference_limits_for("libtv-seedance-2.6-flash")
+    assert (
+        flash26["video"].max_count,
+        flash26["video"].min_seconds,
+        flash26["video"].max_seconds,
+        flash26["video"].max_total_seconds,
+    ) == (5, 2.0, 30.0, 30.0)
+    assert (
+        flash26["audio"].max_count,
+        flash26["audio"].min_seconds,
+        flash26["audio"].max_seconds,
+        flash26["audio"].max_total_seconds,
+    ) == (5, 2.0, 30.0, 30.0)
+
     limits = provider.reference_limits_for("libtv-seedance-2.5-flash")
     video = limits["video"]
     assert (

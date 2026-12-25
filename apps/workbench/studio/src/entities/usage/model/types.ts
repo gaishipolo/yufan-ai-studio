@@ -20,6 +20,10 @@ export type {
   UsageScope,
   UsageSourceOut,
   UsageSummaryOut,
+  UsageTemplateAuthorOut,
+  UsageTemplateAuthorsOut,
+  UsageTemplateItemOut,
+  UsageTemplateSourceOut,
   UsageTemplateUserOut,
   UsageTrendPointOut,
 } from '@/shared/api/schema';

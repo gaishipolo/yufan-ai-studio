@@ -11,6 +11,7 @@ from pydantic import Field
 from core.schema import CamelModel
 
 __all__ = [
+    "LibTvAccountItemOut",
     "LibTvAccountOut",
     "LibTvAssetOut",
     "LibTvBenefitOut",
@@ -48,14 +49,25 @@ class LibTvBenefitOut(CamelModel):
     tags: list[str] = Field(default_factory=list)
 
 
-class LibTvAccountOut(CamelModel):
+class LibTvAccountItemOut(CamelModel):
+    """单个 LibTV 账号的快照（多账号展示时每号一份）。"""
+
     account: str = Field(
-        default="", description="查询用的 CDP 地址（9411 免费队列 / 9412 积分队列）"
+        default="", description="查询用的 CDP 地址（如 http://127.0.0.1:9411）"
     )
     asset: LibTvAssetOut | None = None
     free_power: float = 0
     free_power_expire_at: str | None = None
     zero_power_benefits: list[LibTvBenefitOut] = Field(default_factory=list)
+
+
+class LibTvAccountOut(LibTvAccountItemOut):
+    """账号额度响应：顶层是默认账号（兼容旧调用），`accounts` 是每个已配置账号。"""
+
+    accounts: list[LibTvAccountItemOut] = Field(
+        default_factory=list,
+        description="配置过的每个账号各一份快照（免费池 + 积分池去重）；单账号时只有自己",
+    )
 
 
 class LibTvQueueItemOut(CamelModel):

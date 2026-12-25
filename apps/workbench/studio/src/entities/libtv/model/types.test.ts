@@ -75,6 +75,8 @@ describe('isLibtvModelId & inFlightLibtvIds', () => {
   it('覆盖全部 LibTV 模型与历史别名，过滤非 LibTV 模型', () => {
     expect(isLibtvModelId('libtv-wan3.0')).toBe(true);
     expect(isLibtvModelId('libtv-wan3-replacement')).toBe(true);
+    expect(isLibtvModelId('libtv-seedance-2.6')).toBe(true);
+    expect(isLibtvModelId('libtv-seedance-2.6-flash')).toBe(true);
     expect(isLibtvModelId('libtv-seedance-2.5')).toBe(true);
     expect(isLibtvModelId('libtv-seedance-2.5-flash')).toBe(true);
     expect(isLibtvModelId('libtv-seedance-2.0')).toBe(true);

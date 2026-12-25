@@ -1148,6 +1148,12 @@ class TaskService:
         if TaskStatus(task.status) is not TaskStatus.FAILED:
             raise InvalidState("仅失败的任务可以重试")
 
+        # 已下线的模型不能重试：重试会重新提交上游并可能再次计费。
+        # 放在在途检查之前：这是「这条任务为什么不能重试」的确定答案。
+        retry_spec = self.router.spec_for(task.model_id or task.model)
+        if retry_spec is not None and retry_spec.retired:
+            raise BadRequest(f"模型「{retry_spec.label}」已下线，不能重试该任务")
+
         # 重试也会把一条记录推回 queued，同样是「往队列里加一条」。
         # 放在这里而不是更早：先让「不是失败任务」「没权限」这些明确的错误赢，
         # 否则用户看到的是一句与真实原因无关的「已在途太多」。

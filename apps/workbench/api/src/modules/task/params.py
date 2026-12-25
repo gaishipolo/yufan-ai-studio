@@ -60,6 +60,8 @@ def resolve_model(
         raise BadRequest(
             f"模型 {model!r} 的能力是 {spec.capability.value}，不能用于 {capability.value} 任务"
         )
+    if spec.retired:
+        raise BadRequest(f"模型「{spec.label}」已下线，请换一个模型")
     return spec
 
 

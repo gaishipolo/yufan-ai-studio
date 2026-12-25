@@ -296,6 +296,80 @@ function emptyCounts(): Counts {
   return { total: 0, succeeded: 0, failed: 0, pending: 0, quantity: 0, durationSec: 0 };
 }
 
+interface MockTemplateUsage {
+  templateKey: string;
+  templateName: string;
+  status: string;
+  currentVersion: number;
+  firstPublishedAt: string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  pending: number;
+  successRate: number;
+  sources: Array<{
+    source: string;
+    total: number;
+    succeeded: number;
+    failed: number;
+    pending: number;
+    successRate: number;
+    quantity: number;
+    durationSec: number;
+  }>;
+}
+
+interface MockTemplateAuthor {
+  ownerId: string;
+  ownerName: string;
+  templateCount: number;
+  templates: MockTemplateUsage[];
+}
+
+interface MockTemplateSpec {
+  key: string;
+  name: string;
+  ownerId: string;
+  ownerName: string;
+  status: string;
+  currentVersion: number;
+  firstPublishedAt: string;
+}
+
+/** 封装页签的 mock 模板目录：首发时间相对「今天」往前推，保证落在默认 30 天区间内。 */
+function mockTemplateSpecs(): MockTemplateSpec[] {
+  const base = today();
+  return [
+    {
+      key: 'product-replace',
+      name: '商品替换',
+      ownerId: ME,
+      ownerName: '我',
+      status: 'published',
+      currentVersion: 2,
+      firstPublishedAt: `${shiftDays(base, -5)}T09:00:00Z`,
+    },
+    {
+      key: 'person-swap',
+      name: '人物替换',
+      ownerId: ME,
+      ownerName: '我',
+      status: 'testing',
+      currentVersion: 1,
+      firstPublishedAt: `${shiftDays(base, -11)}T09:00:00Z`,
+    },
+    {
+      key: 'scene-restyle',
+      name: '场景重绘',
+      ownerId: 'u_002',
+      ownerName: '同事',
+      status: 'published',
+      currentVersion: 1,
+      firstPublishedAt: `${shiftDays(base, -17)}T09:00:00Z`,
+    },
+  ];
+}
+
 export const routes: MockRoute[] = [
   {
     method: 'GET',
@@ -490,6 +564,99 @@ export const routes: MockRoute[] = [
         }),
         byUser: tallyRows(byUser),
         byTemplate: tallyRows(byTemplate),
+      };
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/usage\/template-authors$/,
+    handler: (ctx: MockContext) => {
+      const range = resolveRange(ctx);
+      const scope = ctx.params.scope === 'all' ? 'all' : 'mine';
+      /* 使用数据是模板被所有人使用的总量：行不按发起人筛，只按区间筛。 */
+      const rows = buildRows().filter((row) => {
+        const day = dayKey(row.createdAt);
+        return day >= range.start && day <= range.end;
+      });
+      const specs = mockTemplateSpecs().filter((spec) => {
+        const day = spec.firstPublishedAt.slice(0, 10);
+        if (day < range.start || day > range.end) return false;
+        return scope === 'all' || spec.ownerId === ME;
+      });
+
+      const groups = new Map<string, MockTemplateAuthor>();
+      specs.forEach((spec) => {
+        const buckets = new Map<string, Counts>();
+        rows.forEach((row) => {
+          if (row.templateKey !== spec.key) return;
+          const bucket = classify(row.status);
+          const counts = buckets.get(row.source) ?? emptyCounts();
+          counts.total += 1;
+          counts[bucket] += 1;
+          if (bucket === 'succeeded') {
+            counts.quantity += row.quantity;
+            counts.durationSec += row.durationSec;
+          }
+          buckets.set(row.source, counts);
+        });
+        const sources = [...buckets.entries()]
+          .sort(([left], [right]) => left.localeCompare(right))
+          .map(([source, counts]) => ({
+            source,
+            total: counts.total,
+            succeeded: counts.succeeded,
+            failed: counts.failed,
+            pending: counts.pending,
+            successRate: counts.total ? counts.succeeded / counts.total : 0,
+            quantity: counts.quantity,
+            durationSec: counts.durationSec,
+          }));
+        const total = sources.reduce((sum, row) => sum + row.total, 0);
+        const succeeded = sources.reduce((sum, row) => sum + row.succeeded, 0);
+        const group = groups.get(spec.ownerId) ?? {
+          ownerId: spec.ownerId,
+          ownerName: spec.ownerName,
+          templateCount: 0,
+          templates: [],
+        };
+        group.templates.push({
+          templateKey: spec.key,
+          templateName: spec.name,
+          status: spec.status,
+          currentVersion: spec.currentVersion,
+          firstPublishedAt: spec.firstPublishedAt,
+          total,
+          succeeded,
+          failed: sources.reduce((sum, row) => sum + row.failed, 0),
+          pending: sources.reduce((sum, row) => sum + row.pending, 0),
+          successRate: total ? succeeded / total : 0,
+          sources,
+        });
+        group.templateCount = group.templates.length;
+        groups.set(spec.ownerId, group);
+      });
+
+      const authors = [...groups.values()].sort(
+        (left, right) =>
+          right.templateCount - left.templateCount || left.ownerId.localeCompare(right.ownerId),
+      );
+      const items = authors.flatMap((author) => author.templates);
+      const total = items.reduce((sum, item) => sum + item.total, 0);
+      const succeeded = items.reduce((sum, item) => sum + item.succeeded, 0);
+      return {
+        start: `${range.start}T00:00:00Z`,
+        end: `${range.end}T23:59:59Z`,
+        scope,
+        clamped: false,
+        templateCount: items.length,
+        authorCount: authors.length,
+        total,
+        succeeded,
+        failed: items.reduce((sum, item) => sum + item.failed, 0),
+        pending: items.reduce((sum, item) => sum + item.pending, 0),
+        successRate: total ? succeeded / total : 0,
+        authors,
+        sources: [...new Set(rows.map((row) => row.source))].sort(),
       };
     },
   },
