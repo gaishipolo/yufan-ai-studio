@@ -486,12 +486,12 @@ def test_pipeline_splits_long_shot_at_whisper_sentence_boundary(
     spans = [(s["start_sec"], s["end_sec"]) for s in outcome.result["shots"]]
     assert spans == [(0.0, 2.13), (2.13, 4.1), (4.1, 13.22), (13.22, 21.73)]
     assert call_kinds.count("visual") == 4
-    # 逐镜台词用本地 whisper 句级分段按句首归属（边界容差 0.04s 把 2.12 的「幺九九」算到第二镜）
+    # 逐镜台词用本地 whisper 句级分段按与镜头重叠时长归属（跨 4.1s 切点的「幺四九」归第三镜）
     lines = [s["transcript_original"] for s in outcome.result["shots"]]
     assert lines == [
         "二三九 有点贵",
-        "幺九九 还是贵 幺四九",
-        "今天给我降到底 现在你来我直播间 拍一瓶两瓶正装白宝瓶 再给你送 一二三四 "
+        "幺九九 还是贵",
+        "幺四九 今天给我降到底 现在你来我直播间 拍一瓶两瓶正装白宝瓶 再给你送 一二三四 "
         "四瓶正装白宝瓶 拍一发三",
         "拍二发六 现在来直播间 还有夏天必备的小冰箱 免费领 叠加大额立减 你看到手才多少钱 "
         "心动的姐妹趁活动还在 赶紧冲",

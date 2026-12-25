@@ -1475,10 +1475,10 @@ def _assign_transcripts_to_shots(
 def _assign_whisper_transcripts_to_shots(
     shots: list[dict[str, Any]], segments: Sequence[Mapping[str, Any]]
 ) -> None:
-    """用本地 whisper 句级分段给镜头配台词（仿 tang spoken_in）：按句子起始时间归属。
+    """用本地 whisper 句级分段给镜头配台词：一句话归到与它时间重叠最长的镜头。
 
-    0.04s 容差：切点与 whisper 句首差几厘秒时（如切点 2.13、句首 2.12）算到后一个镜头；
-    落在片尾最后一点点（容差之后）的句子归最后一个镜头。中文台词 zh 与原文相同（已转简体）。
+    跨切点的句子（如「149」3.94–4.86s 跨过 4.1s 切点）按重叠时长归主所在镜头，避免按句首
+    归属时跑到上一镜；重叠相同归较早镜头；零长度 / 无重叠时按句中点所在镜头。中文 zh 同原文。
     """
     if not shots:
         return
@@ -1496,23 +1496,23 @@ def _assign_whisper_transcripts_to_shots(
     )
     for seg in ordered:
         start = float(seg.get("start_sec") or 0.0)
+        end = max(start, float(seg.get("end_sec") or start))
         text = str(seg.get("original") or "").strip()
-        target = start + 0.04
         index: int | None = None
+        best = 0.0
         for i, (lo, hi) in enumerate(bounds):
-            if lo <= target < hi:
+            overlap = min(end, hi) - max(start, lo)
+            if overlap > best + 1e-9:
+                best = overlap
                 index = i
-                break
         if index is None:
+            mid = (start + end) / 2
             for i, (lo, hi) in enumerate(bounds):
-                if lo <= start < hi:
+                if lo <= mid < hi:
                     index = i
                     break
         if index is None:
-            if start >= bounds[-1][1] - 0.04:
-                index = len(bounds) - 1
-            else:
-                continue
+            continue
         buckets[index].append(text)
     for shot, texts in zip(shots, buckets, strict=False):
         line = " ".join(texts)
@@ -2096,7 +2096,8 @@ async def run_pipeline(
     shots = [shots_by_index[i] for i in sorted(shots_by_index)]
 
     # 把转写文本挂到对应的镜头上：
-    # 中文且有本地 whisper 句级分段时按句子起始时间归属；否则沿用词级时间 / 段中点归属。
+    # 中文且有本地 whisper 句级分段时按句子与镜头的重叠时长归属（重叠最长者）；
+    # 否则沿用词级时间 / 段中点归属。
     if use_whisper_sentences:
         _assign_whisper_transcripts_to_shots(shots, display_segments)
     else:

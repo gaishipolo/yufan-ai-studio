@@ -109,3 +109,32 @@ def test_local_word_timing_returns_words_and_segments(
 
     monkeypatch.setattr(pipeline, "get_local_transcriber", boom)
     assert asyncio.run(pipeline._local_word_timing(tmp_path / "v.mp4", "zh")) == ([], [])
+
+
+def test_assign_whisper_transcripts_uses_max_overlap() -> None:
+    shots = [
+        {"index": 1, "start_sec": 0.0, "end_sec": 2.13},
+        {"index": 2, "start_sec": 2.13, "end_sec": 4.1},
+        {"index": 3, "start_sec": 4.1, "end_sec": 21.73},
+    ]
+    segments = [
+        {"start_sec": 0.0, "end_sec": 0.54, "original": "239"},
+        {"start_sec": 1.48, "end_sec": 2.12, "original": "有点贵"},
+        {"start_sec": 2.12, "end_sec": 2.9, "original": "199"},
+        {"start_sec": 3.3, "end_sec": 3.94, "original": "还是贵"},
+        {"start_sec": 3.94, "end_sec": 4.86, "original": "149"},
+        {"start_sec": 4.86, "end_sec": 6.06, "original": "今天给我降到底"},
+    ]
+    pipeline._assign_whisper_transcripts_to_shots(shots, segments)
+    # 跨 4.1s 切点的「149」（3.94–4.86）与第三镜重叠 0.76s，大于第二镜的 0.16s → 归第三镜
+    assert [s["transcript_original"] for s in shots] == [
+        "239 有点贵",
+        "199 还是贵",
+        "149 今天给我降到底",
+    ]
+    # 零长度句子（无重叠）按句中点兜底
+    shots2 = [{"index": 1, "start_sec": 0.0, "end_sec": 5.0}]
+    pipeline._assign_whisper_transcripts_to_shots(
+        shots2, [{"start_sec": 2.0, "end_sec": 2.0, "original": "点"}]
+    )
+    assert shots2[0]["transcript_original"] == "点"
