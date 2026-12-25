@@ -49,6 +49,7 @@ from modules.teardown.insights_agent import (
     load_agent_scope,
 )
 from modules.teardown.lan import list_lan_ips
+from modules.teardown.link_download import LINK_DOWNLOAD_JOB_NAME, LINK_DOWNLOAD_STALE_SEC
 from modules.teardown.links import parse_share_links
 from modules.teardown.llm_settings import read_all_feature_states
 from modules.teardown.maintenance import (
@@ -939,16 +940,38 @@ class TeardownService:
             owner_name=actor.name or "",
         )
 
+    async def _enqueue_link_download(self, row: TeardownItem) -> None:
+        """登记抖音链接后入队自动下载补片；入队失败只落状态，不阻断登记。"""
+        try:
+            await get_queue().enqueue(
+                Job(
+                    name=LINK_DOWNLOAD_JOB_NAME,
+                    payload={"itemId": row.id},
+                    idempotency_key=f"teardown.link.download:{row.id}",
+                    max_attempts=1,
+                    timeout_sec=600,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 入队失败不阻断登记，仍可手动补片
+            logger.warning("抖音链接下载入队失败 item=%s: %s", row.id, exc)
+            meta = dict(row.source_meta or {}) if isinstance(row.source_meta, dict) else {}
+            meta["download"] = "failed"
+            row.source_meta = meta
+            row.import_error = "下载任务入队失败，请重新粘贴链接重试，或手动上传补片"
+            row.updated_at = utcnow()
+            await self.session.commit()
+
     async def create_link_items(
         self, actor: CurrentUser, payload: TeardownCreativeLinksIn
     ) -> TeardownCreativeLinksOut:
-        """从分享文本提取抖音链接并登记为待补片条目；不自动下载。"""
+        """从分享文本提取抖音链接并登记，随后入队自动下载原片补片。"""
         text = payload.text.strip()
         if not text:
             raise BadRequest("请粘贴分享文本或链接")
         ok, rejected = parse_share_links(text)
         created: list[TeardownCreativeLinkItemOut] = []
         already: list[TeardownCreativeLinkItemOut] = []
+        pending_rows: list[TeardownItem] = []
         for link in ok:
             url = link.url[:2000]
             existing = await self.session.scalar(
@@ -965,6 +988,27 @@ class TeardownService:
                         source_url=existing.source_url,
                     )
                 )
+                # 之前登记过但还待补片（含下载失败/历史未下载）：重新入队尝试下载。
+                # 只处理链接来源条目：采集条目虽然同为待补片，但不归链接下载任务管。
+                if existing.origin == "link" and _awaits_source(existing):
+                    meta = (
+                        dict(existing.source_meta)
+                        if isinstance(existing.source_meta, dict)
+                        else {}
+                    )
+                    state = str(meta.get("download") or "")
+                    stale = False
+                    if state in ("queued", "downloading"):
+                        updated = _as_utc(existing.updated_at)
+                        stale = updated is not None and (
+                            datetime.now(UTC) - updated
+                        ).total_seconds() > LINK_DOWNLOAD_STALE_SEC
+                    if state not in ("queued", "downloading") or stale:
+                        meta["download"] = "queued"
+                        existing.source_meta = meta
+                        existing.import_error = ""
+                        existing.updated_at = utcnow()
+                        pending_rows.append(existing)
                 continue
             item_id = uuid.uuid4().hex
             row = TeardownItem(
@@ -974,7 +1018,7 @@ class TeardownService:
                 origin="link",
                 source_label="链接",
                 source_url=url,
-                source_meta={"link": url},
+                source_meta={"link": url, "download": "queued"},
                 cover_seed=f"link-{item_id[:8]}",
                 import_status="pending",
                 duration_sec=0.0,
@@ -989,10 +1033,13 @@ class TeardownService:
             )
             refresh_item_search_text(row)
             self.session.add(row)
+            pending_rows.append(row)
             created.append(
                 TeardownCreativeLinkItemOut(item_id=item_id, title=row.title, source_url=url)
             )
         await self.session.commit()
+        for row in pending_rows:
+            await self._enqueue_link_download(row)
         return TeardownCreativeLinksOut(
             created=created,
             already=already,

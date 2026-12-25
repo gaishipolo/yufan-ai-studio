@@ -158,7 +158,7 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
       setLinkResult(res);
       setLinkText('');
       if (res.created.length > 0) {
-        toast('已登记 ' + res.created.length + ' 条链接，待上传视频补片', 'success');
+        toast('已登记 ' + res.created.length + ' 条链接，正在后台自动下载', 'success');
       }
     } catch (e) {
       setLinkError(errMsg(e, '登记失败，请稍后重试'));
@@ -370,7 +370,7 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-ink">粘贴链接 / 分享文本</span>
             <span className="text-meta text-ink-mute">
-              只登记抖音链接，进入「待补片」；上传视频补片后即可拆解，不自动下载
+              登记后自动下载抖音视频并入库，完成后即可拆解；失败时仍可手动上传补片
             </span>
           </div>
           <textarea
@@ -391,7 +391,7 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
               disabled={!linkText.trim() || importLinks.isPending}
               onClick={() => void doImportLinks()}
             >
-              登记链接
+              登记并下载
             </Button>
             {linkError && <span className="text-meta text-danger">{linkError}</span>}
           </div>
@@ -399,12 +399,12 @@ export function NewBreakdownModal({ open, onClose }: { open: boolean; onClose: (
             <div className="mt-2.5 flex flex-col gap-2">
               {linkResult.created.length > 0 && (
                 <Notice tone="success">
-                  已登记 {linkResult.created.length} 条，进入创意库「待补片」；上传视频补片后即可拆解。
+                  已登记 {linkResult.created.length} 条，正在后台自动下载视频，完成后进入创意库「待拆解」；失败时可手动上传补片。
                 </Notice>
               )}
               {linkResult.already.length > 0 && (
                 <Notice tone="info">
-                  已存在 {linkResult.already.length} 条，未重复登记。
+                  已存在 {linkResult.already.length} 条，未重复登记；其中待补片的条目会重新尝试下载。
                 </Notice>
               )}
               {linkResult.rejected.length > 0 && (

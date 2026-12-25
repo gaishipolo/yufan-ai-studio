@@ -132,6 +132,18 @@ export function awaitsCreativeSource(
   return (item.origin === 'link' || item.origin === 'extension') && item.importStatus === 'pending';
 }
 
+/** 链接条目后台自动下载状态：queued / downloading / failed / done（空 = 旧数据或浏览器采集） */
+export type CreativeDownloadState = '' | 'queued' | 'downloading' | 'failed' | 'done';
+
+export function creativeDownloadState(
+  item: Pick<CreativeItemView, 'sourceMeta'>,
+): CreativeDownloadState {
+  const value = item.sourceMeta?.download ?? '';
+  return value === 'queued' || value === 'downloading' || value === 'failed' || value === 'done'
+    ? value
+    : '';
+}
+
 export const OWNERSHIP_OPTIONS = [
   { value: 'all', label: '全部归属' },
   { value: 'self', label: '我方' },

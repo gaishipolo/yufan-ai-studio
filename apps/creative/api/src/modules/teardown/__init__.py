@@ -116,6 +116,7 @@ module = ModuleSpec(
         "teardown.compare",
         "teardown.script",
         "teardown.transcode",
+        "teardown.link.download",
         "teardown.insight_agent",
         "teardown.similarity",
         "teardown.youyou.download",

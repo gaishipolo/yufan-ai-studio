@@ -37,6 +37,7 @@ import {
   OWNERSHIP_OPTIONS,
   awaitsCreativeSource,
   computeFacets,
+  creativeDownloadState,
   filterCreativeItems,
   matchesOwner,
   sortCreativeItems,
@@ -622,6 +623,17 @@ export default function LibraryPage() {
                       const product = products.find((p) => p.id === item.productId);
                       const busy = item.status === 'analyzing' || item.status === 'importing';
                       const awaitsSource = awaitsCreativeSource(item);
+                      const downloadState = creativeDownloadState(item);
+                      const linkDownloading =
+                        awaitsSource && (downloadState === 'queued' || downloadState === 'downloading');
+                      const linkDownloadFailed = awaitsSource && downloadState === 'failed';
+                      const statusLabel = linkDownloading
+                        ? '下载中'
+                        : linkDownloadFailed
+                          ? '下载失败'
+                          : awaitsSource
+                            ? '待补片'
+                            : meta.label;
                       return (
                         <tr
                           key={item.id}
@@ -730,9 +742,33 @@ export default function LibraryPage() {
                           </td>
                           <td className="px-2 py-3">
                             <div className="flex flex-col gap-1">
-                              <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap text-meta', awaitsSource ? 'text-warn-deep' : meta.text)}>
-                                <span className={cn('h-1.5 w-1.5 rounded-full', awaitsSource ? 'bg-warn' : meta.dot, item.status === 'analyzing' && 'animate-pulse')} />
-                                {awaitsSource ? '待补片' : meta.label}
+                              <span
+                                title={linkDownloadFailed ? item.importError || '自动下载失败' : undefined}
+                                className={cn(
+                                  'inline-flex items-center gap-1.5 whitespace-nowrap text-meta',
+                                  linkDownloading
+                                    ? 'text-primary-deep'
+                                    : linkDownloadFailed
+                                      ? 'text-danger'
+                                      : awaitsSource
+                                        ? 'text-warn-deep'
+                                        : meta.text,
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    'h-1.5 w-1.5 rounded-full',
+                                    linkDownloading
+                                      ? 'bg-primary'
+                                      : linkDownloadFailed
+                                        ? 'bg-danger'
+                                        : awaitsSource
+                                          ? 'bg-warn'
+                                          : meta.dot,
+                                    (item.status === 'analyzing' || linkDownloading) && 'animate-pulse',
+                                  )}
+                                />
+                                {statusLabel}
                               </span>
                               {item.manualEdited && (
                                 <span className="inline-flex w-fit items-center rounded-xs border border-gold-line bg-warn-soft px-1.5 py-px text-meta leading-[16px] text-warn-deep">

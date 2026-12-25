@@ -3546,7 +3546,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/creative/items/{item_id}/metrics` | 某个创意条目的投放匹配与指标快照 | 🔒 |
 | `GET` | `/api/v1/teardown/creative/items/{item_id}/shot-clips` | 下载单个镜头或连续多个镜头合并后的视频（mp4） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/items/{item_id}/source` | 上传视频补片（链接条目转可拆解） | 🔒 |
-| `POST` | `/api/v1/teardown/creative/links` | 粘贴抖音分享文本/链接登记（待补片，不自动下载） | 🔒 |
+| `POST` | `/api/v1/teardown/creative/links` | 粘贴抖音分享文本/链接：登记并自动下载原片补片（失败保持待补片可手动上传） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/upload` | 上传创意视频（原始字节流） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/youmi/import` | 有米云导入（下载所选素材到创意库） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/youmi/preview` | 有米云素材视频预览（缓存并返回可播放地址） | 🔒 |
@@ -5205,7 +5205,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 #### `POST /api/v1/teardown/creative/links`
 
-**粘贴抖音分享文本/链接登记（待补片，不自动下载）**
+**粘贴抖音分享文本/链接：登记并自动下载原片补片（失败保持待补片可手动上传）**
 
 **请求体** `TeardownCreativeLinksIn`
 

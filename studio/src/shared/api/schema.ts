@@ -6967,7 +6967,7 @@ export interface EndpointData {
   "GET /api/v1/teardown/creative/items/{item_id}/shot-clips": unknown;
   /** 上传视频补片（链接条目转可拆解） */
   "POST /api/v1/teardown/creative/items/{item_id}/source": CreativeItemOut;
-  /** 粘贴抖音分享文本/链接登记（待补片，不自动下载） */
+  /** 粘贴抖音分享文本/链接：登记并自动下载原片补片（失败保持待补片可手动上传） */
   "POST /api/v1/teardown/creative/links": TeardownCreativeLinksOut;
   /** 上传创意视频（原始字节流） */
   "POST /api/v1/teardown/creative/upload": CreativeItemOut;

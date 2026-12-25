@@ -100,7 +100,9 @@ export function useCreativeItems(params?: { q?: string }) {
           i.status === 'analyzing' ||
           i.status === 'importing' ||
           i.playbackStatus === 'pending' ||
-          i.playbackStatus === 'processing',
+          i.playbackStatus === 'processing' ||
+          i.sourceMeta?.download === 'queued' ||
+          i.sourceMeta?.download === 'downloading',
       )
         ? 3000
         : false,
@@ -186,7 +188,13 @@ export function useCreativeItem(id: string | undefined) {
     enabled: Boolean(id),
     refetchInterval: (query) => {
       const status = query.state.data?.playbackStatus;
-      return status === 'pending' || status === 'processing' ? 3000 : false;
+      const download = query.state.data?.sourceMeta?.download;
+      return status === 'pending' ||
+        status === 'processing' ||
+        download === 'queued' ||
+        download === 'downloading'
+        ? 3000
+        : false;
     },
   });
 }

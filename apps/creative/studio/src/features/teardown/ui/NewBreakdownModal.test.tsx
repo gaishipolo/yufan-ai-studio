@@ -183,10 +183,10 @@ describe('新建拆解 · 有米云状态', () => {
     renderModal();
     const input = screen.getByLabelText('粘贴抖音分享文本或链接');
     fireEvent.change(input, { target: { value: '整段分享文本' } });
-    fireEvent.click(screen.getByRole('button', { name: '登记链接' }));
+    fireEvent.click(screen.getByRole('button', { name: '登记并下载' }));
     await waitFor(() => expect(spies.importLinksMutateAsync).toHaveBeenCalledWith('整段分享文本'));
-    expect(await screen.findByText(/已登记 1 条，进入创意库「待补片」/)).toBeInTheDocument();
-    expect(screen.getByText(/已存在 1 条，未重复登记/)).toBeInTheDocument();
+    expect(await screen.findByText(/已登记 1 条，正在后台自动下载视频/)).toBeInTheDocument();
+    expect(screen.getByText(/已存在 1 条，未重复登记；其中待补片的条目会重新尝试下载/)).toBeInTheDocument();
     expect(screen.getByText(/未登记 1 条/)).toBeInTheDocument();
     expect(screen.getByText(/不是抖音链接/)).toBeInTheDocument();
     expect(input).toHaveValue('');
@@ -196,7 +196,7 @@ describe('新建拆解 · 有米云状态', () => {
     spies.importLinksMutateAsync.mockRejectedValue(new Error('文本太长'));
     renderModal();
     fireEvent.change(screen.getByLabelText('粘贴抖音分享文本或链接'), { target: { value: 'x' } });
-    fireEvent.click(screen.getByRole('button', { name: '登记链接' }));
+    fireEvent.click(screen.getByRole('button', { name: '登记并下载' }));
     expect(await screen.findByText('文本太长')).toBeInTheDocument();
   });
 });

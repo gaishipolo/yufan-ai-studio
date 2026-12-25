@@ -581,6 +581,42 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(call.itemId).toBe('it-06');
     expect(call.file.name).toBe('补片.mp4');
   });
+  it('链接自动下载中：提示后台下载并隐藏一键拆解', () => {
+    spies.itemOverrideState.value = {
+      title: '链接下载中视频',
+      origin: 'link',
+      sourceLabel: '链接',
+      sourceUrl: 'https://v.douyin.com/abc/',
+      importStatus: 'pending',
+      status: 'pending',
+      videoUrl: '',
+      sourceMeta: { download: 'downloading' },
+    };
+    renderDetail('it-06');
+    expect(
+      screen.getAllByText('正在后台下载抖音视频，完成后自动可预览和拆解。').length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByText('下载中').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: '一键拆解' })).toBeNull();
+  });
+  it('链接自动下载失败：显示失败原因并保留手动补片入口', () => {
+    spies.itemOverrideState.value = {
+      title: '链接下载失败视频',
+      origin: 'link',
+      sourceLabel: '链接',
+      sourceUrl: 'https://v.douyin.com/abc/',
+      importStatus: 'pending',
+      status: 'pending',
+      videoUrl: '',
+      importError: '链接可能已失效',
+      sourceMeta: { download: 'failed' },
+    };
+    renderDetail('it-06');
+    expect(screen.getAllByText(/自动下载失败：链接可能已失效/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('下载失败').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: '上传视频补片' }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: '一键拆解' })).toBeNull();
+  });
   it('浏览器采集待补片条目：提示先补片并隐藏一键拆解', () => {
     spies.itemOverrideState.value = {
       title: '采集待补片视频',

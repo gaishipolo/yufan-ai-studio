@@ -73,7 +73,7 @@ import {
   mergeAdjacentSegments,
   stageBlockClass,
 } from '@app/entities/teardown/model/format';
-import { awaitsCreativeSource } from '@app/entities/teardown/model/selectors';
+import { awaitsCreativeSource, creativeDownloadState } from '@app/entities/teardown/model/selectors';
 import {
   isConsecutiveShotSelection,
   normalizeShotSelection,
@@ -232,6 +232,17 @@ export default function ItemDetailPage() {
 
   const item = itemQ.data;
   const awaitsSource = Boolean(item && awaitsCreativeSource(item));
+  const downloadState = item ? creativeDownloadState(item) : '';
+  const linkDownloading =
+    awaitsSource && (downloadState === 'queued' || downloadState === 'downloading');
+  const linkDownloadFailed = awaitsSource && downloadState === 'failed';
+  const linkDownloadNote = item?.origin === 'link'
+    ? linkDownloading
+      ? '正在后台下载抖音视频，完成后自动可预览和拆解。'
+      : linkDownloadFailed
+        ? `自动下载失败：${item.importError || '请稍后重试'}。可重新粘贴链接重试，或上传视频补片。`
+        : '链接条目还没有视频，上传视频补片后即可预览和拆解。'
+    : '采集条目还没有视频，上传视频补片后即可预览和拆解。';
   const reports = reportsQ.data ?? [];
   const [selectedReportId, setSelectedReportId] = useState<string | null>(() => searchParams.get('report'));
   const activeReportId = selectedReportId && reports.some((r) => r.id === selectedReportId)
@@ -1018,10 +1029,13 @@ export default function ItemDetailPage() {
         <div className="flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-4 lg:w-[300px]">
           <Panel className="p-3">
             {awaitsSource && (
-              <p className="mb-2 text-meta leading-relaxed text-ink-mute">
-                {item.origin === 'link'
-                  ? '链接条目还没有视频，上传视频补片后即可预览和拆解。'
-                  : '采集条目还没有视频，上传视频补片后即可预览和拆解。'}
+              <p
+                className={cn(
+                  'mb-2 text-meta leading-relaxed',
+                  linkDownloadFailed ? 'text-danger-deep' : 'text-ink-mute',
+                )}
+              >
+                {linkDownloadNote}
               </p>
             )}
             {(item.playbackStatus === 'pending' || item.playbackStatus === 'processing') && (
@@ -1267,12 +1281,18 @@ export default function ItemDetailPage() {
           ) : !res ? (
             <Panel>
               <div className="flex flex-col items-center justify-center px-4 py-14 text-center">
-                <p className="font-serif text-title text-ink">{awaitsSource ? '待补片' : '待拆解'}</p>
+                <p className="font-serif text-title text-ink">
+                  {linkDownloading ? '下载中' : linkDownloadFailed ? '下载失败' : awaitsSource ? '待补片' : '待拆解'}
+                </p>
                 {awaitsSource ? (
                   <>
-                    <p className="mt-1.5 text-meta text-ink-mute">
+                    <p className={cn('mt-1.5 text-meta', linkDownloadFailed ? 'text-danger-deep' : 'text-ink-mute')}>
                       {item.origin === 'link'
-                        ? '链接条目需先上传视频补片，再开始拆解'
+                        ? linkDownloading
+                          ? '正在后台下载抖音视频，完成后可开始拆解'
+                          : linkDownloadFailed
+                            ? `自动下载失败：${item.importError || '请稍后重试'}。可重新粘贴链接重试，或上传视频补片`
+                            : '链接条目需先上传视频补片，再开始拆解'
                         : '采集条目需先上传视频补片，再开始拆解'}
                     </p>
                     {!isDesktop && canManage && (

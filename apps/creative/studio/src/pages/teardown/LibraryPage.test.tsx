@@ -366,6 +366,46 @@ describe('创意库页面（mock）', () => {
     await waitFor(() => expect(spies.backfillMutate).toHaveBeenCalledTimes(1));
     expect(spies.backfillMutate.mock.calls[0][0]).toMatchObject({ itemId: 'it-link' });
   });
+
+  it('链接自动下载中/失败显示对应状态，失败原因挂在状态提示上', async () => {
+    const store = await import('@app/entities/teardown/model/mockStore');
+    const existing = store.listCreativeItems()[0];
+    spies.itemsOverride.value = [
+      {
+        ...existing,
+        id: 'it-dl',
+        title: '下载中视频',
+        origin: 'link',
+        sourceLabel: '链接',
+        sourceUrl: 'https://v.douyin.com/dl1/',
+        importStatus: 'pending',
+        status: 'pending',
+        sourceMeta: { download: 'downloading' },
+        ownerId: 'u-demo',
+        ownerName: '演示管理员',
+      },
+      {
+        ...existing,
+        id: 'it-dlfail',
+        title: '下载失败视频',
+        origin: 'link',
+        sourceLabel: '链接',
+        sourceUrl: 'https://v.douyin.com/dl2/',
+        importStatus: 'pending',
+        status: 'pending',
+        importError: '链接可能已失效',
+        sourceMeta: { download: 'failed' },
+        ownerId: 'u-demo',
+        ownerName: '演示管理员',
+      },
+    ];
+    renderPage();
+    expect(screen.getByText('下载中')).toBeInTheDocument();
+    expect(screen.getByText('下载失败').getAttribute('title')).toBe('链接可能已失效');
+    expect(screen.queryByText('待补片')).toBeNull();
+    expect(screen.getByRole('button', { name: '上传视频补片 下载失败视频' })).toBeInTheDocument();
+  });
+
 it('单条采集：输入柚柚兔详情链接并建单条批次', async () => {
     spies.createYouyouLinkMutate.mockResolvedValue({ id: 'b-1', name: '单条批次' });
     renderPage();

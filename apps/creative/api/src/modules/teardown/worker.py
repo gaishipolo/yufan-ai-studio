@@ -34,6 +34,7 @@ from modules.teardown.insights_agent import (
     load_agent_scope,
     run_agent_turn,
 )
+from modules.teardown.link_download import LINK_DOWNLOAD_JOB_NAME, process_link_download
 from modules.teardown.llm_settings import read_all_feature_states
 from modules.teardown.maintenance import delete_report_checkpoints
 from modules.teardown.models import (
@@ -646,6 +647,13 @@ async def transcode_item(job: Job) -> None:
             row.playback_status = "failed"
         row.updated_at = utcnow()
         await session.commit()
+
+
+@register_handler(LINK_DOWNLOAD_JOB_NAME)
+async def link_download(job: Job) -> None:
+    """抖音分享链接自动下载：分享页解析 → 无水印原片 → 补片入库。"""
+    async with get_session_factory()() as session:
+        await process_link_download(session, dict(job.payload or {}))
 
 
 @register_handler("teardown.similarity")
