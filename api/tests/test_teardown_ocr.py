@@ -367,6 +367,125 @@ def test_pipeline_ocr_in_prompt_and_whisper_word_timing_fallback(
     assert hook_field["evidence_shots"] == [1, 2]
 
 
+def test_pipeline_splits_long_shot_at_whisper_sentence_boundary(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """超过 max_seconds 的镜头按本地 whisper 句级分段边界拆，再进入逐镜头视觉分析。"""
+    from modules.teardown import llm_settings
+    from modules.teardown.llm_settings import FeatureSettings, FeatureState
+
+    monkeypatch.setattr(
+        llm_settings,
+        "get_resolver",
+        lambda: SimpleNamespace(values=lambda: _llm_values()),
+    )
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"fake-video")
+
+    def fake_transcribe(path: Any, lang: str) -> Any:
+        # 模拟 minimax：整条只有一个大分段，没有词级时间
+        return SimpleNamespace(
+            language="zh",
+            segments=[SimpleNamespace(start=0.18, end=21.66, text="二三九有点贵幺九九还是贵")],
+            words=(),
+        )
+
+    local_spans = [
+        (0.0, 2.12),
+        (2.12, 3.94),
+        (3.94, 4.86),
+        (4.86, 6.06),
+        (6.06, 7.28),
+        (7.28, 9.54),
+        (9.54, 10.14),
+        (10.14, 11.24),
+        (11.24, 12.28),
+        (12.28, 13.22),
+        (13.22, 13.86),
+        (13.86, 14.78),
+        (14.78, 16.28),
+        (16.28, 17.04),
+        (17.04, 18.1),
+        (18.1, 19.46),
+        (19.46, 20.92),
+        (20.92, 21.58),
+    ]
+
+    class FakeLocalTranscriber:
+        def transcribe(self, path: Any, lang: str) -> Any:
+            return SimpleNamespace(
+                language="zh",
+                segments=[SimpleNamespace(start=a, end=b, text="句子") for a, b in local_spans],
+                words=[SimpleNamespace(start=0.2, end=0.6, text="二三九")],
+            )
+
+    monkeypatch.setattr(
+        pipeline, "probe_video", lambda path: pipeline.VideoMeta(21.73, 1080, 1920, 30.0, True)
+    )
+    monkeypatch.setattr(pipeline, "detect_boundaries", lambda path, dur: [2.13, 4.1])
+    monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
+    monkeypatch.setattr(
+        pipeline, "extract_shot_strip", lambda path, start, end, target, **kwargs: b"strip"
+    )
+    monkeypatch.setattr(pipeline, "extract_audio", lambda v, a, timeout=0.0: None)
+    monkeypatch.setattr(
+        pipeline, "get_transcriber", lambda: SimpleNamespace(transcribe=fake_transcribe)
+    )
+    monkeypatch.setattr(pipeline, "get_local_transcriber", lambda: FakeLocalTranscriber())
+    monkeypatch.setattr(pipeline, "ocr_available", lambda: False)
+    monkeypatch.setattr(pipeline, "extract_audio_features", _fake_audio_features)
+    call_kinds: list[str] = []
+
+    async def fake_call(model: str, messages: Any, **extra: Any) -> tuple[dict[str, Any], int]:
+        content = messages[1].content
+        if isinstance(content, tuple):
+            call_kinds.append("visual")
+            return (
+                {
+                    "fields": {"visual": "画面"},
+                    "provenSellingPoints": "",
+                    "onScreenText": [],
+                    "functionTags": [],
+                },
+                5,
+            )
+        call_kinds.append("macro")
+        return (
+            {
+                "structureSegments": [{"startSec": 0, "endSec": 21.73, "tagId": "t-01"}],
+                "videoFields": {"hook_5s": "钩子"},
+                "videoTags": {"g-form": ["t-14"]},
+            },
+            3,
+        )
+
+    monkeypatch.setattr(pipeline, "_call_json_retry", fake_call)
+    states = {
+        "visual": FeatureState(
+            FeatureSettings(model="tdtest/vision", system_prompt="S", max_tokens=100), True
+        ),
+        "translate": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="TR", max_tokens=100), True
+        ),
+        "macro": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="MA", max_tokens=100), True
+        ),
+    }
+    outcome = asyncio.run(
+        pipeline.run_pipeline(
+            video,
+            template_spec=_spec(),
+            tag_groups=_tag_groups(),
+            llm_settings=states,
+        )
+    )
+    spans = [(s["start_sec"], s["end_sec"]) for s in outcome.result["shots"]]
+    assert spans == [(0.0, 2.13), (2.13, 4.1), (4.1, 13.22), (13.22, 21.73)]
+    assert call_kinds.count("visual") == 4
+    assert outcome.evidence is not None
+    assert outcome.evidence["asr"]["wordsSource"] == "local_whisper"
+
+
 def test_pipeline_whisper_fallback_skipped_when_no_primary_segments(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

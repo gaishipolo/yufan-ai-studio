@@ -56,7 +56,7 @@ class TeardownRuleParamsOut(CamelModel):
     scene_threshold: float | None = None
     #: 最短镜头秒数（默认 0.8）
     min_seconds: float | None = None
-    #: 单镜头兜底拆分长度秒数（默认 5）
+    #: 单镜头最长时长秒数（默认 15）；超过时按口播句子边界拆分（无口播时均分兜底）
     max_seconds: float | None = None
     #: 单帧抽帧位置（0–1，旧写法；frame_positions 非空时忽略）
     frame_position: float | None = None

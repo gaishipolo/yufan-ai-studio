@@ -565,10 +565,10 @@ def test_build_shots_covers_duration_and_splits_long_single_shot() -> None:
     assert [(s.start_sec, s.end_sec) for s in shots] == [(0.0, 3.0), (3.0, 7.5), (7.5, 10.0)]
     assert [s.index for s in shots] == [1, 2, 3]
 
-    split = pipeline.build_shots([], 12.0)
-    assert len(split) >= 2
+    split = pipeline.build_shots([], 30.0)
+    assert len(split) == 2
     assert split[0].start_sec == 0.0
-    assert split[-1].end_sec == 12.0
+    assert split[-1].end_sec == 30.0
     assert all(a.end_sec == b.start_sec for a, b in zip(split, split[1:], strict=False))
 
 

@@ -2,7 +2,8 @@
 
 参数存在模板 spec 的 `params` 里（snake_case 落库；对外由 TeardownRuleParamsOut 转 camelCase）：
 - scene_threshold：ffmpeg scdet 场景阈值（0–100，默认 9，等价于原 detect_boundaries 写死的 9）
-- min_seconds / max_seconds：最短镜头（默认 0.8s）/ 单镜头兜底拆分长度（默认 5s）
+- min_seconds / max_seconds：最短镜头（默认 0.8s）/ 单镜头最长时长（默认 15s；超过时按口播
+  句子边界拆成多段，无口播时按均分兜底）
 - frame_position / frame_positions：抽帧位置（0–1）；frame_positions 为空时用
   frame_position，再为空用默认三帧
 - anchors：强制切点（秒，升序去重），优先于最短镜头合并不把锚点边界吃掉
@@ -26,7 +27,7 @@ from core.exceptions import BadRequest
 #: （见 pipeline.detect_boundaries / build_shots / STRIP_FRAME_POSITIONS）
 DEFAULT_SCENE_THRESHOLD = 9.0
 DEFAULT_MIN_SECONDS = 0.8
-DEFAULT_MAX_SECONDS = 5.0
+DEFAULT_MAX_SECONDS = 15.0
 DEFAULT_FRAME_POSITIONS: tuple[float, ...] = (0.15, 0.5, 0.85)
 MAX_FRAME_POSITIONS = 6
 MAX_ANCHORS = 20

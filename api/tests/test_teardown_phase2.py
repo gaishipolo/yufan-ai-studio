@@ -382,7 +382,7 @@ def _create_template(
 def test_rule_params_defaults_normalize_digest_and_guidance() -> None:
     default = rules.normalize_rule_params(None)
     assert default["scene_threshold"] == 9.0
-    assert default["min_seconds"] == 0.8 and default["max_seconds"] == 5.0
+    assert default["min_seconds"] == 0.8 and default["max_seconds"] == 15.0
     assert default["frame_positions"] == [0.15, 0.5, 0.85]
     assert default["anchors"] == [] and default["asr"] is True
     assert default["language"] == "" and default["questions"] == []
@@ -450,14 +450,29 @@ def test_build_shots_params_anchors_and_bounds() -> None:
     assert anchored[0].start_sec == 0.0 and anchored[-1].end_sec == 10.0
     assert all(a.end_sec == b.start_sec for a, b in zip(anchored, anchored[1:], strict=False))
 
-    # 短段不跨过强制切点合并；非锚点的短段仍合并
+    # 切点双向间距：距上一个保留切点或下一个锚点太近的切点被丢弃（保留较早切点）
     guarded = pipeline.build_shots([1.0, 1.5], 4.0, min_seconds=0.8, anchors=[1.0])
-    assert [s.start_sec for s in guarded] == [0.0, 1.0, 1.5]
-    merged = pipeline.build_shots([1.0, 1.5], 4.0, min_seconds=0.8, anchors=[])
-    assert [s.start_sec for s in merged] == [0.0, 1.5]
+    assert [s.start_sec for s in guarded] == [0.0, 1.0]
+    spaced = pipeline.build_shots([1.0, 1.5], 4.0, min_seconds=0.8, anchors=[])
+    assert [s.start_sec for s in spaced] == [0.0, 1.0]
+    near_anchor = pipeline.build_shots([3.5, 3.8], 5.0, min_seconds=0.8, anchors=[4.0])
+    assert [s.start_sec for s in near_anchor] == [0.0, 4.0]
 
     assert len(pipeline.build_shots([], 12.0, max_seconds=4.0)) == 3
-    assert len(pipeline.build_shots([], 12.0)) == 2
+    assert len(pipeline.build_shots([], 12.0)) == 1
+    assert len(pipeline.build_shots([], 30.0)) == 2
+    # 超过 max_seconds 的段按口播句子边界拆（目标 4.1 + 17.63/2 = 12.915，最近句子边界 13.22）
+    split = pipeline.build_shots(
+        [2.13, 4.1],
+        21.73,
+        sentence_marks=[4.86, 6.06, 7.28, 9.54, 12.28, 13.22, 13.86, 16.28, 21.58],
+    )
+    assert [(s.start_sec, s.end_sec) for s in split] == [
+        (0.0, 2.13),
+        (2.13, 4.1),
+        (4.1, 13.22),
+        (13.22, 21.73),
+    ]
 
 
 def test_detect_boundaries_threshold_and_strip_positions(

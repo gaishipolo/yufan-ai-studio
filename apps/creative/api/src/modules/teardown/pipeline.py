@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
 import subprocess
 import tempfile
@@ -80,8 +81,10 @@ def max_duration_limit() -> float:
 
 MAX_SHOTS = 24
 MIN_SHOT_SEC = 0.8
-#: 检测不到切点时，按最长 5 秒把长镜头拆成若干分析段
-SPLIT_LONG_SHOT_SEC = 5.0
+#: 单个镜头最长时长（秒）：超过的段按口播句子边界拆分（无口播时均分兜底）；默认与复刻 15 秒上限一致
+SPLIT_LONG_SHOT_SEC = 15.0
+#: 切分前的候选段数保护：超过直接报错，防止极端场景阈值 / 最短镜头把任务拖垮
+MAX_RAW_SHOTS = 1000
 #: LLM 阶段的墙钟预算（秒）。job 超时 1800s，ASR 最坏 120s 抽音频 + 600s 转写，
 #: 这里收在 17 分钟，保证「ASR + LLM」最坏 1740s 仍落在 job 超时内。
 LLM_BUDGET_SEC = 17 * 60
@@ -286,6 +289,81 @@ def detect_boundaries(
     return sorted(values)
 
 
+def sentence_boundaries(segments: Sequence[Mapping[str, Any]]) -> list[float]:
+    """口播句子边界候选时间点（各分段的起止秒）：给超长镜头挑拆分点用。"""
+    marks: set[float] = set()
+    for seg in segments:
+        if not isinstance(seg, Mapping):
+            continue
+        raw_start = seg.get("start_sec")
+        raw_end = seg.get("end_sec")
+        if raw_start is None or raw_end is None:
+            continue
+        try:
+            start = round(float(raw_start), 2)
+            end = round(float(raw_end), 2)
+        except (TypeError, ValueError):
+            continue
+        if end > start:
+            marks.add(start)
+            marks.add(end)
+    return sorted(marks)
+
+
+def _split_span_points(
+    start: float, end: float, *, limit: float, marks: Sequence[float], min_piece: float
+) -> list[float]:
+    """把一段按口播句子边界拆成每段 ≤ limit；没有合适边界时按均分目标点兜底。"""
+    points = [start]
+    cur = start
+    while end - cur > limit + 1e-6:
+        remaining = end - cur
+        count = max(2, math.ceil(remaining / limit))
+        target = cur + remaining / count
+        lo = cur + min(min_piece, remaining / 2)
+        hi = min(cur + limit, end - min_piece)
+        feasible = [m for m in marks if lo <= m <= hi]
+        cut = min(feasible, key=lambda m: (abs(m - target), m)) if feasible else target
+        cut = round(cut, 2)
+        if cut <= cur + 0.01 or cut > cur + limit + 1e-6:
+            cut = round(target, 2)
+        if cut <= cur + 0.01 or cut >= end - 0.01:
+            cut = round((cur + end) / 2, 2)
+        points.append(cut)
+        cur = cut
+    points.append(end)
+    return points
+
+
+def split_long_shots(
+    spans: Sequence[ShotSpan],
+    *,
+    max_seconds: float = SPLIT_LONG_SHOT_SEC,
+    min_seconds: float = MIN_SHOT_SEC,
+    sentence_marks: Sequence[float] = (),
+) -> list[ShotSpan]:
+    """超过 max_seconds 的镜头按口播句子边界拆成多段（无边界时均分兜底），重排 1..N 编号。"""
+    limit = max(0.5, float(max_seconds))
+    min_piece = max(0.05, min(float(min_seconds), limit / 2))
+    marks = sorted({round(float(m), 2) for m in sentence_marks if math.isfinite(float(m))})
+    final: list[tuple[float, float]] = []
+    for span in spans:
+        if span.end_sec - span.start_sec <= limit + 1e-6:
+            final.append((span.start_sec, span.end_sec))
+            continue
+        points = _split_span_points(
+            span.start_sec, span.end_sec, limit=limit, marks=marks, min_piece=min_piece
+        )
+        final.extend((a, b) for a, b in zip(points, points[1:], strict=False) if b - a > 0.02)
+    if final and spans:
+        final[0] = (spans[0].start_sec, final[0][1])
+        final[-1] = (final[-1][0], spans[-1].end_sec)
+    return [
+        ShotSpan(index=i + 1, start_sec=round(a, 2), end_sec=round(b, 2))
+        for i, (a, b) in enumerate(final)
+    ]
+
+
 def build_shots(
     boundaries: Sequence[float],
     duration_sec: float,
@@ -293,30 +371,38 @@ def build_shots(
     min_seconds: float = MIN_SHOT_SEC,
     max_seconds: float = SPLIT_LONG_SHOT_SEC,
     anchors: Sequence[float] = (),
+    sentence_marks: Sequence[float] = (),
+    split_long: bool = True,
 ) -> list[ShotSpan]:
     """把切点变成连续、覆盖全片的镜头列表。
 
-    - min_seconds：短于它的镜头并入前一段；但切点本身是 anchors（强制切点）时不合并掉该边界；
-    - max_seconds：检测不到切点、整条只有一段时按它均分（最多 6 段）；
-    - anchors：强制切点（秒），与 boundaries 合并参与分段。
+    - 切点过滤（与 tang 同款双向间距）：切点距上一个保留切点、距下一个锚点（或区间终点）
+      都 ≥ min_seconds 才保留；anchors 是强制切点；
+    - 候选段超过 MAX_RAW_SHOTS 直接报错（防止极端参数把任务拖垮）；仍按 MAX_SHOTS 合并最短段；
+    - 每个超过 max_seconds 的段按口播句子边界拆成多段 ≤ max_seconds（无句子边界时均分兜底）；
+      split_long=False 时先不拆，供流水线在拿到口播句子时间后再调用 split_long_shots。
     """
-    anchor_set = {round(float(a), 3) for a in anchors if 0.01 < float(a) < duration_sec - 0.01}
-    cuts = {round(float(b), 3) for b in boundaries if 0.01 < float(b) < duration_sec - 0.01}
-    points = [0.0, *sorted(cuts | anchor_set), duration_sec]
-    raw = [(a, b) for a, b in zip(points, points[1:], strict=False) if b - a > 0.02]
-    merged: list[tuple[float, float]] = []
-    for start, end in raw:
-        boundary_is_anchor = round(start, 3) in anchor_set
-        if merged and (end - start) < min_seconds and not boundary_is_anchor:
-            merged[-1] = (merged[-1][0], end)
-        else:
-            merged.append((start, end))
-    if len(merged) == 1 and duration_sec > max_seconds * 1.4:
-        count = min(6, max(2, round(duration_sec / max_seconds)))
-        size = duration_sec / count
-        merged = [
-            (i * size, (i + 1) * size if i < count - 1 else duration_sec) for i in range(count)
-        ]
+    anchor_set = {
+        0.0,
+        round(float(duration_sec), 3),
+        *[round(float(a), 3) for a in anchors if 0.01 < float(a) < duration_sec - 0.01],
+    }
+    anchor_list = sorted(anchor_set)
+    cuts = sorted(
+        {round(float(b), 3) for b in boundaries if 0.01 < float(b) < duration_sec - 0.01}
+    )
+    gap = max(0.0, float(min_seconds))
+    points: list[float] = [0.0]
+    for start, end in zip(anchor_list, anchor_list[1:], strict=False):
+        for t in cuts:
+            if start < t < end and t - points[-1] >= gap and end - t >= gap:
+                points.append(t)
+        points.append(end)
+    if len(points) - 1 > MAX_RAW_SHOTS:
+        raise PipelineError(
+            f"检测到的镜头超过 {MAX_RAW_SHOTS} 段，请调高场景阈值或放大最短镜头"
+        )
+    merged = [(a, b) for a, b in zip(points, points[1:], strict=False) if b - a > 0.02]
     while len(merged) > MAX_SHOTS:
         candidates = [
             i for i in range(len(merged) - 1) if round(merged[i + 1][0], 3) not in anchor_set
@@ -326,10 +412,15 @@ def build_shots(
         merged[best : best + 2] = [(merged[best][0], merged[best + 1][1])]
     merged[0] = (0.0, merged[0][1])
     merged[-1] = (merged[-1][0], duration_sec)
-    return [
+    spans = [
         ShotSpan(index=i + 1, start_sec=round(a, 2), end_sec=round(b, 2))
         for i, (a, b) in enumerate(merged)
     ]
+    if not split_long:
+        return spans
+    return split_long_shots(
+        spans, max_seconds=max_seconds, min_seconds=min_seconds, sentence_marks=sentence_marks
+    )
 
 
 def strip_positions_for_shot(spec: Mapping[str, Any], duration_sec: float) -> tuple[float, ...]:
@@ -1038,10 +1129,13 @@ def _placeholder_shot(
     }
 
 
-async def _local_word_timing(video_path: Path, language: str) -> list[dict[str, Any]]:
-    """本地 faster-whisper 补词级时间证据（后台任务）：独立抽音频再转写。
+async def _local_word_timing(
+    video_path: Path, language: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """本地 faster-whisper 补时间证据（后台任务）：返回 (词级时间, 句级分段)。
 
-    主 ASR 没返回词级时间时使用；不改写主转写文本。失败返回空列表（调用方按句级兜底）。
+    主 ASR 没返回词级时间时使用；不改写主转写文本。词用于证据包与镜头台词归属，
+    句级分段用于超长镜头按口播句子边界拆分。失败返回 ([], [])（调用方按句级兜底）。
     """
     try:
         local_transcriber = get_local_transcriber()
@@ -1052,7 +1146,7 @@ async def _local_word_timing(video_path: Path, language: str) -> list[dict[str, 
                 asyncio.to_thread(local_transcriber.transcribe, wav, language),
                 timeout=240.0,
             )
-        return [
+        words = [
             {
                 "start_sec": round(float(w.start), 2),
                 "end_sec": round(float(w.end), 2),
@@ -1061,9 +1155,19 @@ async def _local_word_timing(video_path: Path, language: str) -> list[dict[str, 
             for w in getattr(local_transcript, "words", ())
             if str(getattr(w, "text", "") or "").strip()
         ]
+        segments = [
+            {
+                "start_sec": round(float(s.start), 2),
+                "end_sec": round(float(s.end), 2),
+            }
+            for s in getattr(local_transcript, "segments", ())
+            if str(getattr(s, "text", "") or "").strip()
+            and not _is_non_speech(str(getattr(s, "text", "") or ""))
+        ]
+        return words, segments
     except Exception as exc:  # noqa: BLE001 - 词级时间补齐失败不阻断拆解
         logger.warning("本地 whisper 词级时间补齐失败: %s", redact_text(exc, 200))
-        return []
+        return [], []
 
 
 async def _recognize_shot_ocr(
@@ -1424,9 +1528,11 @@ async def run_pipeline(
     asr_info: dict[str, Any] = _asr_info(status="")
     raw_segments: list[dict[str, Any]] = []
     raw_words: list[dict[str, Any]] = []
-    #: 主 ASR 无词级时间时，本地 whisper 后台补的词级时间证据（不改写主转写文本）
-    timing_task: asyncio.Task[list[dict[str, Any]]] | None = None
+    #: 主 ASR 无词级时间时，本地 whisper 后台补的词级时间/句级分段（不改写主转写文本）
+    timing_task: asyncio.Task[tuple[list[dict[str, Any]], list[dict[str, Any]]]] | None = None
     timing_words: list[dict[str, Any]] = []
+    timing_segments: list[dict[str, Any]] = []
+    spans_were_resplit = False
     words_source = ""
     translated = False
     try:
@@ -1608,6 +1714,7 @@ async def run_pipeline(
             min_seconds=rule["min_seconds"],
             max_seconds=rule["max_seconds"],
             anchors=rule["anchors"],
+            split_long=False,  # 等 ASR 拿到口播句子时间后再拆超长镜头
         )
     total = len(spans)
     await report("segmenting", 12, 0, total, None)
@@ -1700,6 +1807,28 @@ async def run_pipeline(
         asr_done = True
     await flush()
 
+    # 2.5 超长镜头按口播句子边界拆分（无句子边界时均分兜底）；
+    # 没有超长镜头时不等待本地时间任务，保持与翻译 / 视觉并行。
+    if any((s.end_sec - s.start_sec) > rule["max_seconds"] + 0.01 for s in spans):
+        if timing_task is not None:
+            timing_words, timing_segments = await timing_task
+            timing_task = None
+            if timing_words:
+                words_source = "local_whisper"
+        marks = sentence_boundaries(timing_segments) + sentence_boundaries(raw_segments)
+        before = [(s.start_sec, s.end_sec) for s in spans]
+        spans = split_long_shots(
+            spans,
+            max_seconds=rule["max_seconds"],
+            min_seconds=rule["min_seconds"],
+            sentence_marks=marks,
+        )
+        spans_were_resplit = [(s.start_sec, s.end_sec) for s in spans] != before
+        if spans_were_resplit:
+            total = len(spans)
+            await report("transcribing", 15, 0, total, None)
+            await flush()
+
     # 3. 外文翻译
     deadline = time.monotonic() + LLM_BUDGET_SEC
     await report("translating", 30, None, total, None)
@@ -1774,7 +1903,11 @@ async def run_pipeline(
         return " ".join(pieces)
 
     valid_indices = {span.index for span in spans}
-    shots_by_index = {idx: shot for idx, shot in saved_shots().items() if idx in valid_indices}
+    shots_by_index = (
+        {}
+        if spans_were_resplit
+        else {idx: shot for idx, shot in saved_shots().items() if idx in valid_indices}
+    )
     done = len(shots_by_index)
     base_pct = 35
     span_pct = 45
@@ -2037,7 +2170,7 @@ async def run_pipeline(
     sync_warnings(result)
     await report("done", 100, total, total, None)
     if timing_task is not None:
-        timing_words = await timing_task
+        timing_words, timing_segments = await timing_task
         if timing_words:
             words_source = "local_whisper"
         timing_task = None
