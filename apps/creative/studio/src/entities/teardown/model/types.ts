@@ -332,6 +332,15 @@ export interface StructureSegment {
   stage: TagStage;
 }
 
+export interface ReportEvidenceRef {
+  claim?: string;
+  source?: string;
+  quote?: string;
+  frameIndex?: number;
+  /** ocr / transcript 经过程序核对；frame 为画面描述无法自动核对 */
+  verified?: boolean;
+}
+
 export interface ReportShot {
   index: number;
   startSec: number;
@@ -347,6 +356,8 @@ export interface ReportShot {
   keyframeUrl?: string;
   /** 单镜头视觉分析失败、字段为占位；可对报告发起「补跑失败镜头」 */
   visionFailed?: boolean;
+  /** 结论回指证据（Phase 3） */
+  evidenceRefs?: ReportEvidenceRef[];
 }
 
 export interface TranscriptSegment {
@@ -363,6 +374,8 @@ export interface VideoFieldValue {
   source: 'text' | 'audio';
   badge: FieldBadge;
   value: string | string[] | null;
+  /** 结论回指：该整条字段依据的镜头号（从 1 开始） */
+  evidenceShots?: number[];
 }
 
 export interface VideoTagGroupValue {

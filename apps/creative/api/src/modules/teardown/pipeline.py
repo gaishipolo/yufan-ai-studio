@@ -45,6 +45,7 @@ from infra.runtime_settings.resolve import get_resolver
 from modules.teardown.audio_features import audio_summary_text, extract_audio_features
 from modules.teardown.builtin import G_FORM
 from modules.teardown.evidence import build_evidence
+from modules.teardown.evidence_refs import normalize_evidence_refs, normalize_field_evidence
 from modules.teardown.llm_settings import (
     MACRO_OUTPUT_SHAPE,
     VISUAL_OUTPUT_SHAPE,
@@ -1011,6 +1012,7 @@ def _shot_from_parsed(
         "function_tags": picked,
         "fields": fields,
         "elements": _elements_from_parsed(parsed),
+        "evidence_refs": [],
         "keyframe_seed": f"{coverage_id}-s{span.index}",
     }
 
@@ -1030,6 +1032,7 @@ def _placeholder_shot(
         "function_tags": [],
         "fields": {str(field.get("key")): "" for field in template_spec.get("shot_fields") or []},
         "elements": {},
+        "evidence_refs": [],
         "keyframe_seed": f"{coverage_id}-s{span.index}",
         "vision_failed": True,
     }
@@ -1165,6 +1168,14 @@ async def analyze_visual_shot(
             tag_problems=tag_problems,
             coverage_id=coverage_id,
         )
+        evidence_refs, refs_dropped = normalize_evidence_refs(
+            parsed.get("evidenceRefs"),
+            ocr_texts=[str(item.get("text") or "") for item in ocr_items],
+            transcript=transcript,
+            frame_count=len(positions),
+        )
+        shot["evidence_refs"] = evidence_refs
+        shot["evidence_refs_dropped"] = refs_dropped
         return shot, True, frame_image, tokens, strip, positions, ocr_items
     except Exception as exc:  # noqa: BLE001 - 单镜头失败降级占位，稍后按阈值判定
         logger.warning("第 %s 个镜头视觉分析失败，写占位继续: %s", span.index, exc)
@@ -1227,6 +1238,7 @@ def _apply_macro_parsed(
 
     raw_fields_value = parsed.get("videoFields")
     raw_fields = raw_fields_value if isinstance(raw_fields_value, dict) else {}
+    field_evidence = normalize_field_evidence(parsed.get("fieldEvidence"), shot_count=len(shots))
     video_fields: list[dict[str, Any]] = []
     for field in template_spec.get("video_fields") or []:
         key = str(field.get("key"))
@@ -1246,6 +1258,7 @@ def _apply_macro_parsed(
                 "source": source,
                 "badge": field.get("badge", ""),
                 "value": val,
+                "evidence_shots": field_evidence.get(key, []),
             }
         )
 

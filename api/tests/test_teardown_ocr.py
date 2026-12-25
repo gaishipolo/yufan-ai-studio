@@ -172,7 +172,7 @@ def test_visual_messages_and_macro_payload_include_ocr() -> None:
         frame_mode="strip",
         frame_count=3,
     )
-    assert "画面 OCR 文字" not in plain[1].content[0].text  # type: ignore[index]
+    assert "画面 OCR 文字（机器识别" not in plain[1].content[0].text  # type: ignore[index]
 
     shots = [{"index": 1, "start_sec": 0.0, "end_sec": 3.0}]
     with_ocr = pipeline._macro_shots_payload(shots, screen_texts={1: ["价格¥99", "限时"]})
@@ -296,6 +296,10 @@ def test_pipeline_ocr_in_prompt_and_whisper_word_timing_fallback(
                     "provenSellingPoints": "",
                     "onScreenText": [],
                     "functionTags": [],
+                    "evidenceRefs": [
+                        {"claim": "价格卖点", "source": "ocr", "quote": "价格¥99", "frameIndex": 1},
+                        {"claim": "编造引用", "source": "ocr", "quote": "不存在", "frameIndex": 0},
+                    ],
                 },
                 5,
             )
@@ -305,6 +309,7 @@ def test_pipeline_ocr_in_prompt_and_whisper_word_timing_fallback(
                 "structureSegments": [{"startSec": 0, "endSec": 6, "tagId": "t-01"}],
                 "videoFields": {"hook_5s": "钩子"},
                 "videoTags": {"g-form": ["t-14"]},
+                "fieldEvidence": {"hook_5s": [1, 2, 99, "x"]},
             },
             3,
         )
@@ -351,6 +356,15 @@ def test_pipeline_ocr_in_prompt_and_whisper_word_timing_fallback(
     assert evidence["audio"]["silenceCount"] == 1
     assert evidence["shots"][0]["audio"]["silenceSec"] == 0.8
     assert any("音频信号" in text and "平均音量 -13.4dB" in text for text in macro_prompts)
+    # 结论回指：视觉引用经程序校验（命中保留 / 编造丢弃），整条字段依据镜头过滤有效编号
+    assert any("evidenceRefs" in text for text in visual_prompts)
+    assert any("fieldEvidence" in text for text in macro_prompts)
+    result_shots = outcome.result["shots"]
+    refs = result_shots[0]["evidence_refs"]
+    assert len(refs) == 1 and refs[0]["verified"] is True and refs[0]["quote"] == "价格¥99"
+    assert result_shots[0]["evidence_refs_dropped"] == 1
+    hook_field = next(f for f in outcome.result["video_fields"] if f["key"] == "hook_5s")
+    assert hook_field["evidence_shots"] == [1, 2]
 
 
 def test_pipeline_whisper_fallback_skipped_when_no_primary_segments(

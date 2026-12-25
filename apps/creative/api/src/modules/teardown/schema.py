@@ -113,6 +113,19 @@ class StructureSegmentOut(CamelModel):
     stage: TagStage = None
 
 
+class ReportEvidenceRefOut(CamelModel):
+    """逐镜头证据引用（结论回指）。
+
+    claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核对。
+    """
+
+    claim: str = ""
+    source: str = ""  # ocr | transcript | frame
+    quote: str = ""
+    frame_index: int = 0
+    verified: bool = False
+
+
 class ReportShotOut(CamelModel):
     index: int
     start_sec: float
@@ -126,6 +139,8 @@ class ReportShotOut(CamelModel):
     fields: dict[str, str] = Field(default_factory=dict)
     #: 视觉模型输出的结构化元素类别（主体 / 场景 / 动作 / 人物细分）；旧报告为空对象
     elements: dict[str, str] = Field(default_factory=dict)
+    #: 结论回指证据（Phase 3）：ocr / transcript 已自动核对，frame 为画面描述无法自动核对
+    evidence_refs: list[ReportEvidenceRefOut] = Field(default_factory=list)
     keyframe_seed: str = ""
     keyframe_url: str = ""
     #: 单镜头视觉分析失败、字段为占位；可对报告发起「补跑失败镜头」
@@ -146,6 +161,8 @@ class VideoFieldValueOut(CamelModel):
     source: Literal["text", "audio"] = "text"
     badge: Literal["", "ai_guess", "ai_draft", "manual"] = ""
     value: str | list[str] | None = None
+    #: 结论回指（Phase 3）：该整条字段依据的镜头号（从 1 开始；模型给出后经程序过滤）
+    evidence_shots: list[int] = Field(default_factory=list)
 
 
 class VideoTagGroupValueOut(CamelModel):

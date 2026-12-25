@@ -457,6 +457,25 @@ function buildResult(item: ItemRecord, spec: TemplateSpec, state: StoreState, op
       functionTags: functionTags.length > 0 ? [{ tagId: functionTags[i % functionTags.length].id, name: functionTags[i % functionTags.length].name }] : [],
       fields,
       keyframeSeed: item.coverSeed + '-s' + i,
+      evidenceRefs:
+        i === 0
+          ? [
+              {
+                claim: '卖点有画面文字佐证',
+                source: 'ocr',
+                quote: ON_SCREEN_POOL[0],
+                frameIndex: 0,
+                verified: true,
+              },
+              {
+                claim: '画面展示产品细节',
+                source: 'frame',
+                quote: '手持产品向镜头推进，展示灯头细节',
+                frameIndex: 0,
+                verified: false,
+              },
+            ]
+          : [],
     };
   });
 
@@ -481,7 +500,15 @@ function buildResult(item: ItemRecord, spec: TemplateSpec, state: StoreState, op
     } else {
       value = '「' + f.label + '」：围绕《' + item.title + '》的' + f.label + '拆解（mock 内容）。';
     }
-    return { key: f.key, label: f.label, type: f.type, source: f.source, badge: f.badge, value };
+    return {
+      key: f.key,
+      label: f.label,
+      type: f.type,
+      source: f.source,
+      badge: f.badge,
+      value,
+      evidenceShots: f.key === 'hook_5s' ? [1, 2] : [],
+    };
   });
 
   const videoTags: VideoTagGroupValue[] = spec.videoTagGroupIds

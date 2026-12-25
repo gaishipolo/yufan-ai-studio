@@ -56,11 +56,13 @@ _PLACEHOLDER_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}")
 VISUAL_OUTPUT_SHAPE = (
     '{"fields":{"visual":"...","scene":"...","character":"..."},'
     '"provenSellingPoints":"...","onScreenText":["..."],"functionTags":["t-34"],'
-    '"elements":{"主体":"...","场景":"...","动作":"...","人物细分":"..."}}'
+    '"elements":{"主体":"...","场景":"...","动作":"...","人物细分":"..."},'
+    '"evidenceRefs":[{"claim":"结论","source":"ocr|transcript|frame","quote":"证据原文","frameIndex":0}]}'
 )
 MACRO_OUTPUT_SHAPE = (
     '{"structureSegments":[{"startSec":0,"endSec":3.2,"tagId":"t-02"}],'
-    '"videoFields":{"hook_5s":"..."},"videoTags":{"g-form":["t-14"]}}'
+    '"videoFields":{"hook_5s":"..."},"videoTags":{"g-form":["t-14"]},'
+    '"fieldEvidence":{"hook_5s":[1,2]}}'
 )
 COMPARE_OUTPUT_SHAPE = (
     '{"summary":"...","differences":[{"aBlockId":"a-1","bBlockId":"b-1","diff":"..."}],'
@@ -105,6 +107,12 @@ _VISUAL_USER_TEMPLATE = "\n".join(
         "无法判断留空字符串。主体如 成人出镜、商品为主、环境画面；场景如 室内展示、户外；"
         "动作如 真人讲述、侧面试穿、静态上身、手持展示、肩带调节、拉伸面料、细节展示；"
         "人物细分为 单人 / 多人 / 手部展示 / 未见人物。不要从静帧推测人物身份。",
+        "6. evidenceRefs：为 fields 与 provenSellingPoints 的关键结论给出 1-3 条证据引用（可选，"
+        "没有可引用证据就省略）。每项 {\"claim\":\"结论\",\"source\":\"ocr|transcript|frame\","
+        "\"quote\":\"证据原文\",\"frameIndex\":帧序号}：source=ocr 时 quote 必须逐字来自上面的"
+        "画面 OCR 文字；source=transcript 时 quote 必须逐字来自本镜头口播；"
+        "source=frame 时 quote 简述画面可见事实，"
+        "frameIndex 为从左到右的帧序号（从 0 开始）。不得编造 quote 或帧号。",
         "",
         "注意：只写给定画面真实可见的内容。多帧拼图可据此判断景别、运镜与动作变化；单帧无法判断的"
         "动作先后、速度、运镜变化或人物动机不要编造，看不清的写「未显示」或「无法判断」。",
@@ -139,6 +147,8 @@ _MACRO_USER_TEMPLATE = "\n".join(
         "5. 证据口径：台词可能是外语原文，按其真实含义分析并用中文写结论，不要把翻译稿当原文；"
         "语音状态不是 ok 时不猜缺失内容，也不从无台词推断无人说话；内容归属为竞品"
         "（competitor）时，不要把它说成我方的。",
+        "6. fieldEvidence：给 videoFields 的每个字段列出所依据的镜头号数组（从 1 开始，只能用给定"
+        "镜头编号；依据是跨镜归纳或推测时可给多个或空数组，不要编造镜头号）：{\"字段key\":[镜头号...]}",
         "",
         "输出形状：{{output_shape}}",
     )

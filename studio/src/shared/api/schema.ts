@@ -2862,6 +2862,17 @@ export interface ReportAsrOut {
   error?: string;
 }
 
+/** 逐镜头证据引用（结论回指）。
+
+claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核对。 */
+export interface ReportEvidenceRefOut {
+  claim?: string;
+  source?: string;
+  quote?: string;
+  frameIndex?: number;
+  verified?: boolean;
+}
+
 /** 运维面板「拆解结果反馈」的一行：点踩记录 + 视频标题 + 处理状态。 */
 export interface ReportFeedbackAdminItemOut {
   id: string;
@@ -2977,6 +2988,7 @@ export interface ReportShotOut {
   functionTags?: TagRefOut[];
   fields?: Record<string, string>;
   elements?: Record<string, string>;
+  evidenceRefs?: ReportEvidenceRefOut[];
   keyframeSeed?: string;
   keyframeUrl?: string;
   visionFailed?: boolean;
@@ -6240,6 +6252,7 @@ export interface VideoFieldValueOut {
   source?: "text" | "audio";
   badge?: "" | "ai_guess" | "ai_draft" | "manual";
   value?: string | string[] | null;
+  evidenceShots?: number[];
 }
 
 /** VideoTagGroupValueOut */

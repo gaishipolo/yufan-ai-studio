@@ -14322,6 +14322,20 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `degraded` | `boolean` | 否 |  |
 | `error` | `string` | 否 |  |
 
+### `ReportEvidenceRefOut`
+
+逐镜头证据引用（结论回指）。
+
+claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核对。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `claim` | `string` | 否 |  |
+| `source` | `string` | 否 |  |
+| `quote` | `string` | 否 |  |
+| `frameIndex` | `number` | 否 |  |
+| `verified` | `boolean` | 否 |  |
+
 ### `ReportFeedbackAdminItemOut`
 
 运维面板「拆解结果反馈」的一行：点踩记录 + 视频标题 + 处理状态。
@@ -14456,6 +14470,7 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `functionTags` | `TagRefOut[]` | 否 |  |
 | `fields` | `Record<string, string>` | 否 |  |
 | `elements` | `Record<string, string>` | 否 |  |
+| `evidenceRefs` | `ReportEvidenceRefOut[]` | 否 |  |
 | `keyframeSeed` | `string` | 否 |  |
 | `keyframeUrl` | `string` | 否 |  |
 | `visionFailed` | `boolean` | 否 |  |
@@ -17959,6 +17974,7 @@ null 不是 0。
 | `source` | `"text" \| "audio"` | 否 |  |
 | `badge` | `"" \| "ai_guess" \| "ai_draft" \| "manual"` | 否 |  |
 | `value` | `string \| string[] \| null` | 否 |  |
+| `evidenceShots` | `number[]` | 否 |  |
 
 ### `VideoTagGroupValueOut`
 

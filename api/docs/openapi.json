@@ -41275,6 +41275,38 @@
         "title": "ReportAsrOut",
         "description": "本次拆解实际使用的语音识别信息（供详情页展示与排查）。"
       },
+      "ReportEvidenceRefOut": {
+        "properties": {
+          "claim": {
+            "type": "string",
+            "title": "Claim",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": ""
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote",
+            "default": ""
+          },
+          "frameIndex": {
+            "type": "integer",
+            "title": "Frameindex",
+            "default": 0
+          },
+          "verified": {
+            "type": "boolean",
+            "title": "Verified",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "ReportEvidenceRefOut",
+        "description": "逐镜头证据引用（结论回指）。\n\nclaim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核对。"
+      },
       "ReportFeedbackAdminItemOut": {
         "properties": {
           "id": {
@@ -41805,6 +41837,13 @@
             },
             "type": "object",
             "title": "Elements"
+          },
+          "evidenceRefs": {
+            "items": {
+              "$ref": "#/components/schemas/ReportEvidenceRefOut"
+            },
+            "type": "array",
+            "title": "Evidencerefs"
           },
           "keyframeSeed": {
             "type": "string",
@@ -55650,6 +55689,13 @@
               }
             ],
             "title": "Value"
+          },
+          "evidenceShots": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Evidenceshots"
           }
         },
         "type": "object",

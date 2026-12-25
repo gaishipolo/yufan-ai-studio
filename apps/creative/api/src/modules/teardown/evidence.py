@@ -27,7 +27,8 @@ from modules.teardown.audio_features import shot_silence_stats
 #: 证据包版本：采集口径 / 字段变化时 +1；报告复用门槛要求证据版本等于当前版本
 #: v3：逐镜头 ocr（画面文字 OCR）与 asr.wordsSource（词级时间来源）加入
 #: v4：audio（音量 / 静音段统计与逐镜头静音占比）加入
-EVIDENCE_VERSION = 4
+#: v5：Phase 3 结论回指（evidenceRefs / fieldEvidence）上线，复用门槛要求旧报告重新分析
+EVIDENCE_VERSION = 5
 #: 词间停顿阈值（秒）：相邻两词间隔不小于该值记一次停顿
 PAUSE_MIN_SEC = 0.4
 _SPEECH_PUNCT = frozenset(" \t\r\n\u3000，。！？、；：,.!?;:\"'“”‘’（）()【】[]…—~·-")

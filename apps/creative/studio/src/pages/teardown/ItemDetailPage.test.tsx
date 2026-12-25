@@ -798,6 +798,22 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(screen.getAllByText('无拼图').length).toBeGreaterThan(0);
   });
 
+  it('证据回指：当前镜头显示证据引用（已核对/来源），字段依据镜头可点击跳转', () => {
+    const report = store.getReport('r-it-01-1');
+    const shots = report.result!.shots;
+    renderDetail('it-01', ['*']);
+    const panel = screen.getByRole('heading', { name: '当前镜头' }).closest('section')!;
+    expect(within(panel).getByText(/卖点有画面文字佐证/)).toBeInTheDocument();
+    expect(within(panel).getByText('画面文字')).toBeInTheDocument();
+    expect(within(panel).getByText('已核对')).toBeInTheDocument();
+    expect(within(panel).getByText(/画面展示产品细节/)).toBeInTheDocument();
+    const chip = screen.getByRole('button', { name: '字段 5秒钩子 依据镜头 2 跳转' });
+    fireEvent.click(chip);
+    expect(
+      screen.getByText(formatClock(shots[1].startSec) + ' / ' + formatClock(32)),
+    ).toBeInTheDocument();
+  });
+
   it('全片卖点：没有卖点时整块不显示', () => {
     const report = store.getReport('r-it-01-1');
     spies.reportOverrideState.value = {

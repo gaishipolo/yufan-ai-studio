@@ -1181,6 +1181,27 @@ export default function ItemDetailPage() {
                       {activeShotVisual}
                     </p>
                   )}
+                  {activeShot.evidenceRefs && activeShot.evidenceRefs.length > 0 && (
+                    <div className="mt-1.5 flex flex-col gap-0.5">
+                      {activeShot.evidenceRefs.slice(0, 4).map((ref, idx) => (
+                        <p key={idx} className="text-meta leading-relaxed text-ink-mute">
+                          <span className="text-ink-mute">依据 </span>
+                          {ref.claim ? <span className="text-ink-soft">{ref.claim}：</span> : null}
+                          「{ref.quote}」
+                          <span className="ml-1 font-mono text-micro">
+                            {ref.source === 'ocr'
+                              ? '画面文字'
+                              : ref.source === 'transcript'
+                                ? '口播'
+                                : '画面'}
+                          </span>
+                          {ref.verified && (
+                            <span className="ml-1 text-micro text-ok-deep">已核对</span>
+                          )}
+                        </p>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
               <Button
@@ -1499,6 +1520,28 @@ export default function ItemDetailPage() {
                           <span className="ml-2 inline-flex items-center rounded-xs border border-gold-line bg-warn-soft px-1.5 py-px align-middle text-meta text-warn-deep">
                             {badgeLabel(field.badge)}
                           </span>
+                        )}
+                        {Array.isArray(field.evidenceShots) && field.evidenceShots.length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1 text-meta text-ink-mute">
+                            <span>依据镜头</span>
+                            {field.evidenceShots.map((idx) => {
+                              const target = res.shots.find((s) => s.index === idx);
+                              return (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  disabled={!target}
+                                  aria-label={'字段 ' + field.label + ' 依据镜头 ' + idx + ' 跳转'}
+                                  onClick={() => {
+                                    if (target) seek(target.startSec);
+                                  }}
+                                  className="rounded-xs border border-line px-1.5 py-px font-mono text-micro tabular-nums text-ink-soft transition-colors hover:border-primary-line hover:text-primary-deep disabled:opacity-40"
+                                >
+                                  镜 {idx}
+                                </button>
+                              );
+                            })}
+                          </div>
                         )}
                         {canManage && originals?.videoFields[field.key] && (
                           <OriginalHint
