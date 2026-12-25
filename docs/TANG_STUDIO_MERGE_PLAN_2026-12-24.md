@@ -672,3 +672,12 @@
   - 证据回指（结论 → 镜头 / 时间 / 帧 / OCR / 口播句）与大模型提示词改造属 Phase 3；复刻提示词生成更后。
   - 旧报告的可视化证据：上线前的旧报告没有证据行，面板提示重拆即可；本地 mock 已带证据包数据。
 - **运维备注**：迁移前 pg_dump 因部署脚本按 DATABASE_URL 取值失败（实际 .env 用 DB_URL），迁移为单表新增空表；迁移后已用 DB_URL 补备份 backups/post-evidence-20261225-053603-db.dump。
+
+### 14. 拆细 Phase 2：OCR 画面文字 + 本地 whisper 词级时间补齐（2026-12-25 已落地）
+- **OCR 屏显文字**：新增 modules/teardown/ocr.py；引擎 rapidocr-onnxruntime（可选依赖 extra ocr，本地 CPU，惰性导入，未安装时自动跳过、不阻断拆解）；输入为逐镜头多帧拼图（320px/帧），按文字框中心 x 坐标映射到所属帧与相对时刻；同一文本跨帧合并（保留首次出现帧与最大置信度），置信度低于 0.5 丢弃；结果只进视觉 / 综合提示词与证据包，不在报告主表格单独加列（用户口径）。
+- **词级时间补齐**：主 ASR 有口播分段但未返回词级时间时（生产 minimax 只给整段文本），后台任务用本地 faster-whisper small 补一份词级时间证据（独立抽音频，与翻译 / 视觉分析并行，不改写主转写文本；纯音乐 / 无口播不补，避免幻听）；证据 asr.timingLevel=word、wordsSource=local_whisper；无词级时间仍按句级时间段兜底（timingLevel=segment）。
+- **证据包版本 v3**：逐镜头新增 ocr（text / confidence / frameIndex / timeSec / frameIndexes），asr 新增 wordsSource；复用门槛要求报告证据版本 == 3，升级前报告不复用（再点拆解会重跑模型）。
+- **前端**：证据包面板每镜显示「画面文字 OCR …」；时间粒度按 词级（本地转写补齐）/ 句级（ASR 未返回词级）标注；mock 数据同步。
+- **实测（同一 36.7 秒 7 镜头样本）**：原始基线 token 15246 / 耗时 19.8s → Phase 1（抽帧升级+证据包）18484 / 19.2s → Phase 2 串行版 20190 / 34.7s（+75% 超预算）→ 改为后台并行后 20121 / 25.0s（对比原始 token +32%、耗时 +26%；对比 Phase 1 token +8.9%、耗时 +30%）。证据包 v3：7 镜全部有拼图与 OCR（合计 119 条，如「你说在别人家买的话」），词级时间 225 词（wordsSource=local_whisper）。
+- **部署**：生产 venv 安装 rapidocr-onnxruntime 1.4.4（api/pyproject.toml 增加可选依赖组 ocr）；重启 yufan-creative 生效；无数据库迁移。备份：backups/pre-phase2-20261225-060145-src.tar.gz、dist.bak-20261225-060145、backups/pre-p2opt-*-src.tar.gz。
+- **待后续**：音频节奏特征（BGM 有无 / 静音段 / 音量）未做；主 ASR 仍用 minimax（若切本地 whisper 可同时得到词级时间与转写，但文本质量需评估）；OCR 结果回指（结论 → 画面文字来源）与提示词字段改造属 Phase 3；复刻提示词生成更后。

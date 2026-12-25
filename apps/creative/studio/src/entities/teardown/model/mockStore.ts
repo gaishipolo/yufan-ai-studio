@@ -1818,6 +1818,13 @@ export function getReportEvidence(reportId: string): TeardownReportEvidence {
       pauseCount: 0,
       pauseSec: 0,
       words,
+      ocr: (shot.onScreenText || []).filter((t) => t.trim()).map((text, idx) => ({
+        text,
+        confidence: 0.95,
+        frameIndex: idx,
+        timeSec: shot.startSec,
+        frameIndexes: [idx],
+      })),
     };
   });
   const speechChars = shots.reduce((n, sh) => n + (sh.speechChars ?? 0), 0);
@@ -1836,6 +1843,7 @@ export function getReportEvidence(reportId: string): TeardownReportEvidence {
       language: result.transcriptLanguage || 'zh',
       translated: result.translated,
       timingLevel: 'segment',
+      wordsSource: '',
       wordCount: shots.reduce((n, sh) => n + (sh.wordCount ?? 0), 0),
       speechChars,
       speechRate: duration > 0 ? Math.round((speechChars / duration) * 100) / 100 : 0,

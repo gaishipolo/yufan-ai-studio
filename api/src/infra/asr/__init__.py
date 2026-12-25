@@ -55,6 +55,7 @@ __all__ = [
     "Transcriber",
     "audio_cleanup_stats",
     "record_audio_cleanup",
+    "get_local_transcriber",
     "get_status",
     "get_transcriber",
     "recent_fallbacks",
@@ -101,6 +102,14 @@ def _build_local(settings: Settings) -> Transcriber:
         vad_filter=settings.asr_vad_filter,
         model_version=settings.asr_model_version,
     )
+
+
+def get_local_transcriber() -> Transcriber:
+    """本地 faster-whisper 转写器（拆解里用于「主供应商无词级时间」时补词级时间证据）。
+
+    不可用时抛 AsrUnavailable（模型目录缺失等），由调用方决定是否降级。
+    """
+    return _build_local(get_settings())
 
 
 def _call_with_retry(name: str, transcriber: Transcriber, path: Path, language: str) -> Transcript:

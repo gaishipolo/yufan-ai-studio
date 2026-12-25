@@ -33,6 +33,10 @@ asr = [
   "av==15.1.0",
   "opencc-python-reimplemented==0.1.7",
 ]
+# 画面文字 OCR（拆细 Phase 2）：不装时拆解自动跳过 OCR；模型随 wheel 分发，本地 CPU 可跑。
+ocr = [
+  "rapidocr-onnxruntime>=1.4,<2",
+]
 dev = [
   "pytest>=8.3",
   "pytest-asyncio>=0.24",

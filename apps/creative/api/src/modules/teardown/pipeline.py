@@ -23,7 +23,7 @@ import imageio_ffmpeg
 
 from core.logging import get_logger
 from core.redact import redact_text
-from infra.asr import ASR_MODEL_NAME, get_transcriber
+from infra.asr import ASR_MODEL_NAME, get_local_transcriber, get_transcriber
 from infra.asr.audio import extract_audio
 from infra.asr.base import record_audio_cleanup
 from infra.llm import LlmImagePart, LlmMessage, LlmRequest, LlmTextPart
@@ -53,6 +53,7 @@ from modules.teardown.llm_settings import (
     runtime_config,
     saved_model,
 )
+from modules.teardown.ocr import ocr_available, ocr_prompt_text, recognize_strip
 from modules.teardown.rules import (
     DEFAULT_SCENE_THRESHOLD,
     resolve_rule_params,
@@ -705,6 +706,7 @@ def _visual_messages(
     image_media_type: str = "image/jpeg",
     frame_mode: str = "single",
     frame_count: int = 0,
+    screen_text: str = "",
     transcript_status: str = "unknown",
     transcript_language: str = "",
     ownership: str = "unknown",
@@ -736,6 +738,11 @@ def _visual_messages(
     else:
         frame_note = "输入图像：该镜头的一张关键帧。"
     user_text = f"{user_text}\n\n{frame_note}"
+    if screen_text.strip():
+        user_text = (
+            f"{user_text}\n\n画面 OCR 文字（机器识别，可能有个别错字，仅供画面文字参考）："
+            f"{screen_text.strip()}"
+        )
     return [
         LlmMessage(role="system", content=system),
         LlmMessage(
@@ -1022,6 +1029,55 @@ def _placeholder_shot(
     }
 
 
+async def _local_word_timing(video_path: Path, language: str) -> list[dict[str, Any]]:
+    """本地 faster-whisper 补词级时间证据（后台任务）：独立抽音频再转写。
+
+    主 ASR 没返回词级时间时使用；不改写主转写文本。失败返回空列表（调用方按句级兜底）。
+    """
+    try:
+        local_transcriber = get_local_transcriber()
+        with tempfile.TemporaryDirectory(prefix="teardown-timing-") as folder:
+            wav = Path(folder) / "audio.wav"
+            await asyncio.to_thread(extract_audio, video_path, wav, timeout=120.0)
+            local_transcript = await asyncio.wait_for(
+                asyncio.to_thread(local_transcriber.transcribe, wav, language),
+                timeout=240.0,
+            )
+        return [
+            {
+                "start_sec": round(float(w.start), 2),
+                "end_sec": round(float(w.end), 2),
+                "text": str(getattr(w, "text", "") or "").strip(),
+            }
+            for w in getattr(local_transcript, "words", ())
+            if str(getattr(w, "text", "") or "").strip()
+        ]
+    except Exception as exc:  # noqa: BLE001 - 词级时间补齐失败不阻断拆解
+        logger.warning("本地 whisper 词级时间补齐失败: %s", redact_text(exc, 200))
+        return []
+
+
+async def _recognize_shot_ocr(
+    strip_jpeg: bytes, positions: Sequence[float], span: ShotSpan
+) -> list[dict[str, Any]]:
+    """多帧拼图 → 画面文字 OCR；未装引擎或识别失败返回空列表，不阻断拆解。"""
+    if not strip_jpeg or not ocr_available():
+        return []
+    try:
+        return await asyncio.to_thread(
+            recognize_strip,
+            strip_jpeg,
+            frame_count=len(positions),
+            frame_width=STRIP_FRAME_WIDTH,
+            positions=tuple(positions),
+            start_sec=span.start_sec,
+            end_sec=span.end_sec,
+        )
+    except Exception as exc:  # noqa: BLE001 - OCR 失败不影响拆解
+        logger.warning("镜头画面文字 OCR 失败 shot=%s: %s", span.index, exc)
+        return []
+
+
 async def analyze_visual_shot(
     video_path: Path,
     span: ShotSpan,
@@ -1039,12 +1095,14 @@ async def analyze_visual_shot(
     deadline: float,
     usage_sink: list[dict[str, Any]],
     coverage_id: str,
-) -> tuple[dict[str, Any], bool, bytes, int, bytes, tuple[float, ...]]:
+) -> tuple[
+    dict[str, Any], bool, bytes, int, bytes, tuple[float, ...], list[dict[str, Any]]
+]:
     """分析一个镜头：多帧拼图（失败回退单帧）→ 视觉模型 → 字段与功能标签。
 
-    返回 (shot, ok, keyframe_jpeg, tokens, strip_jpeg, positions)；模型失败时返回占位
-    shot 与 ok=False，不抛错（整份报告的失败比例阈值由调用方判定）。首次拆解与失败
-    镜头补跑共用。拼图字节即使模型失败也返回，作为证据包留档。
+    返回 (shot, ok, keyframe_jpeg, tokens, strip_jpeg, positions, ocr_items)；模型失败时
+    返回占位 shot 与 ok=False，不抛错（整份报告的失败比例阈值由调用方判定）。首次拆解与
+    失败镜头补跑共用。拼图字节与 OCR 条目即使模型失败也返回，作为证据包留档。
     """
     frame = root / f"shot-{span.index}.jpg"
     frame_image = await asyncio.to_thread(
@@ -1063,6 +1121,7 @@ async def analyze_visual_shot(
     except Exception as exc:  # noqa: BLE001 - 拼图失败回退单帧，不阻断拆解
         logger.warning("镜头帧拼图失败，回退单帧 shot=%s: %s", span.index, exc)
         strip = b""
+    ocr_items = await _recognize_shot_ocr(strip, positions, span)
     messages = _visual_messages(
         shot=span,
         image=strip or frame_image,
@@ -1076,6 +1135,7 @@ async def analyze_visual_shot(
         user_prompt_template=visual_cfg.user_prompt_template,
         frame_mode="strip" if strip else "single",
         frame_count=len(positions) if strip else 0,
+        screen_text=ocr_prompt_text(ocr_items),
     )
     try:
         parsed, tokens = await _call_json_retry(
@@ -1099,7 +1159,7 @@ async def analyze_visual_shot(
             tag_problems=tag_problems,
             coverage_id=coverage_id,
         )
-        return shot, True, frame_image, tokens, strip, positions
+        return shot, True, frame_image, tokens, strip, positions, ocr_items
     except Exception as exc:  # noqa: BLE001 - 单镜头失败降级占位，稍后按阈值判定
         logger.warning("第 %s 个镜头视觉分析失败，写占位继续: %s", span.index, exc)
         return (
@@ -1109,12 +1169,19 @@ async def analyze_visual_shot(
             0,
             strip,
             positions,
+            ocr_items,
         )
 
 
-def _macro_shots_payload(shots: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    return [
-        {
+def _macro_shots_payload(
+    shots: Sequence[Mapping[str, Any]],
+    *,
+    screen_texts: Mapping[int, Sequence[str]] | None = None,
+) -> list[dict[str, Any]]:
+    """整条综合的逐镜头载荷；ocrText 是画面文字 OCR（机器识别），供综合阶段参考。"""
+    out: list[dict[str, Any]] = []
+    for s in shots:
+        item: dict[str, Any] = {
             "index": s["index"],
             "time": f"{s['start_sec']:.1f}-{s['end_sec']:.1f}s",
             "transcript": s.get("transcript_original", ""),
@@ -1124,8 +1191,15 @@ def _macro_shots_payload(shots: Sequence[Mapping[str, Any]]) -> list[dict[str, A
             "onScreenText": s.get("on_screen_text") or [],
             "functionTags": [t["name"] for t in s.get("function_tags") or []],
         }
-        for s in shots
-    ]
+        texts = [
+            str(t).strip()
+            for t in ((screen_texts or {}).get(int(s["index"]), ()))
+            if str(t).strip()
+        ]
+        if texts:
+            item["ocrText"] = " / ".join(texts)
+        out.append(item)
+    return out
 
 
 def _apply_macro_parsed(
@@ -1331,6 +1405,10 @@ async def run_pipeline(
     asr_info: dict[str, Any] = _asr_info(status="")
     raw_segments: list[dict[str, Any]] = []
     raw_words: list[dict[str, Any]] = []
+    #: 主 ASR 无词级时间时，本地 whisper 后台补的词级时间证据（不改写主转写文本）
+    timing_task: asyncio.Task[list[dict[str, Any]]] | None = None
+    timing_words: list[dict[str, Any]] = []
+    words_source = ""
     translated = False
     try:
         usage = int(saved.get("usage") or 0)
@@ -1341,6 +1419,7 @@ async def run_pipeline(
     shots_by_index: dict[int, dict[str, Any]] = {}
     strips_by_index: dict[int, bytes] = {}
     strip_meta: dict[int, dict[str, Any]] = {}
+    ocr_by_index: dict[int, list[dict[str, Any]]] = {}
     #: 本轮已尝试过抽帧的镜头（成功或失败都记）：续跑补抽只处理真正没尝试过的镜头
     strip_attempted: set[int] = set()
 
@@ -1569,6 +1648,8 @@ async def run_pipeline(
                     for w in getattr(transcript, "words", ())
                     if str(getattr(w, "text", "") or "").strip()
                 ]
+                if raw_words:
+                    words_source = "provider"
                 raw_segments = [
                     {
                         "start_sec": round(float(s.start), 2),
@@ -1590,6 +1671,13 @@ async def run_pipeline(
             except Exception as exc:  # noqa: BLE001 - ASR 失败降级为「无口播文本」
                 transcript_error = "口播转写失败：" + redact_text(exc, 200)
                 asr_info = _asr_info(status="failed", error=transcript_error)
+        if meta.has_audio and rule["asr"] and raw_segments and not raw_words:
+            # 主转写有口播分段但没有词级时间（如 minimax 只给整段文本）：本地 whisper
+            # 在后台补一份词级时间证据，与翻译 / 视觉分析并行，避免拖长总耗时；
+            # 不改写主转写文本；纯音乐 / 无口播（raw_segments 为空）不补，避免幻听进证据。
+            timing_task = asyncio.create_task(
+                _local_word_timing(video_path, rule["language"])
+            )
         asr_done = True
     await flush()
 
@@ -1701,10 +1789,12 @@ async def run_pipeline(
                     usage_sink=usage_calls,
                     coverage_id=coverage_id,
                 )
-                shot, ok, frame_image, tokens, strip_jpeg, strip_positions = result
+                shot, ok, frame_image, tokens, strip_jpeg, strip_positions, ocr_items = result
                 strip_attempted.add(span.index)
                 if not ok:
                     failed_visual.append(span.index)
+                if ocr_items:
+                    ocr_by_index[span.index] = ocr_items
                 if strip_jpeg:
                     strips_by_index[span.index] = strip_jpeg
                     strip_meta[span.index] = {
@@ -1766,6 +1856,9 @@ async def run_pipeline(
                         "frameCount": len(strip_positions),
                         "frameWidth": STRIP_FRAME_WIDTH,
                     }
+                    ocr_items = await _recognize_shot_ocr(strip_jpeg, strip_positions, span)
+                    if ocr_items:
+                        ocr_by_index[span.index] = ocr_items
 
     if failed_visual:
         failed_count = len(set(failed_visual))
@@ -1793,7 +1886,13 @@ async def run_pipeline(
         for gid in video_group_ids
         if gid in groups_by_id and groups_by_id[gid].get("ai_selectable", True)
     ]
-    macro_shots = _macro_shots_payload(shots)
+    macro_shots = _macro_shots_payload(
+        shots,
+        screen_texts={
+            idx: [str(item.get("text") or "") for item in items]
+            for idx, items in ocr_by_index.items()
+        },
+    )
     try:
         parsed, tokens = await _call_json_retry(
             macro_cfg.model,
@@ -1912,6 +2011,11 @@ async def run_pipeline(
 
     sync_warnings(result)
     await report("done", 100, total, total, None)
+    if timing_task is not None:
+        timing_words = await timing_task
+        if timing_words:
+            words_source = "local_whisper"
+        timing_task = None
     recorded_usage = sum(int(call.get("total_tokens") or 0) for call in usage_calls)
     total_usage = saved_usage + (recorded_usage if usage_calls else usage - saved_usage)
     evidence_payload = build_evidence(
@@ -1925,10 +2029,12 @@ async def run_pipeline(
         asr_info=asr_info,
         language=language,
         translated=translated,
-        raw_words=raw_words,
+        raw_words=timing_words or raw_words,
         raw_segments=raw_segments,
         shots=shots,
         strip_meta=strip_meta,
+        ocr_by_index=ocr_by_index,
+        words_source=words_source,
     )
     return PipelineOutcome(
         result=result,

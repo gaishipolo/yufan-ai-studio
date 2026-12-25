@@ -5,7 +5,8 @@
 - asr：转写状态 / 模型 / 语种、时间粒度（词级 / 句级 / 无）、逐条时间、分段原文与译文、
   口播字数 / 语速 / 停顿；ASR 供应商不返回词级时间时退回「句级时间段」并标记 timingLevel；
 - shots：逐镜头起止、抽帧拼图信息（帧数 / 每帧宽 / 位置 / 对象存储 key）、
-  该镜头的词级时间（按词中点归属，与报告台词同口径）、字数、语速（字/秒）、停顿。
+  该镜头的词级时间（按词中点归属，与报告台词同口径）、字数、语速（字/秒）、停顿、
+  画面文字 OCR（屏显字幕 / 贴纸 / 价格大字，带帧号与出现时刻）。
 
 为什么单独存：
 1. 「拆细」的可验收物就是证据包本身：抽了多少帧、多少词、有没有时间点都能直接看；
@@ -19,7 +20,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 #: 证据包版本：采集口径 / 字段变化时 +1；报告复用门槛要求证据版本等于当前版本
-EVIDENCE_VERSION = 2
+#: v3：逐镜头 ocr（画面文字 OCR）与 asr.wordsSource（词级时间来源）加入
+EVIDENCE_VERSION = 3
 #: 词间停顿阈值（秒）：相邻两词间隔不小于该值记一次停顿
 PAUSE_MIN_SEC = 0.4
 _SPEECH_PUNCT = frozenset(" \t\r\n\u3000，。！？、；：,.!?;:\"'“”‘’（）()【】[]…—~·-")
@@ -85,8 +87,13 @@ def build_evidence(
     raw_segments: Sequence[Mapping[str, Any]],
     shots: Sequence[Mapping[str, Any]],
     strip_meta: Mapping[int, Mapping[str, Any]],
+    ocr_by_index: Mapping[int, Sequence[Mapping[str, Any]]] | None = None,
+    words_source: str = "",
 ) -> dict[str, Any]:
-    """组装证据包 v1。纯函数，不依赖数据库与存储；帧拼图的对象 key 由 worker 回填。"""
+    """组装证据包。纯函数，不依赖数据库与存储；帧拼图的对象 key 由 worker 回填。
+
+    words_source：词级时间来源（provider / local_whisper / 空）；ocr_by_index：逐镜头 OCR 条目。
+    """
     duration = float(video.get("duration_sec") or 0.0)
     segments = [
         {
@@ -133,6 +140,27 @@ def build_evidence(
         positions = [round(float(p), 4) for p in (meta.get("positions") or [])]
         frame_count = int(meta.get("frameCount") or len(positions) or 0)
         frame_width = int(meta.get("frameWidth") or 0)
+        ocr_items: list[dict[str, Any]] = []
+        raw_ocr = ocr_by_index.get(index) if isinstance(ocr_by_index, Mapping) else None
+        if isinstance(raw_ocr, Sequence) and not isinstance(raw_ocr, (str, bytes)):
+            for item in raw_ocr:
+                if not isinstance(item, Mapping):
+                    continue
+                ocr_text = str(item.get("text") or "").strip()
+                if not ocr_text:
+                    continue
+                frames_raw = item.get("frameIndexes") or []
+                ocr_items.append(
+                    {
+                        "text": ocr_text,
+                        "confidence": round(float(item.get("confidence") or 0.0), 2),
+                        "frameIndex": int(item.get("frameIndex") or 0),
+                        "timeSec": round(float(item.get("timeSec") or 0.0), 2),
+                        "frameIndexes": [
+                            int(x) for x in frames_raw if isinstance(x, (int, float))
+                        ],
+                    }
+                )
         shot_rows.append(
             {
                 "index": index,
@@ -151,6 +179,7 @@ def build_evidence(
                 "pauseCount": shot_pause_count,
                 "pauseSec": shot_pause_sec,
                 "words": own,
+                "ocr": ocr_items,
             }
         )
     asr_out = {
@@ -163,6 +192,7 @@ def build_evidence(
         "language": language or "",
         "translated": bool(translated),
         "timingLevel": timing_level,
+        "wordsSource": words_source,
         "wordCount": len(words),
         "speechChars": total_chars,
         "speechRate": round(total_chars / duration, 2) if duration > 0 else 0.0,

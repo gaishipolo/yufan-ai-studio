@@ -21,7 +21,9 @@ export function ReportEvidencePanel({ reportId }: { reportId: string }) {
   const timingUnit = asr.timingLevel === 'segment' ? '句' : '词';
   const timingLabel =
     asr.timingLevel === 'word'
-      ? '词级时间'
+      ? asr.wordsSource === 'local_whisper'
+        ? '词级时间（本地转写补齐）'
+        : '词级时间'
       : asr.timingLevel === 'segment'
         ? '句级时间（ASR 未返回词级）'
         : '';
@@ -122,6 +124,12 @@ export function ReportEvidencePanel({ reportId }: { reportId: string }) {
                               <span className="text-ink-mute">—</span>
                             )}
                           </p>
+                          {(shot.ocr ?? []).length > 0 && (
+                            <p className="mt-1 break-words text-meta leading-relaxed text-ink-mute">
+                              <span className="text-ink-mute">画面文字 OCR </span>
+                              {(shot.ocr ?? []).map((item) => item.text).join(' · ')}
+                            </p>
+                          )}
                         </div>
                       </div>
                     );

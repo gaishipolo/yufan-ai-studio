@@ -204,6 +204,14 @@ export interface ReportEvidenceFrames {
   stripUrl?: string;
 }
 
+export interface ReportEvidenceOcrItem {
+  text: string;
+  confidence?: number;
+  frameIndex?: number;
+  timeSec?: number;
+  frameIndexes?: number[];
+}
+
 export interface ReportEvidenceShot {
   index: number;
   startSec: number;
@@ -216,6 +224,8 @@ export interface ReportEvidenceShot {
   pauseCount?: number;
   pauseSec?: number;
   words?: ReportEvidenceWord[];
+  /** 画面文字 OCR（字幕 / 贴纸 / 价格大字等，机器识别） */
+  ocr?: ReportEvidenceOcrItem[];
 }
 
 export interface ReportEvidenceAsr {
@@ -229,6 +239,8 @@ export interface ReportEvidenceAsr {
   translated?: boolean;
   /** 时间粒度：word（词级）/ segment（句级，ASR 供应商未返回词级时间）/ none（无口播） */
   timingLevel?: string;
+  /** 词级时间来源：provider（ASR 供应商）/ local_whisper（本地转写补齐）/ 空 */
+  wordsSource?: string;
   wordCount?: number;
   speechChars?: number;
   speechRate?: number;

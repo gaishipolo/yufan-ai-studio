@@ -1,0 +1,429 @@
+"""拆细 Phase 2：画面文字 OCR、词级时间补齐（本地 whisper 兜底）与证据/提示接入。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from modules.teardown import pipeline
+from modules.teardown.evidence import build_evidence
+from modules.teardown.ocr import ocr_prompt_text, recognize_strip
+
+
+def test_recognize_strip_maps_frames_dedupes_and_filters() -> None:
+    class FakeEngine:
+        def __call__(self, image_bytes: bytes) -> tuple[list[Any], float]:
+            assert image_bytes == b"strip-bytes"
+            rows = [
+                ([[10, 10], [80, 10], [80, 30], [10, 30]], "字幕A", 0.92),
+                ([[350, 10], [420, 10], [420, 30], [350, 30]], "字幕A", 0.98),
+                ([[700, 40], [760, 40], [760, 60], [700, 60]], "价格¥99", 0.88),
+                ([[30, 80], [90, 80], [90, 100], [30, 100]], "噪点", 0.30),
+                ([[330, 80], [390, 80], [390, 100], [330, 100]], "   ", 0.99),
+            ]
+            return rows, 0.1
+
+    items = recognize_strip(
+        b"strip-bytes",
+        frame_count=3,
+        frame_width=320,
+        positions=(0.12, 0.5, 0.88),
+        start_sec=10.0,
+        end_sec=16.0,
+        engine=FakeEngine(),
+    )
+    assert [it["text"] for it in items] == ["字幕A", "价格¥99"]
+    assert items[0] == {
+        "text": "字幕A",
+        "confidence": 0.98,
+        "frameIndex": 0,
+        "timeSec": 10.72,
+        "frameIndexes": [0, 1],
+    }
+    assert items[1]["frameIndex"] == 2 and items[1]["timeSec"] == 15.28
+    # 参数不合法直接返回空，不调引擎
+    bad_kwargs: list[dict[str, Any]] = [
+        {"frame_count": 3, "frame_width": 320, "positions": (0.5,), "image": b""},
+        {"frame_count": 0, "frame_width": 320, "positions": (0.5,), "image": b"x"},
+        {"frame_count": 3, "frame_width": 0, "positions": (0.5,), "image": b"x"},
+        {"frame_count": 3, "frame_width": 320, "positions": (), "image": b"x"},
+    ]
+    for kwargs in bad_kwargs:
+        assert (
+            recognize_strip(
+                kwargs["image"],
+                frame_count=kwargs["frame_count"],
+                frame_width=kwargs["frame_width"],
+                positions=kwargs["positions"],
+                start_sec=0,
+                end_sec=1,
+            )
+            == []
+        )
+
+
+def test_ocr_prompt_text_dedupes_in_order() -> None:
+    assert ocr_prompt_text([{"text": "A"}, {"text": "B"}, {"text": "A"}, {"text": " "}]) == "A；B"
+    assert ocr_prompt_text([]) == ""
+
+
+def _tag_groups() -> list[dict[str, Any]]:
+    return [
+        {
+            "id": "g-structure",
+            "name": "结构段落名",
+            "purpose": "structure",
+            "selection_mode": "single",
+            "ai_selectable": True,
+            "tags": [{"id": "t-01", "name": "场景钩子", "stage": "opening", "active": True}],
+        },
+        {
+            "id": "g-function",
+            "name": "功能标签",
+            "purpose": "shot",
+            "selection_mode": "multi",
+            "ai_selectable": True,
+            "tags": [{"id": "t-34", "name": "产品展示", "stage": None, "active": True}],
+        },
+        {
+            "id": "g-form",
+            "name": "创意形式",
+            "purpose": "video",
+            "selection_mode": "multi",
+            "ai_selectable": True,
+            "tags": [{"id": "t-14", "name": "口播", "stage": None, "active": True}],
+        },
+    ]
+
+
+def _spec() -> dict[str, Any]:
+    return {
+        "name": "测试模板",
+        "analysis_guidance": "",
+        "structure_instruction": "",
+        "shot_fields": [{"key": "visual", "label": "画面", "type": "text", "instruction": "x"}],
+        "video_fields": [
+            {
+                "key": "hook_5s",
+                "label": "5秒钩子",
+                "type": "text",
+                "source": "text",
+                "instruction": "x",
+            }
+        ],
+        "video_tag_group_ids": ["g-form"],
+        "shot_tag_group_id": "g-function",
+    }
+
+
+def _llm_values() -> dict[str, str]:
+    return {
+        "LLM_TDTEST_BASE_URL": "https://example.com/v1",
+        "LLM_TDTEST_API_KEY": "test-key",
+        "LLM_TDTEST_MODELS": json.dumps(
+            [
+                {"id": "tdtest/text", "upstream": "t", "capabilities": ["text"]},
+                {"id": "tdtest/vision", "upstream": "v", "capabilities": ["text", "image"]},
+            ]
+        ),
+        "LLM_MODEL_CHAIN": json.dumps(["tdtest/text"]),
+    }
+
+
+def test_visual_messages_and_macro_payload_include_ocr() -> None:
+    messages = pipeline._visual_messages(
+        shot=pipeline.ShotSpan(1, 0.0, 3.0),
+        image=b"img",
+        transcript="",
+        spec=_spec(),
+        function_tags=[],
+        frame_mode="strip",
+        frame_count=3,
+        screen_text="价格¥99；限时优惠",
+    )
+    content = messages[1].content
+    assert isinstance(content, tuple)
+    text = content[0].text
+    assert "画面 OCR 文字" in text and "价格¥99；限时优惠" in text
+
+    plain = pipeline._visual_messages(
+        shot=pipeline.ShotSpan(1, 0.0, 3.0),
+        image=b"img",
+        transcript="",
+        spec=_spec(),
+        function_tags=[],
+        frame_mode="strip",
+        frame_count=3,
+    )
+    assert "画面 OCR 文字" not in plain[1].content[0].text  # type: ignore[index]
+
+    shots = [{"index": 1, "start_sec": 0.0, "end_sec": 3.0}]
+    with_ocr = pipeline._macro_shots_payload(shots, screen_texts={1: ["价格¥99", "限时"]})
+    assert with_ocr[0]["ocrText"] == "价格¥99 / 限时"
+    without = pipeline._macro_shots_payload(shots)
+    assert "ocrText" not in without[0]
+
+
+def test_evidence_includes_ocr_and_words_source() -> None:
+    payload = build_evidence(
+        video={"duration_sec": 6.0, "width": 1080, "height": 1920, "fps": 30.0, "has_audio": True},
+        asr_info={"status": "ok", "provider": "minimax", "model": "asr-1.0"},
+        language="zh",
+        translated=True,
+        raw_words=[{"text": "第一", "start_sec": 0.2, "end_sec": 0.6}],
+        raw_segments=[],
+        shots=[{"index": 1, "start_sec": 0.0, "end_sec": 3.0}],
+        strip_meta={},
+        ocr_by_index={
+            1: [
+                {
+                    "text": "价格¥99",
+                    "confidence": 0.88,
+                    "frameIndex": 2,
+                    "timeSec": 2.6,
+                    "frameIndexes": [1, 2],
+                }
+            ]
+        },
+        words_source="local_whisper",
+    )
+    assert payload["asr"]["timingLevel"] == "word"
+    assert payload["asr"]["wordsSource"] == "local_whisper"
+    assert payload["shots"][0]["ocr"] == [
+        {
+            "text": "价格¥99",
+            "confidence": 0.88,
+            "frameIndex": 2,
+            "timeSec": 2.6,
+            "frameIndexes": [1, 2],
+        }
+    ]
+
+
+def test_pipeline_ocr_in_prompt_and_whisper_word_timing_fallback(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from modules.teardown import llm_settings
+    from modules.teardown.llm_settings import FeatureSettings, FeatureState
+
+    monkeypatch.setattr(
+        llm_settings,
+        "get_resolver",
+        lambda: SimpleNamespace(values=lambda: _llm_values()),
+    )
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"fake-video")
+
+    def fake_transcribe(path: Any, lang: str) -> Any:
+        # 模拟 minimax：只有分段，没有词级时间
+        return SimpleNamespace(
+            language="zh",
+            segments=[
+                SimpleNamespace(start=0.0, end=3.0, text="第一句口播"),
+                SimpleNamespace(start=3.0, end=6.0, text="第二句"),
+            ],
+            words=(),
+        )
+
+    local_calls: list[Any] = []
+
+    class FakeLocalTranscriber:
+        def transcribe(self, path: Any, lang: str) -> Any:
+            local_calls.append(path)
+            return SimpleNamespace(
+                language="zh",
+                segments=[],
+                words=[
+                    SimpleNamespace(start=0.2, end=0.6, text="第一"),
+                    SimpleNamespace(start=3.1, end=3.4, text="第二"),
+                ],
+            )
+
+    monkeypatch.setattr(
+        pipeline, "probe_video", lambda path: pipeline.VideoMeta(6.0, 1080, 1920, 30.0, True)
+    )
+    monkeypatch.setattr(pipeline, "detect_boundaries", lambda path, dur: [3.0])
+    monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
+    monkeypatch.setattr(
+        pipeline, "extract_shot_strip", lambda path, start, end, target, **kwargs: b"strip"
+    )
+    monkeypatch.setattr(pipeline, "extract_audio", lambda v, a, timeout=0.0: None)
+    monkeypatch.setattr(
+        pipeline, "get_transcriber", lambda: SimpleNamespace(transcribe=fake_transcribe)
+    )
+    monkeypatch.setattr(pipeline, "get_local_transcriber", lambda: FakeLocalTranscriber())
+    monkeypatch.setattr(pipeline, "ocr_available", lambda: True)
+    monkeypatch.setattr(
+        pipeline,
+        "recognize_strip",
+        lambda image, **kwargs: [
+            {
+                "text": "价格¥99",
+                "confidence": 0.9,
+                "frameIndex": 1,
+                "timeSec": 1.1,
+                "frameIndexes": [1],
+            }
+        ],
+    )
+    prompts: list[tuple[str, str]] = []
+
+    async def fake_call(model: str, messages: Any, **extra: Any) -> tuple[dict[str, Any], int]:
+        content = messages[1].content
+        if isinstance(content, tuple):
+            prompts.append(("visual", content[0].text))
+            return (
+                {
+                    "fields": {"visual": "画面"},
+                    "provenSellingPoints": "",
+                    "onScreenText": [],
+                    "functionTags": [],
+                },
+                5,
+            )
+        prompts.append(("macro", str(content)))
+        return (
+            {
+                "structureSegments": [{"startSec": 0, "endSec": 6, "tagId": "t-01"}],
+                "videoFields": {"hook_5s": "钩子"},
+                "videoTags": {"g-form": ["t-14"]},
+            },
+            3,
+        )
+
+    monkeypatch.setattr(pipeline, "_call_json_retry", fake_call)
+    states = {
+        "visual": FeatureState(
+            FeatureSettings(model="tdtest/vision", system_prompt="S", max_tokens=100), True
+        ),
+        "translate": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="TR", max_tokens=100), True
+        ),
+        "macro": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="MA", max_tokens=100), True
+        ),
+    }
+    outcome = asyncio.run(
+        pipeline.run_pipeline(
+            video,
+            template_spec=_spec(),
+            tag_groups=_tag_groups(),
+            llm_settings=states,
+        )
+    )
+    evidence = outcome.evidence
+    assert evidence is not None
+    assert evidence["asr"]["timingLevel"] == "word"
+    assert evidence["asr"]["wordsSource"] == "local_whisper"
+    assert evidence["asr"]["wordCount"] == 2
+    assert evidence["shots"][0]["wordCount"] == 1 and evidence["shots"][1]["wordCount"] == 1
+    assert evidence["shots"][0]["ocr"][0]["text"] == "价格¥99"
+    # OCR 进了视觉提示与综合提示
+    visual_prompts = [text for kind, text in prompts if kind == "visual"]
+    assert any("画面 OCR 文字" in text and "价格¥99" in text for text in visual_prompts)
+    macro_prompts = [text for kind, text in prompts if kind == "macro"]
+    assert any("ocrText" in text for text in macro_prompts)
+    # 镜头台词仍用主 ASR 文本（不被 whisper 词替换）
+    shots = outcome.result["shots"]
+    assert shots[0]["transcript_original"] == "第一句口播"
+    assert shots[1]["transcript_original"] == "第二句"
+    assert len(local_calls) == 1
+
+
+def test_pipeline_whisper_fallback_skipped_when_no_primary_segments(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """主转写没有口播分段（纯音乐 / 无口播）时不能补 whisper 词，避免幻听进证据。"""
+    from modules.teardown import llm_settings
+    from modules.teardown.llm_settings import FeatureSettings, FeatureState
+
+    monkeypatch.setattr(
+        llm_settings,
+        "get_resolver",
+        lambda: SimpleNamespace(values=lambda: _llm_values()),
+    )
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"fake-video")
+    local_calls: list[Any] = []
+
+    class FakeLocalTranscriber:
+        def transcribe(self, path: Any, lang: str) -> Any:
+            local_calls.append(path)
+            return SimpleNamespace(
+                language="zh",
+                segments=[],
+                words=[SimpleNamespace(start=0.1, end=0.4, text="幻听词")],
+            )
+
+    def fake_transcribe(path: Any, lang: str) -> Any:
+        # 主 ASR：纯音乐 / 无口播
+        return SimpleNamespace(language="zh", segments=[], words=())
+
+    monkeypatch.setattr(
+        pipeline, "probe_video", lambda path: pipeline.VideoMeta(6.0, 1080, 1920, 30.0, True)
+    )
+    monkeypatch.setattr(pipeline, "detect_boundaries", lambda path, dur: [3.0])
+    monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
+    monkeypatch.setattr(
+        pipeline, "extract_shot_strip", lambda path, start, end, target, **kwargs: b"strip"
+    )
+    monkeypatch.setattr(pipeline, "extract_audio", lambda v, a, timeout=0.0: None)
+    monkeypatch.setattr(
+        pipeline, "get_transcriber", lambda: SimpleNamespace(transcribe=fake_transcribe)
+    )
+    monkeypatch.setattr(pipeline, "get_local_transcriber", lambda: FakeLocalTranscriber())
+    monkeypatch.setattr(pipeline, "recognize_strip", lambda image, **kwargs: [])
+
+    async def fake_call(model: str, messages: Any, **extra: Any) -> tuple[dict[str, Any], int]:
+        content = messages[1].content
+        if isinstance(content, tuple):
+            return (
+                {
+                    "fields": {"visual": "画面"},
+                    "provenSellingPoints": "",
+                    "onScreenText": [],
+                    "functionTags": [],
+                },
+                5,
+            )
+        return (
+            {
+                "structureSegments": [{"startSec": 0, "endSec": 6, "tagId": "t-01"}],
+                "videoFields": {"hook_5s": "钩子"},
+                "videoTags": {"g-form": ["t-14"]},
+            },
+            3,
+        )
+
+    monkeypatch.setattr(pipeline, "_call_json_retry", fake_call)
+    states = {
+        "visual": FeatureState(
+            FeatureSettings(model="tdtest/vision", system_prompt="S", max_tokens=100), True
+        ),
+        "translate": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="TR", max_tokens=100), True
+        ),
+        "macro": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="MA", max_tokens=100), True
+        ),
+    }
+    outcome = asyncio.run(
+        pipeline.run_pipeline(
+            video,
+            template_spec=_spec(),
+            tag_groups=_tag_groups(),
+            llm_settings=states,
+        )
+    )
+    assert local_calls == []
+    evidence = outcome.evidence
+    assert evidence is not None
+    assert evidence["asr"]["timingLevel"] == "none"
+    assert evidence["asr"]["wordsSource"] == ""
+    assert evidence["asr"]["wordCount"] == 0
+    assert all(shot["wordCount"] == 0 for shot in evidence["shots"])
