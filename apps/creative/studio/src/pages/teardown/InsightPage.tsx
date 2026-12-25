@@ -1,9 +1,22 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Film, Layers, ListOrdered, Send, Sparkles, Tags, Wand2 } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Film,
+  Layers,
+  ListOrdered,
+  Send,
+  Sparkles,
+  Square,
+  Tags,
+  Trash2,
+  Wand2,
+} from 'lucide-react';
 import {
   Button,
   Chip,
+  ConfirmDialog,
   EmptyState,
   ErrorState,
   Notice,
@@ -26,6 +39,7 @@ import {
   useCompetitors,
   useCreateAgentThread,
   useCreativeItems,
+  useDeleteAgentThread,
   useGenerateInsight,
   useInsightOverview,
   useProducts,
@@ -402,6 +416,11 @@ export default function InsightPage() {
   const [threadId, setThreadId] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
   const [agentError, setAgentError] = useState('');
+  const [stoppedThreadId, setStoppedThreadId] = useState<string | null>(null);
+  const [walletOpen, setWalletOpen] = useState(true);
+  const [walletTab, setWalletTab] = useState<'thread' | 'all'>('thread');
+  const [pendingDeleteThread, setPendingDeleteThread] = useState<AgentThreadSummary | null>(null);
+  const lastQuestionRef = useRef('');
   const [params] = useSearchParams();
   const itemsParam = params.get('items') ?? '';
   const [itemsScope, setItemsScope] = useState<string[] | null>(() => {
@@ -415,20 +434,46 @@ export default function InsightPage() {
   const itemsQ = useCreativeItems();
   const threadsQ = useAgentThreads();
   const savedInsightsQ = useAgentSavedInsights();
-  const agentThreadQ = useAgentThread(threadId ?? undefined);
+  const pollEnabled = !(
+    stoppedThreadId !== null &&
+    (stoppedThreadId === threadId || stoppedThreadId === '__pending__')
+  );
+  const agentThreadQ = useAgentThread(threadId ?? undefined, pollEnabled);
   const createAgentThread = useCreateAgentThread();
   const askAgent = useAskAgentThread();
+  const deleteAgentThread = useDeleteAgentThread();
   const agentThread = agentThreadQ.data ?? null;
   const threads = threadsQ.data ?? [];
   const savedInsights = savedInsightsQ.data ?? [];
   const lastAgentMessage = agentThread?.messages[agentThread.messages.length - 1];
   const lastAgentState = lastAgentMessage ? lastAgentMessage.id + ':' + lastAgentMessage.status : '';
+  const runningNow = Boolean(agentThread?.messages.some((m) => m.status === 'running'));
+  const isStopped = stoppedThreadId !== null && !pollEnabled;
   const agentBusy =
-    createAgentThread.isPending ||
-    askAgent.isPending ||
-    Boolean(agentThread?.messages.some((m) => m.status === 'running'));
+    createAgentThread.isPending || askAgent.isPending || (runningNow && !isStopped);
   const scopeItemIds = itemsScope ?? [];
   const scopeIsItems = scopeItemIds.length > 0;
+  const citedCards: AgentCiteCard[] = (() => {
+    const seen = new Set<string>();
+    const list: AgentCiteCard[] = [];
+    for (const m of agentThread?.messages ?? []) {
+      for (const card of m.cards ?? []) {
+        const key =
+          card.reportId + '|' + (card.fromShot ?? '') + '|' + (card.toShot ?? '') + '|' + card.startSec;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        list.push(card);
+      }
+    }
+    return list;
+  })();
+  const scopeVideos = (itemsQ.data ?? []).filter((item) => {
+    if (scopeIsItems) return scopeItemIds.includes(item.id);
+    if (filter.productId && item.productId !== filter.productId) return false;
+    if (filter.competitorId && item.competitorId !== filter.competitorId) return false;
+    if (filter.ownershipKind && item.ownershipKind !== filter.ownershipKind) return false;
+    return item.status === 'completed';
+  });
   const itemTitles = new Map((itemsQ.data ?? []).map((i) => [i.id, i.title] as const));
   const sameIds = (a: string[], b: string[]) =>
     a.length === b.length && [...a].sort().join(',') === [...b].sort().join(',');
@@ -484,9 +529,21 @@ export default function InsightPage() {
     });
   };
 
+  const stopWaiting = () => {
+    setStoppedThreadId(threadId ?? '__pending__');
+    if (!question.trim() && lastQuestionRef.current) setQuestion(lastQuestionRef.current);
+  };
+
+  const resumeWaiting = () => {
+    setStoppedThreadId(null);
+    void agentThreadQ.refetch();
+  };
+
   const submitQuestion = () => {
     const text = question.trim();
     if (!text || agentBusy || !canAnalyze) return;
+    lastQuestionRef.current = text;
+    setStoppedThreadId(null);
     if (scopeIsItems && scopeItemIds.length > 30) {
       setAgentError('AI 洞察一次最多选 30 条素材');
       return;
@@ -721,7 +778,14 @@ export default function InsightPage() {
               }
               actions={
                 canAnalyze ? (
-                  <Button size="sm" variant="ghost" onClick={() => setThreadId(null)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setThreadId(null);
+                      setStoppedThreadId(null);
+                    }}
+                  >
                     新对话
                   </Button>
                 ) : undefined
@@ -756,7 +820,7 @@ export default function InsightPage() {
                 <span className="text-xs text-ink">{scopeFilterLabel || '全部已拆解视频'}</span>
               )}
             </div>
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-[220px_minmax(0,1fr)]">
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-[220px_minmax(0,1fr)_240px]">
               <aside className="flex min-w-0 flex-col gap-3 lg:border-r lg:border-line-soft lg:pr-3">
                 <div>
                   <p className="mb-1.5 text-xs font-semibold text-ink-soft">历史对话</p>
@@ -764,25 +828,38 @@ export default function InsightPage() {
                     <p className="text-meta text-ink-mute">还没有对话</p>
                   ) : (
                     <div className="flex max-h-48 flex-col gap-1 overflow-y-auto">
-                      {threads.map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => {
-                            setThreadId(t.id);
-                            setAgentError('');
-                            applyThreadScope(t);
-                          }}
-                          className={cn(
-                            'flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-meta transition',
-                            t.id === agentThread?.id
-                              ? 'border-primary-line bg-primary-soft/30 text-ink'
-                              : 'border-transparent text-ink-soft hover:bg-panel-soft',
+                      {threads.map((t, index) => (
+                        <div key={t.id} className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setThreadId(t.id);
+                              setAgentError('');
+                              setStoppedThreadId(null);
+                              applyThreadScope(t);
+                            }}
+                            className={cn(
+                              'flex min-w-0 flex-1 items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-meta transition',
+                              t.id === agentThread?.id
+                                ? 'border-primary-line bg-primary-soft/30 text-ink'
+                                : 'border-transparent text-ink-soft hover:bg-panel-soft',
+                            )}
+                          >
+                            <span className="min-w-0 flex-1 truncate">{t.title || '新对话'}</span>
+                            {t.running && <span className="shrink-0 text-primary-deep">回答中</span>}
+                          </button>
+                          {canAnalyze && (
+                            <button
+                              type="button"
+                              aria-label={'删除对话 ' + (index + 1)}
+                              title={'删除对话：' + (t.title || '新对话')}
+                              onClick={() => setPendingDeleteThread(t)}
+                              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink-mute transition-colors hover:bg-danger-soft hover:text-danger"
+                            >
+                              <Trash2 size={12} />
+                            </button>
                           )}
-                        >
-                          <span className="min-w-0 flex-1 truncate">{t.title || '新对话'}</span>
-                          {t.running && <span className="shrink-0 text-primary-deep">回答中</span>}
-                        </button>
+                        </div>
                       ))}
                     </div>
                   )}
@@ -800,6 +877,7 @@ export default function InsightPage() {
                           onClick={() => {
                             setThreadId(s.threadId);
                             setAgentError('');
+                            setStoppedThreadId(null);
                             const summary = threads.find((t) => t.id === s.threadId);
                             if (summary) applyThreadScope(summary);
                           }}
@@ -865,6 +943,26 @@ export default function InsightPage() {
                       >
                         {agentBusy ? '正在回答…' : '提问'}
                       </Button>
+                      {agentBusy && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon={<Square size={11} />}
+                          onClick={stopWaiting}
+                        >
+                          停
+                        </Button>
+                      )}
+                      {isStopped && runningNow && (
+                        <>
+                          <span className="text-meta text-ink-mute">
+                            已停止等待，回答可能仍在后台生成
+                          </span>
+                          <Button size="sm" variant="ghost" onClick={resumeWaiting}>
+                            继续等待
+                          </Button>
+                        </>
+                      )}
                       {agentThread && !scopeMatches && (
                         <span className="text-meta text-ink-mute">
                           对话范围已变化，发送会开启新对话
@@ -874,6 +972,126 @@ export default function InsightPage() {
                   </div>
                 )}
               </div>
+
+              <aside className="min-w-0 rounded-lg border border-line-soft bg-panel-soft/30 p-2.5 lg:border-0 lg:border-l lg:border-line-soft lg:pl-3">
+                <div className="flex items-center gap-1.5">
+                  <p className="min-w-0 flex-1 text-xs font-semibold text-ink-soft">找到的创意</p>
+                  <button
+                    type="button"
+                    aria-expanded={walletOpen}
+                    onClick={() => setWalletOpen((v) => !v)}
+                    className="inline-flex items-center gap-0.5 text-meta text-ink-mute hover:text-ink"
+                  >
+                    {walletOpen ? <ChevronRight size={12} /> : <ChevronLeft size={12} />}
+                    {walletOpen ? '收起' : '展开'}
+                  </button>
+                </div>
+                {walletOpen && (
+                  <>
+                    <div className="mt-2 flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        aria-pressed={walletTab === 'thread'}
+                        onClick={() => setWalletTab('thread')}
+                        className={cn(
+                          'rounded-pill border px-2 py-0.5 text-meta transition',
+                          walletTab === 'thread'
+                            ? 'border-primary-line bg-primary-soft text-primary-deep'
+                            : 'border-line-soft text-ink-mute hover:text-ink',
+                        )}
+                      >
+                        这次对话 · {citedCards.length}
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={walletTab === 'all'}
+                        onClick={() => setWalletTab('all')}
+                        className={cn(
+                          'rounded-pill border px-2 py-0.5 text-meta transition',
+                          walletTab === 'all'
+                            ? 'border-primary-line bg-primary-soft text-primary-deep'
+                            : 'border-line-soft text-ink-mute hover:text-ink',
+                        )}
+                      >
+                        全部拆解 · {scopeVideos.length}
+                      </button>
+                    </div>
+                    <div className="mt-2 flex max-h-[360px] flex-col gap-1.5 overflow-y-auto">
+                      {walletTab === 'thread' ? (
+                        citedCards.length === 0 ? (
+                          <p className="py-3 text-center text-meta text-ink-mute">
+                            {agentThread && agentThread.messages.length > 0
+                              ? '这次对话没有引用创意'
+                              : '提问后，引用的创意会收在这里'}
+                          </p>
+                        ) : (
+                          citedCards.map((card) => (
+                            <button
+                              key={
+                                card.reportId + ':' + (card.fromShot ?? '') + ':' + card.startSec
+                              }
+                              type="button"
+                              aria-label={
+                                '找到的创意：' +
+                                (card.title || '未命名视频') +
+                                ' · ' +
+                                formatRange(card.startSec, card.endSec)
+                              }
+                              onClick={() => openCiteCard(card)}
+                              className="rounded-md border border-line-soft bg-panel px-2 py-1.5 text-left transition hover:border-primary-line"
+                            >
+                              <span className="block truncate text-meta font-medium text-ink">
+                                {card.title || '未命名视频'}
+                              </span>
+                              <span className="mt-0.5 flex items-center justify-between gap-1 font-mono text-meta tabular-nums text-ink-mute">
+                                <span>
+                                  {card.fromShot
+                                    ? '镜 ' +
+                                      card.fromShot +
+                                      (card.toShot && card.toShot !== card.fromShot
+                                        ? '–' + card.toShot
+                                        : '')
+                                    : '整条'}
+                                </span>
+                                <span>{formatRange(card.startSec, card.endSec)}</span>
+                              </span>
+                            </button>
+                          ))
+                        )
+                      ) : scopeVideos.length === 0 ? (
+                        <p className="py-3 text-center text-meta text-ink-mute">
+                          当前范围没有已拆解视频
+                        </p>
+                      ) : (
+                        scopeVideos.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            aria-label={'拆解视频：' + item.title}
+                            onClick={() =>
+                              navigate(
+                                '/teardown/items/' +
+                                  encodeURIComponent(item.id) +
+                                  (item.latestReportId
+                                    ? '?report=' + encodeURIComponent(item.latestReportId)
+                                    : ''),
+                              )
+                            }
+                            className="rounded-md border border-line-soft bg-panel px-2 py-1.5 text-left transition hover:border-primary-line"
+                          >
+                            <span className="block truncate text-meta font-medium text-ink">
+                              {item.title}
+                            </span>
+                            <span className="mt-0.5 block truncate text-meta text-ink-mute">
+                              {item.structureFormula || '已拆解'}
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </>
+                )}
+              </aside>
             </div>
           </Panel>
 
@@ -888,6 +1106,41 @@ export default function InsightPage() {
         </>
       )}
 
+      <ConfirmDialog
+        open={Boolean(pendingDeleteThread)}
+        title="删除这个对话？"
+        description="对话消息和从它保存的洞察会一起删除，无法恢复。"
+        details={
+          pendingDeleteThread
+            ? [{ label: '对话', value: pendingDeleteThread.title || '新对话' }]
+            : undefined
+        }
+        confirmLabel="删除"
+        confirmTone="danger"
+        busy={deleteAgentThread.isPending}
+        onCancel={() => setPendingDeleteThread(null)}
+        onConfirm={() => {
+          if (!pendingDeleteThread) return;
+          const target = pendingDeleteThread;
+          deleteAgentThread.mutate(target.id, {
+            onSuccess: () => {
+              toast('对话已删除', 'success');
+              setPendingDeleteThread(null);
+              if ((threadId ?? agentThread?.id) === target.id) {
+                setThreadId(null);
+                setStoppedThreadId(null);
+              }
+            },
+            onError: (err) => {
+              toast(
+                err instanceof Error && err.message ? err.message : '删除失败，请稍后重试',
+                'error',
+              );
+              setPendingDeleteThread(null);
+            },
+          });
+        }}
+      />
     </TeardownShell>
   );
 }

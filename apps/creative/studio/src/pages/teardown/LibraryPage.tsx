@@ -27,6 +27,7 @@ import {
   useCreateYouyouLink,
   useCreativeItems,
   useDeleteCreative,
+  useJobs,
   useProducts,
   useTagGroups,
 } from '@app/entities/teardown/api/teardown.queries';
@@ -57,6 +58,16 @@ const SORT_OPTIONS: { value: LibrarySort; label: string }[] = [
   { value: 'cost', label: '消耗从高到低' },
   { value: 'roi', label: 'ROI 从高到低' },
 ];
+
+function formatCost(v?: number | null): string {
+  if (v == null || !Number.isFinite(v)) return '—';
+  return '¥' + v.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+}
+
+function formatRoi(v?: number | null): string {
+  if (v == null || !Number.isFinite(v)) return '—';
+  return v.toFixed(2);
+}
 
 function toggleIn(list: string[], value: string): string[] {
   return list.includes(value) ? list.filter((x) => x !== value) : [...list, value];
@@ -97,6 +108,10 @@ export default function LibraryPage() {
   const [classifyOpen, setClassifyOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const productsQ = useProducts();
+  const jobsQ = useJobs();
+  const activeJobs = (jobsQ.data?.items ?? []).filter(
+    (j) => j.status === 'queued' || j.status === 'running',
+  );
   const competitorsQ = useCompetitors();
   const tagGroupsQ = useTagGroups();
   const deleteItem = useDeleteCreative();
@@ -297,6 +312,28 @@ export default function LibraryPage() {
           </div>
         }
       />
+
+      {activeJobs.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary-line bg-primary-soft/40 px-3 py-2 text-xs text-ink-soft">
+          <Activity size={14} className="shrink-0 text-primary-deep" />
+          <span className="min-w-0">
+            库内有 {activeJobs.length} 条任务正在进行（
+            {activeJobs
+              .slice(0, 2)
+              .map((j) => j.title || j.videoId || j.id)
+              .join('、')}
+            {activeJobs.length > 2 ? ' 等' : ''}）
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="ml-auto"
+            onClick={() => navigate('/teardown/jobs')}
+          >
+            查看任务进度
+          </Button>
+        </div>
+      )}
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         {/* 左侧筛选栏 */}
@@ -552,7 +589,7 @@ export default function LibraryPage() {
               />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[1040px] border-collapse text-left">
+                <table className="w-full min-w-[1160px] border-collapse text-left">
                   <thead>
                     <tr className="border-b border-line bg-panel-soft/60 text-meta text-ink-mute">
                       <th className="w-9 px-3 py-2.5">
@@ -568,6 +605,8 @@ export default function LibraryPage() {
                       <th className="min-w-[220px] px-2 py-2.5 font-medium">视频</th>
                       <th className="w-24 px-2 py-2.5 font-medium">竞品</th>
                       <th className="w-36 px-2 py-2.5 font-medium">来源 / 榜单数据</th>
+                      <th className="w-20 px-2 py-2.5 font-medium">消耗</th>
+                      <th className="w-16 px-2 py-2.5 font-medium">ROI</th>
                       <th className="w-14 px-2 py-2.5 font-medium">时长</th>
                       <th className="w-12 px-2 py-2.5 font-medium">镜头</th>
                       <th className="min-w-[170px] px-2 py-2.5 font-medium">标签</th>
@@ -648,6 +687,12 @@ export default function LibraryPage() {
                               </>
                             )}
                           </td>
+                          <td className="px-2 py-3 font-mono text-xs tabular-nums text-ink-soft">
+                            {formatCost(item.cost)}
+                          </td>
+                          <td className="px-2 py-3 font-mono text-xs tabular-nums text-ink-soft">
+                            {formatRoi(item.roi)}
+                          </td>
                           <td className="px-2 py-3 font-mono text-xs tabular-nums text-ink-soft">{formatClock(item.durationSec)}</td>
                           <td className="px-2 py-3 font-mono text-xs tabular-nums text-ink-soft">{item.shotCount}</td>
                           <td className="px-2 py-3">
@@ -684,10 +729,17 @@ export default function LibraryPage() {
                             )}
                           </td>
                           <td className="px-2 py-3">
-                            <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap text-meta', awaitsSource ? 'text-warn-deep' : meta.text)}>
-                              <span className={cn('h-1.5 w-1.5 rounded-full', awaitsSource ? 'bg-warn' : meta.dot, item.status === 'analyzing' && 'animate-pulse')} />
-                              {awaitsSource ? '待补片' : meta.label}
-                            </span>
+                            <div className="flex flex-col gap-1">
+                              <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap text-meta', awaitsSource ? 'text-warn-deep' : meta.text)}>
+                                <span className={cn('h-1.5 w-1.5 rounded-full', awaitsSource ? 'bg-warn' : meta.dot, item.status === 'analyzing' && 'animate-pulse')} />
+                                {awaitsSource ? '待补片' : meta.label}
+                              </span>
+                              {item.manualEdited && (
+                                <span className="inline-flex w-fit items-center rounded-xs border border-gold-line bg-warn-soft px-1.5 py-px text-meta leading-[16px] text-warn-deep">
+                                  人工改过
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="px-2 py-3" onClick={(e) => e.stopPropagation()}>
                             {canManage && awaitsSource && (

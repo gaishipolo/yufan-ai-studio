@@ -1080,6 +1080,20 @@ async def ask_insight_thread(
     return ApiResponse.ok(await service.ask_agent_thread(thread_id, payload))
 
 
+@router.delete(
+    "/insights/threads/{thread_id}",
+    summary="删除 AI 洞察 Agent 对话（同时删消息与已存洞察）",
+    dependencies=[Depends(rate_limit("teardown.insight.agent.delete", limit=20))],
+)
+async def delete_insight_thread(
+    thread_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownAnalyzeDep,
+) -> ApiResponse[OkOut]:
+    await service.delete_agent_thread(thread_id)
+    return ApiResponse.ok(OkOut())
+
+
 @router.get("/insights/saved", summary="已存成洞察的 AI 洞察 Agent 结论")
 async def list_saved_insights(
     service: TeardownServiceDep,

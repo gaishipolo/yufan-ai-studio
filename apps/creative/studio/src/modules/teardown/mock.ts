@@ -12,6 +12,7 @@ import {
   createScript,
   createTemplate,
   clearReportFeedback,
+  deleteAgentThread,
   deleteCreativeItem,
   deleteProduct,
   deleteRuleBinding,
@@ -115,6 +116,7 @@ const RULE_BINDINGS_RE = /^\/teardown\/rule-bindings$/;
 const TASK_BATCHES_RE = /^\/teardown\/batches$/;
 const TASK_BATCH_RE = /^\/teardown\/batches\/([^/]+)$/;
 const REPORT_RAW_RE = /^\/teardown\/reports\/([^/]+)\/raw$/;
+const AGENT_THREAD_RE = /^\/teardown\/insights\/threads\/([^/]+)$/;
 
 export const routes: MockRoute[] = [
   { method: 'GET', pattern: /^\/teardown\/creative\/items$/, handler: () => guard(() => listCreativeItems()) },
@@ -274,6 +276,13 @@ export const routes: MockRoute[] = [
   },
   { method: 'DELETE', pattern: TPL_RE, handler: (ctx) => guard(() => { deleteTemplate(idFrom(ctx.path, TPL_RE)); return { ok: true }; }) },
   { method: 'POST', pattern: TPL_DUP_RE, status: 201, handler: (ctx) => guard(() => duplicateTemplate(idFrom(ctx.path, TPL_DUP_RE))) },
+
+  /* AI 洞察对话删除（Phase 12） */
+  {
+    method: 'DELETE',
+    pattern: AGENT_THREAD_RE,
+    handler: (ctx) => guard(() => deleteAgentThread(idFrom(ctx.path, AGENT_THREAD_RE))),
+  },
 
   /* 批次任务视角（Phase 11） */
   { method: 'GET', pattern: TASK_BATCHES_RE, handler: (ctx) => guard(() => listTaskBatches(str(ctx.params.q))) },

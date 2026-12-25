@@ -383,6 +383,7 @@ export const teardownApi = {
     ask: (id: string, question: string) =>
       api.post<AgentMessage>(p.insightAgent.messages(id), { question }),
     saved: () => api.get<AgentInsight[]>(p.insightAgent.saved),
+    deleteThread: (id: string) => api.delete<{ ok: boolean }>(p.insightAgent.thread(id)),
   },
   shareLinks: {
     list: () => api.get<ShareLinkView[]>(p.shareLinks),

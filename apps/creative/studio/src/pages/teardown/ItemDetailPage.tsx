@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -10,11 +10,13 @@ import {
   ExternalLink,
   GitCompareArrows,
   Layers,
+  Link2,
   Pause,
   Pencil,
   Play,
   RotateCcw,
   Smartphone,
+  Sparkles,
   Upload,
   Wand2,
 } from 'lucide-react';
@@ -336,6 +338,7 @@ export default function ItemDetailPage() {
   const [selectedShotIndexes, setSelectedShotIndexes] = useState<number[]>([]);
   const [shotClipBusy, setShotClipBusy] = useState('');
   const [sellingOpen, setSellingOpen] = useState(false);
+  const [highlightShot, setHighlightShot] = useState<number | null>(null);
   useEffect(() => {
     setSelectedShotIndexes([]);
     setSellingOpen(false);
@@ -361,6 +364,34 @@ export default function ItemDetailPage() {
   const completed = Boolean(activeReport && activeReport.status === 'succeeded' && activeReport.result);
   const originalsQ = useReportOriginals(activeReportId ?? undefined, completed && canManage);
   const originals = originalsQ.data;
+  const shotParam = searchParams.get('shot') ?? '';
+  /* ?shot=<index> 深链：定位到对应镜头（滚动高亮 + 跳到该镜头时间） */
+  useEffect(() => {
+    if (!shotParam) {
+      setHighlightShot(null);
+      return;
+    }
+    const index = Number(shotParam);
+    const shots = completed && activeReport?.result ? activeReport.result.shots : [];
+    if (!Number.isInteger(index) || shots.length === 0) return;
+    const shot = shots.find((s) => s.index === index);
+    if (!shot) return;
+    setHighlightShot(index);
+    pendingSeekRef.current = shot.startSec;
+    if (!hasVideo) {
+      const limit = item?.durationSec ?? 0;
+      setCurrentTime(Math.max(0, limit > 0 ? Math.min(limit, shot.startSec) : shot.startSec));
+      pendingSeekRef.current = null;
+    } else {
+      applyPendingSeek();
+    }
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById('shot-' + index);
+      el?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    }, 80);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shotParam, activeReport?.result, completed, hasVideo, item?.durationSec]);
 
   const doRestore = async (key: string, body: ReportRestoreInput) => {
     if (!activeReport) return;
@@ -461,6 +492,15 @@ export default function ItemDetailPage() {
     };
   const endShotPreview = (shot: ReportShot) => () => {
     setShotPreview((prev) => (prev?.shot.index === shot.index ? null : prev));
+  };
+
+  const copyPageLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      toast('已复制当前页面链接', 'success');
+    } catch {
+      toast('复制失败，请手动复制地址栏链接', 'error');
+    }
   };
 
   const openAnalyze = () => {
@@ -612,6 +652,45 @@ export default function ItemDetailPage() {
     .sort((a, b) => a.index - b.index)
     .map((seg) => ({ value: String(seg.index), label: seg.label || '未命名' }));
   const shotFields = activeReport?.templateSnapshot.shotFields ?? [];
+  const activeShot = (() => {
+    if (!res) return null;
+    const hit = res.shots.find((s) => currentTime >= s.startSec && currentTime < s.endSec);
+    if (hit) return hit;
+    const last = res.shots[res.shots.length - 1];
+    return last && currentTime >= last.startSec ? last : res.shots[0] ?? null;
+  })();
+  const activeShotVisual = (() => {
+    if (!activeShot) return '';
+    const key =
+      shotFields.find((f) => f.key === 'visual' || f.label.includes('画面'))?.key ?? 'visual';
+    return activeShot.fields[key] || activeShot.fields.visual || '';
+  })();
+  const shotSegmentGroups = (() => {
+    const map = new Map<number, { label: string; start: number; end: number; count: number }>();
+    for (const shot of res?.shots ?? []) {
+      let g = map.get(shot.segmentIndex);
+      if (!g) {
+        g = {
+          label: reportSegs.find((s) => s.index === shot.segmentIndex)?.label || '未命名',
+          start: shot.startSec,
+          end: shot.endSec,
+          count: 0,
+        };
+        map.set(shot.segmentIndex, g);
+      }
+      g.start = Math.min(g.start, shot.startSec);
+      g.end = Math.max(g.end, shot.endSec);
+      g.count += 1;
+    }
+    return map;
+  })();
+  const shotEdited = (index: number) =>
+    Boolean(
+      res?.manualEdits?.shots.some((s) => s.index === index) ||
+        (originals &&
+          (Object.prototype.hasOwnProperty.call(originals.shots, String(index)) ||
+            Object.prototype.hasOwnProperty.call(originals.shotFunctionTags, String(index)))),
+    );
   const selectedShotsConsecutive = isConsecutiveShotSelection(selectedShotIndexes);
   const selectedShotsContiguous = isContiguousShotIndexes(selectedShotIndexes);
   const selectedShotSeconds = res
@@ -800,6 +879,26 @@ export default function ItemDetailPage() {
                     setPlaying(false);
                   }}
                 />
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Link2 size={13} />}
+                onClick={() => void copyPageLink()}
+              >
+                复制链接
+              </Button>
+              {completed && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<Sparkles size={13} />}
+                  onClick={() =>
+                    navigate('/teardown/ai-insight?items=' + encodeURIComponent(item.id))
+                  }
+                >
+                  交给 AI 洞察
+                </Button>
               )}
               {canManage && awaitsSource && (
                 <Button
@@ -1009,6 +1108,57 @@ export default function ItemDetailPage() {
             )}
           </Panel>
 
+          {activeShot && (
+            <Panel className="p-3">
+              <PanelHeader
+                title="当前镜头"
+                meta={formatRange(activeShot.startSec, activeShot.endSec)}
+              />
+              <div className="flex gap-3">
+                {activeShot.keyframeUrl ? (
+                  <img
+                    src={activeShot.keyframeUrl}
+                    alt={'镜头 ' + activeShot.index + ' 关键帧'}
+                    className="h-24 w-16 shrink-0 rounded-md border border-line-soft object-cover"
+                  />
+                ) : (
+                  <CoverImage seed={activeShot.keyframeSeed} className="h-24 w-16 shrink-0 rounded-md" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Chip>镜 {activeShot.index}</Chip>
+                    {activeShot.functionTags.map((t) => (
+                      <Chip key={t.tagId}>{t.name}</Chip>
+                    ))}
+                    {activeShot.visionFailed && <Chip tone="danger">画面未解读</Chip>}
+                  </div>
+                  <p className="mt-1 text-meta leading-relaxed text-ink-soft">
+                    <span className="text-ink-mute">卖点 </span>
+                    {activeShot.provenSellingPoints || '—'}
+                  </p>
+                  <p className="mt-1 line-clamp-2 text-meta leading-relaxed text-ink-mute">
+                    <span className="text-ink-mute">口播 </span>
+                    {activeShot.transcriptZh || activeShot.transcriptOriginal || '—'}
+                  </p>
+                  {activeShotVisual && (
+                    <p className="mt-1 line-clamp-2 text-meta leading-relaxed text-ink-mute">
+                      <span className="text-ink-mute">画面 </span>
+                      {activeShotVisual}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <Button
+                className="mt-2.5"
+                size="sm"
+                icon={<Play size={12} />}
+                onClick={() => seek(activeShot.startSec)}
+              >
+                从此镜播放
+              </Button>
+            </Panel>
+          )}
+
           <Panel className="p-3.5">
             <PanelHeader title="口播原文 / 中文对照" />
             {res ? (
@@ -1190,7 +1340,7 @@ export default function ItemDetailPage() {
                 </div>
 
                 <div className="mt-3 overflow-x-auto">
-                  <div className="flex h-10 min-w-[420px] items-stretch gap-1 rounded-lg border border-line bg-panel-soft/60 p-1">
+                  <div className="flex h-12 min-w-[420px] items-stretch gap-1 rounded-lg border border-line bg-panel-soft/60 p-1">
                     {shotGroups.map((group) => (
                       <div
                         key={group.key}
@@ -1201,8 +1351,11 @@ export default function ItemDetailPage() {
                           stageBlockClass(group.stage),
                         )}
                       >
-                        <span className="pointer-events-none absolute inset-0 z-10 flex items-center overflow-hidden px-1.5">
-                          <span className="truncate text-meta leading-8">{group.label}</span>
+                        <span className="pointer-events-none absolute inset-x-0 top-0 z-10 flex overflow-hidden px-1.5">
+                          <span className="truncate text-meta leading-4">
+                            {group.label}
+                            {group.tag ? ' · ' + group.tag : ''}
+                          </span>
                         </span>
                         {group.blocks.map((block, i) => {
                           const on =
@@ -1221,15 +1374,28 @@ export default function ItemDetailPage() {
                                 formatRange(block.shot.startSec, block.shot.endSec) +
                                 ' · ' +
                                 block.label +
+                                (group.tag ? ' · ' + group.tag : '') +
                                 (block.stage ? ' · ' + STAGE_LABEL[block.stage] : '')
                               }
                               aria-label={'跳到镜头 ' + block.shot.index + ' ' + block.label}
                               className={cn(
-                                'min-w-0 px-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
+                                'relative flex min-w-0 items-end justify-center px-0 pb-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70',
                                 i > 0 && 'border-l border-line',
                                 on && 'bg-panel/50 ring-2 ring-inset ring-primary/70',
                               )}
-                            />
+                            >
+                              <span className="pointer-events-none inline-flex items-center gap-0.5 font-mono text-meta tabular-nums text-ink-soft/80">
+                                {block.shot.index}
+                                {shotEdited(block.shot.index) && (
+                                  <span
+                                    aria-label={'镜头 ' + block.shot.index + ' 已人工改过'}
+                                    className="rounded-xs bg-warn-soft px-0.5 text-micro leading-3 text-warn-deep"
+                                  >
+                                    改
+                                  </span>
+                                )}
+                              </span>
+                            </button>
                           );
                         })}
                       </div>
@@ -1243,7 +1409,7 @@ export default function ItemDetailPage() {
                       {STAGE_LABEL[st]}
                     </span>
                   ))}
-                  <span>块宽 = 镜头时长，点一下跳过去</span>
+                  <span>块宽 = 镜头时长，按段落 + 功能标签合块，点一下跳过去</span>
                 </div>
 
                 <div className="mt-4 flex flex-col gap-2.5 border-t border-line-soft pt-3.5">
@@ -1451,7 +1617,11 @@ export default function ItemDetailPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {res.shots.map((shot) => {
+                        {res.shots.map((shot, shotIdx) => {
+                          const showGroupHeader =
+                            shotIdx === 0 ||
+                            res.shots[shotIdx - 1].segmentIndex !== shot.segmentIndex;
+                          const group = shotSegmentGroups.get(shot.segmentIndex);
                           const seg = reportSegs.find((s) => s.index === shot.segmentIndex);
                           const on = currentTime >= shot.startSec && currentTime < shot.endSec;
                           const both = shot.transcriptOriginal !== shot.transcriptZh;
@@ -1478,14 +1648,32 @@ export default function ItemDetailPage() {
                                 { value: String(shot.segmentIndex), label: seg?.label || '未命名' },
                               ];
                           return (
-                            <tr
-                              key={shot.index}
-                              onClick={(e) => {
-                                if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) return;
-                                seek(shot.startSec);
-                              }}
-                              className={cn('cursor-pointer border-b border-line-soft align-top transition-colors last:border-b-0', on ? 'bg-primary-soft/30' : 'hover:bg-panel-soft/40')}
-                            >
+                            <Fragment key={shot.index}>
+                              {showGroupHeader && group && (
+                                <tr className="border-b border-line-soft bg-panel-soft/70">
+                                  <td
+                                    colSpan={8 + shotFields.length}
+                                    className="px-3 py-1.5 text-meta font-medium text-ink-soft"
+                                  >
+                                    {group.label} · {formatRange(group.start, group.end)} ·{' '}
+                                    {group.count} 个镜头
+                                  </td>
+                                </tr>
+                              )}
+                              <tr
+                                id={'shot-' + shot.index}
+                                data-highlighted={highlightShot === shot.index ? 'true' : undefined}
+                                onClick={(e) => {
+                                  if ((e.target as HTMLElement).closest('button, a, input, select, textarea')) return;
+                                  seek(shot.startSec);
+                                }}
+                                className={cn(
+                                  'cursor-pointer border-b border-line-soft align-top transition-colors last:border-b-0',
+                                  on ? 'bg-primary-soft/30' : 'hover:bg-panel-soft/40',
+                                  highlightShot === shot.index &&
+                                    'bg-primary-soft/60 ring-2 ring-inset ring-primary/70',
+                                )}
+                              >
                               <td className="sticky left-0 z-media w-11 min-w-11 bg-panel px-2 py-3 text-center font-mono text-meta tabular-nums text-ink-soft">{shot.index}</td>
                               <td className="sticky left-11 z-media w-10 min-w-10 border-r border-line-soft bg-panel px-1 py-3 text-center">
                                 <input
@@ -1690,7 +1878,8 @@ export default function ItemDetailPage() {
                                   )}
                                 </td>
                               ))}
-                            </tr>
+                              </tr>
+                            </Fragment>
                           );
                         })}
                       </tbody>
@@ -1698,7 +1887,11 @@ export default function ItemDetailPage() {
                   </div>
                 ) : (
                   <div className="flex flex-col gap-2.5">
-                    {res.shots.map((shot) => {
+                    {res.shots.map((shot, shotIdx) => {
+                      const showGroupHeader =
+                        shotIdx === 0 ||
+                        res.shots[shotIdx - 1].segmentIndex !== shot.segmentIndex;
+                      const group = shotSegmentGroups.get(shot.segmentIndex);
                       const seg = reportSegs.find((s) => s.index === shot.segmentIndex);
                       const on = currentTime >= shot.startSec && currentTime < shot.endSec;
                       const both = shot.transcriptOriginal !== shot.transcriptZh;
@@ -1725,11 +1918,19 @@ export default function ItemDetailPage() {
                             { value: String(shot.segmentIndex), label: seg?.label || '未命名' },
                           ];
                       return (
-                        <div
-                          key={shot.index}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => seek(shot.startSec)}
+                        <Fragment key={shot.index}>
+                          {showGroupHeader && group && (
+                            <div className="rounded-lg border border-line-soft bg-panel-soft/50 px-2.5 py-1.5 text-meta font-medium text-ink-soft">
+                              {group.label} · {formatRange(group.start, group.end)} · {group.count}{' '}
+                              个镜头
+                            </div>
+                          )}
+                          <div
+                            id={'shot-' + shot.index}
+                            data-highlighted={highlightShot === shot.index ? 'true' : undefined}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => seek(shot.startSec)}
                           onKeyDown={(e) => {
                             if (e.target !== e.currentTarget) return;
                             if (e.key === 'Enter' || e.key === ' ') {
@@ -1740,6 +1941,7 @@ export default function ItemDetailPage() {
                           className={cn(
                             'rounded-xl border p-3 text-left transition-colors',
                             on ? 'border-primary-line bg-primary-soft/30' : 'border-line-soft bg-panel hover:bg-panel-soft/50',
+                            highlightShot === shot.index && 'border-primary ring-2 ring-primary/70',
                           )}
                         >
                           <div className="flex items-center gap-2.5">
@@ -1918,7 +2120,8 @@ export default function ItemDetailPage() {
                               );
                             })}
                           </dl>
-                        </div>
+                          </div>
+                        </Fragment>
                       );
                     })}
                   </div>

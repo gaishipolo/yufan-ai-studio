@@ -2,8 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { resetMockStore } from '@app/entities/teardown/model/mockStore';
-import type { CreativeItemView } from '@app/entities/teardown/model/types';
+import { listCreativeItems, resetMockStore } from '@app/entities/teardown/model/mockStore';
+import type { CreativeItemView, TeardownJobList } from '@app/entities/teardown/model/types';
 import LibraryPage from './LibraryPage';
 
 const spies = vi.hoisted(() => ({
@@ -18,6 +18,7 @@ const spies = vi.hoisted(() => ({
   createYouyouLinkMutate: vi.fn(),
   batchClassifyMutate: vi.fn(),
   itemsParams: { value: undefined as { q?: string } | undefined },
+  jobsState: { value: null as TeardownJobList | null },
   captureRequest: {
     value: {
       requestId: 'req-1',
@@ -76,6 +77,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
     useYoumiImport: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useYoumiPreview: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useUploadCreative: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useJobs: () => ({ data: spies.jobsState.value, isLoading: false, isError: false, error: null, refetch: vi.fn() }),
     useImportLinks: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useLanAddress: (path: string) => ({ data: { url: 'http://localhost:5173' + path, candidates: [] } }),
     useCaptureRequest: () => ({ data: spies.captureRequest.value, isLoading: false, isError: false }),
@@ -125,6 +127,7 @@ describe('创意库页面（mock）', () => {
     spies.batchClassifyMutate.mockReset();
     spies.itemsParams.value = undefined;
     spies.itemsOverride.value = null;
+    spies.jobsState.value = null;
   });
 
   it('渲染列表、左侧产品筛选、创意形式筛选与分面计数联动', () => {
@@ -207,6 +210,43 @@ describe('创意库页面（mock）', () => {
 
     fireEvent.click(pending);
     expect(screen.queryByRole('button', { name: /加入翻拍片单/ })).toBeNull();
+  });
+
+  it('展示消耗/ROI 列与人工改过标记，进行中任务显示顶部横幅', () => {
+    spies.itemsOverride.value = listCreativeItems().map((it) =>
+      it.id === 'it-02' ? { ...it, manualEdited: true } : it,
+    );
+    spies.jobsState.value = {
+      items: [
+        {
+          id: 'job-running-1',
+          itemId: 'it-01',
+          kind: 'analyze',
+          title: '正在进行拆解的视频',
+          status: 'running',
+          stage: 'visual',
+          progressPct: 40,
+          shotsDone: 1,
+          shotsTotal: 3,
+          errorMessage: '',
+          createdAt: '2026-12-25T09:00:00Z',
+          updatedAt: '2026-12-25T09:01:00Z',
+          finishedAt: null,
+        },
+      ],
+      counts: { queued: 0, running: 1, failed: 0 },
+    };
+    renderPage();
+    expect(screen.getByRole('columnheader', { name: '消耗' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'ROI' })).toBeInTheDocument();
+    // it-02 匹配了投放快照：消耗 1280.5 / ROI 4.4（无值条目显示 —）
+    expect(screen.getByText('¥1,280.5')).toBeInTheDocument();
+    expect(screen.getByText('4.40')).toBeInTheDocument();
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0);
+    expect(screen.getByText('人工改过')).toBeInTheDocument();
+    expect(screen.getByText(/库内有 1 条任务正在进行/)).toBeInTheDocument();
+    expect(screen.getByText(/正在进行拆解的视频/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '查看任务进度' })).toBeInTheDocument();
   });
 
   it('只读账号只保留筛选与查看，不显示写操作入口', () => {

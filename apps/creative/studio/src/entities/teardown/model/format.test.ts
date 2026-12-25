@@ -39,6 +39,22 @@ describe('整条结构时间条：显示层分组', () => {
     expect(groups[0].blocks[1].span).toBeCloseTo(1.9);
   });
 
+  it('同段落同阶段但功能标签不同的相邻镜头不并组（段落 + 功能标签 合块）', () => {
+    const segments = [seg(0, 0, 10, '卖点强化', 'middle')];
+    const shots = [
+      { ...shot(1, 0, 4, 0), functionTags: [{ tagId: 't-1', name: '产品展示' }] },
+      { ...shot(2, 4, 7, 0), functionTags: [{ tagId: 't-2', name: '效果对比' }] },
+      { ...shot(3, 7, 10, 0), functionTags: [{ tagId: 't-2', name: '效果对比' }] },
+    ];
+    const groups = groupShotsBySegmentLabel(shots, segments);
+    expect(groups).toHaveLength(2);
+    expect(groups[0].tag).toBe('产品展示');
+    expect(groups[0].blocks.map((b) => b.shot.index)).toEqual([1]);
+    expect(groups[1].tag).toBe('效果对比');
+    expect(groups[1].blocks.map((b) => b.shot.index)).toEqual([2, 3]);
+    expect(groups[1].span).toBe(6);
+  });
+
   it('同名但阶段不同的相邻镜头不并组', () => {
     const segments = [seg(0, 0, 5, '卖点强化', 'opening'), seg(1, 5, 10, '卖点强化', 'middle')];
     const shots = [shot(1, 0, 5, 0), shot(2, 5, 10, 1)];

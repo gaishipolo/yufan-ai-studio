@@ -79,12 +79,14 @@ export interface ShotGroupView {
   key: string;
   label: string;
   stage: TagStage;
+  /** 合块内的功能标签（段落 + 功能标签 合块；无则为空串） */
+  tag: string;
   span: number;
   blocks: ShotBlockView[];
 }
 
 /**
- * 时间条显示分组：连续「同段落标签 + 同阶段」的镜头并成一个色带组，组内仍保留每个镜头块
+ * 时间条显示分组：连续「同段落标签 + 同阶段 + 同功能标签」的镜头并成一个色带块，块内仍保留每个镜头块
  * （可点击、按各自时长占宽、播放高亮当前镜头）。只影响显示，不合并镜头数据。
  */
 export function groupShotsBySegmentLabel(
@@ -97,15 +99,19 @@ export function groupShotsBySegmentLabel(
     const seg = segById.get(shot.segmentIndex);
     const label = seg?.label || '未命名';
     const stage = seg?.stage ?? null;
+    const tag = (shot.functionTags ?? [])
+      .map((t) => t.name)
+      .filter(Boolean)
+      .join('、');
     const span = Math.max(0.4, shot.endSec - shot.startSec);
     const block: ShotBlockView = { shot, label, stage, span };
     const last = groups[groups.length - 1];
-    if (last && last.label === label && last.stage === stage) {
+    if (last && last.label === label && last.stage === stage && last.tag === tag) {
       last.blocks.push(block);
       last.span += span;
       continue;
     }
-    groups.push({ key: 'group-' + shot.index, label, stage, span, blocks: [block] });
+    groups.push({ key: 'group-' + shot.index, label, stage, tag, span, blocks: [block] });
   }
   return groups;
 }

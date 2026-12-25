@@ -11722,6 +11722,51 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "删除 AI 洞察 Agent 对话（同时删消息与已存洞察）",
+        "operationId": "delete_insight_thread_api_v1_teardown_insights_threads__thread_id__delete",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Thread Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OkOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/teardown/insights/threads/{thread_id}/messages": {

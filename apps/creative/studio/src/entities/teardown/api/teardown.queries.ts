@@ -903,14 +903,27 @@ export function useAgentThreads() {
   });
 }
 
-export function useAgentThread(id: string | undefined) {
+export function useAgentThread(id: string | undefined, poll = true) {
   return useQuery({
     queryKey: teardownKeys.insightAgentThread(id ?? ''),
     queryFn: () => teardownApi.insightAgent.getThread(id as string),
     enabled: Boolean(id),
     refetchInterval: (query) => {
+      if (!poll) return false;
       const data = query.state.data;
       return data && data.messages.some((m) => m.status === 'running') ? 1200 : false;
+    },
+  });
+}
+
+export function useDeleteAgentThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => teardownApi.insightAgent.deleteThread(id),
+    onSuccess: (_data, id) => {
+      qc.removeQueries({ queryKey: teardownKeys.insightAgentThread(id) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.insightAgentThreads });
+      void qc.invalidateQueries({ queryKey: teardownKeys.insightAgentSaved });
     },
   });
 }

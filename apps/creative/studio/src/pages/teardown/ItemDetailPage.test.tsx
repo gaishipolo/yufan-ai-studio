@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveBlob } from '@/shared/lib/download';
@@ -175,6 +175,11 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
   };
 });
 
+function LocationProbe() {
+  const loc = useLocation();
+  return <div data-testid="location">{loc.pathname + loc.search}</div>;
+}
+
 function renderDetail(itemId: string, permissions: string[] = ['*'], search = '') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -183,6 +188,7 @@ function renderDetail(itemId: string, permissions: string[] = ['*'], search = ''
         <MemoryRouter initialEntries={['/teardown/items/' + itemId + search]}>
           <Routes>
             <Route path="/teardown/items/:itemId" element={<ItemDetailPage />} />
+            <Route path="/teardown/ai-insight" element={<LocationProbe />} />
           </Routes>
         </MemoryRouter>
       </AccessProvider>
@@ -735,5 +741,79 @@ describe('视频详情与拆解报告（mock）', () => {
     };
     renderDetail('it-01', ['*']);
     expect(screen.queryByRole('button', { name: /全片卖点/ })).toBeNull();
+  });
+
+  it('跟随证据：随播放显示当前镜头关键帧/功能标签/卖点/口播/画面，可从此镜播放', () => {
+    const report = store.getReport('r-it-01-1');
+    const shots = report.result!.shots;
+    renderDetail('it-01', ['*']);
+    const panel = screen.getByRole('heading', { name: '当前镜头' }).closest('section')!;
+    expect(within(panel).getByText('镜 ' + shots[0].index)).toBeInTheDocument();
+    if (shots[0].functionTags.length > 0) {
+      expect(within(panel).getByText(shots[0].functionTags[0].name)).toBeInTheDocument();
+    }
+    expect(within(panel).getByText(shots[0].provenSellingPoints)).toBeInTheDocument();
+    // 切到第二个镜头时间段：面板跟到镜头 2
+    fireEvent.change(screen.getByLabelText('播放进度'), {
+      target: { value: String(shots[1].startSec + 0.1) },
+    });
+    const panel2 = screen.getByRole('heading', { name: '当前镜头' }).closest('section')!;
+    expect(within(panel2).getByText('镜 ' + shots[1].index)).toBeInTheDocument();
+    fireEvent.click(within(panel2).getByRole('button', { name: '从此镜播放' }));
+    expect(
+      screen.getByText(formatClock(shots[1].startSec) + ' / ' + formatClock(32)),
+    ).toBeInTheDocument();
+  });
+
+  it('色带按段落+功能标签合块显示编号与改过标记，逐镜头表按段落插组头行', () => {
+    const report = store.getReport('r-it-01-1');
+    const shots = report.result!.shots;
+    spies.originalsState.value = {
+      videoFields: {},
+      shots: {},
+      videoTags: {},
+      shotFunctionTags: { [String(shots[0].index)]: [{ tagId: 't-old', name: '旧标签' }] },
+      segments: {},
+    };
+    renderDetail('it-01', ['*']);
+    // 逐镜头表组头行：段名 · 时间范围 · N 个镜头
+    expect(screen.getAllByText(/· [0-9]+ 个镜头/).length).toBeGreaterThan(0);
+    // 色带按钮仍每个镜头一个，内容含镜头编号；被人工改过的镜头带改过标记
+    const bandButtons = screen.getAllByRole('button', { name: /^跳到镜头 [0-9]+ / });
+    expect(bandButtons).toHaveLength(shots.length);
+    expect(bandButtons[0].textContent).toContain(String(shots[0].index));
+    expect(screen.getByLabelText('镜头 ' + shots[0].index + ' 已人工改过')).toBeInTheDocument();
+  });
+
+  it('复制链接复制当前页地址；已完成可交给 AI 洞察；?shot 深链定位高亮并跳转', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const shot3 = store.getReport('r-it-01-1').result!.shots.find((s) => s.index === 3)!;
+    renderDetail('it-01', ['*'], '?shot=3');
+    expect(document.getElementById('shot-3')).toHaveAttribute('data-highlighted', 'true');
+    expect(
+      screen.getByText(formatClock(shot3.startSec) + ' / ' + formatClock(32)),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '复制链接' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(window.location.href));
+    fireEvent.click(screen.getByRole('button', { name: '交给 AI 洞察' }));
+    expect(screen.getByTestId('location').textContent).toBe('/teardown/ai-insight?items=it-01');
+  });
+
+  it('未完成报告不显示交给 AI 洞察；报告 warnings 照常展示提示', () => {
+    renderDetail('it-06');
+    expect(screen.queryByRole('button', { name: '交给 AI 洞察' })).toBeNull();
+  });
+
+  it('有 warnings 时在结构区展示提示（无其它状态字段时不臆造）', () => {
+    const report = store.getReport('r-it-01-1');
+    spies.reportOverrideState.value = {
+      result: {
+        ...report.result!,
+        warnings: ['部分镜头未做画面解读，已按无画面证据降级'],
+      },
+    };
+    renderDetail('it-01', ['*']);
+    expect(screen.getByText(/部分镜头未做画面解读/)).toBeInTheDocument();
   });
 });

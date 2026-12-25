@@ -4438,6 +4438,20 @@ class TeardownService:
             for row in rows
         ]
 
+    async def delete_agent_thread(self, thread_id: str) -> None:
+        """删除对话及其消息、已存洞察（线程本身所有人可见，不按创建人隔离）。"""
+        thread = await self.session.get(TeardownAgentThread, thread_id)
+        if thread is None:
+            raise NotFound("对话不存在")
+        await self.session.execute(
+            delete(TeardownAgentMessage).where(TeardownAgentMessage.thread_id == thread_id)
+        )
+        await self.session.execute(
+            delete(TeardownAgentInsight).where(TeardownAgentInsight.thread_id == thread_id)
+        )
+        await self.session.delete(thread)
+        await self.session.commit()
+
     async def get_agent_thread(self, thread_id: str) -> TeardownAgentThreadOut:
         thread = await self.session.get(TeardownAgentThread, thread_id)
         if thread is None:

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
@@ -26,6 +26,7 @@ const spies = vi.hoisted(() => ({
   agentThreadMap: { current: {} as Record<string, AgentThread> },
   createAgentMutate: vi.fn(),
   askAgentMutate: vi.fn(),
+  deleteAgentMutate: vi.fn(),
   createAgentPending: { current: false },
   askAgentPending: { current: false },
   creativeItems: { current: [] as CreativeItemView[] },
@@ -56,6 +57,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useAgentThread: (id?: string) => ({
     data: id ? spies.agentThreadMap.current[id] ?? null : null,
     isLoading: false,
+    refetch: vi.fn(),
   }),
   useCreateAgentThread: () => ({
     mutate: spies.createAgentMutate,
@@ -65,6 +67,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
     mutate: spies.askAgentMutate,
     isPending: spies.askAgentPending.current,
   }),
+  useDeleteAgentThread: () => ({ mutate: spies.deleteAgentMutate, isPending: false }),
   useProducts: () => ({ data: [{ id: 'p-1', name: '夜钓灯', note: '' }] }),
   useCreativeItems: () => ({ data: spies.creativeItems.current }),
   useCompetitors: () => ({ data: [{ id: 'c-1', name: '竞品甲', status: 'active' }] }),
@@ -225,6 +228,7 @@ describe('AI 洞察页面', () => {
     spies.agentThreadMap.current = {};
     spies.createAgentMutate.mockReset();
     spies.askAgentMutate.mockReset();
+    spies.deleteAgentMutate.mockReset();
     spies.createAgentPending.current = false;
     spies.askAgentPending.current = false;
     spies.creativeItems.current = [];
@@ -482,6 +486,79 @@ describe('AI 洞察页面', () => {
     expect(screen.getByText('全部已拆解视频')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /夜钓开场问题/ }));
     expect(screen.getByText('已选 1 条素材')).toBeInTheDocument();
+  });
+
+  it('找到的创意卡片夹：展示对话引用与全部拆解，可收起展开并进入视频页', async () => {
+    spies.agentThreads.current = [AGENT_THREAD_SUMMARY];
+    spies.agentThreadMap.current = { 't-1': AGENT_THREAD };
+    spies.creativeItems.current = [
+      {
+        id: 'it-2',
+        title: '露营开箱',
+        status: 'completed',
+        latestReportId: 'r-2',
+        structureFormula: '痛点→卖点',
+        productId: null,
+        competitorId: null,
+        ownershipKind: '',
+      } as unknown as CreativeItemView,
+    ];
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /夜钓开场问题/ }));
+    expect(
+      await screen.findByRole('button', { name: '找到的创意：夜钓实测 · 0–3s' }),
+    ).toBeInTheDocument();
+    // 收起 / 展开
+    fireEvent.click(screen.getByRole('button', { name: /收起/ }));
+    expect(screen.queryByRole('button', { name: /全部拆解/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /展开/ }));
+    // 切到全部拆解：展示当前范围内已拆解视频
+    fireEvent.click(screen.getByRole('button', { name: /全部拆解 · 1/ }));
+    const videoCard = screen.getByRole('button', { name: '拆解视频：露营开箱' });
+    expect(videoCard).toBeInTheDocument();
+    fireEvent.click(videoCard);
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/teardown/items/it-2?report=r-2'),
+    );
+  });
+
+  it('等待回答时可点「停」中止前端等待，恢复输入后可继续等待', () => {
+    const running: AgentMessage = { ...AGENT_MESSAGE, status: 'running', answer: '', cards: [] };
+    spies.agentThreads.current = [{ ...AGENT_THREAD_SUMMARY, running: true }];
+    spies.agentThreadMap.current = { 't-1': { ...AGENT_THREAD, messages: [running] } };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /夜钓开场问题/ }));
+    expect(screen.getByLabelText('向 AI 洞察助手提问')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '停' }));
+    expect(screen.getByLabelText('向 AI 洞察助手提问')).toBeEnabled();
+    expect(screen.getByText(/已停止等待/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '继续等待' }));
+    expect(screen.queryByText(/已停止等待/)).toBeNull();
+    expect(screen.getByLabelText('向 AI 洞察助手提问')).toBeDisabled();
+  });
+
+  it('删除对话需确认：确认后调用删除接口并关闭弹窗；只读账号无删除入口', () => {
+    spies.agentThreads.current = [AGENT_THREAD_SUMMARY];
+    spies.agentThreadMap.current = { 't-1': AGENT_THREAD };
+    spies.deleteAgentMutate.mockImplementation(
+      (_id: string, opts?: { onSuccess?: () => void }) => {
+        opts?.onSuccess?.();
+      },
+    );
+    const view = renderPage();
+    fireEvent.click(screen.getByRole('button', { name: '删除对话 1' }));
+    const dialog = screen.getByRole('dialog', { name: '删除这个对话？' });
+    expect(within(dialog).getByText('夜钓开场问题')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: '删除' }));
+    expect(spies.deleteAgentMutate).toHaveBeenCalledWith(
+      't-1',
+      expect.objectContaining({ onSuccess: expect.any(Function), onError: expect.any(Function) }),
+    );
+    expect(screen.queryByRole('dialog', { name: '删除这个对话？' })).toBeNull();
+    view.unmount();
+
+    renderPage(['teardown:read']);
+    expect(screen.queryByRole('button', { name: /删除对话/ })).toBeNull();
   });
 
   it('移除素材后范围条更新，全部移除回退到筛选范围', () => {

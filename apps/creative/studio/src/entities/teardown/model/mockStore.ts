@@ -193,6 +193,7 @@ interface StoreState {
   ruleBindings: RuleBindingRecord[];
   metricSnapshots: MetricSnapshotRecord[];
   taskBatches: TaskBatchRecord[];
+  agentThreadIds: string[];
   remake: { creativeItemId: string; addedAtMs: number }[];
   scripts: ScriptDraft[];
   comparisons: ComparisonRecord[];
@@ -681,6 +682,7 @@ function seedState(): StoreState {
     ruleBindings: [],
     metricSnapshots,
     taskBatches: [],
+    agentThreadIds: ['t-demo-001'],
     remake: [
       { creativeItemId: 'it-02', addedAtMs: now - 86400000 * 2 },
       { creativeItemId: 'it-03', addedAtMs: now - 86400000 },
@@ -952,9 +954,20 @@ function serializeItem(item: ItemRecord): CreativeItemView {
     ? result.structureSegments.map((s) => (s.label || '未命名') + '(' + s.startSec.toFixed(1) + '-' + s.endSec.toFixed(1) + 's)').join(' → ')
     : '';
 
+  const metricSnap = item.yytVideoId
+    ? getState()
+        .metricSnapshots.filter((row) => row.videoId === item.yytVideoId)
+        .sort((a, b) => b.periodStart.localeCompare(a.periodStart) || b.fetchedAtMs - a.fetchedAtMs)[0]
+    : undefined;
+  const cost = typeof metricSnap?.metrics.cost === 'number' ? metricSnap.metrics.cost : null;
+  const pay = typeof metricSnap?.metrics.pay === 'number' ? metricSnap.metrics.pay : null;
+  const roi = cost != null && cost > 0 && pay != null ? pay / cost : null;
   return {
     id: item.id,
     title: item.title,
+    cost,
+    roi,
+    manualEdited: Boolean(result?.manualEdits),
     origin: item.origin,
     sourceLabel: item.sourceLabel,
     sourceUrl: item.sourceUrl,
@@ -1313,6 +1326,14 @@ export function getReportRaw(reportId: string): TeardownReportRaw {
     batch,
     truncated: false,
   };
+}
+
+export function deleteAgentThread(threadId: string): { ok: boolean } {
+  const s = getState();
+  const id = (threadId || '').trim();
+  if (!s.agentThreadIds.includes(id)) throw new StoreError('对话不存在', 404);
+  s.agentThreadIds = s.agentThreadIds.filter((x) => x !== id);
+  return { ok: true };
 }
 
 export function getYoumiStatus(): YoumiStatus {

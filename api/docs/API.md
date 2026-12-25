@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **422** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **423** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -362,7 +362,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 157 | 见下方 `4.8` |
+| 创意拆解 | 158 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3486,7 +3486,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（157 个）
+### 4.8 创意拆解（158 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3563,6 +3563,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/insights/threads` | AI 洞察 Agent 对话列表 | 🔒 |
 | `POST` | `/api/v1/teardown/insights/threads` | 新建 AI 洞察 Agent 对话（可选带第一句问题） | 🔒 |
 | `GET` | `/api/v1/teardown/insights/threads/{thread_id}` | AI 洞察 Agent 对话详情 | 🔒 |
+| `DELETE` | `/api/v1/teardown/insights/threads/{thread_id}` | 删除 AI 洞察 Agent 对话（同时删消息与已存洞察） | 🔒 |
 | `POST` | `/api/v1/teardown/insights/threads/{thread_id}/messages` | 继续追问（入队生成回答） | 🔒 |
 | `POST` | `/api/v1/teardown/items/{item_id}/reports` | 发起拆解 | 🔒 |
 | `GET` | `/api/v1/teardown/items/{item_id}/reports` | 某条创意视频的报告列表 | 🔒 |
@@ -5599,6 +5600,20 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
 | `messages` | `TeardownAgentMessageOut[]` | 否 |  |
+
+#### `DELETE /api/v1/teardown/insights/threads/{thread_id}`
+
+**删除 AI 洞察 Agent 对话（同时删消息与已存洞察）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `thread_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<OkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 否 |  |
 
 #### `POST /api/v1/teardown/insights/threads/{thread_id}/messages`
 

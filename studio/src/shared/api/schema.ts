@@ -6999,6 +6999,8 @@ export interface EndpointData {
   "GET /api/v1/teardown/insights/threads": TeardownAgentThreadSummaryOut[];
   /** 新建 AI 洞察 Agent 对话（可选带第一句问题） */
   "POST /api/v1/teardown/insights/threads": TeardownAgentThreadOut;
+  /** 删除 AI 洞察 Agent 对话（同时删消息与已存洞察） */
+  "DELETE /api/v1/teardown/insights/threads/{thread_id}": OkOut;
   /** AI 洞察 Agent 对话详情 */
   "GET /api/v1/teardown/insights/threads/{thread_id}": TeardownAgentThreadOut;
   /** 继续追问（入队生成回答） */
