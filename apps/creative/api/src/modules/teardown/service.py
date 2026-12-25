@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
 import shutil
 import tempfile
 import uuid
@@ -22,6 +23,7 @@ from core.context import CurrentUser
 from core.exceptions import BadRequest, Conflict, NotFound, Unavailable, UpstreamError
 from core.logging import get_logger
 from core.ports.org_directory import user_names
+from core.redact import redact_data
 from db.app_meta import get_json, set_json
 from db.base import utcnow
 from infra import get_queue, get_storage
@@ -58,6 +60,8 @@ from modules.teardown.models import (
     TeardownAgentInsight,
     TeardownAgentMessage,
     TeardownAgentThread,
+    TeardownBatch,
+    TeardownBatchItem,
     TeardownCaptureDevice,
     TeardownComparison,
     TeardownCompetitor,
@@ -158,6 +162,10 @@ from modules.teardown.schema import (
     TeardownRemakeAddOut,
     TeardownRemakeItemOut,
     TeardownReportOriginalsOut,
+    TeardownReportRawBatchOut,
+    TeardownReportRawOriginalOut,
+    TeardownReportRawOut,
+    TeardownReportRawSourceOut,
     TeardownReportRestoreIn,
     TeardownReportRevisionIn,
     TeardownReportUsageOut,
@@ -533,6 +541,9 @@ def _validate_template_spec(
             raise BadRequest("逐镜头功能标签组无效")
     normalized = normalize_rule_params(spec.params.model_dump())
     spec.params = TeardownRuleParamsOut.model_validate(normalized)
+
+
+RAW_ARCHIVE_MAX_CHARS = 300_000
 
 
 class TeardownService:
@@ -2986,6 +2997,137 @@ class TeardownService:
         if row is None:
             raise NotFound("拆解报告不存在")
         return await _report_out(row)
+
+    async def get_report_raw(self, report_id: str) -> TeardownReportRawOut:
+        """报告原始档案：规则快照、当前结果与 AI 原值、来源 / 批次原表、用量明细。
+
+        统一脱敏并限制体积，避免外泄签名链接 / 凭据。
+        """
+        row = await self.session.get(TeardownReport, report_id)
+        if row is None:
+            raise NotFound("拆解报告不存在")
+        item = await self.session.get(TeardownItem, row.item_id)
+        original_rows = await self._originals_rows(report_id)
+        originals = [
+            TeardownReportRawOriginalOut(
+                kind=kind, target_key=target_key, value=orig.value, badge=orig.badge or ""
+            )
+            for (kind, target_key), orig in sorted(original_rows.items())
+        ]
+        source_out: TeardownReportRawSourceOut | None = None
+        if item is not None:
+            source_out = TeardownReportRawSourceOut(
+                origin=item.origin or "",
+                source_label=item.source_label or "",
+                source_url=item.source_url or "",
+                source_meta=dict(item.source_meta or {}),
+                keyword=item.keyword or "",
+                platform=item.platform or "",
+                author_name=item.author_name or "",
+                product_id=item.product_id or "",
+                ownership_kind=item.ownership_kind or "",
+                competitor_id=item.competitor_id or "",
+                period=item.period or "",
+                yyt_video_id=item.yyt_video_id or "",
+                match_status=item.match_status or "",
+                created_at=item.created_at,
+            )
+        batch_out: TeardownReportRawBatchOut | None = None
+        batch_item = await self.session.scalar(
+            select(TeardownBatchItem)
+            .where(TeardownBatchItem.report_id == report_id)
+            .order_by(TeardownBatchItem.created_at.desc())
+            .limit(1)
+        )
+        if batch_item is None:
+            batch_item = await self.session.scalar(
+                select(TeardownBatchItem)
+                .where(
+                    TeardownBatchItem.item_id == row.item_id,
+                    TeardownBatchItem.report_id == "",
+                )
+                .order_by(TeardownBatchItem.created_at.desc())
+                .limit(1)
+            )
+        if batch_item is not None:
+            batch_row = await self.session.get(TeardownBatch, batch_item.batch_id)
+            if batch_row is not None:
+                from modules.teardown.metrics import TeardownMetricsService
+
+                metric_rows = list(
+                    await self.session.scalars(
+                        select(TeardownMetricSnapshot)
+                        .where(
+                            TeardownMetricSnapshot.batch_id == batch_row.id,
+                            TeardownMetricSnapshot.video_id == batch_item.video_id,
+                        )
+                        .order_by(
+                            TeardownMetricSnapshot.row_no.asc(),
+                            TeardownMetricSnapshot.fetched_at.asc(),
+                        )
+                    )
+                )
+                record = batch_item.record if isinstance(batch_item.record, dict) else {}
+                batch_out = TeardownReportRawBatchOut(
+                    batch_id=batch_row.id,
+                    batch_name=batch_row.name or "",
+                    batch_source=batch_row.source or "",
+                    batch_status=batch_row.status or "",
+                    plan=dict(batch_row.plan or {}),
+                    video_id=batch_item.video_id or "",
+                    title=batch_item.title or "",
+                    state=batch_item.state or "",
+                    error=batch_item.error or "",
+                    source_sheet=str(record.get("source_sheet") or ""),
+                    source_row=int(record.get("source_row") or 0),
+                    record=dict(record),
+                    metric_rows=[
+                        TeardownMetricsService._snapshot_out(each) for each in metric_rows[:20]
+                    ],
+                    metric_rows_total=len(metric_rows),
+                )
+        raw = TeardownReportRawOut(
+            report_id=row.id,
+            item_id=row.item_id or "",
+            item_title=item.title if item is not None else "",
+            template_id=row.template_id or "",
+            template_revision=row.template_revision or 0,
+            template_name=row.template_name or "",
+            template_snapshot=copy.deepcopy(row.template_snapshot or {}),
+            template_digest=row.template_digest or "",
+            contract_digest=row.contract_digest or "",
+            status=row.status or "",
+            stage=row.stage or "",
+            error_message=row.error_message or "",
+            models=row.models or "",
+            usage=row.usage,
+            usage_detail=copy.deepcopy(row.usage_detail),
+            warnings=list(row.warnings or []),
+            created_at=row.created_at,
+            started_at=row.started_at,
+            finished_at=row.finished_at,
+            result=copy.deepcopy(row.result),
+            originals=originals,
+            source=source_out,
+            batch=batch_out,
+            truncated=False,
+        )
+        clean, _redacted, truncated = redact_data(raw.model_dump(mode="json"))
+        encoded = json.dumps(clean, ensure_ascii=False, default=str)
+        if len(encoded) > RAW_ARCHIVE_MAX_CHARS:
+            truncated = True
+            batch_part = clean.get("batch")
+            if isinstance(batch_part, dict):
+                batch_part["metric_rows"] = []
+            clean["usage_detail"] = None
+            encoded = json.dumps(clean, ensure_ascii=False, default=str)
+        if len(encoded) > RAW_ARCHIVE_MAX_CHARS:
+            clean["result"] = {
+                "_truncated": True,
+                "message": "报告结果正文过大已省略，请在报告页查看",
+            }
+        clean["truncated"] = truncated
+        return TeardownReportRawOut.model_validate(clean)
 
     async def shot_clip(
         self,

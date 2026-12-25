@@ -81,6 +81,7 @@ from modules.teardown.schema import (
     TeardownRemakeAddOut,
     TeardownRemakeItemOut,
     TeardownReportOriginalsOut,
+    TeardownReportRawOut,
     TeardownReportRestoreIn,
     TeardownReportRevisionIn,
     TeardownScriptOut,
@@ -426,6 +427,15 @@ async def get_report(
     actor: TeardownReadDep,
 ) -> ApiResponse[ReportOut]:
     return ApiResponse.ok(await service.get_report(report_id))
+
+
+@router.get("/reports/{report_id}/raw", summary="拆解报告原始档案（脱敏只读）")
+async def get_report_raw(
+    report_id: str,
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+) -> ApiResponse[TeardownReportRawOut]:
+    return ApiResponse.ok(await service.get_report_raw(report_id))
 
 
 # ---------------- 拆解结果反馈（报告页：点赞/点踩；运维面板：点踩处理队列） ----------------

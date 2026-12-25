@@ -36,8 +36,12 @@ import type {
   TagStage,
   TeardownItemMetricsView,
   TeardownMetricSnapshotView,
+  TeardownReportRaw,
   TeardownReportView,
   TeardownRuleBindings,
+  TeardownTaskBatch,
+  TeardownTaskBatchDetail,
+  TeardownTaskBatchItem,
   TeardownTemplate,
   TemplateSpec,
   TranscriptSegment,
@@ -151,6 +155,33 @@ interface ComparisonRecord {
   finishedAtMs: number | null;
 }
 
+interface TaskBatchItemRecord {
+  videoId: string;
+  title: string;
+  state: string;
+  error: string;
+  sourceRow: number;
+  sourceSheet: string;
+  itemId: string;
+  reportId: string;
+  stage: string;
+  downloadState?: string;
+  attempts?: number;
+  updatedAtMs?: number;
+}
+
+interface TaskBatchRecord {
+  id: string;
+  name: string;
+  source: string;
+  status: string;
+  plan: Record<string, unknown>;
+  fileName?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+  items: TaskBatchItemRecord[];
+}
+
 interface StoreState {
   tagGroups: TagGroup[];
   tags: Tag[];
@@ -161,6 +192,7 @@ interface StoreState {
   templates: TeardownTemplate[];
   ruleBindings: RuleBindingRecord[];
   metricSnapshots: MetricSnapshotRecord[];
+  taskBatches: TaskBatchRecord[];
   remake: { creativeItemId: string; addedAtMs: number }[];
   scripts: ScriptDraft[];
   comparisons: ComparisonRecord[];
@@ -648,6 +680,7 @@ function seedState(): StoreState {
     templates,
     ruleBindings: [],
     metricSnapshots,
+    taskBatches: [],
     remake: [
       { creativeItemId: 'it-02', addedAtMs: now - 86400000 * 2 },
       { creativeItemId: 'it-03', addedAtMs: now - 86400000 },
@@ -706,6 +739,63 @@ function seedState(): StoreState {
   buildReport('it-07', TEMPLATE_BUILTIN, 'failed', { id: 'r-it-07-1', ageMs: 40000000, failMessage: '逐镜头视觉分析调用超时（第 4 个镜头），请重新拆解' });
   // 进行中报告
   buildReport('it-09', TEMPLATE_BUILTIN, 'running', { id: 'r-it-09-1', ageMs: 1500 });
+
+  const seedBatchItem = (
+    videoId: string,
+    title: string,
+    stage: string,
+    sourceRow: number,
+    itemId = '',
+    reportId = '',
+    extra: Partial<TaskBatchItemRecord> = {},
+  ): TaskBatchItemRecord => ({
+    videoId,
+    title,
+    state: stage === 'done' ? 'reused' : stage === 'queued' || stage === 'running' ? 'queued' : stage === 'failed' ? 'failed' : 'pending',
+    error: '',
+    sourceRow,
+    sourceSheet: '投放数据',
+    itemId,
+    reportId,
+    stage,
+    updatedAtMs: now - 60000 * 3,
+    ...extra,
+  });
+  state.taskBatches = [
+    {
+      id: 'batch-demo-001',
+      name: '12月投放素材.xlsx',
+      source: 'excel',
+      status: 'running',
+      plan: { period: '2026-12-01 ~ 2026-12-07', productId: 'p-01' },
+      fileName: '12月投放素材.xlsx',
+      createdAtMs: now - 3600000 * 8,
+      updatedAtMs: now - 60000 * 2,
+      items: [
+        seedBatchItem('70010001', '【商城】-12.28-怡鸿-天火546--10.mp4', 'done', 2, 'it-01', 'r-it-01-1'),
+        seedBatchItem('70010002', '夜钓头灯实测：三档亮度对比，一开就亮', 'done', 3, 'it-02', 'r-it-02-1'),
+        seedBatchItem('70010003', '钓鱼灯暴力测评：防水、防摔、续航全测', 'running', 4, 'it-09', 'r-it-09-1'),
+        seedBatchItem('70010005', '等待插件领取的投放视频', 'pending', 6),
+        seedBatchItem('70010004', '下载校验中的投放视频', 'downloading', 4, '', '', { downloadState: 'downloading' }),
+        seedBatchItem('70010006', '取址失败的投放视频', 'failed', 7, '', '', { error: '取址失败：素材链接无效（已重试 3 次）', attempts: 3 }),
+      ],
+    },
+    {
+      id: 'batch-demo-002',
+      name: '11月投放复盘.xlsx',
+      source: 'excel',
+      status: 'completed',
+      plan: { period: '2026-11-24 ~ 2026-11-30', templateId: 'tpl-custom' },
+      fileName: '11月投放复盘.xlsx',
+      createdAtMs: now - 86400000 * 3,
+      updatedAtMs: now - 86400000 * 2,
+      items: [
+        seedBatchItem('70020001', '露营氛围灯开箱：一挂就出片', 'done', 2, 'it-03', 'r-it-03-1'),
+        seedBatchItem('70020002', '节日礼盒开箱：送人自留都合适', 'done', 3, 'it-10', ''),
+        seedBatchItem('70020003', '拆解失败的投放视频', 'failed', 4, 'it-07', 'r-it-07-1', { error: '逐镜头视觉分析调用超时' }),
+      ],
+    },
+  ];
   return state;
 }
 
@@ -1053,6 +1143,176 @@ export function unlinkItemMetric(itemId: string): TeardownItemMetricsView {
   item.matchStatus = '';
   item.period = '';
   return getItemMetrics(itemId);
+}
+
+/* ---------------- 批次任务视角与原始档案（Phase 11） ---------------- */
+
+function taskBatchSummary(batch: TaskBatchRecord): Record<string, number> {
+  const summary: Record<string, number> = {
+    total: batch.items.length,
+    pending: 0,
+    queued: 0,
+    running: 0,
+    downloading: 0,
+    done: 0,
+    failed: 0,
+  };
+  for (const item of batch.items) {
+    const stage = item.stage || 'pending';
+    summary[stage] = (summary[stage] ?? 0) + 1;
+  }
+  return summary;
+}
+
+function serializeTaskBatch(batch: TaskBatchRecord): TeardownTaskBatch {
+  return {
+    id: batch.id,
+    name: batch.name,
+    source: batch.source,
+    status: batch.status,
+    plan: { ...batch.plan },
+    sourceRows: batch.items.length,
+    excludedCount: 0,
+    invalidCount: 0,
+    itemCount: batch.items.length,
+    fileName: batch.fileName ?? batch.name,
+    createdBy: '演示管理员',
+    createdAt: new Date(batch.createdAtMs).toISOString(),
+    updatedAt: new Date(batch.updatedAtMs).toISOString(),
+    summary: taskBatchSummary(batch),
+  };
+}
+
+function serializeTaskBatchItem(item: TaskBatchItemRecord): TeardownTaskBatchItem {
+  return {
+    videoId: item.videoId,
+    title: item.title,
+    state: item.state,
+    error: item.error,
+    sourceRow: item.sourceRow,
+    sourceSheet: item.sourceSheet,
+    itemId: item.itemId,
+    reportId: item.reportId,
+    reportStatus: item.stage === 'done' ? 'succeeded' : item.stage === 'running' ? 'running' : item.stage === 'queued' ? 'queued' : item.stage === 'failed' ? 'failed' : '',
+    downloadState: item.downloadState ?? '',
+    stage: item.stage || 'pending',
+    attempts: item.attempts ?? 0,
+    updatedAt: new Date(item.updatedAtMs ?? Date.now()).toISOString(),
+  };
+}
+
+export function listTaskBatches(q = ''): TeardownTaskBatch[] {
+  advanceState();
+  const kw = (q || '').trim().toLowerCase();
+  return getState()
+    .taskBatches.filter(
+      (b) =>
+        !kw ||
+        b.id.toLowerCase().includes(kw) ||
+        b.name.toLowerCase().includes(kw) ||
+        (b.fileName || '').toLowerCase().includes(kw),
+    )
+    .sort((a, b) => b.createdAtMs - a.createdAtMs)
+    .map(serializeTaskBatch);
+}
+
+export function getTaskBatch(id: string, stateFilter = '', q = ''): TeardownTaskBatchDetail {
+  advanceState();
+  const batch = getState().taskBatches.find((b) => b.id === id);
+  if (!batch) throw new StoreError('批次不存在', 404);
+  const kw = (q || '').trim().toLowerCase();
+  const wanted = (stateFilter || '').trim();
+  const matchesStage = (stage: string) => {
+    if (!wanted || wanted === 'all') return true;
+    if (wanted === 'processing') return ['queued', 'running', 'downloading'].includes(stage);
+    return stage === wanted;
+  };
+  const items = batch.items.filter(
+    (it) =>
+      matchesStage(it.stage || 'pending') &&
+      (!kw || it.title.toLowerCase().includes(kw) || it.videoId.toLowerCase().includes(kw)),
+  );
+  return {
+    ...serializeTaskBatch(batch),
+    items: items.map(serializeTaskBatchItem),
+    excludedRows: [],
+    excludedTotal: 0,
+    events: [],
+  };
+}
+
+export function getReportRaw(reportId: string): TeardownReportRaw {
+  advanceState();
+  const s = getState();
+  const rec = s.reports.find((r) => r.id === reportId);
+  if (!rec) throw new StoreError('拆解报告不存在', 404);
+  const item = s.items.find((i) => i.id === rec.itemId);
+  let batch: Record<string, unknown> | null = null;
+  for (const b of s.taskBatches) {
+    const hit = b.items.find((it) => it.reportId === reportId);
+    if (hit) {
+      batch = {
+        batchId: b.id,
+        batchName: b.name,
+        batchSource: b.source,
+        batchStatus: b.status,
+        plan: { ...b.plan },
+        videoId: hit.videoId,
+        title: hit.title,
+        state: hit.state,
+        error: hit.error,
+        sourceSheet: hit.sourceSheet,
+        sourceRow: hit.sourceRow,
+        record: {},
+        metricRows: [],
+        metricRowsTotal: 0,
+      };
+      break;
+    }
+  }
+  return {
+    reportId: rec.id,
+    itemId: rec.itemId,
+    itemTitle: item?.title ?? '',
+    templateId: rec.templateId,
+    templateRevision: rec.templateRevision,
+    templateName: rec.templateName,
+    templateSnapshot: rec.templateSnapshot as unknown as Record<string, unknown>,
+    templateDigest: '',
+    contractDigest: '',
+    status: rec.status,
+    stage: rec.stage,
+    errorMessage: rec.errorMessage,
+    models: rec.models,
+    usage: rec.usage,
+    usageDetail: null,
+    warnings: rec.result?.warnings ?? [],
+    createdAt: new Date(rec.createdAtMs).toISOString(),
+    startedAt: new Date(rec.startedAtMs).toISOString(),
+    finishedAt: rec.finishedAtMs ? new Date(rec.finishedAtMs).toISOString() : null,
+    result: rec.result,
+    originals: [],
+    source: item
+      ? {
+          origin: item.origin,
+          sourceLabel: item.sourceLabel,
+          sourceUrl: item.sourceUrl,
+          sourceMeta: item.sourceMeta,
+          keyword: item.keyword,
+          platform: item.platform,
+          authorName: item.authorName,
+          productId: item.productId ?? '',
+          ownershipKind: item.ownershipKind,
+          competitorId: item.competitorId ?? '',
+          period: item.period ?? '',
+          yytVideoId: item.yytVideoId ?? '',
+          matchStatus: item.matchStatus ?? '',
+          createdAt: new Date(item.createdAtMs).toISOString(),
+        }
+      : null,
+    batch,
+    truncated: false,
+  };
 }
 
 export function getYoumiStatus(): YoumiStatus {

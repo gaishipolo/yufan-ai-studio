@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **421** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **422** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -362,7 +362,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 156 | 见下方 `4.8` |
+| 创意拆解 | 157 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3486,7 +3486,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（156 个）
+### 4.8 创意拆解（157 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3494,8 +3494,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/adapters/samples` | 安装自带示例适配器（structure / vision，默认不启用） | 🔒 |
 | `PUT` | `/api/v1/teardown/adapters/{name}/enabled` | 启用 / 停用适配器（仅管理员） | 🔒 |
 | `POST` | `/api/v1/teardown/adapters/{name}/run` | 运行适配器（校验摘要 / 超时 / 输出结构） | 🔒 |
-| `GET` | `/api/v1/teardown/batches` | 投放数据导入批次列表 | 🔒 |
-| `GET` | `/api/v1/teardown/batches/{batch_id}` | 投放数据导入批次详情 | 🔒 |
+| `GET` | `/api/v1/teardown/batches` | 拆解批次列表（含进度汇总，支持名称/编号搜索） | 🔒 |
+| `GET` | `/api/v1/teardown/batches/{batch_id}` | 拆解批次详情（概要 + 逐条进度，支持筛选/搜索） | 🔒 |
 | `POST` | `/api/v1/teardown/batches/{batch_id}/claim` | 领取一条待取址条目（租约 95 秒） | 🔒 |
 | `GET` | `/api/v1/teardown/batches/{batch_id}/export.jsonl` | 导出批次 JSONL 台账 | 🔒 |
 | `POST` | `/api/v1/teardown/batches/{batch_id}/items/{video_id}/fail` | 回报条目失败（每轮最多 3 次，失败退避） | 🔒 |
@@ -3605,6 +3605,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `DELETE` | `/api/v1/teardown/reports/{report_id}/feedback` | 取消本人对这份拆解结果的点踩与评价 | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}/mixcut-draft` | 从拆解报告生成混剪框架草稿（只读，不落库） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}/originals` | 报告的 AI 原值（人工修订前） | 🔒 |
+| `GET` | `/api/v1/teardown/reports/{report_id}/raw` | 拆解报告原始档案（脱敏只读） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/restore` | 恢复 AI 原值（字段 / 镜头 / 标签 / 段落） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/resume` | 继续拆解（复用已完成阶段与镜头，仅失败报告可用） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/retry-failed-shots` | 补跑失败镜头（只重跑 vision_failed 镜头并重算综合，原地更新已完成报告） | 🔒 |
@@ -3732,7 +3733,12 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 #### `GET /api/v1/teardown/batches`
 
-**投放数据导入批次列表**
+**拆解批次列表（含进度汇总，支持名称/编号搜索）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `q` | query | `string` | 否 |  |
+| `limit` | query | `number` | 否 |  |
 
 **响应** `ApiResponse<TeardownBatchOut[]>`（前端取 `res.data`）
 
@@ -3754,14 +3760,18 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].contractDigest` | `string` | 否 |  |
 | `[].createdBy` | `string` | 否 |  |
 | `[].createdAt` | `string` | 是 |  |
+| `[].updatedAt` | `string \| null` | 否 |  |
+| `[].summary` | `Record<string, number>` | 否 |  |
 
 #### `GET /api/v1/teardown/batches/{batch_id}`
 
-**投放数据导入批次详情**
+**拆解批次详情（概要 + 逐条进度，支持筛选/搜索）**
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `batch_id` | path | `string` | 是 |  |
+| `state` | query | `string` | 否 |  |
+| `q` | query | `string` | 否 |  |
 
 **响应** `ApiResponse<TeardownBatchDetailOut>`（前端取 `res.data`）
 
@@ -3783,6 +3793,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `summary` | `Record<string, number>` | 否 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
 | `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
 | `excludedTotal` | `number` | 否 |  |
@@ -3904,6 +3916,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `summary` | `Record<string, number>` | 否 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
 | `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
 | `excludedTotal` | `number` | 否 |  |
@@ -3949,6 +3963,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `summary` | `Record<string, number>` | 否 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
 | `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
 | `excludedTotal` | `number` | 否 |  |
@@ -3982,6 +3998,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `summary` | `Record<string, number>` | 否 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
 | `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
 | `excludedTotal` | `number` | 否 |  |
@@ -4015,6 +4033,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `summary` | `Record<string, number>` | 否 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
 | `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
 | `excludedTotal` | `number` | 否 |  |
@@ -4044,6 +4064,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].contractDigest` | `string` | 否 |  |
 | `[].createdBy` | `string` | 否 |  |
 | `[].createdAt` | `string` | 是 |  |
+| `[].updatedAt` | `string \| null` | 否 |  |
+| `[].summary` | `Record<string, number>` | 否 |  |
 
 #### `POST /api/v1/teardown/capture/batches/import-excel`
 
@@ -4077,6 +4099,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `summary` | `Record<string, number>` | 否 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
 | `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
 | `excludedTotal` | `number` | 否 |  |
@@ -4110,6 +4134,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `summary` | `Record<string, number>` | 否 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
 | `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
 | `excludedTotal` | `number` | 否 |  |
@@ -4221,6 +4247,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `summary` | `Record<string, number>` | 否 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
 | `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
 | `excludedTotal` | `number` | 否 |  |
@@ -4256,6 +4284,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `summary` | `Record<string, number>` | 否 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
 | `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
 | `excludedTotal` | `number` | 否 |  |
@@ -4289,6 +4319,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `summary` | `Record<string, number>` | 否 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
 | `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
 | `excludedTotal` | `number` | 否 |  |
@@ -4322,6 +4354,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `summary` | `Record<string, number>` | 否 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
 | `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
 | `excludedTotal` | `number` | 否 |  |
@@ -5986,6 +6020,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `summary` | `Record<string, number>` | 否 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
 | `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
 | `excludedTotal` | `number` | 否 |  |
@@ -6556,6 +6592,43 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `videoTags` | `Record<string, TagRefOut[]>` | 否 |  |
 | `shotFunctionTags` | `Record<string, TagRefOut[]>` | 否 |  |
 | `segments` | `Record<string, TeardownOriginalSegmentOut>` | 否 |  |
+
+#### `GET /api/v1/teardown/reports/{report_id}/raw`
+
+**拆解报告原始档案（脱敏只读）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TeardownReportRawOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reportId` | `string` | 是 |  |
+| `itemId` | `string` | 否 |  |
+| `itemTitle` | `string` | 否 |  |
+| `templateId` | `string` | 否 |  |
+| `templateRevision` | `number` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateSnapshot` | `Record<string, unknown>` | 否 |  |
+| `templateDigest` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `stage` | `string` | 否 |  |
+| `errorMessage` | `string` | 否 |  |
+| `models` | `string` | 否 |  |
+| `usage` | `number \| null` | 否 |  |
+| `usageDetail` | `unknown` | 否 |  |
+| `warnings` | `string[]` | 否 |  |
+| `createdAt` | `string \| null` | 否 |  |
+| `startedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `result` | `unknown` | 否 |  |
+| `originals` | `TeardownReportRawOriginalOut[]` | 否 |  |
+| `source` | `TeardownReportRawSourceOut \| null` | 否 |  |
+| `batch` | `TeardownReportRawBatchOut \| null` | 否 |  |
+| `truncated` | `boolean` | 否 |  |
 
 #### `POST /api/v1/teardown/reports/{report_id}/restore`
 
@@ -7634,6 +7707,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `summary` | `Record<string, number>` | 否 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
 | `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
 | `excludedTotal` | `number` | 否 |  |
@@ -15403,6 +15478,8 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `summary` | `Record<string, number>` | 否 |  |
 | `items` | `TeardownMetricBatchItemOut[]` | 否 |  |
 | `excludedRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
 | `excludedTotal` | `number` | 否 |  |
@@ -15457,6 +15534,8 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `contractDigest` | `string` | 否 |  |
 | `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string \| null` | 否 |  |
+| `summary` | `Record<string, number>` | 否 |  |
 
 ### `TeardownBatchReportIn`
 
@@ -16099,6 +16178,11 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `sourceSheet` | `string` | 否 |  |
 | `itemId` | `string` | 否 |  |
 | `reportId` | `string` | 否 |  |
+| `reportStatus` | `string` | 否 |  |
+| `downloadState` | `string` | 否 |  |
+| `stage` | `string` | 否 |  |
+| `attempts` | `number` | 否 |  |
+| `updatedAt` | `string \| null` | 否 |  |
 
 ### `TeardownMetricDefinitionOut`
 
@@ -16674,6 +16758,88 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `videoTags` | `Record<string, TagRefOut[]>` | 否 |  |
 | `shotFunctionTags` | `Record<string, TagRefOut[]>` | 否 |  |
 | `segments` | `Record<string, TeardownOriginalSegmentOut>` | 否 |  |
+
+### `TeardownReportRawBatchOut`
+
+报告所属批次 / 条目 / 原表行（能定位时返回，已脱敏）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `batchId` | `string` | 是 |  |
+| `batchName` | `string` | 否 |  |
+| `batchSource` | `string` | 否 |  |
+| `batchStatus` | `string` | 否 |  |
+| `plan` | `Record<string, unknown>` | 否 |  |
+| `videoId` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `state` | `string` | 否 |  |
+| `error` | `string` | 否 |  |
+| `sourceSheet` | `string` | 否 |  |
+| `sourceRow` | `number` | 否 |  |
+| `record` | `Record<string, unknown>` | 否 |  |
+| `metricRows` | `TeardownMetricSnapshotOut[]` | 否 |  |
+| `metricRowsTotal` | `number` | 否 |  |
+
+### `TeardownReportRawOriginalOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `kind` | `string` | 是 |  |
+| `targetKey` | `string` | 否 |  |
+| `value` | `unknown` | 否 |  |
+| `badge` | `string` | 否 |  |
+
+### `TeardownReportRawOut`
+
+报告原始档案（只读、脱敏）：规则快照、当前结果 / AI 原值、来源与批次、用量明细。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reportId` | `string` | 是 |  |
+| `itemId` | `string` | 否 |  |
+| `itemTitle` | `string` | 否 |  |
+| `templateId` | `string` | 否 |  |
+| `templateRevision` | `number` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateSnapshot` | `Record<string, unknown>` | 否 |  |
+| `templateDigest` | `string` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `stage` | `string` | 否 |  |
+| `errorMessage` | `string` | 否 |  |
+| `models` | `string` | 否 |  |
+| `usage` | `number \| null` | 否 |  |
+| `usageDetail` | `unknown` | 否 |  |
+| `warnings` | `string[]` | 否 |  |
+| `createdAt` | `string \| null` | 否 |  |
+| `startedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `result` | `unknown` | 否 |  |
+| `originals` | `TeardownReportRawOriginalOut[]` | 否 |  |
+| `source` | `TeardownReportRawSourceOut \| null` | 否 |  |
+| `batch` | `TeardownReportRawBatchOut \| null` | 否 |  |
+| `truncated` | `boolean` | 否 |  |
+
+### `TeardownReportRawSourceOut`
+
+报告对应创意条目的来源快照（已脱敏）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `origin` | `string` | 否 |  |
+| `sourceLabel` | `string` | 否 |  |
+| `sourceUrl` | `string` | 否 |  |
+| `sourceMeta` | `Record<string, unknown>` | 否 |  |
+| `keyword` | `string` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `productId` | `string` | 否 |  |
+| `ownershipKind` | `string` | 否 |  |
+| `competitorId` | `string` | 否 |  |
+| `period` | `string` | 否 |  |
+| `yytVideoId` | `string` | 否 |  |
+| `matchStatus` | `string` | 否 |  |
+| `createdAt` | `string \| null` | 否 |  |
 
 ### `TeardownReportRestoreIn`
 

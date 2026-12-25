@@ -3951,6 +3951,8 @@ export interface TeardownBatchDetailOut {
   contractDigest?: string;
   createdBy?: string;
   createdAt: string;
+  updatedAt?: string | null;
+  summary?: Record<string, number>;
   items?: TeardownMetricBatchItemOut[];
   excludedRows?: TeardownMetricSnapshotOut[];
   excludedTotal?: number;
@@ -4001,6 +4003,8 @@ export interface TeardownBatchOut {
   contractDigest?: string;
   createdBy?: string;
   createdAt: string;
+  updatedAt?: string | null;
+  summary?: Record<string, number>;
 }
 
 /** TeardownBatchReportIn */
@@ -4575,6 +4579,11 @@ export interface TeardownMetricBatchItemOut {
   sourceSheet?: string;
   itemId?: string;
   reportId?: string;
+  reportStatus?: string;
+  downloadState?: string;
+  stage?: string;
+  attempts?: number;
+  updatedAt?: string | null;
 }
 
 /** TeardownMetricDefinitionOut */
@@ -5103,6 +5112,78 @@ export interface TeardownReportOriginalsOut {
   videoTags?: Record<string, TagRefOut[]>;
   shotFunctionTags?: Record<string, TagRefOut[]>;
   segments?: Record<string, TeardownOriginalSegmentOut>;
+}
+
+/** 报告所属批次 / 条目 / 原表行（能定位时返回，已脱敏）。 */
+export interface TeardownReportRawBatchOut {
+  batchId: string;
+  batchName?: string;
+  batchSource?: string;
+  batchStatus?: string;
+  plan?: Record<string, unknown>;
+  videoId?: string;
+  title?: string;
+  state?: string;
+  error?: string;
+  sourceSheet?: string;
+  sourceRow?: number;
+  record?: Record<string, unknown>;
+  metricRows?: TeardownMetricSnapshotOut[];
+  metricRowsTotal?: number;
+}
+
+/** TeardownReportRawOriginalOut */
+export interface TeardownReportRawOriginalOut {
+  kind: string;
+  targetKey?: string;
+  value?: unknown;
+  badge?: string;
+}
+
+/** 报告原始档案（只读、脱敏）：规则快照、当前结果 / AI 原值、来源与批次、用量明细。 */
+export interface TeardownReportRawOut {
+  reportId: string;
+  itemId?: string;
+  itemTitle?: string;
+  templateId?: string;
+  templateRevision?: number;
+  templateName?: string;
+  templateSnapshot?: Record<string, unknown>;
+  templateDigest?: string;
+  contractDigest?: string;
+  status?: string;
+  stage?: string;
+  errorMessage?: string;
+  models?: string;
+  usage?: number | null;
+  usageDetail?: unknown;
+  warnings?: string[];
+  createdAt?: string | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  result?: unknown;
+  originals?: TeardownReportRawOriginalOut[];
+  source?: TeardownReportRawSourceOut | null;
+  batch?: TeardownReportRawBatchOut | null;
+  truncated?: boolean;
+}
+
+/** 报告对应创意条目的来源快照（已脱敏）。 */
+export interface TeardownReportRawSourceOut {
+  origin?: string;
+  sourceLabel?: string;
+  sourceUrl?: string;
+  sourceMeta?: Record<string, unknown>;
+  keyword?: string;
+  platform?: string;
+  authorName?: string;
+  productId?: string;
+  ownershipKind?: string;
+  competitorId?: string;
+  period?: string;
+  yytVideoId?: string;
+  matchStatus?: string;
+  createdAt?: string | null;
 }
 
 /** 恢复 AI 原值：指定要恢复的字段/镜头/标签/段落；至少一项。 */
@@ -6782,9 +6863,9 @@ export interface EndpointData {
   "PUT /api/v1/teardown/adapters/{name}/enabled": TeardownAdapterOut;
   /** 运行适配器（校验摘要 / 超时 / 输出结构） */
   "POST /api/v1/teardown/adapters/{name}/run": TeardownAdapterRunOut;
-  /** 投放数据导入批次列表 */
+  /** 拆解批次列表（含进度汇总，支持名称/编号搜索） */
   "GET /api/v1/teardown/batches": TeardownBatchOut[];
-  /** 投放数据导入批次详情 */
+  /** 拆解批次详情（概要 + 逐条进度，支持筛选/搜索） */
   "GET /api/v1/teardown/batches/{batch_id}": TeardownBatchDetailOut;
   /** 领取一条待取址条目（租约 95 秒） */
   "POST /api/v1/teardown/batches/{batch_id}/claim": TeardownBatchClaimOut;
@@ -7004,6 +7085,8 @@ export interface EndpointData {
   "GET /api/v1/teardown/reports/{report_id}/mixcut-draft": TeardownMixcutDraftOut;
   /** 报告的 AI 原值（人工修订前） */
   "GET /api/v1/teardown/reports/{report_id}/originals": TeardownReportOriginalsOut;
+  /** 拆解报告原始档案（脱敏只读） */
+  "GET /api/v1/teardown/reports/{report_id}/raw": TeardownReportRawOut;
   /** 恢复 AI 原值（字段 / 镜头 / 标签 / 段落） */
   "POST /api/v1/teardown/reports/{report_id}/restore": ReportOut;
   /** 继续拆解（复用已完成阶段与镜头，仅失败报告可用） */

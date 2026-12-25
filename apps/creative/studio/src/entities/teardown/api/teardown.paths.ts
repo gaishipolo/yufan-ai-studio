@@ -56,6 +56,10 @@ export const teardownPaths = {
   rules: {
     bindings: P + '/rule-bindings',
   },
+  batches: {
+    list: P + '/batches',
+    item: (id: string) => P + '/batches/' + enc(id),
+  },
   reports: {
     listByItem: (itemId: string) => P + '/items/' + enc(itemId) + '/reports',
     batch: P + '/reports/batch',
@@ -67,6 +71,7 @@ export const teardownPaths = {
     revise: (id: string) => P + '/reports/' + enc(id) + '/revision',
     originals: (id: string) => P + '/reports/' + enc(id) + '/originals',
     restore: (id: string) => P + '/reports/' + enc(id) + '/restore',
+    raw: (id: string) => P + '/reports/' + enc(id) + '/raw',
     feedback: (id: string) => P + '/reports/' + enc(id) + '/feedback',
     mixcutDraft: (id: string) => P + '/reports/' + enc(id) + '/mixcut-draft',
     scripts: (reportId: string) => P + '/reports/' + enc(reportId) + '/scripts',

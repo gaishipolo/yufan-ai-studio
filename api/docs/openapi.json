@@ -4642,8 +4642,38 @@
           "创意拆解",
           "创意拆解·投放数据"
         ],
-        "summary": "投放数据导入批次列表",
+        "summary": "拆解批次列表（含进度汇总，支持名称/编号搜索）",
         "operationId": "list_metric_batches_api_v1_teardown_batches_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4654,13 +4684,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
+        }
       }
     },
     "/api/v1/teardown/batches/{batch_id}": {
@@ -4669,7 +4704,7 @@
           "创意拆解",
           "创意拆解·投放数据"
         ],
-        "summary": "投放数据导入批次详情",
+        "summary": "拆解批次详情（概要 + 逐条进度，支持筛选/搜索）",
         "operationId": "get_metric_batch_api_v1_teardown_batches__batch_id__get",
         "security": [
           {
@@ -4684,6 +4719,28 @@
             "schema": {
               "type": "string",
               "title": "Batch Id"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 20,
+              "default": "",
+              "title": "State"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120,
+              "default": "",
+              "title": "Q"
             }
           }
         ],
@@ -9208,6 +9265,53 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_ReportOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/reports/{report_id}/raw": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "拆解报告原始档案（脱敏只读）",
+        "operationId": "get_report_raw_api_v1_teardown_reports__report_id__raw_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownReportRawOut_"
                 }
               }
             }
@@ -27339,6 +27443,33 @@
         "type": "object",
         "title": "ApiResponse[TeardownReportOriginalsOut]"
       },
+      "ApiResponse_TeardownReportRawOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownReportRawOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownReportRawOut]"
+      },
       "ApiResponse_TeardownRuleBindingsOut_": {
         "properties": {
           "code": {
@@ -45403,6 +45534,25 @@
             "format": "date-time",
             "title": "Createdat"
           },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updatedat"
+          },
+          "summary": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Summary"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/TeardownMetricBatchItemOut"
@@ -45615,6 +45765,25 @@
             "type": "string",
             "format": "date-time",
             "title": "Createdat"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updatedat"
+          },
+          "summary": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Summary"
           }
         },
         "type": "object",
@@ -48018,6 +48187,38 @@
             "type": "string",
             "title": "Reportid",
             "default": ""
+          },
+          "reportStatus": {
+            "type": "string",
+            "title": "Reportstatus",
+            "default": ""
+          },
+          "downloadState": {
+            "type": "string",
+            "title": "Downloadstate",
+            "default": ""
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": "pending"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts",
+            "default": 0
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updatedat"
           }
         },
         "type": "object",
@@ -50608,6 +50809,363 @@
         "type": "object",
         "title": "TeardownReportOriginalsOut",
         "description": "报告被人工修订过的条目对应的 AI 原值（未修订过的条目为空）。"
+      },
+      "TeardownReportRawBatchOut": {
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "title": "Batchid"
+          },
+          "batchName": {
+            "type": "string",
+            "title": "Batchname",
+            "default": ""
+          },
+          "batchSource": {
+            "type": "string",
+            "title": "Batchsource",
+            "default": ""
+          },
+          "batchStatus": {
+            "type": "string",
+            "title": "Batchstatus",
+            "default": ""
+          },
+          "plan": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Plan"
+          },
+          "videoId": {
+            "type": "string",
+            "title": "Videoid",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "state": {
+            "type": "string",
+            "title": "State",
+            "default": ""
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
+          "sourceSheet": {
+            "type": "string",
+            "title": "Sourcesheet",
+            "default": ""
+          },
+          "sourceRow": {
+            "type": "integer",
+            "title": "Sourcerow",
+            "default": 0
+          },
+          "record": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Record"
+          },
+          "metricRows": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownMetricSnapshotOut"
+            },
+            "type": "array",
+            "title": "Metricrows"
+          },
+          "metricRowsTotal": {
+            "type": "integer",
+            "title": "Metricrowstotal",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "batchId"
+        ],
+        "title": "TeardownReportRawBatchOut",
+        "description": "报告所属批次 / 条目 / 原表行（能定位时返回，已脱敏）。"
+      },
+      "TeardownReportRawOriginalOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "targetKey": {
+            "type": "string",
+            "title": "Targetkey",
+            "default": ""
+          },
+          "value": {
+            "title": "Value"
+          },
+          "badge": {
+            "type": "string",
+            "title": "Badge",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "TeardownReportRawOriginalOut"
+      },
+      "TeardownReportRawOut": {
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "itemId": {
+            "type": "string",
+            "title": "Itemid",
+            "default": ""
+          },
+          "itemTitle": {
+            "type": "string",
+            "title": "Itemtitle",
+            "default": ""
+          },
+          "templateId": {
+            "type": "string",
+            "title": "Templateid",
+            "default": ""
+          },
+          "templateRevision": {
+            "type": "integer",
+            "title": "Templaterevision",
+            "default": 0
+          },
+          "templateName": {
+            "type": "string",
+            "title": "Templatename",
+            "default": ""
+          },
+          "templateSnapshot": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Templatesnapshot"
+          },
+          "templateDigest": {
+            "type": "string",
+            "title": "Templatedigest",
+            "default": ""
+          },
+          "contractDigest": {
+            "type": "string",
+            "title": "Contractdigest",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": ""
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": ""
+          },
+          "errorMessage": {
+            "type": "string",
+            "title": "Errormessage",
+            "default": ""
+          },
+          "models": {
+            "type": "string",
+            "title": "Models",
+            "default": ""
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage"
+          },
+          "usageDetail": {
+            "title": "Usagedetail"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "createdAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Createdat"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startedat"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          },
+          "result": {
+            "title": "Result"
+          },
+          "originals": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownReportRawOriginalOut"
+            },
+            "type": "array",
+            "title": "Originals"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownReportRawSourceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownReportRawBatchOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "reportId"
+        ],
+        "title": "TeardownReportRawOut",
+        "description": "报告原始档案（只读、脱敏）：规则快照、当前结果 / AI 原值、来源与批次、用量明细。"
+      },
+      "TeardownReportRawSourceOut": {
+        "properties": {
+          "origin": {
+            "type": "string",
+            "title": "Origin",
+            "default": ""
+          },
+          "sourceLabel": {
+            "type": "string",
+            "title": "Sourcelabel",
+            "default": ""
+          },
+          "sourceUrl": {
+            "type": "string",
+            "title": "Sourceurl",
+            "default": ""
+          },
+          "sourceMeta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Sourcemeta"
+          },
+          "keyword": {
+            "type": "string",
+            "title": "Keyword",
+            "default": ""
+          },
+          "platform": {
+            "type": "string",
+            "title": "Platform",
+            "default": ""
+          },
+          "authorName": {
+            "type": "string",
+            "title": "Authorname",
+            "default": ""
+          },
+          "productId": {
+            "type": "string",
+            "title": "Productid",
+            "default": ""
+          },
+          "ownershipKind": {
+            "type": "string",
+            "title": "Ownershipkind",
+            "default": ""
+          },
+          "competitorId": {
+            "type": "string",
+            "title": "Competitorid",
+            "default": ""
+          },
+          "period": {
+            "type": "string",
+            "title": "Period",
+            "default": ""
+          },
+          "yytVideoId": {
+            "type": "string",
+            "title": "Yytvideoid",
+            "default": ""
+          },
+          "matchStatus": {
+            "type": "string",
+            "title": "Matchstatus",
+            "default": ""
+          },
+          "createdAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "title": "TeardownReportRawSourceOut",
+        "description": "报告对应创意条目的来源快照（已脱敏）。"
       },
       "TeardownReportRestoreIn": {
         "properties": {

@@ -99,6 +99,7 @@ import { ScriptModal } from '@app/features/teardown/ui/ScriptModal';
 import { QrAddressModal } from '@app/features/teardown/ui/QrAddressModal';
 import { ReportFeedbackPanel } from '@app/features/teardown/ui/ReportFeedbackPanel';
 import { ReportMetricsPanel } from '@app/features/teardown/ui/ReportMetricsPanel';
+import { ReportRawArchive } from '@app/features/teardown/ui/ReportRawArchive';
 
 const STEP_LABELS = ['分段', '转写', '翻译', '逐镜头', '综合'];
 
@@ -1928,6 +1929,7 @@ export default function ItemDetailPage() {
               {activeReport && <ReportFeedbackPanel key={activeReport.id} reportId={activeReport.id} />}
             </>
           )}
+          {activeReport && <ReportRawArchive key={activeReport.id} reportId={activeReport.id} />}
         </div>
       </div>
 

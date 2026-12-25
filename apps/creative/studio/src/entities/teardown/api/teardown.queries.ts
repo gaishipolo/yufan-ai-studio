@@ -27,7 +27,10 @@ import type {
   TeardownItemMetricsView,
   TeardownJobList,
   TeardownReportView,
+  TeardownReportRaw,
   TeardownRuleBindings,
+  TeardownTaskBatch,
+  TeardownTaskBatchDetail,
   TemplateSpec,
   YoumiSearchMode,
   YoumiStatus,
@@ -70,6 +73,10 @@ export const teardownKeys = {
   shareLinks: ['teardown', 'share-links'] as const,
   jobsRoot: ['teardown', 'jobs'] as const,
   jobs: (status: string) => ['teardown', 'jobs', status] as const,
+  taskBatches: (q: string) => ['teardown', 'task-batches', q] as const,
+  taskBatch: (id: string, state: string, q: string) =>
+    ['teardown', 'task-batch', id, state, q] as const,
+  reportRaw: (id: string) => ['teardown', 'report-raw', id] as const,
   insight: (filter?: InsightFilter) =>
     [
       'teardown',
@@ -1126,6 +1133,55 @@ export function useJobs(status = '') {
         ? 3000
         : false;
     },
+  });
+}
+
+/* ---------------- 批次任务视角与原始档案（Phase 11） ---------------- */
+
+function batchSummaryActive(summary: Record<string, number> | undefined, status?: string): boolean {
+  if (!summary) return false;
+  if (['completed', 'partial_failed', 'paused'].includes(status ?? '')) {
+    return (summary.running ?? 0) > 0 || (summary.downloading ?? 0) > 0;
+  }
+  return ['pending', 'queued', 'running', 'downloading'].some((key) => (summary[key] ?? 0) > 0);
+}
+
+export function useTaskBatches(q = '') {
+  const keyword = q.trim();
+  return useQuery<TeardownTaskBatch[]>({
+    queryKey: teardownKeys.taskBatches(keyword),
+    queryFn: () => teardownApi.batches.list({ q: keyword || undefined, limit: 100 }),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      return data && data.some((b) => batchSummaryActive(b.summary, b.status)) ? 5000 : false;
+    },
+  });
+}
+
+export function useTaskBatch(id: string | undefined, state = '', q = '') {
+  const filterState = state.trim();
+  const keyword = q.trim();
+  return useQuery<TeardownTaskBatchDetail>({
+    queryKey: teardownKeys.taskBatch(id ?? '', filterState, keyword),
+    queryFn: () =>
+      teardownApi.batches.get(id as string, {
+        state: filterState || undefined,
+        q: keyword || undefined,
+      }),
+    enabled: Boolean(id),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      return data && batchSummaryActive(data.summary, data.status) ? 5000 : false;
+    },
+  });
+}
+
+export function useReportRaw(reportId: string | undefined, enabled = true) {
+  return useQuery<TeardownReportRaw>({
+    queryKey: teardownKeys.reportRaw(reportId ?? ''),
+    queryFn: () => teardownApi.reports.raw(reportId as string),
+    enabled: Boolean(reportId) && enabled,
+    staleTime: 30_000,
   });
 }
 

@@ -1180,6 +1180,80 @@ class TeardownReportOriginalsOut(CamelModel):
     segments: dict[str, TeardownOriginalSegmentOut] = Field(default_factory=dict)
 
 
+class TeardownReportRawOriginalOut(CamelModel):
+    kind: str
+    target_key: str = ""
+    value: Any = None
+    badge: str = ""
+
+
+class TeardownReportRawSourceOut(CamelModel):
+    """报告对应创意条目的来源快照（已脱敏）。"""
+
+    origin: str = ""
+    source_label: str = ""
+    source_url: str = ""
+    source_meta: dict[str, Any] = Field(default_factory=dict)
+    keyword: str = ""
+    platform: str = ""
+    author_name: str = ""
+    product_id: str = ""
+    ownership_kind: str = ""
+    competitor_id: str = ""
+    period: str = ""
+    yyt_video_id: str = ""
+    match_status: str = ""
+    created_at: UtcDateTime | None = None
+
+
+class TeardownReportRawBatchOut(CamelModel):
+    """报告所属批次 / 条目 / 原表行（能定位时返回，已脱敏）。"""
+
+    batch_id: str
+    batch_name: str = ""
+    batch_source: str = ""
+    batch_status: str = ""
+    plan: dict[str, Any] = Field(default_factory=dict)
+    video_id: str = ""
+    title: str = ""
+    state: str = ""
+    error: str = ""
+    source_sheet: str = ""
+    source_row: int = 0
+    record: dict[str, Any] = Field(default_factory=dict)
+    metric_rows: list[TeardownMetricSnapshotOut] = Field(default_factory=list)
+    metric_rows_total: int = 0
+
+
+class TeardownReportRawOut(CamelModel):
+    """报告原始档案（只读、脱敏）：规则快照、当前结果 / AI 原值、来源与批次、用量明细。"""
+
+    report_id: str
+    item_id: str = ""
+    item_title: str = ""
+    template_id: str = ""
+    template_revision: int = 0
+    template_name: str = ""
+    template_snapshot: dict[str, Any] = Field(default_factory=dict)
+    template_digest: str = ""
+    contract_digest: str = ""
+    status: str = ""
+    stage: str = ""
+    error_message: str = ""
+    models: str = ""
+    usage: int | None = None
+    usage_detail: Any = None
+    warnings: list[str] = Field(default_factory=list)
+    created_at: UtcDateTime | None = None
+    started_at: UtcDateTime | None = None
+    finished_at: UtcDateTime | None = None
+    result: Any = None
+    originals: list[TeardownReportRawOriginalOut] = Field(default_factory=list)
+    source: TeardownReportRawSourceOut | None = None
+    batch: TeardownReportRawBatchOut | None = None
+    truncated: bool = False
+
+
 class TeardownReportRestoreShotIn(CamelModel):
     shot_index: int
     fields: list[str] = Field(default_factory=list)
@@ -1415,6 +1489,14 @@ class TeardownMetricBatchItemOut(CamelModel):
     source_sheet: str = ""
     item_id: str = ""
     report_id: str = ""
+    #: 关联报告状态：queued / running / succeeded / failed（无报告为空）
+    report_status: str = ""
+    #: 条目 info.download：queued / downloading / failed（无为空）
+    download_state: str = ""
+    #: 展示与筛选用进度桶：pending / queued / running / downloading / done / failed
+    stage: str = "pending"
+    attempts: int = 0
+    updated_at: UtcDateTime | None = None
 
 
 class TeardownBatchOut(CamelModel):
@@ -1434,6 +1516,9 @@ class TeardownBatchOut(CamelModel):
     contract_digest: str = ""
     created_by: str = ""
     created_at: UtcDateTime
+    updated_at: UtcDateTime | None = None
+    #: 条目进度汇总：total / pending / queued / running / downloading / done / failed
+    summary: dict[str, int] = Field(default_factory=dict)
 
 
 class TeardownBatchEventOut(CamelModel):

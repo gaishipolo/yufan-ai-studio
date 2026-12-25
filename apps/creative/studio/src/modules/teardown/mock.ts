@@ -22,6 +22,7 @@ import {
   getCreativeItem,
   getItemMetrics,
   getLanAddress,
+  getReportRaw,
   getLatestComparison,
   getReport,
   getRuleBindings,
@@ -40,6 +41,8 @@ import {
   listTagGroups,
   listTemplates,
   linkItemMetric,
+  listTaskBatches,
+  getTaskBatch,
   refreshComparison,
   removeRemakeItem,
   resumeReport,
@@ -109,6 +112,9 @@ const COMPARE_RE = /^\/teardown\/compare\/([^/]+)$/;
 const COMPARE_REFRESH_RE = /^\/teardown\/compare\/([^/]+)\/refresh$/;
 const REMAKE_RE = /^\/teardown\/remake-items\/([^/]+)$/;
 const RULE_BINDINGS_RE = /^\/teardown\/rule-bindings$/;
+const TASK_BATCHES_RE = /^\/teardown\/batches$/;
+const TASK_BATCH_RE = /^\/teardown\/batches\/([^/]+)$/;
+const REPORT_RAW_RE = /^\/teardown\/reports\/([^/]+)\/raw$/;
 
 export const routes: MockRoute[] = [
   { method: 'GET', pattern: /^\/teardown\/creative\/items$/, handler: () => guard(() => listCreativeItems()) },
@@ -269,6 +275,17 @@ export const routes: MockRoute[] = [
   { method: 'DELETE', pattern: TPL_RE, handler: (ctx) => guard(() => { deleteTemplate(idFrom(ctx.path, TPL_RE)); return { ok: true }; }) },
   { method: 'POST', pattern: TPL_DUP_RE, status: 201, handler: (ctx) => guard(() => duplicateTemplate(idFrom(ctx.path, TPL_DUP_RE))) },
 
+  /* 批次任务视角（Phase 11） */
+  { method: 'GET', pattern: TASK_BATCHES_RE, handler: (ctx) => guard(() => listTaskBatches(str(ctx.params.q))) },
+  {
+    method: 'GET',
+    pattern: TASK_BATCH_RE,
+    handler: (ctx) =>
+      guard(() =>
+        getTaskBatch(idFrom(ctx.path, TASK_BATCH_RE), str(ctx.params.state), str(ctx.params.q)),
+      ),
+  },
+
   /* 规则绑定 */
   { method: 'GET', pattern: RULE_BINDINGS_RE, handler: () => guard(() => getRuleBindings()) },
   {
@@ -290,6 +307,7 @@ export const routes: MockRoute[] = [
     status: 201,
     handler: (ctx) => guard(() => createReport(idFrom(ctx.path, ITEM_REPORTS_RE), str(ctx.body.templateId))),
   },
+  { method: 'GET', pattern: REPORT_RAW_RE, handler: (ctx) => guard(() => getReportRaw(idFrom(ctx.path, REPORT_RAW_RE))) },
   { method: 'GET', pattern: REPORT_RE, handler: (ctx) => guard(() => getReport(idFrom(ctx.path, REPORT_RE))) },
   {
     method: 'POST',

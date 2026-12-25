@@ -611,6 +611,7 @@
    - 测试：新增批次列表/详情聚合、权限、筛选用例；`JobsPage.test.tsx` 扩展；mock handlers（`mock.ts` / `mockStore.ts`）与 `gen:routes` / `gen:mock-coverage` 同步；契约重导。
 3. **验收**：批次 tab 能看最近批次与进度、进入单批看逐条并跳详情/报告；报告页原始档案可展开且不含敏感信息；后端相关 pytest + 前端 vitest/tsc/eslint/build 通过。
 4. **风险**：批次状态/下载状态聚合口径需与扩展「我的批次」一致（以 `batch_items.state` + `info.download` + 关联 report.status 为准）；批次多时列表 limit + 详情筛选/分页，避免全量拉取。决策 D-A3：raw 档案默认 `teardown:read` 可看（与报告同权）；如要求仅管理角色另配权限。
+5. **进展（2026-12-25）**：用户选方案 A（`teardown:read` 可看原始档案，统一脱敏）；**TFR-3 / TFP-1 已落地**——后端新增 `GET /teardown/reports/{report_id}/raw`（脱敏 + 截断标记 + 批次/原表定位，复用 `core/redact` 新增 `redact_data`）；`GET /teardown/batches` 支持 `q`/`limit` 并返回进度汇总与 `updated_at`，`GET /teardown/batches/{batch_id}` 支持 `state`/`q` 筛选与逐条 `stage`/`reportStatus`/`downloadState`（扩展 `/capture/batches` 与 `/teardown/jobs` 保持不动）；前端任务页改为「拆解批次（默认）+ 报告任务」两页签，批次页含列表搜索、概要、分态计数、逐条进度/操作与 5 秒轮询；报告页底部新增懒加载「原始档案」折叠 + 复制。契约重导、后端/前端相关测试与构建通过，本地提交。
 
 ### 12.6 Phase 12 · 体验与入口收尾（TFP-4、TFR-7、TFR-8、TFR-9、TFP-3）— M（部分按需）
 

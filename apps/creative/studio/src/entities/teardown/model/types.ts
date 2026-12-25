@@ -105,6 +105,91 @@ export interface TeardownMetricSnapshotView {
 }
 
 /** 单条创意视频的投放匹配状态与指标快照（GET /teardown/creative/items/{id}/metrics）。 */
+export interface TeardownTaskBatch {
+  id: string;
+  name: string;
+  source: string;
+  status: string;
+  parentBatchId?: string;
+  plan: Record<string, unknown>;
+  sourceRows?: number;
+  excludedCount?: number;
+  invalidCount?: number;
+  itemCount: number;
+  fileName?: string;
+  rawKey?: string;
+  sourceSha256?: string;
+  contractDigest?: string;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt?: string | null;
+  summary?: Record<string, number>;
+}
+
+export interface TeardownTaskBatchItem {
+  videoId: string;
+  title: string;
+  state: string;
+  error: string;
+  sourceRow: number;
+  sourceSheet: string;
+  itemId: string;
+  reportId: string;
+  reportStatus?: string;
+  downloadState?: string;
+  stage?: string;
+  attempts?: number;
+  updatedAt?: string | null;
+}
+
+export interface TeardownTaskBatchEvent {
+  videoId: string;
+  event: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface TeardownTaskBatchDetail extends TeardownTaskBatch {
+  items: TeardownTaskBatchItem[];
+  excludedRows?: TeardownMetricSnapshotView[];
+  excludedTotal?: number;
+  events?: TeardownTaskBatchEvent[];
+}
+
+export interface TeardownReportRawOriginal {
+  kind: string;
+  targetKey: string;
+  value: unknown;
+  badge?: string;
+}
+
+export interface TeardownReportRaw {
+  reportId: string;
+  itemId?: string;
+  itemTitle?: string;
+  templateId?: string;
+  templateRevision?: number;
+  templateName?: string;
+  templateSnapshot?: Record<string, unknown>;
+  templateDigest?: string;
+  contractDigest?: string;
+  status?: string;
+  stage?: string;
+  errorMessage?: string;
+  models?: string;
+  usage?: number | null;
+  usageDetail?: unknown;
+  warnings?: string[];
+  createdAt?: string;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  result?: unknown;
+  originals?: TeardownReportRawOriginal[];
+  source?: Record<string, unknown> | null;
+  batch?: Record<string, unknown> | null;
+  truncated?: boolean;
+}
+
 export interface TeardownItemMetricsView {
   itemId: string;
   matchStatus: string;

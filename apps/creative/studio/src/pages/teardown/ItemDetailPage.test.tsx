@@ -47,6 +47,7 @@ const spies = vi.hoisted(() => ({
   reviseReportMutateAsync: vi.fn(),
   linkMetricMutateAsync: vi.fn(),
   unlinkMetricMutateAsync: vi.fn(),
+  rawState: { calls: [] as { reportId: string; enabled: boolean }[] },
   originalsState: { value: null as unknown },
   playbackStatusState: { value: undefined as unknown },
   videoUrlState: { value: undefined as string | undefined },
@@ -114,6 +115,16 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
     },
     useLinkItemMetric: () => ({ mutateAsync: spies.linkMetricMutateAsync, isPending: false }),
     useUnlinkItemMetric: () => ({ mutateAsync: spies.unlinkMetricMutateAsync, isPending: false }),
+    useReportRaw: (reportId?: string, enabled = true) => {
+      spies.rawState.calls.push({ reportId: reportId ?? '', enabled: Boolean(enabled) });
+      let data: unknown;
+      try {
+        data = reportId && enabled ? m.getReportRaw(reportId) : undefined;
+      } catch {
+        data = undefined;
+      }
+      return { data, isLoading: false, isError: false, error: null, refetch: vi.fn() };
+    },
     useTagGroups: () => ({ data: m.listTagGroups(), isLoading: false }),
     useProducts: () => ({ data: m.listProducts() }),
     useCompetitors: () => ({ data: m.listCompetitors() }),
@@ -193,6 +204,7 @@ describe('视频详情与拆解报告（mock）', () => {
     spies.reviseReportMutateAsync.mockReset();
     spies.linkMetricMutateAsync.mockReset();
     spies.unlinkMetricMutateAsync.mockReset();
+    spies.rawState.calls = [];
     spies.linkMetricMutateAsync.mockImplementation((vars: { itemId: string; videoId: string }) =>
       Promise.resolve(store.linkItemMetric(vars.itemId, vars.videoId)),
     );
@@ -689,6 +701,28 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(
       screen.getByText(formatClock(shots[2].startSec) + ' / ' + formatClock(32)),
     ).toBeInTheDocument();
+  });
+
+  it('原始档案：默认折叠、首次展开才请求，展示脱敏 JSON 并可复制', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    renderDetail('it-01', ['teardown:read']);
+    expect(spies.rawState.calls.every((c) => !c.enabled)).toBe(true);
+    expect(screen.queryByRole('button', { name: '复制' })).toBeNull();
+    const toggle = screen.getByRole('button', { name: /原始档案/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(spies.rawState.calls.some((c) => c.enabled && c.reportId === 'r-it-01-1')).toBe(true);
+    await waitFor(() =>
+      expect(document.querySelector('pre')?.textContent ?? '').toContain('"reportId": "r-it-01-1"'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: '复制' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText.mock.calls[0][0]).toContain('"reportId": "r-it-01-1"');
+    // 收起再展开不重新触发首次加载标记
+    fireEvent.click(toggle);
+    expect(screen.queryByRole('button', { name: '复制' })).toBeNull();
   });
 
   it('全片卖点：没有卖点时整块不显示', () => {

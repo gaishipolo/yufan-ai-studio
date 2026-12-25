@@ -27,7 +27,7 @@ from xml.etree.ElementTree import ParseError
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils.exceptions import InvalidFileException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
@@ -42,6 +42,7 @@ from modules.teardown.models import (
     TeardownBatchItem,
     TeardownItem,
     TeardownMetricSnapshot,
+    TeardownReport,
 )
 from modules.teardown.schema import (
     TeardownBatchDetailOut,
@@ -585,15 +586,100 @@ class TeardownMetricsService:
             page_size=page_size,
         )
 
-    async def list_batches(self) -> list[TeardownBatchOut]:
-        rows = list(
-            await self.session.scalars(
-                select(TeardownBatch).order_by(TeardownBatch.created_at.desc()).limit(100)
-            )
-        )
-        return [self._batch_out(row) for row in rows]
+    @staticmethod
+    def _item_stage(item: TeardownBatchItem, report_status: str) -> str:
+        """条目进度桶：failed / done / running / queued / downloading / pending。"""
+        state = item.state or ""
+        info = item.info if isinstance(item.info, dict) else {}
+        download = str(info.get("download") or "")
+        if state == "failed" or report_status == "failed" or download == "failed":
+            return "failed"
+        if state in ("reused", "done", "succeeded") or report_status == "succeeded":
+            return "done"
+        if report_status == "running":
+            return "running"
+        if report_status == "queued" or state == "queued":
+            return "queued"
+        if download == "downloading":
+            return "downloading"
+        return "pending"
 
-    async def get_batch(self, batch_id: str) -> TeardownBatchDetailOut:
+    @staticmethod
+    def _match_stage(stage: str, wanted: str) -> bool:
+        key = (wanted or "").strip()
+        if not key or key == "all":
+            return True
+        if key == "processing":
+            return stage in ("queued", "running", "downloading")
+        return stage == key
+
+    @staticmethod
+    def _empty_summary() -> dict[str, int]:
+        return {
+            "total": 0,
+            "pending": 0,
+            "queued": 0,
+            "running": 0,
+            "downloading": 0,
+            "done": 0,
+            "failed": 0,
+        }
+
+    async def _report_statuses(self, items: list[TeardownBatchItem]) -> dict[str, str]:
+        ids = [it.report_id for it in items if it.report_id]
+        if not ids:
+            return {}
+        rows = await self.session.execute(
+            select(TeardownReport.id, TeardownReport.status).where(TeardownReport.id.in_(ids))
+        )
+        return {str(report_id): str(status or "") for report_id, status in rows.all()}
+
+    async def list_batches(self, q: str = "", limit: int = 100) -> list[TeardownBatchOut]:
+        keyword = (q or "").strip()
+        stmt = select(TeardownBatch).order_by(
+            TeardownBatch.created_at.desc(), TeardownBatch.id.desc()
+        )
+        if keyword:
+            like = f"%{keyword}%"
+            stmt = stmt.where(
+                or_(
+                    TeardownBatch.id.ilike(like),
+                    TeardownBatch.name.ilike(like),
+                    TeardownBatch.file_name.ilike(like),
+                )
+            )
+        rows = list(
+            await self.session.scalars(stmt.limit(max(1, min(200, int(limit or 100)))))
+        )
+        items_by_batch: dict[str, list[TeardownBatchItem]] = {row.id: [] for row in rows}
+        all_items: list[TeardownBatchItem] = []
+        if rows:
+            all_items = list(
+                await self.session.scalars(
+                    select(TeardownBatchItem).where(
+                        TeardownBatchItem.batch_id.in_(list(items_by_batch.keys()))
+                    )
+                )
+            )
+            for item in all_items:
+                items_by_batch.setdefault(item.batch_id, []).append(item)
+        statuses = await self._report_statuses(all_items)
+        out: list[TeardownBatchOut] = []
+        for row in rows:
+            summary = self._empty_summary()
+            for item in items_by_batch.get(row.id, []):
+                stage = self._item_stage(item, statuses.get(item.report_id or "", ""))
+                summary["total"] += 1
+                summary[stage] = summary.get(stage, 0) + 1
+            base = self._batch_out(row)
+            base.summary = summary
+            base.updated_at = row.updated_at
+            out.append(base)
+        return out
+
+    async def get_batch(
+        self, batch_id: str, *, state: str = "", q: str = ""
+    ) -> TeardownBatchDetailOut:
         batch = await self.session.get(TeardownBatch, batch_id)
         if batch is None:
             raise NotFound("批次不存在")
@@ -604,6 +690,9 @@ class TeardownMetricsService:
                 .order_by(TeardownBatchItem.video_id.asc())
             )
         )
+        statuses = await self._report_statuses(items)
+        summary = self._empty_summary()
+        keyword = (q or "").strip().lower()
         excluded_conditions = [
             TeardownMetricSnapshot.batch_id == batch_id,
             TeardownMetricSnapshot.excluded != "",
@@ -627,6 +716,18 @@ class TeardownMetricsService:
         )
         item_outs: list[TeardownMetricBatchItemOut] = []
         for item in items:
+            report_status = statuses.get(item.report_id or "", "")
+            info = item.info if isinstance(item.info, dict) else {}
+            download_state = str(info.get("download") or "")
+            stage = self._item_stage(item, report_status)
+            summary["total"] += 1
+            summary[stage] = summary.get(stage, 0) + 1
+            if keyword and keyword not in (item.title or "").lower() and (
+                keyword not in (item.video_id or "").lower()
+            ):
+                continue
+            if not self._match_stage(stage, state):
+                continue
             record = item.record if isinstance(item.record, dict) else {}
             item_outs.append(
                 TeardownMetricBatchItemOut(
@@ -638,6 +739,11 @@ class TeardownMetricsService:
                     source_sheet=str(record.get("source_sheet") or ""),
                     item_id=item.item_id or "",
                     report_id=item.report_id or "",
+                    report_status=report_status,
+                    download_state=download_state,
+                    stage=stage,
+                    attempts=int(item.attempts or 0),
+                    updated_at=item.updated_at,
                 )
             )
         events = list(
@@ -649,8 +755,11 @@ class TeardownMetricsService:
             )
         )
         base = self._batch_out(batch)
+        base_data = base.model_dump()
+        base_data["summary"] = summary
+        base_data["updated_at"] = batch.updated_at
         return TeardownBatchDetailOut(
-            **base.model_dump(),
+            **base_data,
             items=item_outs,
             excluded_rows=[self._snapshot_out(row) for row in excluded_rows],
             excluded_total=excluded_total,

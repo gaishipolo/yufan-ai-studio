@@ -191,18 +191,22 @@ async def unlink_item_metric(
     return ApiResponse.ok(await service.link_item(actor, item_id, None))
 
 
-@router.get("/batches", summary="投放数据导入批次列表")
+@router.get("/batches", summary="拆解批次列表（含进度汇总，支持名称/编号搜索）")
 async def list_metric_batches(
     service: MetricsServiceDep,
     actor: MetricsReadDep,
+    q: Annotated[str, Query(max_length=120)] = "",
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
 ) -> ApiResponse[list[TeardownBatchOut]]:
-    return ApiResponse.ok(await service.list_batches())
+    return ApiResponse.ok(await service.list_batches(q=q, limit=limit))
 
 
-@router.get("/batches/{batch_id}", summary="投放数据导入批次详情")
+@router.get("/batches/{batch_id}", summary="拆解批次详情（概要 + 逐条进度，支持筛选/搜索）")
 async def get_metric_batch(
     batch_id: str,
     service: MetricsServiceDep,
     actor: MetricsReadDep,
+    state: Annotated[str, Query(max_length=20)] = "",
+    q: Annotated[str, Query(max_length=120)] = "",
 ) -> ApiResponse[TeardownBatchDetailOut]:
-    return ApiResponse.ok(await service.get_batch(batch_id))
+    return ApiResponse.ok(await service.get_batch(batch_id, state=state, q=q))

@@ -9,11 +9,13 @@ import {
   Panel,
   Select,
   Skeleton,
+  Tabs,
 } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import { useJobs } from '@app/entities/teardown/api/teardown.queries';
 import { formatDateTime } from '@app/entities/teardown/model/format';
 import type { TeardownJob } from '@app/entities/teardown/model/types';
+import { BatchTasksPanel } from '@app/features/teardown/ui/BatchTasksPanel';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
 
 const STATUS_OPTIONS = [
@@ -21,6 +23,13 @@ const STATUS_OPTIONS = [
   { value: 'queued', label: '排队中' },
   { value: 'running', label: '进行中' },
   { value: 'failed', label: '失败' },
+];
+
+type TaskTab = 'batches' | 'jobs';
+
+const TASK_TABS: { value: TaskTab; label: string }[] = [
+  { value: 'batches', label: '拆解批次' },
+  { value: 'jobs', label: '报告任务' },
 ];
 
 function statusLabel(job: TeardownJob): string {
@@ -62,7 +71,8 @@ function CountCard({ label, value, active }: { label: string; value: number; act
   );
 }
 
-export default function JobsPage() {
+/** 「报告任务」页签：保留现有报告 / 下载校验的平铺队列与计数。 */
+function ReportJobsPanel() {
   const navigate = useNavigate();
   const [status, setStatus] = useState('');
   const jobsQ = useJobs();
@@ -75,20 +85,19 @@ export default function JobsPage() {
   const failedCount = counts.failed ?? allJobs.filter((j) => j.status === 'failed').length;
 
   return (
-    <TeardownShell>
-      <PageHeader
-        title="任务进度"
-        meta={<span>拆解报告与柚柚兔原片下载校验的队列快照，进行中自动刷新</span>}
-        actions={
-          <Select
-            aria-label="按状态筛选"
-            value={status}
-            options={STATUS_OPTIONS}
-            onChange={(e) => setStatus(e.target.value)}
-            className="w-32"
-          />
-        }
-      />
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-meta text-ink-mute">
+          拆解报告与柚柚兔原片下载校验的队列快照，进行中自动刷新
+        </p>
+        <Select
+          aria-label="按状态筛选"
+          value={status}
+          options={STATUS_OPTIONS}
+          onChange={(e) => setStatus(e.target.value)}
+          className="w-32"
+        />
+      </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <CountCard label="排队中" value={queuedCount} />
@@ -193,6 +202,20 @@ export default function JobsPage() {
           </ul>
         )}
       </Panel>
+    </>
+  );
+}
+
+export default function JobsPage() {
+  const [tab, setTab] = useState<TaskTab>('batches');
+  return (
+    <TeardownShell>
+      <PageHeader
+        title="任务进度"
+        meta={<span>按拆解批次看整体进度与逐条状态，或查看报告 / 下载校验任务队列</span>}
+      />
+      <Tabs items={TASK_TABS} value={tab} onChange={setTab} />
+      {tab === 'batches' ? <BatchTasksPanel /> : <ReportJobsPanel />}
     </TeardownShell>
   );
 }

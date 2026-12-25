@@ -61,6 +61,9 @@ import type {
   ScriptDraft,
   ScriptTask,
   Tag,
+  TeardownReportRaw,
+  TeardownTaskBatch,
+  TeardownTaskBatchDetail,
   TagGroupWithTags,
   TagStage,
   TeardownItemMetricsView,
@@ -246,6 +249,7 @@ export const teardownApi = {
     revise: (id: string, body: ReportRevisionInput) => api.put<TeardownReportView>(p.reports.revise(id), body),
     originals: (id: string) => api.get<ReportOriginals>(p.reports.originals(id)),
     restore: (id: string, body: ReportRestoreInput) => api.post<TeardownReportView>(p.reports.restore(id), body),
+    raw: (id: string) => api.get<TeardownReportRaw>(p.reports.raw(id)),
     /* 报告整体结果的反馈：点赞/点踩互斥二选一；点踩可选填评价；再次提交是修改/切换；取消删自己的那条 */
     feedback: (id: string) => api.get<ReportFeedbackList>(p.reports.feedback(id)),
     setFeedback: (id: string, body: { kind: ReportFeedbackKind; comment?: string }) =>
@@ -394,6 +398,26 @@ export const teardownApi = {
   jobs: {
     list: (status?: string) =>
       api.get<TeardownJobList>(p.jobs.list, status ? { status } : undefined),
+  },
+  batches: {
+    list: (params?: { q?: string; limit?: number }) => {
+      const query: Record<string, unknown> = {};
+      if (params?.q) query.q = params.q;
+      if (params?.limit) query.limit = params.limit;
+      return api.get<TeardownTaskBatch[]>(
+        p.batches.list,
+        Object.keys(query).length ? query : undefined,
+      );
+    },
+    get: (id: string, params?: { state?: string; q?: string }) => {
+      const query: Record<string, unknown> = {};
+      if (params?.state) query.state = params.state;
+      if (params?.q) query.q = params.q;
+      return api.get<TeardownTaskBatchDetail>(
+        p.batches.item(id),
+        Object.keys(query).length ? query : undefined,
+      );
+    },
   },
   exports: {
     reportXlsx: (reportId: string) =>
