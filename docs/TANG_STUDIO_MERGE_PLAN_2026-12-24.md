@@ -688,3 +688,19 @@
 - 实测（同一 36.7s 7 镜头样本）：token 20112（上轮 20121；vs 最初 15246 为 +31.9%），耗时 24.9s（上轮 25.0s；vs 最初 19.8s 为 +25.8%）；audio：平均 -23.6dB / 峰值 -2.1dB / 静音 0 处 / continuousAudio=true；7 镜 with_strip=7、with_ocr=7、词级时间 225 词。
 - 部署：无新依赖、无迁移；重启 yufan-creative，首页 index-9i7cC5CA.js；备份 backups/pre-audio-20261225-061836-src.tar.gz / dist.bak-20261225-061836。
 - 未做 / 后续：BGM 分类模型（YAMNet 等）未接入，只用静音占比给客观提示；语音情绪 / 重音等未做。
+
+### 16. 拆细 Phase 3：结论回指证据（2026-12-25 已落地）
+- **回指设计**：视觉阶段模型可选输出逐镜头 evidenceRefs（claim 结论 / source：ocr|transcript|frame / quote 证据原文 / frameIndex），综合阶段模型可选输出 fieldEvidence（字段 key → 镜头号数组）。
+- **程序校验**（新增 modules/teardown/evidence_refs.py）：
+  - normalize_evidence_refs：ocr / transcript 的 quote 去空白后必须是该镜头 OCR 文本 / 口播的子串，命中记 verified=true，不命中丢弃并计入 dropped；frame 类无法自动核对原文，保留但 verified=false，frameIndex 夹到有效帧范围；去重，每镜上限 8 条，claim ≤120 字、quote ≤200 字。
+  - normalize_field_evidence：只保留 1..镜头数 内的整数镜头号，去重升序，每字段最多 12 个。
+  - evaluate_grounding：汇总镜头覆盖率、引用命中率、被丢弃数、帧类引用数、字段带证据率、字段依据链接数、不确定字段数、视觉失败镜头数（客观指标，脚本可复算）。
+- **提示词**：视觉输出形状与模板第 6 条加 evidenceRefs（1–3 条可选，没有可引用证据就省略）；综合输出形状与模板第 6 条加 fieldEvidence；生产 app_meta 无 teardown.llm.* 自定义覆盖，默认提示词直接生效。
+- **写入与契约**：pipeline 的 analyze_visual_shot 写入 shot.evidence_refs / evidence_refs_dropped；_apply_macro_parsed 写入各 video_field.evidence_shots；schema 新增 ReportEvidenceRefOut、ReportShotOut.evidence_refs、VideoFieldValueOut.evidence_shots 并重导 openapi.json / API.md / schema.ts；EVIDENCE_VERSION 升到 5（处理逻辑变更，旧报告不复用，再点拆解重跑模型）。
+- **前端**：详情页「当前镜头」面板显示证据引用（依据 claim：「quote」来源 / 已核对）；整条字段显示「依据镜头」芯片按钮，点击跳到对应镜头 startSec；types 与 mock 数据同步。
+- **实测（同一 36.7 秒 7 镜头样本，新报告 0516017c0d5c4ac7a1e8986e4ae351d0，上一版 4e54b4e7…）**：
+  - 用量与耗时：token 20112 → 22327（+11.0%；对比最初基线 15246 为 +46.4%）；耗时 24.9s → 30.2s（+21.3%；对比最初 19.8s 为 +52.5%），在 30%–60% 预算内。
+  - 回指指标：shotsTotal 7、shotsWithRefs 7（100%）、refsTotal 13（verified 6、frame 7 未机检）、refsDropped 3、refsVerifiedRatio 0.462（可机检的 ocr / transcript 引用 6 条全部命中）、fieldsTotal 6、fieldsWithEvidence 6（100%）、fieldLinks 15、uncertainFields 0、visionFailedShots 0。
+  - 重跑一致性（与上一版报告的客观对比）：结构分段完全一致（4 段 start / end / tag 均相同）；7 个镜头功能标签逐镜一致 7/7；整条字段值逐字一致 0/6；各字段字符二元组 Jaccard 0.213–0.594；mid_selling_points 列表条目 6 → 4、逐字相同条目 0（旧版条目「机洗手洗不变形」「抖音榜单排名…」新版未列出）。单次重跑不足以判断稳定性，需多次重跑统计。
+- **部署**：无新依赖、无迁移；重启 yufan-creative，首页 assets/index-93Jcmz4t.js；备份 backups/pre-phase3-20261225-063226-src.tar.gz、apps/creative/studio/dist.bak-20261225-063226。线上验证 health / ready 200。
+- **未做 / 后续**：frame 类引用无法自动机检（保留但 verified=false）；fieldEvidence 只校验镜头号范围，不校验字段 key 是否存在或依据是否恰当；多次重跑的稳定性统计；复刻提示词生成属后续阶段。
