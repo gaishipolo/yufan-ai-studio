@@ -255,3 +255,7 @@ modules/usage/service.py         ← 只认契约，把各来源结果合并成�
     按 `template_key` 汇总状态；来源方在 `cross_actor` 时不做发起人过滤）。
 - **接口**：`GET /api/v1/usage/template-authors?start=&end=&scope=`；前端页签 `tab=templates`
   （组件 `pages/usage/TemplateAuthorsSection.tsx`）。
+- **展示（2026-12-25）**：每位作者一个面板，**默认收起**，上方展示该作者当前筛选结果的「各维度总数」
+  （封装 / 尝试 / 成功 / 失败 / 成功率 / 产出 / 时长）；展开后表格高度封顶（约 8 行）内部滚动、
+  表头吸顶。每个面板内自带**状态筛选**（全部 / 已发布 / 测试中 / 已下架），只影响该作者的
+  列表与汇总；页面顶部三张指标卡始终是全部状态的全局总数。换区间 / 范围后面板重置为收起 + 全部状态。

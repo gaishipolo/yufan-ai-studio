@@ -769,8 +769,112 @@ describe('用量看板 · 查看更多', () => {
   });
 });
 
+function statusTemplates(): UsageTemplateAuthorsOut {
+  return templatesResult({
+    templateCount: 3,
+    authorCount: 2,
+    total: 12,
+    succeeded: 9,
+    failed: 2,
+    pending: 1,
+    successRate: 0.75,
+    authors: [
+      {
+        ownerId: 'u_1',
+        ownerName: '莫不鸿',
+        templateCount: 2,
+        templates: [
+          {
+            templateKey: 'tpl-pub',
+            templateName: '已发布封装',
+            status: 'published',
+            currentVersion: 2,
+            firstPublishedAt: '2026-11-10T02:00:00Z',
+            total: 6,
+            succeeded: 5,
+            failed: 1,
+            pending: 0,
+            successRate: 5 / 6,
+            sources: [
+              {
+                source: 'video',
+                total: 6,
+                succeeded: 5,
+                failed: 1,
+                pending: 0,
+                successRate: 5 / 6,
+                quantity: 5,
+                durationSec: 300,
+              },
+            ],
+          },
+          {
+            templateKey: 'tpl-test',
+            templateName: '测试中封装',
+            status: 'testing',
+            currentVersion: 1,
+            firstPublishedAt: '2026-11-11T02:00:00Z',
+            total: 2,
+            succeeded: 1,
+            failed: 1,
+            pending: 0,
+            successRate: 0.5,
+            sources: [
+              {
+                source: 'image',
+                total: 2,
+                succeeded: 1,
+                failed: 1,
+                pending: 0,
+                successRate: 0.5,
+                quantity: 1,
+                durationSec: 0,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        ownerId: 'u_2',
+        ownerName: '同事',
+        templateCount: 1,
+        templates: [
+          {
+            templateKey: 'tpl-b',
+            templateName: '模板 B',
+            status: 'published',
+            currentVersion: 1,
+            firstPublishedAt: '2026-11-12T02:00:00Z',
+            total: 4,
+            succeeded: 3,
+            failed: 0,
+            pending: 1,
+            successRate: 0.75,
+            sources: [
+              {
+                source: 'video',
+                total: 4,
+                succeeded: 3,
+                failed: 0,
+                pending: 1,
+                successRate: 0.75,
+                quantity: 3,
+                durationSec: 120,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+}
+
+function statValue(root: HTMLElement, label: string): string {
+  return within(root).getByText(label).nextElementSibling?.textContent ?? '';
+}
+
 describe('用量看板 · 封装页签', () => {
-  it('封装页签只请求封装接口，并展示作者与每个封装的用量', () => {
+  it('封装页签只请求封装接口，默认收起列表并展开后展示每个封装的用量', () => {
     render(<App entry="/usage?tab=templates&scope=all" permissions={['usage:read', 'usage:read:all']} />);
     expect(mock.templatesEnabled).toBe(true);
     expect(mock.overviewEnabled).toBe(false);
@@ -782,14 +886,122 @@ describe('用量看板 · 封装页签', () => {
     expect(screen.getByText('封装数')).toBeInTheDocument();
     expect(screen.getByText('60.0%')).toBeInTheDocument();
 
-    /* 按作者分组：每个作者一个面板，下面是他的封装 */
+    /* 按作者分组：每个作者一个面板；默认收起，表格行还看不见 */
+    expect(screen.getByText('同事')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByText('模板 A')).toBeNull();
+
+    /* 展开作者面板后才展示他的封装 */
+    for (const toggle of screen.getAllByRole('button', { name: '展开列表' })) {
+      fireEvent.click(toggle);
+    }
     expect(screen.getByText('模板 A')).toBeInTheDocument();
     expect(screen.getByText('tpl-a')).toBeInTheDocument();
     expect(screen.getByText('模板 B')).toBeInTheDocument();
-    expect(screen.getByText('同事')).toBeInTheDocument();
     expect(screen.getAllByText('50.0%').length).toBeGreaterThan(0);
     /* 产出按来源标单位：视频条 / 图片张 */
-    expect(screen.getByText('1 条 / 3 张')).toBeInTheDocument();
+    expect(screen.getAllByText('1 条 / 3 张').length).toBeGreaterThan(0);
+  });
+
+  it('默认收起列表，上方展示作者各维度总数；展开后列表高度封顶可滚动', () => {
+    mock.templates = {
+      data: statusTemplates(),
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+    render(<App entry="/usage?tab=templates&scope=all" permissions={['usage:read', 'usage:read:all']} />);
+
+    /* 默认全部收起：表格行不渲染 */
+    expect(screen.queryByRole('table')).toBeNull();
+    const toggles = screen.getAllByRole('button', { name: '展开列表' });
+    expect(toggles).toHaveLength(2);
+    expect(toggles[0]).toHaveAttribute('aria-expanded', 'false');
+
+    const panel = screen.getByRole('heading', { name: '莫不鸿' }).closest('section') as HTMLElement;
+    const summary = within(panel).getByLabelText('莫不鸿各维度总数');
+    expect(statValue(summary, '封装')).toBe('2');
+    expect(statValue(summary, '尝试')).toBe('8');
+    expect(statValue(summary, '成功')).toBe('6');
+    expect(statValue(summary, '失败')).toBe('2');
+    expect(statValue(summary, '成功率')).toBe('75.0%');
+    expect(statValue(summary, '产出')).toBe('5 条 / 1 张');
+    expect(statValue(summary, '时长')).toBe('5 分');
+
+    /* 展开：表格出现，外层是固定上限 + 可滚动容器，另一位作者仍保持收起 */
+    fireEvent.click(within(panel).getByRole('button', { name: '展开列表' }));
+    expect(within(panel).getByRole('button', { name: '收起列表' })).toHaveAttribute('aria-expanded', 'true');
+    const scroll = within(panel).getByTestId('template-table-scroll');
+    expect(scroll).toHaveClass('max-h-[420px]', 'overflow-auto', 'scroll-thin');
+    expect(within(panel).getByText('已发布封装')).toBeInTheDocument();
+    expect(within(panel).getByText('测试中封装')).toBeInTheDocument();
+    expect(screen.queryByText('模板 B')).toBeNull();
+
+    /* 再点一次收起，表格回到不可见 */
+    fireEvent.click(within(panel).getByRole('button', { name: '收起列表' }));
+    expect(within(panel).queryByRole('table')).toBeNull();
+  });
+
+  it('作者面板内的状态筛选只影响该面板的列表与汇总，顶部指标卡保持全部状态', () => {
+    mock.templates = {
+      data: statusTemplates(),
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    };
+    render(<App entry="/usage?tab=templates&scope=all" permissions={['usage:read', 'usage:read:all']} />);
+
+    const minePanel = screen.getByRole('heading', { name: '莫不鸿' }).closest('section') as HTMLElement;
+    const otherPanel = screen.getByRole('heading', { name: '同事' }).closest('section') as HTMLElement;
+
+    expect(
+      within(minePanel).getByRole('radiogroup', { name: '莫不鸿 · 状态筛选' }),
+    ).toBeInTheDocument();
+    fireEvent.click(within(minePanel).getByRole('radio', { name: '测试中' }));
+
+    const mineSummary = within(minePanel).getByLabelText('莫不鸿各维度总数');
+    expect(statValue(mineSummary, '封装')).toBe('1');
+    expect(statValue(mineSummary, '尝试')).toBe('2');
+    expect(statValue(mineSummary, '成功')).toBe('1');
+    expect(statValue(mineSummary, '失败')).toBe('1');
+    expect(statValue(mineSummary, '成功率')).toBe('50.0%');
+    expect(statValue(mineSummary, '产出')).toBe('1 张');
+    expect(statValue(mineSummary, '时长')).toBe('—');
+    expect(
+      within(minePanel).getByText('1 / 2 个封装 · 使用数据不限发起人'),
+    ).toBeInTheDocument();
+
+    /* 同事面板不受影响，仍是全部状态 */
+    const otherSummary = within(otherPanel).getByLabelText('同事各维度总数');
+    expect(statValue(otherSummary, '封装')).toBe('1');
+    expect(statValue(otherSummary, '尝试')).toBe('4');
+
+    /* 顶部指标卡仍是所有作者、全部状态的全局总数 */
+    expect(
+      within(screen.getByText('封装数').parentElement as HTMLElement).getByText('3'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByText('使用尝试').parentElement as HTMLElement).getByText('12'),
+    ).toBeInTheDocument();
+
+    /* 展开莫不鸿：只剩「测试中」的封装 */
+    fireEvent.click(within(minePanel).getByRole('button', { name: '展开列表' }));
+    expect(within(minePanel).getByText('测试中封装')).toBeInTheDocument();
+    expect(within(minePanel).queryByText('已发布封装')).toBeNull();
+
+    /* 切到「已下架」（该作者没有）：汇总归零、成功率不写成 0%，列表提示没有该状态 */
+    fireEvent.click(within(minePanel).getByRole('radio', { name: '已下架' }));
+    const emptySummary = within(minePanel).getByLabelText('莫不鸿各维度总数');
+    expect(statValue(emptySummary, '封装')).toBe('0');
+    expect(statValue(emptySummary, '尝试')).toBe('0');
+    expect(statValue(emptySummary, '成功率')).toBe('—');
+    expect(statValue(emptySummary, '产出')).toBe('—');
+    expect(statValue(emptySummary, '时长')).toBe('—');
+    expect(within(minePanel).getByText('该作者没有「已下架」状态的封装')).toBeInTheDocument();
   });
 
   it('没有 usage:read:all 时封装页签按 mine 请求、只显示自己的封装', () => {
@@ -811,6 +1023,9 @@ describe('用量看板 · 封装页签', () => {
     expect(mock.templatesParams.scope).toBe('mine');
     /* 页头的范围标签和面板标题都写「我的封装」，按全部命中校验 */
     expect(screen.getAllByText('我的封装').length).toBeGreaterThanOrEqual(1);
+    /* 默认收起：展开自己的面板后才看得到封装行，别人的封装始终不在 */
+    expect(screen.queryByText('模板 A')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '展开列表' }));
     expect(screen.getByText('模板 A')).toBeInTheDocument();
     expect(screen.queryByText('模板 B')).toBeNull();
   });
