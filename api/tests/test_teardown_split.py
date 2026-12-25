@@ -102,7 +102,7 @@ def test_local_word_timing_returns_words_and_segments(
     monkeypatch.setattr(pipeline, "get_local_transcriber", lambda: FakeLocal())
     words, segments = asyncio.run(pipeline._local_word_timing(tmp_path / "v.mp4", "zh"))
     assert words == [{"start_sec": 0.2, "end_sec": 0.6, "text": "你"}]
-    assert segments == [{"start_sec": 0.0, "end_sec": 1.2}]
+    assert segments == [{"start_sec": 0.0, "end_sec": 1.2, "text": "第一句"}]
 
     def boom() -> Any:
         raise RuntimeError("no model")

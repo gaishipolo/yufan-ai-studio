@@ -1159,6 +1159,7 @@ async def _local_word_timing(
             {
                 "start_sec": round(float(s.start), 2),
                 "end_sec": round(float(s.end), 2),
+                "text": _to_simplified(str(getattr(s, "text", "") or "").strip()),
             }
             for s in getattr(local_transcript, "segments", ())
             if str(getattr(s, "text", "") or "").strip()
@@ -1469,6 +1470,54 @@ def _assign_transcripts_to_shots(
         ]
         shot["transcript_original"] = " ".join(x for x in own_o if x)
         shot["transcript_zh"] = " ".join(x for x in own_z if x)
+
+
+def _assign_whisper_transcripts_to_shots(
+    shots: list[dict[str, Any]], segments: Sequence[Mapping[str, Any]]
+) -> None:
+    """用本地 whisper 句级分段给镜头配台词（仿 tang spoken_in）：按句子起始时间归属。
+
+    0.04s 容差：切点与 whisper 句首差几厘秒时（如切点 2.13、句首 2.12）算到后一个镜头；
+    落在片尾最后一点点（容差之后）的句子归最后一个镜头。中文台词 zh 与原文相同（已转简体）。
+    """
+    if not shots:
+        return
+    bounds = [
+        (float(shot.get("start_sec") or 0.0), float(shot.get("end_sec") or 0.0)) for shot in shots
+    ]
+    buckets: list[list[str]] = [[] for _ in shots]
+    ordered = sorted(
+        (
+            seg
+            for seg in segments
+            if isinstance(seg, Mapping) and str(seg.get("original") or "").strip()
+        ),
+        key=lambda seg: float(seg.get("start_sec") or 0.0),
+    )
+    for seg in ordered:
+        start = float(seg.get("start_sec") or 0.0)
+        text = str(seg.get("original") or "").strip()
+        target = start + 0.04
+        index: int | None = None
+        for i, (lo, hi) in enumerate(bounds):
+            if lo <= target < hi:
+                index = i
+                break
+        if index is None:
+            for i, (lo, hi) in enumerate(bounds):
+                if lo <= start < hi:
+                    index = i
+                    break
+        if index is None:
+            if start >= bounds[-1][1] - 0.04:
+                index = len(bounds) - 1
+            else:
+                continue
+        buckets[index].append(text)
+    for shot, texts in zip(shots, buckets, strict=False):
+        line = " ".join(texts)
+        shot["transcript_original"] = line
+        shot["transcript_zh"] = line
 
 
 async def run_pipeline(
@@ -1807,14 +1856,33 @@ async def run_pipeline(
         asr_done = True
     await flush()
 
-    # 2.5 超长镜头按口播句子边界拆分（无句子边界时均分兜底）；
-    # 没有超长镜头时不等待本地时间任务，保持与翻译 / 视觉并行。
-    if any((s.end_sec - s.start_sec) > rule["max_seconds"] + 0.01 for s in spans):
-        if timing_task is not None:
-            timing_words, timing_segments = await timing_task
-            timing_task = None
-            if timing_words:
-                words_source = "local_whisper"
+    # 2.5 本地 whisper 句级分段：中文台词/口播分段改用它（主 ASR 只给整段时不再全挤在一个镜头）；
+    # 同时用于超长镜头按口播句子边界拆分。只在需要时才等待本地时间任务，否则留在后台并行。
+    display_segments: list[dict[str, Any]] = raw_segments
+    use_whisper_sentences = False
+    need_long_split = any(
+        (s.end_sec - s.start_sec) > rule["max_seconds"] + 0.01 for s in spans
+    )
+    if timing_task is not None and (need_long_split or language.startswith("zh")):
+        timing_words, timing_segments = await timing_task
+        timing_task = None
+        if timing_words:
+            words_source = "local_whisper"
+    if language.startswith("zh") and timing_segments:
+        whisper_sentences = [
+            {
+                "start_sec": float(seg["start_sec"]),
+                "end_sec": float(seg["end_sec"]),
+                "original": str(seg.get("text") or "").strip(),
+                "zh": str(seg.get("text") or "").strip(),
+            }
+            for seg in timing_segments
+            if str(seg.get("text") or "").strip()
+        ]
+        if whisper_sentences:
+            display_segments = whisper_sentences
+            use_whisper_sentences = True
+    if need_long_split:
         marks = sentence_boundaries(timing_segments) + sentence_boundaries(raw_segments)
         before = [(s.start_sec, s.end_sec) for s in spans]
         spans = split_long_shots(
@@ -1894,7 +1962,7 @@ async def run_pipeline(
 
     def transcript_for(span: ShotSpan) -> str:
         pieces = []
-        for seg in raw_segments:
+        for seg in display_segments:
             mid = (seg["start_sec"] + seg["end_sec"]) / 2
             if span.start_sec - 0.15 <= mid <= span.end_sec + 0.15:
                 text = seg.get("zh") or seg.get("original") or ""
@@ -2027,8 +2095,12 @@ async def run_pipeline(
         raise PipelineError("逐镜头分析结果不完整，请重试或继续拆解")
     shots = [shots_by_index[i] for i in sorted(shots_by_index)]
 
-    # 把转写文本挂到对应的镜头上（词级时间戳优先；无词级或已翻译时按段中点归属）
-    _assign_transcripts_to_shots(shots, raw_segments, raw_words)
+    # 把转写文本挂到对应的镜头上：
+    # 中文且有本地 whisper 句级分段时按句子起始时间归属；否则沿用词级时间 / 段中点归属。
+    if use_whisper_sentences:
+        _assign_whisper_transcripts_to_shots(shots, display_segments)
+    else:
+        _assign_transcripts_to_shots(shots, raw_segments, raw_words)
 
     # 5. 整条综合
     await report("macro", 85, total, total, None)
@@ -2124,7 +2196,7 @@ async def run_pipeline(
                 "original": s.get("original", ""),
                 "zh": s.get("zh", ""),
             }
-            for s in raw_segments
+            for s in display_segments
         ],
         "shots": shots,
         "structure_segments": segments,
@@ -2188,7 +2260,7 @@ async def run_pipeline(
         language=language,
         translated=translated,
         raw_words=timing_words or raw_words,
-        raw_segments=raw_segments,
+        raw_segments=display_segments,
         shots=shots,
         strip_meta=strip_meta,
         ocr_by_index=ocr_by_index,

@@ -390,32 +390,36 @@ def test_pipeline_splits_long_shot_at_whisper_sentence_boundary(
             words=(),
         )
 
-    local_spans = [
-        (0.0, 2.12),
-        (2.12, 3.94),
-        (3.94, 4.86),
-        (4.86, 6.06),
-        (6.06, 7.28),
-        (7.28, 9.54),
-        (9.54, 10.14),
-        (10.14, 11.24),
-        (11.24, 12.28),
-        (12.28, 13.22),
-        (13.22, 13.86),
-        (13.86, 14.78),
-        (14.78, 16.28),
-        (16.28, 17.04),
-        (17.04, 18.1),
-        (18.1, 19.46),
-        (19.46, 20.92),
-        (20.92, 21.58),
+    local_rows = [
+        (0.0, 0.54, "二三九"),
+        (1.48, 2.12, "有点贵"),
+        (2.12, 2.9, "幺九九"),
+        (3.3, 3.94, "还是贵"),
+        (3.94, 4.86, "幺四九"),
+        (4.86, 6.06, "今天给我降到底"),
+        (6.06, 7.28, "现在你来我直播间"),
+        (7.28, 9.54, "拍一瓶两瓶正装白宝瓶"),
+        (9.54, 10.14, "再给你送"),
+        (10.14, 11.24, "一二三四"),
+        (11.24, 12.28, "四瓶正装白宝瓶"),
+        (12.28, 13.22, "拍一发三"),
+        (13.22, 13.86, "拍二发六"),
+        (13.86, 14.78, "现在来直播间"),
+        (14.78, 16.28, "还有夏天必备的小冰箱"),
+        (16.28, 17.04, "免费领"),
+        (17.04, 18.1, "叠加大额立减"),
+        (18.1, 19.46, "你看到手才多少钱"),
+        (19.46, 20.92, "心动的姐妹趁活动还在"),
+        (20.92, 21.58, "赶紧冲"),
     ]
 
     class FakeLocalTranscriber:
         def transcribe(self, path: Any, lang: str) -> Any:
             return SimpleNamespace(
                 language="zh",
-                segments=[SimpleNamespace(start=a, end=b, text="句子") for a, b in local_spans],
+                segments=[
+                    SimpleNamespace(start=a, end=b, text=text) for a, b, text in local_rows
+                ],
                 words=[SimpleNamespace(start=0.2, end=0.6, text="二三九")],
             )
 
@@ -482,6 +486,26 @@ def test_pipeline_splits_long_shot_at_whisper_sentence_boundary(
     spans = [(s["start_sec"], s["end_sec"]) for s in outcome.result["shots"]]
     assert spans == [(0.0, 2.13), (2.13, 4.1), (4.1, 13.22), (13.22, 21.73)]
     assert call_kinds.count("visual") == 4
+    # 逐镜台词用本地 whisper 句级分段按句首归属（边界容差 0.04s 把 2.12 的「幺九九」算到第二镜）
+    lines = [s["transcript_original"] for s in outcome.result["shots"]]
+    assert lines == [
+        "二三九 有点贵",
+        "幺九九 还是贵 幺四九",
+        "今天给我降到底 现在你来我直播间 拍一瓶两瓶正装白宝瓶 再给你送 一二三四 "
+        "四瓶正装白宝瓶 拍一发三",
+        "拍二发六 现在来直播间 还有夏天必备的小冰箱 免费领 叠加大额立减 你看到手才多少钱 "
+        "心动的姐妹趁活动还在 赶紧冲",
+    ]
+    assert [s["transcript_zh"] for s in outcome.result["shots"]] == lines
+    # 口播原文/中文对照改为逐句分段（不再是一整段）
+    segments = outcome.result["transcript_segments"]
+    assert len(segments) == 20
+    assert segments[0] == {
+        "start_sec": 0.0,
+        "end_sec": 0.54,
+        "original": "二三九",
+        "zh": "二三九",
+    }
     assert outcome.evidence is not None
     assert outcome.evidence["asr"]["wordsSource"] == "local_whisper"
 

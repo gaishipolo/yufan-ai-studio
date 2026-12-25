@@ -28,7 +28,8 @@ from modules.teardown.audio_features import shot_silence_stats
 #: v3：逐镜头 ocr（画面文字 OCR）与 asr.wordsSource（词级时间来源）加入
 #: v4：audio（音量 / 静音段统计与逐镜头静音占比）加入
 #: v5：Phase 3 结论回指（evidenceRefs / fieldEvidence）上线，复用门槛要求旧报告重新分析
-#: v6：镜头切分改进（超长镜头按口播句子边界拆分；切点双向间距过滤），复用门槛要求旧报告重新分析
+#: v6：镜头切分改进（超长镜头按口播句子边界拆分；切点双向间距过滤）与中文台词/口播分段改用
+#:     本地 whisper 句级分段（逐镜台词按句首归属）；复用门槛要求旧报告重新分析
 EVIDENCE_VERSION = 6
 #: 词间停顿阈值（秒）：相邻两词间隔不小于该值记一次停顿
 PAUSE_MIN_SEC = 0.4
