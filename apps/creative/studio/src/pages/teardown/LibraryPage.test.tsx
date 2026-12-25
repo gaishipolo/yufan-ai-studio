@@ -158,8 +158,8 @@ describe('创意库页面（mock）', () => {
     const ownerSelect = screen.getByLabelText('归属用户') as HTMLSelectElement;
     expect(ownerSelect.value).toBe('me');
     const optionTexts = Array.from(ownerSelect.options).map((o) => o.textContent ?? '');
-    expect(optionTexts[0]).toContain('当前用户（演示管理员）');
-    expect(optionTexts[1]).toBe('全部用户');
+    expect(optionTexts[0]).toBe('当前用户（演示管理员）（13）');
+    expect(optionTexts[1]).toBe('全部用户（13）');
     // 当前用户已有数据且由「当前用户」选项代表，不重复列出
     expect(optionTexts.some((t) => t === '演示管理员（13）')).toBe(false);
     expect(screen.getByText('夜钓头灯实测：三档亮度对比，一开就亮')).toBeInTheDocument();
@@ -170,8 +170,8 @@ describe('创意库页面（mock）', () => {
     const otherSelect = selects[selects.length - 1];
     expect(otherSelect.value).toBe('me');
     const otherOptions = Array.from(otherSelect.options).map((o) => o.textContent ?? '');
-    expect(otherOptions[0]).toContain('当前用户（新同学）');
-    expect(otherOptions[1]).toBe('全部用户');
+    expect(otherOptions[0]).toBe('当前用户（新同学）（0）');
+    expect(otherOptions[1]).toBe('全部用户（13）');
     expect(otherOptions).toContain('演示管理员（13）');
   });
 

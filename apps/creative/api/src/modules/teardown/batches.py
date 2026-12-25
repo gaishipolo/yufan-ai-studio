@@ -267,6 +267,34 @@ class TeardownBatchesService:
                 self._event(batch.id, it.video_id, "reused", f"复用报告 {reused.id}", actor.id)
                 continue
             assert template is not None
+            # 条目就绪后已自动发起拆解（同规则）：挂接这条在途报告，不重复建；
+            # 规则不同的在途报告不挂接，走 create_report 原有的冲突处理。
+            active_report = await self.session.scalar(
+                select(TeardownReport)
+                .where(
+                    TeardownReport.item_id == it.item_id,
+                    TeardownReport.status.in_(("queued", "running")),
+                )
+                .order_by(TeardownReport.created_at.desc(), TeardownReport.id.desc())
+                .limit(1)
+            )
+            if active_report is not None:
+                active_digest = active_report.template_digest or spec_digest(
+                    active_report.template_snapshot or {}
+                )
+                if active_digest == digest:
+                    it.report_id = active_report.id
+                    it.state = "queued"
+                    it.error = ""
+                    it.lease = ""
+                    self._event(
+                        batch.id,
+                        it.video_id,
+                        "queued",
+                        f"报告 {active_report.id}（接入在途拆解）",
+                        actor.id,
+                    )
+                    continue
             try:
                 report = await service.create_report(
                     it.item_id, template.id, allow_reuse=False

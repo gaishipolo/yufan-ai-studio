@@ -1136,6 +1136,18 @@ class TeardownYouyouService:
             message = f"原片超过 {limits.youyou_max_bytes // (1024 * 1024)}MB 上限"
             await self._relay_failed(item, batch_id, video_id, message, actor.id)
             raise BadRequest(message)
+        analyze_template_id = ""
+        if batch_id:
+            batch_row = await self.session.get(TeardownBatch, batch_id)
+            if batch_row is not None:
+                try:
+                    batch_template, _ = await TeardownBatchesService(
+                        self.session
+                    )._resolve_batch_template(batch_row)
+                except Exception:  # noqa: BLE001 - 取不到批次模板时回退默认规则
+                    batch_template = None
+                if batch_template is not None:
+                    analyze_template_id = batch_template.id
         service = TeardownService(self.session)
         clean_name = (file_name or f"youyoutou-{vid or item.id}.mp4")[:255]
         await service.backfill_item_source(
@@ -1145,6 +1157,7 @@ class TeardownYouyouService:
             file_name=clean_name,
             title="",
             content_type="video/mp4",
+            analyze_template_id=analyze_template_id,
         )
         meta = dict(item.source_meta or {}) if isinstance(item.source_meta, dict) else {}
         meta.update(
@@ -1244,6 +1257,16 @@ async def process_youyou_download(session: AsyncSession, payload: dict[str, Any]
         actor = CurrentUser(
             id=actor_id or item.owner_id, name="", roles=(), permissions=frozenset()
         )
+        analyze_template_id = ""
+        if batch_id:
+            batch_row = await session.get(TeardownBatch, batch_id)
+            if batch_row is not None:
+                try:
+                    batch_template, _ = await batches._resolve_batch_template(batch_row)
+                except Exception:  # noqa: BLE001 - 取不到批次模板时回退默认规则
+                    batch_template = None
+                if batch_template is not None:
+                    analyze_template_id = batch_template.id
         try:
             service = TeardownService(session)
             await service.backfill_item_source(
@@ -1253,6 +1276,7 @@ async def process_youyou_download(session: AsyncSession, payload: dict[str, Any]
                 file_name=f"youyoutou-{video_id or item.id}.mp4",
                 title="",
                 content_type="video/mp4",
+                analyze_template_id=analyze_template_id,
             )
         except Exception as exc:  # noqa: BLE001
             message = f"原片入库失败：{exc}"

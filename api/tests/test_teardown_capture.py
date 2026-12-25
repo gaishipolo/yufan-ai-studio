@@ -308,10 +308,13 @@ def test_capture_pairing_item_upload_and_revoke(
         assert ready["videoUrl"] != ""
         assert ready["title"] == "采集测试视频"
 
-        report = client.post(
+        # 补片完成即自动发起拆解，不需要手动点一键拆解
+        assert ready["reportCount"] == 1
+        assert ready["latestReportStatus"] == "queued"
+        duplicate = client.post(
             api + f"/teardown/items/{item_id}/reports", json={"templateId": "builtin"}
         )
-        assert report.status_code == 201, report.text
+        assert duplicate.status_code == 409, duplicate.text
 
         # 5) 列表与撤销：撤销后设备立即失效
         devices = client.get(api + "/teardown/capture/devices")

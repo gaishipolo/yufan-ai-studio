@@ -175,13 +175,17 @@ export default function LibraryPage() {
       cur.count += 1;
       owners.set(it.ownerId, cur);
     }
+    const mine = subject.id ? (owners.get(subject.id)?.count ?? 0) : 0;
     const others = [...owners.entries()]
       .filter(([id]) => id !== subject.id)
       .sort((a, b) => b[1].count - a[1].count || a[1].name.localeCompare(b[1].name, 'zh'))
       .map(([id, v]) => ({ value: id, label: `${v.name}（${v.count}）` }));
     return [
-      { value: 'me', label: subject.name ? `当前用户（${subject.name}）` : '当前用户' },
-      { value: 'all', label: '全部用户' },
+      {
+        value: 'me',
+        label: subject.name ? `当前用户（${subject.name}）（${mine}）` : `当前用户（${mine}）`,
+      },
+      { value: 'all', label: `全部用户（${items.length}）` },
       ...others,
     ];
   }, [items, subject.id, subject.name]);
@@ -831,7 +835,7 @@ export default function LibraryPage() {
           backfill.mutate(
             { itemId: target.id, file },
             {
-              onSuccess: () => toast('视频已补片，可开始拆解', 'success'),
+              onSuccess: () => toast('视频已补片，正在自动拆解', 'success'),
               onError: (err) =>
                 toast(
                   err instanceof Error && err.message ? err.message : '补片失败，请稍后重试',

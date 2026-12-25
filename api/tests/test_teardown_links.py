@@ -164,7 +164,9 @@ def test_creative_links_register_dedupe_reject_and_backfill(
         assert updated["sourceLabel"] == "链接"
         assert updated["sourceUrl"] == url_a
         assert updated["importStatus"] == "ready"
-        assert updated["status"] == "pending"
+        assert updated["status"] == "analyzing"
+        assert updated["reportCount"] == 1
+        assert updated["latestReportStatus"] == "queued"
         assert updated["durationSec"] > 0
         assert updated["playbackStatus"] == "ready"
         assert updated["videoUrl"] != ""
@@ -192,12 +194,14 @@ def test_creative_links_register_dedupe_reject_and_backfill(
         assert other_data["title"] == "第二段视频"
         assert other_data["importStatus"] == "ready"
 
-        # 补片成功后可以正常发起拆解（队列只入队，不真正跑模型）
-        created_report = client.post(
+        # 补片成功即自动发起拆解（队列只入队，不真正跑模型），无需再手动建报告
+        detail = client.get(api + f"/teardown/creative/items/{target}").json()["data"]
+        assert detail["reportCount"] == 1 and detail["latestReportStatus"] == "queued"
+        duplicate_report = client.post(
             api + f"/teardown/items/{target}/reports",
             json={"templateId": "builtin"},
         )
-        assert created_report.status_code == 201, created_report.text
+        assert duplicate_report.status_code == 409, duplicate_report.text
     finally:
 
         async def cleanup_reports() -> None:

@@ -626,7 +626,7 @@ export default function ItemDetailPage() {
     backfill.mutate(
       { itemId: item.id, file },
       {
-        onSuccess: () => toast('视频已补片，可开始拆解', 'success'),
+        onSuccess: () => toast('视频已补片，正在自动拆解', 'success'),
         onError: (err) =>
           toast(err instanceof Error && err.message ? err.message : '补片失败，请稍后重试', 'error'),
       },
@@ -1357,7 +1357,7 @@ export default function ItemDetailPage() {
                     <p className={cn('mt-1.5 text-meta', linkDownloadFailed ? 'text-danger-deep' : 'text-ink-mute')}>
                       {item.origin === 'link'
                         ? linkDownloading
-                          ? '正在后台下载抖音视频，完成后可开始拆解'
+                          ? '正在后台下载抖音视频，完成后自动拆解'
                           : linkDownloadFailed
                             ? `自动下载失败：${item.importError || '请稍后重试'}。可重新粘贴链接重试，或上传视频补片`
                             : '链接条目需先上传视频补片，再开始拆解'

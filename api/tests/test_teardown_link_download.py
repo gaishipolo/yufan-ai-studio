@@ -264,7 +264,9 @@ def test_link_download_worker_failure_then_success_and_idempotent(
         asyncio.run(teardown_worker.link_download(job))
         detail = client.get(api + f"/teardown/creative/items/{item_id}").json()["data"]
         assert detail["importStatus"] == "ready"
-        assert detail["status"] == "pending"
+        assert detail["status"] == "analyzing"
+        assert detail["reportCount"] == 1
+        assert detail["latestReportStatus"] == "queued"
         assert detail["title"] == "洗衣液测试视频"
         assert detail["authorName"] == "测试旗舰店"
         assert detail["durationSec"] > 0

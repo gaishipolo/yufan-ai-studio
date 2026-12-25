@@ -5176,6 +5176,10 @@ def test_upload_transcode_failure_falls_back_to_original(
         created = resp.json()["data"]
         item_id = created["id"]
         assert created["playbackStatus"] == "pending"
+        # 上传即自动发起拆解（不再需要手动点一键拆解）
+        assert created["reportCount"] == 1
+        assert created["latestReportStatus"] == "queued"
+        report_id = created["latestReportId"] or ""
 
         monkeypatch.setattr(worker, "transcode_for_browser", lambda *a, **k: False)
         asyncio.run(
@@ -5197,10 +5201,11 @@ def test_upload_transcode_failure_falls_back_to_original(
         assert row.playback_status == "failed" and row.playback_key == ""
         assert row.storage_key and row.import_status == "ready"
 
-        # 转码失败不影响对这条视频发起拆解
-        create = client.post(api + f"/teardown/items/{item_id}/reports", json={})
-        assert create.status_code == 201, create.text
-        report_id = create.json()["data"]["id"]
+        # 转码失败不影响登记：上传时自动发起的拆解报告仍在（不重复建报告）
+        assert data["reportCount"] == 1
+        assert data["latestReportStatus"] == "queued"
+        duplicate = client.post(api + f"/teardown/items/{item_id}/reports", json={})
+        assert duplicate.status_code == 409, duplicate.text
     finally:
         if report_id:
 

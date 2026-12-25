@@ -997,9 +997,10 @@ class TeardownService:
         await self.session.refresh(row)
         if not browser_playable:
             await self._enqueue_transcode(row)
+        await self._auto_analyze_item(row)
         return _serialize_item(
             row,
-            [],
+            (await self._reports_by_item([row.id])).get(row.id, []),
             await _presigned(row.playback_key or row.storage_key),
             await _cover_url(row.id, row.storage_key),
             owner_name=actor.name or "",
@@ -1123,6 +1124,7 @@ class TeardownService:
         file_name: str,
         title: str,
         content_type: str,
+        analyze_template_id: str = "",
     ) -> CreativeItemOut:
         """给待补片的链接条目上传视频：补齐媒体并转为 ready，可继续拆解。"""
         row = await self._get_item_row(item_id)
@@ -1152,6 +1154,7 @@ class TeardownService:
         await self.session.refresh(row)
         if not browser_playable:
             await self._enqueue_transcode(row)
+        await self._auto_analyze_item(row, template_id=analyze_template_id)
         reports = (await self._reports_by_item([row.id])).get(row.id, [])
         owners = await user_names(self.session, [row.owner_id])
         names = await self._competitor_names([row.competitor_id or ""])
@@ -1433,11 +1436,11 @@ class TeardownService:
 
     async def delete_item(self, item_id: str) -> None:
         row = await self._get_item_row(item_id)
+        # 排队中的报告（如刚上传后自动拆解）直接随条目一起删掉即可；
+        # 只有正在跑的报告才拦（报告行被删会让在跑任务失去落点）。
         active = await self.session.scalar(
             select(TeardownReport.id)
-            .where(
-                TeardownReport.item_id == item_id, TeardownReport.status.in_(("queued", "running"))
-            )
+            .where(TeardownReport.item_id == item_id, TeardownReport.status == "running")
             .limit(1)
         )
         if active is not None:
@@ -2873,6 +2876,15 @@ class TeardownService:
         return self._script_out(row)
 
     # ---------------- 报告 ----------------
+    async def _auto_analyze_item(self, item: TeardownItem, *, template_id: str = "") -> None:
+        """视频就绪后自动发起拆解（与来源无关）；失败只记日志，不影响入库。"""
+        try:
+            await self.create_report(item.id, template_id)
+        except Conflict:
+            logger.info("自动拆解跳过：该视频已有进行中的拆解 item=%s", item.id)
+        except Exception as exc:  # noqa: BLE001 - 自动拆解失败不影响入库本身
+            logger.warning("自动拆解发起失败 item=%s: %s", item.id, exc)
+
     async def create_report(
         self, item_id: str, template_id: str = "", *, allow_reuse: bool = True
     ) -> ReportOut:

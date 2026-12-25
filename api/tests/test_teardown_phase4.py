@@ -618,6 +618,57 @@ def test_youyou_inner_host_requires_relay_then_relay_upload(client: TestClient, 
     assert batch_item.state in ("queued", "completed")
 
 
+def test_youyou_paused_batch_item_still_auto_teardown_and_attaches(
+    client: TestClient, api: str
+) -> None:
+    """批次暂停时原片就绪仍自动拆解；继续批次时挂接在途报告，不重复建。"""
+    headers = admin_headers(client)
+    detail = "https://yf12231424.douyoyo.com/videoDetails?key=777000009"
+    inner = "https://yf12231424-sucai-inner.douyoyo.com/sucai/video/abc/inner9.mp4"
+    resp = client.post(
+        api + "/teardown/youyou/items",
+        headers=headers,
+        json={
+            "videoId": "777000009",
+            "detailUrl": detail,
+            "title": "p4-暂停批次自动拆解",
+            "originalUrl": inner,
+            "duration": 2.0,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    out = resp.json()["data"]
+
+    async def pause_batch() -> None:
+        async with get_session_factory()() as session:
+            batch = await session.get(TeardownBatch, out["batchId"])
+            assert batch is not None
+            batch.status = "paused"
+            await session.commit()
+
+    asyncio.run(pause_batch())
+    video = video_bytes(2, audio=False)
+    relay = client.post(
+        api + f"/teardown/youyou/items/{out['itemId']}/source",
+        headers={**headers, "Content-Type": "video/mp4", "X-File-Name": quote("p4-relay9.mp4")},
+        params={"batchId": out["batchId"], "videoId": "777000009", "detailUrl": detail},
+        content=video,
+    )
+    assert relay.status_code == 200, relay.text
+    # 批次暂停时原片就绪也自动发起拆解
+    item_row = client.get(api + f"/teardown/creative/items/{out['itemId']}").json()["data"]
+    assert item_row["reportCount"] == 1
+    assert item_row["latestReportStatus"] == "queued"
+    auto_report_id = item_row["latestReportId"]
+    # 继续批次：挂接在途报告，不重复建
+    started = client.post(api + f"/teardown/batches/{out['batchId']}/start")
+    assert started.status_code == 200, started.text
+    bitem = started.json()["data"]["items"][0]
+    assert bitem["state"] == "queued" and bitem["reportId"] == auto_report_id
+    again = client.get(api + f"/teardown/creative/items/{out['itemId']}").json()["data"]
+    assert again["reportCount"] == 1
+
+
 def test_youyou_download_worker_flow(
     client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
