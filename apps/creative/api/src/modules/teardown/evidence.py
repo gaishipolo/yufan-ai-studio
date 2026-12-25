@@ -31,7 +31,8 @@ from modules.teardown.audio_features import shot_silence_stats
 #: v6：镜头切分改进（超长镜头按口播句子边界拆分；切点双向间距过滤）与中文台词/口播分段改用
 #:     本地 whisper 句级分段；复用门槛要求旧报告重新分析
 #: v7：中文逐镜台词改为按句子与镜头重叠时长归属（跨切点句子归重叠更长的一镜）
-EVIDENCE_VERSION = 7
+#: v8：中文口播分段与逐镜台词改为「主 ASR 原文 + 本地 whisper 时间轴对齐」（消除 whisper 错字）
+EVIDENCE_VERSION = 8
 #: 词间停顿阈值（秒）：相邻两词间隔不小于该值记一次停顿
 PAUSE_MIN_SEC = 0.4
 _SPEECH_PUNCT = frozenset(" \t\r\n\u3000，。！？、；：,.!?;:\"'“”‘’（）()【】[]…—~·-")

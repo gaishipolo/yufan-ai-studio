@@ -382,11 +382,17 @@ def test_pipeline_splits_long_shot_at_whisper_sentence_boundary(
     video = tmp_path / "v.mp4"
     video.write_bytes(b"fake-video")
 
+    minimax_text = (
+        "二三九有点贵，啊幺九九还是贵，幺四九今天给我降到底。现在你来我直播间拍一瓶两瓶正装百宝瓶"
+        "去白精华，再给你送一二三四四瓶正装百宝瓶，拍一发三，拍二发六。现在来直播间还有夏天必备的"
+        "小冰箱免费领，叠加大额立减，你看到手才多少钱？心动的姐妹趁活动还在赶紧冲。"
+    )
+
     def fake_transcribe(path: Any, lang: str) -> Any:
         # 模拟 minimax：整条只有一个大分段，没有词级时间
         return SimpleNamespace(
             language="zh",
-            segments=[SimpleNamespace(start=0.18, end=21.66, text="二三九有点贵幺九九还是贵")],
+            segments=[SimpleNamespace(start=0.18, end=21.66, text=minimax_text)],
             words=(),
         )
 
@@ -420,7 +426,7 @@ def test_pipeline_splits_long_shot_at_whisper_sentence_boundary(
                 segments=[
                     SimpleNamespace(start=a, end=b, text=text) for a, b, text in local_rows
                 ],
-                words=[SimpleNamespace(start=0.2, end=0.6, text="二三九")],
+                words=[SimpleNamespace(start=a, end=b, text=text) for a, b, text in local_rows],
             )
 
     monkeypatch.setattr(
@@ -486,26 +492,29 @@ def test_pipeline_splits_long_shot_at_whisper_sentence_boundary(
     spans = [(s["start_sec"], s["end_sec"]) for s in outcome.result["shots"]]
     assert spans == [(0.0, 2.13), (2.13, 4.1), (4.1, 13.22), (13.22, 21.73)]
     assert call_kinds.count("visual") == 4
-    # 逐镜台词用本地 whisper 句级分段按与镜头重叠时长归属（跨 4.1s 切点的「幺四九」归第三镜）
+    # 中文台词：沿用 minimax 原文，用 whisper 词级时间对齐切句并按重叠时长归属（「149」归第三镜）
     lines = [s["transcript_original"] for s in outcome.result["shots"]]
     assert lines == [
-        "二三九 有点贵",
-        "幺九九 还是贵",
-        "幺四九 今天给我降到底 现在你来我直播间 拍一瓶两瓶正装白宝瓶 再给你送 一二三四 "
-        "四瓶正装白宝瓶 拍一发三",
-        "拍二发六 现在来直播间 还有夏天必备的小冰箱 免费领 叠加大额立减 你看到手才多少钱 "
-        "心动的姐妹趁活动还在 赶紧冲",
+        "二三九有点贵",
+        "啊幺九九还是贵",
+        "幺四九今天给我降到底 现在你来我直播间拍一瓶两瓶正装百宝瓶去白精华 "
+        "再给你送一二三四四瓶正装百宝瓶 拍一发三",
+        "拍二发六 现在来直播间还有夏天必备的小冰箱免费领 叠加大额立减 你看到手才多少钱 "
+        "心动的姐妹趁活动还在赶紧冲",
     ]
+    assert "正壮" not in "".join(lines) and "正装" in lines[2]
     assert [s["transcript_zh"] for s in outcome.result["shots"]] == lines
-    # 口播原文/中文对照改为逐句分段（不再是一整段）
+    # 口播原文/中文对照：minimax 原文按标点切成 11 个带时间的短句（不再是整段或 whisper 错字）
     segments = outcome.result["transcript_segments"]
-    assert len(segments) == 20
+    assert len(segments) == 11
     assert segments[0] == {
         "start_sec": 0.0,
-        "end_sec": 0.54,
-        "original": "二三九",
-        "zh": "二三九",
+        "end_sec": 2.12,
+        "original": "二三九有点贵",
+        "zh": "二三九有点贵",
     }
+    assert segments[2]["original"] == "幺四九今天给我降到底"
+    assert segments[2]["start_sec"] == 3.94 and segments[2]["end_sec"] == 6.06
     assert outcome.evidence is not None
     assert outcome.evidence["asr"]["wordsSource"] == "local_whisper"
 

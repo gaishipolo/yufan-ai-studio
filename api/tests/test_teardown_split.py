@@ -125,7 +125,7 @@ def test_assign_whisper_transcripts_uses_max_overlap() -> None:
         {"start_sec": 3.94, "end_sec": 4.86, "original": "149"},
         {"start_sec": 4.86, "end_sec": 6.06, "original": "今天给我降到底"},
     ]
-    pipeline._assign_whisper_transcripts_to_shots(shots, segments)
+    pipeline._assign_transcripts_by_overlap(shots, segments)
     # 跨 4.1s 切点的「149」（3.94–4.86）与第三镜重叠 0.76s，大于第二镜的 0.16s → 归第三镜
     assert [s["transcript_original"] for s in shots] == [
         "239 有点贵",
@@ -134,7 +134,52 @@ def test_assign_whisper_transcripts_uses_max_overlap() -> None:
     ]
     # 零长度句子（无重叠）按句中点兜底
     shots2 = [{"index": 1, "start_sec": 0.0, "end_sec": 5.0}]
-    pipeline._assign_whisper_transcripts_to_shots(
+    pipeline._assign_transcripts_by_overlap(
         shots2, [{"start_sec": 2.0, "end_sec": 2.0, "original": "点"}]
     )
     assert shots2[0]["transcript_original"] == "点"
+
+
+def test_split_timed_clauses_aligns_primary_text_to_whisper_words() -> None:
+    text = (
+        "二三九有点贵，啊幺九九还是贵，幺四九今天给我降到底。现在你来我直播间拍一瓶两瓶正装百宝瓶"
+        "去白精华，再给你送一二三四四瓶正装百宝瓶，拍一发三，拍二发六。现在来直播间还有夏天必备的"
+        "小冰箱免费领，叠加大额立减，你看到手才多少钱？心动的姐妹趁活动还在赶紧冲。"
+    )
+    words = [
+        {"start_sec": 0.0, "end_sec": 0.54, "text": "239"},
+        {"start_sec": 1.48, "end_sec": 2.12, "text": "有點貴"},
+        {"start_sec": 2.12, "end_sec": 2.9, "text": "199"},
+        {"start_sec": 3.3, "end_sec": 3.94, "text": "還是貴"},
+        {"start_sec": 3.94, "end_sec": 4.86, "text": "149"},
+        {"start_sec": 4.86, "end_sec": 6.06, "text": "今天給我降到底"},
+        {
+            "start_sec": 6.06,
+            "end_sec": 9.54,
+            "text": "現在你來我直播間拍一瓶兩瓶正壯白寶瓶去白瓶華",
+        },
+        {"start_sec": 9.54, "end_sec": 12.28, "text": "再給你送1234四瓶正壯白寶瓶"},
+        {"start_sec": 12.28, "end_sec": 13.22, "text": "拍一發三"},
+        {"start_sec": 13.22, "end_sec": 13.86, "text": "拍二發六"},
+        {"start_sec": 13.86, "end_sec": 17.04, "text": "現在來直播間還有夏天第一輩的小兵校免費領"},
+        {"start_sec": 17.04, "end_sec": 18.1, "text": "別加大額歷劍"},
+        {"start_sec": 18.1, "end_sec": 19.46, "text": "你看看到時候才多少錢"},
+        {"start_sec": 19.46, "end_sec": 21.58, "text": "心動的姐妹趁活動還在趕緊衝"},
+    ]
+    clauses = pipeline._split_timed_clauses(text, words, duration=21.73)
+    assert [(c["start_sec"], c["end_sec"], c["original"]) for c in clauses] == [
+        (0.0, 2.12, "二三九有点贵"),
+        (2.12, 3.94, "啊幺九九还是贵"),
+        (3.94, 6.06, "幺四九今天给我降到底"),
+        (6.06, 9.54, "现在你来我直播间拍一瓶两瓶正装百宝瓶" "去白精华"),
+        (9.54, 12.28, "再给你送一二三四四瓶正装百宝瓶"),
+        (12.28, 13.22, "拍一发三"),
+        (13.22, 13.86, "拍二发六"),
+        (13.86, 17.04, "现在来直播间还有夏天必备的小冰箱免费领"),
+        (17.04, 18.1, "叠加大额立减"),
+        (18.1, 19.46, "你看到手才多少钱"),
+        (19.46, 21.58, "心动的姐妹趁活动还在赶紧冲"),
+    ]
+    assert "正装" in clauses[3]["original"] and "小冰箱" in clauses[7]["original"]
+    assert pipeline._split_timed_clauses(text, []) == []
+

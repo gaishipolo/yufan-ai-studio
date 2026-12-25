@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import json
 import math
 import re
@@ -308,6 +309,116 @@ def sentence_boundaries(segments: Sequence[Mapping[str, Any]]) -> list[float]:
             marks.add(start)
             marks.add(end)
     return sorted(marks)
+
+
+_CLAUSE_SPLIT_RE = re.compile(r"(?<=[，。！？；：、,.!?;:])")
+_ALIGN_DIGITS = str.maketrans("0123456789", "零一二三四五六七八九")
+_ALIGN_VARIANTS = str.maketrans({"幺": "一", "兩": "两"})
+_ALIGN_PUNCT = frozenset("，。！？、；：,.!?;:…—~·-「」\"'“”‘’（）()【】[]<>《》 \t\r\n")
+
+
+def _align_chars(text: str) -> list[str]:
+    """对齐用的归一化字符：繁转简、数字转中文、幺/兩归一、去标点空白。"""
+    converted = _to_simplified(str(text or "")).translate(_ALIGN_DIGITS).translate(_ALIGN_VARIANTS)
+    return [ch for ch in converted if ch not in _ALIGN_PUNCT and not ch.isspace()]
+
+
+def _split_timed_clauses(
+    text: str, words: Sequence[Mapping[str, Any]], *, duration: float = 0.0
+) -> list[dict[str, Any]]:
+    """用本地 whisper 词级时间轴对齐主 ASR 文案：按标点切短句，逐句给起止时间。
+
+    文本保留主 ASR（minimax）原文，时间来自 whisper：字级对齐用 difflib 匹配（数字转中文、
+    幺/兩归一、繁转简、去标点），未匹配的字在相邻已匹配时间之间线性插值。对齐失败返回 []。
+    """
+    parts = _CLAUSE_SPLIT_RE.split(str(text or ""))
+    clauses: list[str] = []
+    for part in parts:
+        clean = part.strip().rstrip("，。！？；：、,.!?;:… ")
+        if clean and _align_chars(clean):
+            clauses.append(clean)
+    if not clauses:
+        return []
+    hyp_chars: list[str] = []
+    hyp_starts: list[float] = []
+    hyp_ends: list[float] = []
+    for word in words:
+        if not isinstance(word, Mapping):
+            continue
+        char_list = _align_chars(str(word.get("text") or ""))
+        if not char_list:
+            continue
+        raw_start = word.get("start_sec")
+        raw_end = word.get("end_sec")
+        if raw_start is None or raw_end is None:
+            continue
+        try:
+            start = float(raw_start)
+            end = max(start, float(raw_end))
+        except (TypeError, ValueError):
+            continue
+        span = max(0.0, end - start)
+        count = len(char_list)
+        for index, char in enumerate(char_list):
+            hyp_chars.append(char)
+            hyp_starts.append(start + span * index / count)
+            hyp_ends.append(start + span * (index + 1) / count)
+    if not hyp_chars:
+        return []
+    ref_chars: list[str] = []
+    ranges: list[tuple[int, int, str]] = []
+    for clause in clauses:
+        char_list = _align_chars(clause)
+        if not char_list:
+            continue
+        begin = len(ref_chars)
+        ref_chars.extend(char_list)
+        ranges.append((begin, len(ref_chars), clause))
+    if not ref_chars:
+        return []
+    ref_len = len(ref_chars)
+    starts: list[float | None] = [None] * ref_len
+    ends: list[float | None] = [None] * ref_len
+    matcher = difflib.SequenceMatcher(None, ref_chars, hyp_chars, autojunk=False)
+    for tag, i1, i2, j1, _j2 in matcher.get_opcodes():
+        if tag == "equal":
+            for k in range(i2 - i1):
+                starts[i1 + k] = hyp_starts[j1 + k]
+                ends[i1 + k] = hyp_ends[j1 + k]
+    tail_end = max(duration if duration > 0 else hyp_ends[-1], hyp_ends[-1])
+    index = 0
+    while index < ref_len:
+        if starts[index] is not None:
+            index += 1
+            continue
+        end_index = index
+        while end_index < ref_len and starts[end_index] is None:
+            end_index += 1
+        previous_end = ends[index - 1] if index > 0 else None
+        prev_end = float(previous_end) if previous_end is not None else 0.0
+        next_mark = starts[end_index] if end_index < ref_len else None
+        next_start = float(next_mark) if next_mark is not None else max(prev_end, tail_end)
+        if next_start < prev_end:
+            next_start = prev_end
+        run = end_index - index
+        for k in range(run):
+            starts[index + k] = prev_end + (next_start - prev_end) * k / run
+            ends[index + k] = prev_end + (next_start - prev_end) * (k + 1) / run
+        index = end_index
+    segments: list[dict[str, Any]] = []
+    for begin, end_idx, clause in ranges:
+        first_start = starts[begin]
+        last_end = ends[end_idx - 1]
+        if first_start is None or last_end is None:
+            continue
+        start_sec = round(float(first_start), 2)
+        end_sec = round(float(last_end), 2)
+        if end_sec < start_sec:
+            end_sec = start_sec
+        segments.append(
+            {"start_sec": start_sec, "end_sec": end_sec, "original": clause, "zh": clause}
+        )
+    return segments
 
 
 def _split_span_points(
@@ -1150,7 +1261,7 @@ async def _local_word_timing(
             {
                 "start_sec": round(float(w.start), 2),
                 "end_sec": round(float(w.end), 2),
-                "text": str(getattr(w, "text", "") or "").strip(),
+                "text": _to_simplified(str(getattr(w, "text", "") or "").strip()),
             }
             for w in getattr(local_transcript, "words", ())
             if str(getattr(w, "text", "") or "").strip()
@@ -1472,10 +1583,10 @@ def _assign_transcripts_to_shots(
         shot["transcript_zh"] = " ".join(x for x in own_z if x)
 
 
-def _assign_whisper_transcripts_to_shots(
+def _assign_transcripts_by_overlap(
     shots: list[dict[str, Any]], segments: Sequence[Mapping[str, Any]]
 ) -> None:
-    """用本地 whisper 句级分段给镜头配台词：一句话归到与它时间重叠最长的镜头。
+    """把句级台词挂到镜头：一句话归到与它时间重叠最长的镜头。
 
     跨切点的句子（如「149」3.94–4.86s 跨过 4.1s 切点）按重叠时长归主所在镜头，避免按句首
     归属时跑到上一镜；重叠相同归较早镜头；零长度 / 无重叠时按句中点所在镜头。中文 zh 同原文。
@@ -1856,32 +1967,58 @@ async def run_pipeline(
         asr_done = True
     await flush()
 
-    # 2.5 本地 whisper 句级分段：中文台词/口播分段改用它（主 ASR 只给整段时不再全挤在一个镜头）；
-    # 同时用于超长镜头按口播句子边界拆分。只在需要时才等待本地时间任务，否则留在后台并行。
+    # 2.5 本地 whisper 时间轴：中文台词/口播分段沿用主 ASR（minimax）原文，用 whisper 词级时间
+    # 对齐切句（消除 whisper 错字）；对不齐时退回 whisper 句级分段。同时用于超长镜头按口播句子
+    # 边界拆分。只在需要时才等待本地时间任务，否则留在后台并行。
     display_segments: list[dict[str, Any]] = raw_segments
-    use_whisper_sentences = False
+    use_local_sentences = False
+    # 主 ASR 本身已给出多条句级分段时直接用来分句；只有整段 / 粗分段才用 whisper 时间轴对齐。
+    primary_fine = (
+        language.startswith("zh")
+        and len(raw_segments) >= 2
+        and all(
+            float(seg.get("end_sec") or 0.0) - float(seg.get("start_sec") or 0.0) <= 10.0
+            for seg in raw_segments
+        )
+    )
     need_long_split = any(
         (s.end_sec - s.start_sec) > rule["max_seconds"] + 0.01 for s in spans
     )
-    if timing_task is not None and (need_long_split or language.startswith("zh")):
+    if timing_task is not None and (
+        need_long_split or (language.startswith("zh") and not primary_fine)
+    ):
         timing_words, timing_segments = await timing_task
         timing_task = None
         if timing_words:
             words_source = "local_whisper"
-    if language.startswith("zh") and timing_segments:
-        whisper_sentences = [
-            {
-                "start_sec": float(seg["start_sec"]),
-                "end_sec": float(seg["end_sec"]),
-                "original": str(seg.get("text") or "").strip(),
-                "zh": str(seg.get("text") or "").strip(),
-            }
-            for seg in timing_segments
-            if str(seg.get("text") or "").strip()
-        ]
-        if whisper_sentences:
-            display_segments = whisper_sentences
-            use_whisper_sentences = True
+    if language.startswith("zh"):
+        if primary_fine:
+            display_segments = raw_segments
+            use_local_sentences = True
+        else:
+            primary_text = "".join(str(seg.get("original") or "") for seg in raw_segments)
+            aligned_clauses: list[dict[str, Any]] = []
+            if timing_words and primary_text.strip():
+                aligned_clauses = _split_timed_clauses(
+                    primary_text, timing_words, duration=duration
+                )
+            if aligned_clauses:
+                display_segments = aligned_clauses
+                use_local_sentences = True
+            elif timing_segments:
+                whisper_sentences = [
+                    {
+                        "start_sec": float(seg["start_sec"]),
+                        "end_sec": float(seg["end_sec"]),
+                        "original": str(seg.get("text") or "").strip(),
+                        "zh": str(seg.get("text") or "").strip(),
+                    }
+                    for seg in timing_segments
+                    if str(seg.get("text") or "").strip()
+                ]
+                if whisper_sentences:
+                    display_segments = whisper_sentences
+                    use_local_sentences = True
     if need_long_split:
         marks = sentence_boundaries(timing_segments) + sentence_boundaries(raw_segments)
         before = [(s.start_sec, s.end_sec) for s in spans]
@@ -2096,10 +2233,10 @@ async def run_pipeline(
     shots = [shots_by_index[i] for i in sorted(shots_by_index)]
 
     # 把转写文本挂到对应的镜头上：
-    # 中文且有本地 whisper 句级分段时按句子与镜头的重叠时长归属（重叠最长者）；
+    # 中文且已对齐出句级台词（或退回 whisper 句级分段）时按重叠时长归属（重叠最长者）；
     # 否则沿用词级时间 / 段中点归属。
-    if use_whisper_sentences:
-        _assign_whisper_transcripts_to_shots(shots, display_segments)
+    if use_local_sentences:
+        _assign_transcripts_by_overlap(shots, display_segments)
     else:
         _assign_transcripts_to_shots(shots, raw_segments, raw_words)
 
