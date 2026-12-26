@@ -3761,6 +3761,132 @@ def test_run_pipeline_parallel_and_resume_with_checkpoint(
     assert len(checkpoints[-1]["shots"]) == 6
 
 
+def test_resume_refills_local_word_timing_when_checkpoint_has_no_words(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """续跑时检查点里没有词级时间（主 ASR 只给分段）→ 重新补本地 whisper 词级时间。"""
+    from modules.teardown import llm_settings
+    from modules.teardown.llm_settings import FeatureSettings, FeatureState
+
+    monkeypatch.setattr(
+        llm_settings, "get_resolver", lambda: SimpleNamespace(values=lambda: _llm_test_values())
+    )
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"fake-video")
+    counters = {"transcribe": 0, "timing": 0}
+
+    def fake_transcribe(path: Any, lang: str) -> Any:
+        counters["transcribe"] += 1
+        return SimpleNamespace(
+            language="zh",
+            provider="minimax",
+            upstream_model="asr-1.0",
+            model_version="http-test",
+            degraded=False,
+            segments=[
+                SimpleNamespace(start=0.0, end=5.0, text="今天给你们看一个好物"),
+                SimpleNamespace(start=5.0, end=10.0, text="价格真的很划算"),
+            ],
+        )
+
+    async def fake_timing(
+        path: Any, lang: str
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        counters["timing"] += 1
+        return (
+            [
+                {"start_sec": 0.0, "end_sec": 1.0, "text": "今天"},
+                {"start_sec": 1.0, "end_sec": 5.0, "text": "给你们看一个好物"},
+                {"start_sec": 5.0, "end_sec": 6.0, "text": "价格"},
+                {"start_sec": 6.0, "end_sec": 10.0, "text": "真的很划算"},
+            ],
+            [],
+        )
+
+    monkeypatch.setattr(
+        pipeline, "probe_video", lambda path: pipeline.VideoMeta(10.0, 1080, 1920, 30.0, True)
+    )
+    monkeypatch.setattr(pipeline, "detect_boundaries", lambda path, dur: [5.0])
+    monkeypatch.setattr(pipeline, "extract_keyframe", lambda path, t, target: b"img")
+    monkeypatch.setattr(
+        pipeline, "extract_shot_strip", lambda path, start, end, target, **kwargs: b"strip"
+    )
+    monkeypatch.setattr(pipeline, "extract_audio", lambda v, a, timeout=0.0: None)
+    monkeypatch.setattr(
+        pipeline, "get_transcriber", lambda: SimpleNamespace(transcribe=fake_transcribe)
+    )
+    monkeypatch.setattr(pipeline, "_local_word_timing", fake_timing)
+
+    async def fake_call(
+        model: str,
+        messages: Any,
+        *,
+        max_tokens: int,
+        deadline: float,
+        retry_hint: Any = None,
+        temperature: float = 0.2,
+        fallback_models: Any = None,
+        **extra: Any,
+    ) -> tuple[dict[str, Any], int]:
+        content = messages[1].content
+        if isinstance(content, tuple):
+            return (
+                {
+                    "fields": {"visual": "画面"},
+                    "provenSellingPoints": "",
+                    "onScreenText": [],
+                    "functionTags": [],
+                },
+                1,
+            )
+        return (
+            {
+                "structureSegments": [{"startSec": 0, "endSec": 10, "tagId": "t-01"}],
+                "videoFields": {"hook_5s": "钩子"},
+                "videoTags": {},
+            },
+            1,
+        )
+
+    monkeypatch.setattr(pipeline, "_call_json_retry", fake_call)
+    states = {
+        "visual": FeatureState(
+            FeatureSettings(model="tdtest/vision", system_prompt="S", max_tokens=100), True
+        ),
+        "translate": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="TR", max_tokens=100), True
+        ),
+        "macro": FeatureState(
+            FeatureSettings(model="tdtest/text", system_prompt="MA", max_tokens=100), True
+        ),
+    }
+    checkpoints: list[dict[str, Any]] = []
+
+    async def save_checkpoint(data: dict[str, Any]) -> None:
+        checkpoints.append(data)
+
+    kwargs: dict[str, Any] = {
+        "template_spec": _pipeline_test_spec(),
+        "tag_groups": _pipeline_test_tag_groups(),
+        "llm_settings": states,
+    }
+    first = asyncio.run(pipeline.run_pipeline(video, checkpoint=save_checkpoint, **kwargs))
+    assert first.evidence["asr"]["timingLevel"] == "word"
+    assert first.evidence["asr"]["wordsSource"] == "local_whisper"
+    saved = dict(checkpoints[-1])
+    assert saved["words"] == [] and saved["asr_done"] is True
+
+    # 模拟进程重启后继续拆解：主转写不重跑，但必须重新补本地 whisper 词级时间
+    counters["transcribe"] = 0
+    counters["timing"] = 0
+    second = asyncio.run(pipeline.run_pipeline(video, resume=saved, **kwargs))
+    assert counters["transcribe"] == 0
+    assert counters["timing"] == 1
+    assert second.evidence["asr"]["timingLevel"] == "word"
+    assert second.evidence["asr"]["wordsSource"] == "local_whisper"
+    assert second.evidence["asr"]["wordCount"] == 4
+
+
 def test_中文口播ASR未返回语种时不调用LLM翻译(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
@@ -4199,7 +4325,7 @@ def test_extract_shot_strip_builds_three_frame_jpeg(tmp_path: Any) -> None:
         assert 480 <= image.height <= 660
 
 
-def test_builtin_template_v3_has_strip_fields_and_upgrades(
+def test_builtin_template_v4_has_strip_fields_and_upgrades(
     client: TestClient, api: str
 ) -> None:
     """内置模板 v3 带逐镜字段与新增整条字段；旧 revision 的库内行会被 ensure_builtin 升级。"""
@@ -4217,7 +4343,7 @@ def test_builtin_template_v3_has_strip_fields_and_upgrades(
         "scene",
         "character",
     ]
-    assert builtin_module.TEMPLATES[0]["revision"] == 3
+    assert builtin_module.TEMPLATES[0]["revision"] == 4
 
     async def downgrade_then_upgrade() -> Any:
         async with get_session_factory()() as session:
@@ -4237,13 +4363,13 @@ def test_builtin_template_v3_has_strip_fields_and_upgrades(
             ]
 
     revision, upgraded_keys = asyncio.run(downgrade_then_upgrade())
-    assert revision == 3
+    assert revision == 4
     assert "camera_move" in upgraded_keys and "action" in upgraded_keys
 
     listed = client.get(api + "/teardown/templates")
     assert listed.status_code == 200, listed.text
     builtin = next(t for t in listed.json()["data"] if t["id"] == "builtin")
-    assert builtin["revision"] == 3
+    assert builtin["revision"] == 4
     assert "景别" in [f["label"] for f in builtin["spec"]["shotFields"]]
     video_keys = [f["key"] for f in builtin["spec"]["videoFields"]]
     for key in (

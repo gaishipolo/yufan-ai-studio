@@ -178,7 +178,10 @@ def builtin_template_spec() -> dict[str, Any]:
                 "key": "props",
                 "label": "道具",
                 "type": "text",
-                "instruction": "产品以外出镜的东西（如鞭炮、对比手电筒、鱼竿）；没有留空",
+                "instruction": (
+                    "产品以外、人物手持或操作的可移动物件（如鞭炮、对比手电筒、软尺、麦克风）；"
+                    "不列家具、墙面装饰、绿植、灯具等场景陈设；没有留空"
+                ),
             },
             {
                 "key": "scene",
@@ -304,6 +307,6 @@ TEMPLATES: tuple[dict[str, Any], ...] = (
         "description": "拆镜头、结构、标签与整条打法",
         "spec": builtin_template_spec(),
         "built_in": True,
-        "revision": 3,
+        "revision": 4,
     },
 )

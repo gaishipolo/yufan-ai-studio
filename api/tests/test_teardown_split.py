@@ -183,3 +183,23 @@ def test_split_timed_clauses_aligns_primary_text_to_whisper_words() -> None:
     assert "正装" in clauses[3]["original"] and "小冰箱" in clauses[7]["original"]
     assert pipeline._split_timed_clauses(text, []) == []
 
+
+def test_split_timed_clauses_cuts_punctuationless_long_clause() -> None:
+    """主 ASR 整段不带标点时按字数切成小段，避免整段挂到一个镜头、其它镜头没台词。"""
+    text = (
+        "哎呀莫师你看我麻烦大了哇塞你这穿了多久啊我每天都在穿不对啊我记得我只给的你一件呐"
+        "哎呀我那口子喜欢嘛又去直播间买了四件哇塞好香啊女人的味道高端女人的味道"
+    )
+    words = [
+        {"start_sec": float(i), "end_sec": float(i + 1), "text": ch}
+        for i, ch in enumerate(text)
+    ]
+    clauses = pipeline._split_timed_clauses(text, words, duration=float(len(text)))
+    assert len(clauses) >= 3
+    assert all(len(pipeline._align_chars(c["original"])) <= 28 for c in clauses)
+    assert "".join(c["original"] for c in clauses) == text
+    assert clauses[0]["start_sec"] == 0.0
+    assert clauses[-1]["end_sec"] == float(len(text))
+    for prev, nxt in zip(clauses, clauses[1:], strict=False):
+        assert nxt["start_sec"] >= prev["end_sec"] - 1e-6
+

@@ -312,6 +312,8 @@ def sentence_boundaries(segments: Sequence[Mapping[str, Any]]) -> list[float]:
 
 
 _CLAUSE_SPLIT_RE = re.compile(r"(?<=[，。！？；：、,.!?;:])")
+#: 没有标点的长句按字数再切小段（主 ASR 偶尔整段不带标点，整段挂到一个镜头会让其余镜头没台词）
+_MAX_CLAUSE_ALIGN_CHARS = 28
 _ALIGN_DIGITS = str.maketrans("0123456789", "零一二三四五六七八九")
 _ALIGN_VARIANTS = str.maketrans({"幺": "一", "兩": "两"})
 _ALIGN_PUNCT = frozenset("，。！？、；：,.!?;:…—~·-「」\"'“”‘’（）()【】[]<>《》 \t\r\n")
@@ -321,6 +323,29 @@ def _align_chars(text: str) -> list[str]:
     """对齐用的归一化字符：繁转简、数字转中文、幺/兩归一、去标点空白。"""
     converted = _to_simplified(str(text or "")).translate(_ALIGN_DIGITS).translate(_ALIGN_VARIANTS)
     return [ch for ch in converted if ch not in _ALIGN_PUNCT and not ch.isspace()]
+
+
+def _split_long_clause(clause: str, max_chars: int = _MAX_CLAUSE_ALIGN_CHARS) -> list[str]:
+    """按对齐字数把超长句再切成小段；切点不丢字符，时间由对齐后的逐字时间决定。"""
+    if len(_align_chars(clause)) <= max_chars:
+        return [clause]
+    pieces: list[str] = []
+    buf: list[str] = []
+    count = 0
+    for ch in clause:
+        buf.append(ch)
+        if ch not in _ALIGN_PUNCT and not ch.isspace():
+            count += 1
+        if count >= max_chars:
+            piece = "".join(buf).strip()
+            if piece:
+                pieces.append(piece)
+            buf = []
+            count = 0
+    rest = "".join(buf).strip()
+    if rest:
+        pieces.append(rest)
+    return pieces
 
 
 def _split_timed_clauses(
@@ -336,7 +361,7 @@ def _split_timed_clauses(
     for part in parts:
         clean = part.strip().rstrip("，。！？；：、,.!?;:… ")
         if clean and _align_chars(clean):
-            clauses.append(clean)
+            clauses.extend(_split_long_clause(clean))
     if not clauses:
         return []
     hyp_chars: list[str] = []
@@ -1957,14 +1982,16 @@ async def run_pipeline(
             except Exception as exc:  # noqa: BLE001 - ASR 失败降级为「无口播文本」
                 transcript_error = "口播转写失败：" + redact_text(exc, 200)
                 asr_info = _asr_info(status="failed", error=transcript_error)
-        if meta.has_audio and rule["asr"] and raw_segments and not raw_words:
-            # 主转写有口播分段但没有词级时间（如 minimax 只给整段文本）：本地 whisper
-            # 在后台补一份词级时间证据，与翻译 / 视觉分析并行，避免拖长总耗时；
-            # 不改写主转写文本；纯音乐 / 无口播（raw_segments 为空）不补，避免幻听进证据。
-            timing_task = asyncio.create_task(
-                _local_word_timing(video_path, rule["language"])
-            )
         asr_done = True
+    # 主转写有口播分段但没有词级时间（如 minimax 只给整段文本）：本地 whisper
+    # 在后台补一份词级时间证据，与翻译 / 视觉分析并行，避免拖长总耗时；
+    # 不改写主转写文本；纯音乐 / 无口播（raw_segments 为空）不补，避免幻听进证据。
+    # 放在 ASR 分支之外：续跑时主转写的 words 未存进检查点（只存了 raw_words），
+    # 也要重新补词级时间，否则证据包会退化成句级时间、逐镜台词对不齐。
+    if meta.has_audio and rule["asr"] and raw_segments and not raw_words:
+        timing_task = asyncio.create_task(
+            _local_word_timing(video_path, rule["language"])
+        )
     await flush()
 
     # 2.5 本地 whisper 时间轴：中文台词/口播分段沿用主 ASR（minimax）原文，用 whisper 词级时间
