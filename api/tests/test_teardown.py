@@ -1152,6 +1152,11 @@ def test_normalize_comparison_and_script_helpers() -> None:
     assert "固定两行" in prompt_user
     assert "输出前自检" in prompt_user and "同序号的条目" in prompt_user
     assert "固定模块式" in prompt_msgs[0].content
+    # system prompt 写入从模板库归纳的写作经验
+    assert "写作经验" in prompt_msgs[0].content
+    assert "构图与机位总则" in prompt_msgs[0].content
+    assert "细节可拍可量化" in prompt_msgs[0].content
+    assert "连续性底线" in prompt_msgs[0].content
 
     msgs = build_script_messages(
         item_title="参考视频",
