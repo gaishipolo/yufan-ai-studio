@@ -682,6 +682,74 @@ export interface CreativeItemView {
   roi?: number | null;
 }
 
+export interface CreativeFacets {
+  total: number;
+  product: Record<string, number>;
+  competitor: Record<string, number>;
+  form: Record<string, number>;
+  technique: Record<string, number>;
+  custom: Record<string, number>;
+}
+
+export interface CreativeOwnerCount {
+  id: string;
+  name: string;
+  count: number;
+}
+
+export interface CreativeOwnerCounts {
+  me: number;
+  all: number;
+  users: CreativeOwnerCount[];
+}
+
+export interface CreativeCompareOpening {
+  label: string;
+  count: number;
+}
+
+export interface CreativeCompareGroup {
+  key: string;
+  label: string;
+  count: number;
+  avgDuration: number;
+  openings: CreativeCompareOpening[];
+}
+
+export interface CreativeCompare {
+  product: CreativeCompareGroup[];
+  ownership: CreativeCompareGroup[];
+  competitor: CreativeCompareGroup[];
+}
+
+export interface CreativeLibraryPage {
+  items: CreativeItemView[];
+  total: number;
+  limit: number;
+  offset: number;
+  /** 仅按归属用户与搜索词过滤后的条数（「当前分类范围」） */
+  scopeTotal: number;
+  facets: CreativeFacets;
+  ownerCounts: CreativeOwnerCounts;
+  compare: CreativeCompare;
+}
+
+export interface CreativeLibraryParams {
+  q?: string;
+  owner?: string;
+  productIds?: string[];
+  competitorIds?: string[];
+  ownership?: string;
+  origin?: string;
+  formTags?: string[];
+  techniqueTags?: string[];
+  customTags?: string[];
+  manualOnly?: boolean;
+  sort?: 'default' | 'cost' | 'roi';
+  limit?: number;
+  offset?: number;
+}
+
 export type ReportFeedbackKind = 'like' | 'dislike';
 
 export interface ReportFeedbackItem {

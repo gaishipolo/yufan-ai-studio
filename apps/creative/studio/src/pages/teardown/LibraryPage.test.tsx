@@ -3,7 +3,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { listCreativeItems, resetMockStore } from '@app/entities/teardown/model/mockStore';
-import type { CreativeItemView, TeardownJobList } from '@app/entities/teardown/model/types';
+import type {
+  CreativeItemView,
+  CreativeLibraryParams,
+  TeardownJobList,
+} from '@app/entities/teardown/model/types';
 import LibraryPage from './LibraryPage';
 
 const spies = vi.hoisted(() => ({
@@ -17,7 +21,8 @@ const spies = vi.hoisted(() => ({
   revokeCaptureMutate: vi.fn(),
   createYouyouLinkMutate: vi.fn(),
   batchClassifyMutate: vi.fn(),
-  itemsParams: { value: undefined as { q?: string } | undefined },
+  itemsParams: { value: undefined as CreativeLibraryParams | undefined },
+  subjectId: { value: 'u-demo' },
   jobsState: { value: null as TeardownJobList | null },
   captureRequest: {
     value: {
@@ -49,10 +54,15 @@ const spies = vi.hoisted(() => ({
 vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
   const store = await import('@app/entities/teardown/model/mockStore');
   return {
-    useCreativeItems: (params?: { q?: string }) => {
+    teardownKeys: { items: ['teardown', 'items'] },
+    useCreativeLibrary: (params: CreativeLibraryParams) => {
       spies.itemsParams.value = params;
+      const all = spies.itemsOverride.value ?? store.listCreativeItems();
+      const data = spies.itemsOverride.value
+        ? store.buildCreativeLibraryPage(all, params, spies.subjectId.value)
+        : store.listCreativeLibrary(params, spies.subjectId.value);
       return {
-        data: spies.itemsOverride.value ?? store.listCreativeItems(),
+        data,
         isLoading: false,
         isError: false,
         refetch: vi.fn(),
@@ -94,6 +104,7 @@ function renderPage(
   subjectOverrides: Partial<typeof GUEST_SUBJECT> = {},
   initialEntries?: string[],
 ) {
+  spies.subjectId.value = subjectOverrides.id ?? 'u-demo';
   return render(
     <AccessProvider
       subject={{ ...GUEST_SUBJECT, id: 'u-demo', name: '演示管理员', permissions, ...subjectOverrides }}
@@ -127,6 +138,7 @@ describe('创意库页面（mock）', () => {
     spies.batchClassifyMutate.mockReset();
     spies.itemsParams.value = undefined;
     spies.itemsOverride.value = null;
+    spies.subjectId.value = 'u-demo';
     spies.jobsState.value = null;
   });
 
@@ -422,9 +434,11 @@ it('单条采集：输入柚柚兔详情链接并建单条批次', async () => {
 
   it('搜索输入防抖后以 q 参数重新查询', async () => {
     renderPage();
-    expect(spies.itemsParams.value).toBeUndefined();
+    expect(spies.itemsParams.value?.q).toBeUndefined();
+    expect(spies.itemsParams.value?.limit).toBe(20);
+    expect(spies.itemsParams.value?.offset).toBe(0);
     fireEvent.change(screen.getByLabelText('搜索创意'), { target: { value: '海盐' } });
-    await waitFor(() => expect(spies.itemsParams.value).toEqual({ q: '海盐' }), { timeout: 1500 });
+    await waitFor(() => expect(spies.itemsParams.value?.q).toBe('海盐'), { timeout: 1500 });
   });
 
   it('批量归类：多选后提交带 revision 的批量请求', () => {
@@ -482,9 +496,13 @@ it('单条采集：输入柚柚兔详情链接并建单条批次', async () => {
       ownerName: '演示管理员',
     }));
     renderPage();
-    const boxes = screen.getAllByLabelText(/^选择视频 /);
-    expect(boxes).toHaveLength(31);
-    boxes.forEach((box) => fireEvent.click(box));
+    // 每页 20 条：当前页全选 20 条 → 翻到第 2 页再全选 11 条，跨页累计 31 条
+    expect(screen.getAllByLabelText(/^选择视频 /)).toHaveLength(20);
+    fireEvent.click(screen.getByRole('checkbox', { name: '全选当前页' }));
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    const page2 = screen.getAllByLabelText(/^选择视频 /);
+    expect(page2).toHaveLength(11);
+    fireEvent.click(screen.getByRole('checkbox', { name: '全选当前页' }));
     expect(screen.getByRole('button', { name: '交给 AI 洞察（31）' })).toBeDisabled();
     expect(screen.getByText('AI 洞察最多选 30 条')).toBeInTheDocument();
   });

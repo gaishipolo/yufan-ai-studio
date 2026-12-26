@@ -468,6 +468,38 @@ export interface CreateTaskIn {
   templateName?: string | null;
 }
 
+/** CreativeCompareGroupOut */
+export interface CreativeCompareGroupOut {
+  key?: string;
+  label?: string;
+  count?: number;
+  avgDuration?: number;
+  openings?: CreativeCompareOpeningOut[];
+}
+
+/** CreativeCompareOpeningOut */
+export interface CreativeCompareOpeningOut {
+  label?: string;
+  count?: number;
+}
+
+/** 当前筛选结果的分组对比统计（不受分页影响；口径同前端 compareGroups）。 */
+export interface CreativeCompareOut {
+  product?: CreativeCompareGroupOut[];
+  ownership?: CreativeCompareGroupOut[];
+  competitor?: CreativeCompareGroupOut[];
+}
+
+/** 创意库服务端分面计数（口径同前端原 computeFacets：每个分面排除自身筛选）。 */
+export interface CreativeFacetsOut {
+  total?: number;
+  product?: Record<string, number>;
+  competitor?: Record<string, number>;
+  form?: Record<string, number>;
+  technique?: Record<string, number>;
+  custom?: Record<string, number>;
+}
+
 /** CreativeItemOut */
 export interface CreativeItemOut {
   id: string;
@@ -513,6 +545,32 @@ export interface CreativeItemOut {
   manualEdited?: boolean;
   cost?: number | null;
   roi?: number | null;
+}
+
+/** 创意库分页列表：当前页条目 + 筛选总数 + 归属用户/标签分面计数 + 对比统计。 */
+export interface CreativeLibraryPageOut {
+  items?: CreativeItemOut[];
+  total?: number;
+  limit?: number;
+  offset?: number;
+  scopeTotal?: number;
+  facets?: CreativeFacetsOut;
+  ownerCounts?: CreativeOwnerCountsOut;
+  compare?: CreativeCompareOut;
+}
+
+/** CreativeOwnerCountOut */
+export interface CreativeOwnerCountOut {
+  id: string;
+  name?: string;
+  count?: number;
+}
+
+/** CreativeOwnerCountsOut */
+export interface CreativeOwnerCountsOut {
+  me?: number;
+  all?: number;
+  users?: CreativeOwnerCountOut[];
 }
 
 /** CreativeTagSummaryOut */
@@ -7116,6 +7174,8 @@ export interface EndpointData {
   "GET /api/v1/teardown/creative/items/{item_id}/shot-clips": unknown;
   /** 上传视频补片（链接条目转可拆解） */
   "POST /api/v1/teardown/creative/items/{item_id}/source": CreativeItemOut;
+  /** 创意库分页列表（服务端筛选/分面/对比统计） */
+  "GET /api/v1/teardown/creative/library": CreativeLibraryPageOut;
   /** 粘贴抖音分享文本/链接：登记并自动下载原片补片（失败保持待补片可手动上传） */
   "POST /api/v1/teardown/creative/links": TeardownCreativeLinksOut;
   /** 上传创意视频（原始字节流） */

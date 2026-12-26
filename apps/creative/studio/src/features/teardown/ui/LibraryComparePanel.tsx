@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Button, Panel } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
-import { compareGroups, type CompareDimension } from '@app/entities/teardown/model/selectors';
-import type { Competitor, CreativeItemView, Product } from '@app/entities/teardown/model/types';
+import type { CompareDimension } from '@app/entities/teardown/model/selectors';
+import type { CreativeCompare, CreativeCompareGroup } from '@app/entities/teardown/model/types';
 
 const DIMENSIONS: { value: CompareDimension; label: string }[] = [
   { value: 'product', label: '按产品' },
@@ -11,23 +11,23 @@ const DIMENSIONS: { value: CompareDimension; label: string }[] = [
 ];
 
 export interface LibraryComparePanelProps {
-  items: CreativeItemView[];
-  products: Product[];
-  competitors: Competitor[];
+  /** 服务端按当前筛选结果（全部页）算好的对比分组 */
+  compare: CreativeCompare;
+  total: number;
 }
 
-/** 产品与竞品对比展开面板：数据直接来自当前筛选结果，数字与列表天然一致。 */
-export function LibraryComparePanel({ items, products, competitors }: LibraryComparePanelProps) {
+/** 产品与竞品对比展开面板：分组统计来自服务端，覆盖当前筛选的全部结果而不受分页影响。 */
+export function LibraryComparePanel({ compare, total }: LibraryComparePanelProps) {
   const [open, setOpen] = useState(false);
   const [dimension, setDimension] = useState<CompareDimension>('product');
-  const groups = compareGroups(items, dimension, products, competitors);
+  const groups: CreativeCompareGroup[] = compare[dimension] ?? [];
 
   return (
     <Panel className="mt-3 p-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-ink">产品与竞品对比</span>
-          <span className="text-meta text-ink-mute">当前筛选结果 {items.length} 条</span>
+          <span className="text-meta text-ink-mute">当前筛选结果 {total} 条</span>
         </div>
         <Button
           size="sm"

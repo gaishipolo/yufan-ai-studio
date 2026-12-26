@@ -12,6 +12,7 @@ import type {
   ComparisonView,
   CreativeLinksResult,
   CreativeItemView,
+  CreativeLibraryParams,
   InsightFilter,
   InsightOverview,
   InsightSummary,
@@ -92,23 +93,36 @@ export const teardownKeys = {
 
 /* ---------------- 创意库 ---------------- */
 
+function hasActiveCreativeItem(items: CreativeItemView[]): boolean {
+  return items.some(
+    (i) =>
+      i.status === 'analyzing' ||
+      i.status === 'importing' ||
+      i.playbackStatus === 'pending' ||
+      i.playbackStatus === 'processing' ||
+      i.sourceMeta?.download === 'queued' ||
+      i.sourceMeta?.download === 'downloading',
+  );
+}
+
 export function useCreativeItems(params?: { q?: string }) {
   const q = params?.q?.trim() ?? '';
   return useQuery({
     queryKey: [...teardownKeys.items, q] as const,
     queryFn: () => teardownApi.creative.list(q ? { q } : undefined),
     refetchInterval: (query) =>
-      (query.state.data ?? []).some(
-        (i) =>
-          i.status === 'analyzing' ||
-          i.status === 'importing' ||
-          i.playbackStatus === 'pending' ||
-          i.playbackStatus === 'processing' ||
-          i.sourceMeta?.download === 'queued' ||
-          i.sourceMeta?.download === 'downloading',
-      )
-        ? 3000
-        : false,
+      hasActiveCreativeItem(query.state.data ?? []) ? 3000 : false,
+  });
+}
+
+/** 创意库分页列表（服务端筛选/分页/分面计数）；只对当前页里有进行中条目时 3 秒轮询。 */
+export function useCreativeLibrary(params: CreativeLibraryParams) {
+  return useQuery({
+    queryKey: [...teardownKeys.items, 'library', params] as const,
+    queryFn: () => teardownApi.creative.library(params),
+    placeholderData: (prev) => prev,
+    refetchInterval: (query) =>
+      hasActiveCreativeItem(query.state.data?.items ?? []) ? 3000 : false,
   });
 }
 

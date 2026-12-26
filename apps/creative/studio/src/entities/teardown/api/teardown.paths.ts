@@ -9,6 +9,7 @@ const enc = encodeURIComponent;
 export const teardownPaths = {
   creative: {
     list: P + '/creative/items',
+    library: P + '/creative/library',
     item: (id: string) => P + '/creative/items/' + enc(id),
     classify: (id: string) => P + '/creative/items/' + enc(id) + '/classification',
     batchClassify: P + '/creative/items/classification/batch',

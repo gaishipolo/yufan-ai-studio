@@ -478,6 +478,107 @@ def test_creative_item_exposes_owner_name(client: TestClient, api: str) -> None:
         asyncio.run(cleanup())
 
 
+def test_creative_library_pagination_and_facets(client: TestClient, api: str) -> None:
+    """分页列表：limit/offset、服务端筛选、分面/归属计数与对比统计；不影响旧列表接口。"""
+    keyword = "分页测试关键词xyz"
+    ids = [
+        "tdtestlib00000000000000000001",
+        "tdtestlib00000000000000000002",
+        "tdtestlib00000000000000000003",
+    ]
+    report_id = "tdtestlibrep00000000000000001"
+
+    async def seed() -> None:
+        async with get_session_factory()() as session:
+            for index, iid in enumerate(ids):
+                session.add(
+                    TeardownItem(
+                        id=iid,
+                        title=f"分页测试素材{index + 1}",
+                        duration_sec=10.0,
+                        storage_key=f"teardown/uploads/{iid}.mp4",
+                        cover_seed=f"up-{iid[:8]}",
+                        import_status="ready",
+                        search_text=keyword,
+                    )
+                )
+            result = _report_result()
+            result["video_tags"] = [
+                {
+                    "group_id": "g-form",
+                    "group_name": "创意形式",
+                    "tags": [{"tag_id": "t-14", "name": "口播"}],
+                },
+                {
+                    "group_id": "g-tech-open",
+                    "group_name": "开头手法",
+                    "tags": [{"tag_id": "t-34", "name": "产品展示"}],
+                },
+            ]
+            session.add(
+                TeardownReport(
+                    id=report_id,
+                    item_id=ids[0],
+                    template_id="builtin",
+                    template_revision=1,
+                    template_name="参考图式创意拆解",
+                    template_snapshot=pipeline_spec(),
+                    status="succeeded",
+                    stage="done",
+                    result=result,
+                    warnings=[],
+                )
+            )
+            await session.commit()
+
+    async def cleanup() -> None:
+        async with get_session_factory()() as session:
+            await session.execute(delete(TeardownReport).where(TeardownReport.id == report_id))
+            await session.execute(delete(TeardownItem).where(TeardownItem.id.in_(ids)))
+            await session.commit()
+
+    asyncio.run(seed())
+    try:
+        first = client.get(
+            api + "/teardown/creative/library",
+            params={"q": keyword, "owner": "all", "limit": 2, "offset": 0},
+        )
+        assert first.status_code == 200, first.text
+        data = first.json()["data"]
+        assert data["total"] == 3 and data["scopeTotal"] == 3 and len(data["items"]) == 2
+        assert data["facets"]["product"]["__none__"] == 3
+        assert data["facets"]["form"]["口播"] == 1
+        assert data["facets"]["technique"]["产品展示"] == 1
+        assert data["ownerCounts"]["all"] == 3
+        assert data["compare"]["product"][0]["count"] == 3
+        assert data["compare"]["product"][0]["avgDuration"] == 10.0
+
+        second = client.get(
+            api + "/teardown/creative/library",
+            params={"q": keyword, "owner": "all", "limit": 2, "offset": 2},
+        )
+        assert second.status_code == 200, second.text
+        page2 = second.json()["data"]
+        assert len(page2["items"]) == 1
+        seen = {item["id"] for item in data["items"]} | {item["id"] for item in page2["items"]}
+        assert seen == set(ids)
+
+        filtered = client.get(
+            api + "/teardown/creative/library",
+            params={"q": keyword, "owner": "all", "formTags": "口播"},
+        )
+        assert filtered.status_code == 200, filtered.text
+        fdata = filtered.json()["data"]
+        assert fdata["total"] == 1 and [i["id"] for i in fdata["items"]] == [ids[0]]
+        assert fdata["items"][0]["tags"]["form"] == ["口播"]
+        assert fdata["facets"]["form"]["口播"] == 1  # 分面排除自身筛选
+
+        legacy = client.get(api + "/teardown/creative/items")
+        assert legacy.status_code == 200 and isinstance(legacy.json()["data"], list)
+    finally:
+        asyncio.run(cleanup())
+
+
 def test_report_lifecycle_and_tag_update(client: TestClient, api: str) -> None:
     item_id = "tdtestitem00000000000000000001"
     report_id = "tdtestreport000000000000000001"
@@ -2219,7 +2320,7 @@ def test_script_shot_selection_filters_unselected_shots() -> None:
         "durationSec": 13.0,
     }
     assert [segment["label"] for segment in reference["segments"]] == ["中段"]
-    assert reference["videoFields"] == [] and reference["videoTags"] == []
+    assert reference["videoFields"] == {} and reference["videoTags"] == {}
     assert "镜一台词" not in payload_text
     assert shot_count == "2" and duration_text == "13"
 
@@ -2244,6 +2345,171 @@ def test_script_shot_selection_filters_unselected_shots() -> None:
     prompt_payload = json.loads(prompt_msgs[1].content)
     assert [shot["index"] for shot in prompt_payload["reference"]["shots"]] == [2, 3]
     assert "镜一台词" not in prompt_msgs[1].content
+
+
+def test_prompt_payload_scales_timeline_to_integer_and_carries_digest() -> None:
+    """提示词阶段：时间边界按整秒总时长换算；参考摘要带全量镜头字段/OCR/整条字段/标签。"""
+    from modules.teardown import script_gen
+
+    result = _report_result()
+    result["shots"] = [
+        {
+            "index": 1,
+            "start_sec": 0.0,
+            "end_sec": 3.44,
+            "transcript_zh": "第一镜台词",
+            "transcript_original": "第一镜台词",
+            "on_screen_text": ["屏幕文字A"],
+            "function_tags": [{"tag_id": "t-34", "name": "产品展示"}],
+            "fields": {
+                "visual": "手部展示产品",
+                "scene": "室内木桌",
+                "shot_size": "近景",
+                "camera_move": "固定",
+                "action": "翻转展示",
+                "props": "红色文胸",
+                "character": "仅手部出镜",
+            },
+        },
+        {
+            "index": 2,
+            "start_sec": 3.44,
+            "end_sec": 7.6,
+            "transcript_zh": "第二镜台词",
+            "transcript_original": "",
+            "on_screen_text": [],
+            "function_tags": [],
+            "fields": {"visual": "上身展示", "scene": "室内木桌", "character": "年轻女性"},
+        },
+    ]
+    result["video_fields"] = [
+        {"key": "content_direction", "label": "内容方向", "value": "口播种草"},
+        {"key": "audience", "label": "目标人群", "value": "年轻女性"},
+        {"key": "product_info", "label": "产品信息", "value": "雨范塑形内衣"},
+        {"key": "core_selling_points", "label": "核心卖点", "value": ["聚拢", "无痕"]},
+    ]
+    result["video_tags"] = [
+        {
+            "group_id": G_FORM,
+            "group_name": "创意形式",
+            "tags": [{"tag_id": "t-14", "name": "口播"}],
+        }
+    ]
+    msgs = script_gen.build_prompt_messages(
+        item_title="参考",
+        result=result,
+        product_name="产品",
+        points=["轻便"],
+        audience="人群",
+        extra="",
+        duration_sec=7.6,
+        script={
+            "title": "脚本",
+            "summary": "",
+            "shots": [
+                {
+                    "index": 1,
+                    "duration_sec": 3.44,
+                    "voiceover": "口播一",
+                    "visual_prompt": "画面一",
+                },
+                {
+                    "index": 2,
+                    "duration_sec": 4.16,
+                    "voiceover": "口播二",
+                    "visual_prompt": "画面二",
+                },
+            ],
+        },
+        shot_indices=[1, 2],
+        user_prompt_template="{{payload_json}}",
+    )
+    payload = json.loads(msgs[1].content)
+    shots = payload["script"]["shots"]
+    assert shots[0]["startSec"] == 0.0
+    assert shots[0]["endSec"] == 3.6
+    assert shots[1]["startSec"] == 3.6
+    assert shots[-1]["endSec"] == 8.0  # 7.6 四舍五入取整
+    ref_shots = payload["reference"]["shots"]
+    assert set(ref_shots[0]["fields"]) == {
+        "visual",
+        "scene",
+        "shot_size",
+        "camera_move",
+        "action",
+        "props",
+        "character",
+    }
+    assert ref_shots[0]["onScreenText"] == ["屏幕文字A"]
+    assert ref_shots[0]["functionTags"] == ["产品展示"]
+    assert payload["reference"]["videoFields"] == {
+        "content_direction": "口播种草",
+        "audience": "年轻女性",
+    }
+    assert payload["reference"]["videoTags"] == {"创意形式": ["口播"]}
+
+
+def test_reference_digest_sanitizes_old_product_for_other_category() -> None:
+    """换品 brief：参考摘要去旧品牌；非内衣 brief 把内衣词换成产品；未提促销时删旧促销句。"""
+    from modules.teardown import script_gen
+
+    result = _report_result()
+    result["shots"] = [
+        {
+            "index": 1,
+            "start_sec": 0.0,
+            "end_sec": 5.0,
+            "transcript_zh": "雨范年终大促全场一折买一送一，文胸只要这个数",
+            "on_screen_text": ["语梵文胸"],
+            "fields": {
+                "visual": "女主播手持红色文胸展示",
+                "character": "身穿黑色蕾丝内衣",
+                "props": "红色文胸",
+                "scene": "室内",
+            },
+        }
+    ]
+    result["video_fields"] = [
+        {"key": "product_info", "label": "产品信息", "value": "雨范塑形内衣"},
+        {"key": "content_direction", "label": "内容方向", "value": "活动促销"},
+    ]
+
+    def digest(product_name: str, points: list[str]) -> dict[str, Any]:
+        msgs = script_gen.build_prompt_messages(
+            item_title="参考",
+            result=result,
+            product_name=product_name,
+            points=points,
+            audience="人群",
+            extra="",
+            duration_sec=5,
+            script={
+                "title": "",
+                "summary": "",
+                "shots": [
+                    {"index": 1, "duration_sec": 5, "voiceover": "", "visual_prompt": ""}
+                ],
+            },
+            shot_indices=[1],
+            user_prompt_template="{{payload_json}}",
+        )
+        return json.loads(msgs[1].content)["reference"]
+
+    ref = digest("防晒喷雾", ["SPF50+"])
+    blob = json.dumps(ref, ensure_ascii=False)
+    shot = ref["shots"][0]
+    assert "雨范" not in blob and "语梵" not in blob
+    assert "文胸" not in shot["fields"]["visual"] and "产品" in shot["fields"]["visual"]
+    assert "内衣" not in shot["fields"]["character"]
+    assert "一折" not in shot["transcript"] and "买一送一" not in shot["transcript"]
+    assert ref["videoFields"] == {"content_direction": "活动促销"}
+
+    # 内衣 brief 且 brief 提到促销：保留内衣词与旧促销
+    ref2 = digest("无痕文胸", ["买一送一"])
+    blob2 = json.dumps(ref2, ensure_ascii=False)
+    assert "雨范" not in blob2
+    assert "文胸" in ref2["shots"][0]["fields"]["visual"]
+    assert "一折" in ref2["shots"][0]["transcript"]
 
 
 def test_script_tasks_list_retry_and_legacy_filter(

@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   ArrowLeft,
+  ArrowUp,
   ChevronRight,
   Copy,
   Download,
@@ -2388,7 +2389,33 @@ export default function ItemDetailPage() {
         title="手机看片"
         path={'/teardown/items/' + item.id + (activeReportId ? '?report=' + encodeURIComponent(activeReportId) : '')}
       />
+
+      <BackToTop />
     </TeardownShell>
+  );
+}
+
+
+/** 报告页悬浮「回到顶部」按钮：页面滚动一段距离后出现，点击平滑滚回顶部。 */
+function BackToTop() {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setShow(window.scrollY > 360);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  if (!show) return null;
+  return (
+    <button
+      type="button"
+      aria-label="回到顶部"
+      title="回到顶部"
+      onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+      className="fixed bottom-6 right-6 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full border border-line bg-panel text-ink-soft shadow-float transition-colors hover:border-primary-line hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+    >
+      <ArrowUp size={16} />
+    </button>
   );
 }
 

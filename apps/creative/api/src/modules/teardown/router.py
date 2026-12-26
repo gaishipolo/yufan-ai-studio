@@ -36,6 +36,7 @@ from modules.teardown.schema import (
     ClassificationIn,
     CreateReportIn,
     CreativeItemOut,
+    CreativeLibraryPageOut,
     OkOut,
     ReportFeedbackAdminItemOut,
     ReportFeedbackAdminListOut,
@@ -153,6 +154,48 @@ async def list_creative_items(
     q: Annotated[str, Query(max_length=200)] = "",
 ) -> ApiResponse[list[CreativeItemOut]]:
     return ApiResponse.ok(await service.list_items(q=q))
+
+
+def _csv_values(raw: str) -> list[str]:
+    return [part.strip() for part in (raw or "").split(",") if part.strip()]
+
+
+@router.get("/creative/library", summary="创意库分页列表（服务端筛选/分面/对比统计）")
+async def list_creative_library(
+    service: TeardownServiceDep,
+    actor: TeardownReadDep,
+    q: Annotated[str, Query(max_length=200)] = "",
+    owner: Annotated[str, Query(max_length=64)] = "all",
+    product_ids: Annotated[str, Query(alias="productIds", max_length=2000)] = "",
+    competitor_ids: Annotated[str, Query(alias="competitorIds", max_length=2000)] = "",
+    ownership: Annotated[str, Query(max_length=16)] = "all",
+    origin: Annotated[str, Query(max_length=60)] = "all",
+    form_tags: Annotated[str, Query(alias="formTags", max_length=4000)] = "",
+    technique_tags: Annotated[str, Query(alias="techniqueTags", max_length=4000)] = "",
+    custom_tags: Annotated[str, Query(alias="customTags", max_length=2000)] = "",
+    manual_only: Annotated[bool, Query(alias="manualOnly")] = False,
+    sort: Annotated[str, Query(max_length=16)] = "default",
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ApiResponse[CreativeLibraryPageOut]:
+    return ApiResponse.ok(
+        await service.list_library_page(
+            actor,
+            q=q,
+            owner=owner,
+            product_ids=_csv_values(product_ids),
+            competitor_ids=_csv_values(competitor_ids),
+            ownership=ownership,
+            origin=origin,
+            form_tags=_csv_values(form_tags),
+            technique_tags=_csv_values(technique_tags),
+            custom_tags=_csv_values(custom_tags),
+            manual_only=manual_only,
+            sort=sort,
+            limit=limit,
+            offset=offset,
+        )
+    )
 
 
 @router.post(

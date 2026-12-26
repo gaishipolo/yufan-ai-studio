@@ -947,4 +947,19 @@ describe('视频详情与拆解报告（mock）', () => {
     renderDetail('it-01', ['*']);
     expect(screen.getByText(/部分镜头未做画面解读/)).toBeInTheDocument();
   });
+
+  it('滚动后出现回到顶部按钮，点击平滑回到顶部，回到顶部后隐藏', () => {
+    const scrollTo = vi.fn();
+    Object.defineProperty(window, 'scrollTo', { value: scrollTo, writable: true, configurable: true });
+    renderDetail('it-01', ['*']);
+    expect(screen.queryByRole('button', { name: '回到顶部' })).toBeNull();
+    Object.defineProperty(window, 'scrollY', { value: 600, writable: true, configurable: true });
+    fireEvent.scroll(window);
+    const btn = screen.getByRole('button', { name: '回到顶部' });
+    fireEvent.click(btn);
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+    Object.defineProperty(window, 'scrollY', { value: 0, writable: true, configurable: true });
+    fireEvent.scroll(window);
+    expect(screen.queryByRole('button', { name: '回到顶部' })).toBeNull();
+  });
 });

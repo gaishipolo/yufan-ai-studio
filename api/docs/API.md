@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **426** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **427** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -362,7 +362,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 160 | 见下方 `4.8` |
+| 创意拆解 | 161 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3492,7 +3492,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（160 个）
+### 4.8 创意拆解（161 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3552,6 +3552,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/creative/items/{item_id}/metrics` | 某个创意条目的投放匹配与指标快照 | 🔒 |
 | `GET` | `/api/v1/teardown/creative/items/{item_id}/shot-clips` | 下载单个镜头或连续多个镜头合并后的视频（mp4） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/items/{item_id}/source` | 上传视频补片（链接条目转可拆解） | 🔒 |
+| `GET` | `/api/v1/teardown/creative/library` | 创意库分页列表（服务端筛选/分面/对比统计） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/links` | 粘贴抖音分享文本/链接：登记并自动下载原片补片（失败保持待补片可手动上传） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/upload` | 上传创意视频（原始字节流） | 🔒 |
 | `POST` | `/api/v1/teardown/creative/youmi/import` | 有米云导入（下载所选素材到创意库） | 🔒 |
@@ -5210,6 +5211,39 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `manualEdited` | `boolean` | 否 |  |
 | `cost` | `number \| null` | 否 |  |
 | `roi` | `number \| null` | 否 |  |
+
+#### `GET /api/v1/teardown/creative/library`
+
+**创意库分页列表（服务端筛选/分面/对比统计）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `q` | query | `string` | 否 |  |
+| `owner` | query | `string` | 否 |  |
+| `productIds` | query | `string` | 否 |  |
+| `competitorIds` | query | `string` | 否 |  |
+| `ownership` | query | `string` | 否 |  |
+| `origin` | query | `string` | 否 |  |
+| `formTags` | query | `string` | 否 |  |
+| `techniqueTags` | query | `string` | 否 |  |
+| `customTags` | query | `string` | 否 |  |
+| `manualOnly` | query | `boolean` | 否 |  |
+| `sort` | query | `string` | 否 |  |
+| `limit` | query | `number` | 否 |  |
+| `offset` | query | `number` | 否 |  |
+
+**响应** `ApiResponse<CreativeLibraryPageOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `CreativeItemOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `limit` | `number` | 否 |  |
+| `offset` | `number` | 否 |  |
+| `scopeTotal` | `number` | 否 |  |
+| `facets` | `CreativeFacetsOut` | 否 |  |
+| `ownerCounts` | `CreativeOwnerCountsOut` | 否 |  |
+| `compare` | `CreativeCompareOut` | 否 |  |
 
 #### `POST /api/v1/teardown/creative/links`
 
@@ -11857,6 +11891,46 @@ select 项的一个互斥选项。
 | `templateVersion` | `number \| null` | 否 | 本次使用的模板发布版本号（仅统计） |
 | `templateName` | `string \| null` | 否 | 提交时的模板名快照（仅展示） |
 
+### `CreativeCompareGroupOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 否 |  |
+| `label` | `string` | 否 |  |
+| `count` | `number` | 否 |  |
+| `avgDuration` | `number` | 否 |  |
+| `openings` | `CreativeCompareOpeningOut[]` | 否 |  |
+
+### `CreativeCompareOpeningOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `label` | `string` | 否 |  |
+| `count` | `number` | 否 |  |
+
+### `CreativeCompareOut`
+
+当前筛选结果的分组对比统计（不受分页影响；口径同前端 compareGroups）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `product` | `CreativeCompareGroupOut[]` | 否 |  |
+| `ownership` | `CreativeCompareGroupOut[]` | 否 |  |
+| `competitor` | `CreativeCompareGroupOut[]` | 否 |  |
+
+### `CreativeFacetsOut`
+
+创意库服务端分面计数（口径同前端原 computeFacets：每个分面排除自身筛选）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `total` | `number` | 否 |  |
+| `product` | `Record<string, number>` | 否 |  |
+| `competitor` | `Record<string, number>` | 否 |  |
+| `form` | `Record<string, number>` | 否 |  |
+| `technique` | `Record<string, number>` | 否 |  |
+| `custom` | `Record<string, number>` | 否 |  |
+
 ### `CreativeItemOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -11904,6 +11978,37 @@ select 项的一个互斥选项。
 | `manualEdited` | `boolean` | 否 |  |
 | `cost` | `number \| null` | 否 |  |
 | `roi` | `number \| null` | 否 |  |
+
+### `CreativeLibraryPageOut`
+
+创意库分页列表：当前页条目 + 筛选总数 + 归属用户/标签分面计数 + 对比统计。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `CreativeItemOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `limit` | `number` | 否 |  |
+| `offset` | `number` | 否 |  |
+| `scopeTotal` | `number` | 否 |  |
+| `facets` | `CreativeFacetsOut` | 否 |  |
+| `ownerCounts` | `CreativeOwnerCountsOut` | 否 |  |
+| `compare` | `CreativeCompareOut` | 否 |  |
+
+### `CreativeOwnerCountOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 否 |  |
+| `count` | `number` | 否 |  |
+
+### `CreativeOwnerCountsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `me` | `number` | 否 |  |
+| `all` | `number` | 否 |  |
+| `users` | `CreativeOwnerCountOut[]` | 否 |  |
 
 ### `CreativeTagSummaryOut`
 

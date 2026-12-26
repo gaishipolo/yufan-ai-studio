@@ -33,6 +33,7 @@ import {
   importYoumi,
   listCompetitors,
   listCreativeItems,
+  listCreativeLibrary,
   listProducts,
   listRemakeItems,
   handleReportFeedback,
@@ -85,6 +86,18 @@ function idFrom(path: string, re: RegExp): string {
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const csvList = (v: unknown): string[] => {
+  const raw = Array.isArray(v) ? v : [v];
+  return raw
+    .flatMap((x) => (typeof x === 'string' ? x.split(',') : []))
+    .map((x) => x.trim())
+    .filter(Boolean);
+};
+const intOr = (v: unknown, fallback: number): number => {
+  const n = Number(typeof v === 'string' ? v : NaN);
+  return Number.isFinite(n) ? Math.trunc(n) : fallback;
+};
+const boolFlag = (v: unknown): boolean => v === true || v === 'true' || v === '1';
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
@@ -124,6 +137,28 @@ const AGENT_THREAD_RE = /^\/teardown\/insights\/threads\/([^/]+)$/;
 
 export const routes: MockRoute[] = [
   { method: 'GET', pattern: /^\/teardown\/creative\/items$/, handler: () => guard(() => listCreativeItems()) },
+  {
+    method: 'GET',
+    pattern: /^\/teardown\/creative\/library$/,
+    handler: (ctx) =>
+      guard(() =>
+        listCreativeLibrary({
+          q: str(ctx.params.q) || undefined,
+          owner: str(ctx.params.owner) || undefined,
+          productIds: csvList(ctx.params.productIds),
+          competitorIds: csvList(ctx.params.competitorIds),
+          ownership: str(ctx.params.ownership) || undefined,
+          origin: str(ctx.params.origin) || undefined,
+          formTags: csvList(ctx.params.formTags),
+          techniqueTags: csvList(ctx.params.techniqueTags),
+          customTags: csvList(ctx.params.customTags),
+          manualOnly: boolFlag(ctx.params.manualOnly),
+          sort: (str(ctx.params.sort) || 'default') as 'default' | 'cost' | 'roi',
+          limit: intOr(ctx.params.limit, 20),
+          offset: intOr(ctx.params.offset, 0),
+        }),
+      ),
+  },
   {
     method: 'POST',
     pattern: /^\/teardown\/creative\/upload$/,

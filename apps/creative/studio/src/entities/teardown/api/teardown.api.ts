@@ -36,6 +36,8 @@ import type {
   CaptureRequestView,
   Competitor,
   CreativeLinksResult,
+  CreativeLibraryPage,
+  CreativeLibraryParams,
   MixcutDraft,
   ComparisonHistoryItem,
   ComparisonView,
@@ -91,10 +93,32 @@ export interface CompetitorWithCount extends Competitor {
   reportCount: number;
 }
 
+function libraryQuery(params?: CreativeLibraryParams): string {
+  if (!params) return '';
+  const query = new URLSearchParams();
+  if (params.q) query.set('q', params.q);
+  if (params.owner) query.set('owner', params.owner);
+  if (params.productIds?.length) query.set('productIds', params.productIds.join(','));
+  if (params.competitorIds?.length) query.set('competitorIds', params.competitorIds.join(','));
+  if (params.ownership) query.set('ownership', params.ownership);
+  if (params.origin) query.set('origin', params.origin);
+  if (params.formTags?.length) query.set('formTags', params.formTags.join(','));
+  if (params.techniqueTags?.length) query.set('techniqueTags', params.techniqueTags.join(','));
+  if (params.customTags?.length) query.set('customTags', params.customTags.join(','));
+  if (params.manualOnly) query.set('manualOnly', 'true');
+  if (params.sort) query.set('sort', params.sort);
+  if (params.limit != null) query.set('limit', String(params.limit));
+  if (params.offset) query.set('offset', String(params.offset));
+  const text = query.toString();
+  return text ? '?' + text : '';
+}
+
 export const teardownApi = {
   creative: {
     list: (params?: { q?: string }) =>
       api.get<CreativeItemView[]>(p.creative.list, params?.q ? { q: params.q } : undefined),
+    library: (params?: CreativeLibraryParams) =>
+      api.get<CreativeLibraryPage>(p.creative.library + libraryQuery(params)),
     get: (id: string) => api.get<CreativeItemView>(p.creative.item(id)),
     remove: (id: string) => api.delete<{ ok: boolean }>(p.creative.item(id)),
     classify: (id: string, body: { productId: string | null; ownershipKind: OwnershipKind; competitorId: string | null }) =>

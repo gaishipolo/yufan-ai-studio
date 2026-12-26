@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 from collections.abc import Mapping, Sequence
@@ -25,6 +26,32 @@ from modules.teardown.pipeline import _call_json_retry, select_models
 
 logger = get_logger(__name__)
 _POINT_SPLIT = re.compile(r"[，,、;；\n]")
+_OLD_BRAND_RE = re.compile(r"雨范|语梵|雨芳|羽范|羽凡|雨梵|雨凡|YUFAN", re.I)
+_UNDERWEAR_TEXT_RE = re.compile(r"文胸|胸罩|内衣|胸型|罩杯|副乳|聚拢|杯型|肩带")
+_PROMO_HINT_RE = re.compile(r"折|买一送|只要|到手|这个数|元|块|价|促销|大促|优惠|活动")
+_PROMO_CLAUSE_RE = re.compile(
+    r"[^，。！？；\n]*(?:[一二三四五六七八九十\d]+\s*折|买一送[一二三四五六七八九十\d]?|打折|立减|"
+    r"只要[^，。！？；\n]{0,8}|到手[^，。！？；\n]{0,6}|这个数|[0-9一二三四五六七八九十]+\s*[块元]|"
+    r"大促|促销|优惠)[^，。！？；\n]*"
+)
+
+
+def _sanitize_ref_text(text: str, *, keep_underwear: bool, keep_promo: bool) -> str:
+    """清洗参考文本里的旧产品信息。
+
+    旧品牌一律去掉；brief 不是内衣品类时把内衣词换成「产品」；brief 没提价格或促销时
+    删掉旧价格/促销分句——避免换品复刻时把参考视频的品牌、旧产品词、旧价格抄进新脚本。
+    """
+    if not text:
+        return text
+    out = _OLD_BRAND_RE.sub("", text)
+    if not keep_underwear:
+        out = _UNDERWEAR_TEXT_RE.sub("产品", out)
+    if not keep_promo:
+        out = _PROMO_CLAUSE_RE.sub("", out)
+        out = re.sub(r"[，,]\s*([，,。！？；])", r"\1", out)
+        out = re.sub(r"([！？。；])[，,]+", r"\1", out)
+    return out.strip(" ，,")
 
 #: 同款脚本复刻的默认上限：视频模型常用 15 秒，所选镜头原时长合计不得超过它。
 MAX_REMAKE_DURATION_SEC = 15.0
@@ -35,6 +62,11 @@ def _shot_index(shot: Mapping[str, Any]) -> int:
         return int(shot.get("index") or 0)
     except (TypeError, ValueError):
         return 0
+
+
+def _round_half_up(value: float) -> int:
+    """0.5 进一取整（与提示词「整数秒」口径一致）。"""
+    return int(math.floor(float(value) + 0.5 + 1e-9))
 
 
 def _shot_seconds(shot: Mapping[str, Any]) -> float:
@@ -93,9 +125,15 @@ def _as_text(value: Any) -> str:
 
 
 def _reference_digest(
-    result: dict[str, Any], *, shot_indices: Sequence[int]
+    result: dict[str, Any], *, shot_indices: Sequence[int], brief_text: str = ""
 ) -> dict[str, Any]:
-    """只输出所选连续镜头及与片段重叠的段落；整段视频复刻已取消。"""
+    """只输出所选连续镜头及与片段重叠的段落；整段视频复刻已取消。
+
+    brief_text 为本次 brief 的产品名/卖点/人群/补充要求，用来判断是否保留内衣词与价格促销；
+    参考文本里的旧品牌、旧产品词、旧促销按 brief 口径清洗（见 _sanitize_ref_text）。
+    """
+    keep_underwear = bool(_UNDERWEAR_TEXT_RE.search(brief_text or ""))
+    keep_promo = bool(_PROMO_HINT_RE.search(brief_text or ""))
     if not shot_indices:
         raise ValueError("请选择要复刻的镜头（至少 1 个）")
     wanted = {int(index) for index in shot_indices}
@@ -138,24 +176,84 @@ def _reference_digest(
         }
         for seg in segments_src
     ]
-    shots = [
-        {
+    def _clean(text: str) -> str:
+        return _sanitize_ref_text(text, keep_underwear=keep_underwear, keep_promo=keep_promo)
+
+    def _field_clip(key: str, value: Any) -> str:
+        text = _clean(str(value or "")).strip()
+        if not text:
+            return ""
+        limit = 260 if str(key) in ("visual", "画面") else 160
+        return text[:limit]
+
+    shots: list[dict[str, Any]] = []
+    for sh in raw_shots:
+        fields: dict[str, str] = {}
+        for key, value in (sh.get("fields") or {}).items():
+            clipped = _field_clip(str(key), value)
+            if clipped:
+                fields[str(key)] = clipped
+        shot_row: dict[str, Any] = {
             "index": sh.get("index"),
             "start": sh.get("start_sec"),
             "end": sh.get("end_sec"),
-            "transcript": (sh.get("transcript_zh") or sh.get("transcript_original") or "")[:100],
-            "fields": {
-                str(k): str(v)[:120]
-                for k, v in list((sh.get("fields") or {}).items())[:4]
-                if str(v).strip()
-            },
+            "transcript": _clean(
+                str(sh.get("transcript_zh") or sh.get("transcript_original") or "")
+            )[:200],
+            "fields": fields,
         }
-        for sh in raw_shots
-    ]
+        screen_texts = [
+            _clean(str(t)).strip()[:80]
+            for t in (sh.get("on_screen_text") or [])
+            if str(t).strip()
+        ][:6]
+        if screen_texts:
+            shot_row["onScreenText"] = screen_texts
+        tag_names = [
+            str(t.get("name") or "").strip()
+            for t in (sh.get("function_tags") or [])
+            if isinstance(t, Mapping) and str(t.get("name") or "").strip()
+        ][:5]
+        if tag_names:
+            shot_row["functionTags"] = tag_names
+        shots.append(shot_row)
+    # 整条字段只带与具体产品无关的中性键：换品复刻时旧的品牌、产品名、卖点、价格机制、
+    # 信任背书等都带着参考视频的旧产品信息，带进来会被模型顺手抄进新脚本/新提示词。
+    neutral_video_keys = ("content_direction", "audience")
+    video_fields: dict[str, str] = {}
+    for item in result.get("video_fields") or []:
+        if not isinstance(item, Mapping):
+            continue
+        key = str(item.get("key") or "").strip()
+        if key not in neutral_video_keys:
+            continue
+        raw_value = item.get("value")
+        text = (
+            _as_text(raw_value)
+            if isinstance(raw_value, list)
+            else str(raw_value or "").strip()
+        )
+        if key and text:
+            # 中性整条字段只去旧品牌/旧内衣词，不删「活动促销」这类方向词
+            cleaned = _sanitize_ref_text(text, keep_underwear=keep_underwear, keep_promo=True)
+            if cleaned:
+                video_fields[key] = cleaned[:200]
+    video_tags: dict[str, list[str]] = {}
+    for group in result.get("video_tags") or []:
+        if not isinstance(group, Mapping):
+            continue
+        names = [
+            str(tag.get("name") or "").strip()
+            for tag in (group.get("tags") or [])
+            if isinstance(tag, Mapping) and str(tag.get("name") or "").strip()
+        ][:4]
+        group_name = str(group.get("group_name") or group.get("group_id") or "").strip()
+        if group_name and names:
+            video_tags[group_name] = names
     return {
         "segments": segments,
-        "videoFields": [],
-        "videoTags": [],
+        "videoFields": video_fields,
+        "videoTags": video_tags,
         "shots": shots,
         "selection": {
             "shotIndices": sorted(wanted),
@@ -199,9 +297,12 @@ def build_script_messages(
     system_prompt: str = "",
     user_prompt_template: str = "",
 ) -> list[LlmMessage]:
+    brief_text = " ".join([product_name, " ".join(points), audience, extra])
     payload = {
         "referenceTitle": item_title,
-        "reference": _reference_digest(result, shot_indices=shot_indices),
+        "reference": _reference_digest(
+            result, shot_indices=shot_indices, brief_text=brief_text
+        ),
         "brief": _brief_payload(
             product_name=product_name,
             points=points,
@@ -252,30 +353,58 @@ def build_prompt_messages(
     system_prompt: str = "",
     user_prompt_template: str = "",
 ) -> list[LlmMessage]:
-    shots: list[dict[str, Any]] = []
-    cursor = 0.0
+    raw_rows: list[dict[str, Any]] = []
     for shot in script.get("shots") or []:
         if not isinstance(shot, dict):
             continue
         raw_dur = shot.get("duration_sec", shot.get("durationSec"))
         try:
-            dur = float(raw_dur or 0)
+            dur = max(0.0, float(raw_dur or 0))
         except (TypeError, ValueError):
             dur = 0.0
-        shots.append(
+        raw_rows.append(
             {
                 "index": shot.get("index"),
-                "durationSec": dur,
-                "startSec": round(cursor, 2),
-                "endSec": round(cursor + dur, 2),
+                "dur": dur,
                 "voiceover": _as_text(shot.get("voiceover")),
                 "visualPrompt": _as_text(shot.get("visual_prompt", shot.get("visualPrompt"))),
             }
         )
+    # 视频生成按整数秒出片：把分镜时长按比例换算到 四舍五入(duration_sec) 的整数秒，
+    # 作为提示词时间块的唯一边界依据，避免模型照抄原片实测秒数（如 8.8 秒）导致
+    # 「总体描述 9 秒、末块却停 8.8 秒」的不一致。
+    total_raw = sum(row["dur"] for row in raw_rows)
+    total_int = _round_half_up(duration_sec) if duration_sec > 0 else 0
+    if total_raw > 0 and total_int > 0:
+        scaled = [
+            max(0.1, round(row["dur"] * total_int / total_raw, 1)) for row in raw_rows
+        ]
+        diff = round(total_int - sum(scaled), 1)
+        scaled[-1] = round(max(0.1, scaled[-1] + diff), 1)
+    else:
+        scaled = [row["dur"] for row in raw_rows]
+    shots: list[dict[str, Any]] = []
+    cursor = 0.0
+    for row, dur in zip(raw_rows, scaled, strict=True):
+        shots.append(
+            {
+                "index": row["index"],
+                "durationSec": dur,
+                "startSec": round(cursor, 2),
+                "endSec": round(cursor + dur, 2),
+                "voiceover": row["voiceover"],
+                "visualPrompt": row["visualPrompt"],
+            }
+        )
         cursor += dur
+    if shots and total_int > 0:
+        shots[-1]["endSec"] = round(float(total_int), 2)
+    brief_text = " ".join([product_name, " ".join(points), audience, extra])
     payload = {
         "referenceTitle": item_title,
-        "reference": _reference_digest(result, shot_indices=shot_indices),
+        "reference": _reference_digest(
+            result, shot_indices=shot_indices, brief_text=brief_text
+        ),
         "brief": _brief_payload(
             product_name=product_name,
             points=points,

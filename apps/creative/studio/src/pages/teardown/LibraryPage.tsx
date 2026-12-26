@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Activity, Film, Layers, Link2, Plug, Share2, Sparkles, Tags, Trash2, Upload } from 'lucide-react';
 import {
@@ -25,7 +25,7 @@ import {
   useBackfillCreative,
   useCompetitors,
   useCreateYouyouLink,
-  useCreativeItems,
+  useCreativeLibrary,
   useDeleteCreative,
   useJobs,
   useProducts,
@@ -36,17 +36,18 @@ import {
   ORIGIN_OPTIONS,
   OWNERSHIP_OPTIONS,
   awaitsCreativeSource,
-  computeFacets,
   creativeDownloadState,
-  filterCreativeItems,
-  matchesOwner,
-  sortCreativeItems,
   techniqueTagNames,
   type LibraryFilter,
   type LibrarySort,
 } from '@app/entities/teardown/model/selectors';
 import { STATUS_META, formatClock, formatDate } from '@app/entities/teardown/model/format';
-import type { CreativeItemView } from '@app/entities/teardown/model/types';
+import type {
+  CreativeCompare,
+  CreativeFacets,
+  CreativeItemView,
+  CreativeLibraryParams,
+} from '@app/entities/teardown/model/types';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
 import { BatchAnalyzeModal } from '@app/features/teardown/ui/BatchAnalyzeModal';
 import { CaptureDevicesModal } from '@app/features/teardown/ui/CaptureDevicesModal';
@@ -59,6 +60,29 @@ const SORT_OPTIONS: { value: LibrarySort; label: string }[] = [
   { value: 'cost', label: '消耗从高到低' },
   { value: 'roi', label: 'ROI 从高到低' },
 ];
+
+const PAGE_SIZE = 20;
+const EMPTY_FACETS: CreativeFacets = {
+  total: 0,
+  product: {},
+  competitor: {},
+  form: {},
+  technique: {},
+  custom: {},
+};
+const EMPTY_COMPARE: CreativeCompare = { product: [], ownership: [], competitor: [] };
+
+/** 列表行封面：加载失败（含旧条目不存在的封面）由 CoverImage 自动回退渐变色占位。 */
+function LibraryRowCover({ item }: { item: CreativeItemView }) {
+  return (
+    <CoverImage
+      src={item.coverUrl}
+      seed={item.coverSeed}
+      alt={'视频封面：' + item.title}
+      className="h-[60px] w-11 shrink-0 rounded-md border border-line-soft"
+    />
+  );
+}
 
 function formatCost(v?: number | null): string {
   if (v == null || !Number.isFinite(v)) return '—';
@@ -104,8 +128,8 @@ export default function LibraryPage() {
   const [params, setParams] = useSearchParams();
   const [searchInput, setSearchInput] = useState('');
   const debouncedQ = useDebouncedValue(searchInput.trim(), 300);
-  const itemsQ = useCreativeItems(debouncedQ ? { q: debouncedQ } : undefined);
   const [sort, setSort] = useState<LibrarySort>('default');
+  const [pageState, setPageState] = useState<{ key: string; page: number }>({ key: '', page: 0 });
   const [classifyOpen, setClassifyOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const productsQ = useProducts();
@@ -113,6 +137,7 @@ export default function LibraryPage() {
   const activeJobs = (jobsQ.data?.items ?? []).filter(
     (j) => j.status === 'queued' || j.status === 'running',
   );
+  const activeJobCount = activeJobs.length;
   const competitorsQ = useCompetitors();
   const tagGroupsQ = useTagGroups();
   const deleteItem = useDeleteCreative();
@@ -126,6 +151,8 @@ export default function LibraryPage() {
     competitorIds: params.get('competitorId') ? [params.get('competitorId') as string] : [],
   }));
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  /** 已选条目的对象缓存：翻页后已选项不在当前页，仍可用于对比/分享/批量操作 */
+  const selectedCacheRef = useRef(new Map<string, CreativeItemView>());
   const [pendingDelete, setPendingDelete] = useState<CreativeItemView | null>(null);
   const [batchOpen, setBatchOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
@@ -151,44 +178,65 @@ export default function LibraryPage() {
     }
   };
 
-  const items = useMemo(() => itemsQ.data ?? [], [itemsQ.data]);
-  /** 归属用户范围（其余筛选的分母 / 左侧「全部创意」计数） */
-  const scopedItems = useMemo(
-    () => items.filter((i) => matchesOwner(i, filter.owner, subject.id)),
-    [items, filter.owner, subject.id],
+  /** 筛选/搜索/排序组合标识：条件一变页码自动回到第 1 页，不额外发一次旧页请求 */
+  const filterKey = useMemo(
+    () => JSON.stringify([debouncedQ, filter, sort]),
+    [debouncedQ, filter, sort],
   );
-  const baseFiltered = useMemo(
-    () => filterCreativeItems(items, filter, subject.id),
-    [items, filter, subject.id],
+  const page = pageState.key === filterKey ? pageState.page : 0;
+  const setPage = (next: number) => setPageState({ key: filterKey, page: Math.max(0, next) });
+  const libraryParams = useMemo<CreativeLibraryParams>(
+    () => ({
+      ...(debouncedQ ? { q: debouncedQ } : {}),
+      owner: filter.owner,
+      productIds: filter.productIds,
+      competitorIds: filter.competitorIds,
+      ownership: filter.ownership,
+      origin: filter.origin,
+      formTags: filter.formTags,
+      techniqueTags: filter.techniqueTags,
+      customTags: filter.customTags,
+      manualOnly: filter.manualOnly,
+      sort,
+      limit: PAGE_SIZE,
+      offset: page * PAGE_SIZE,
+    }),
+    [debouncedQ, filter, page, sort],
   );
-  const filtered = useMemo(() => sortCreativeItems(baseFiltered, sort), [baseFiltered, sort]);
-  const facets = useMemo(
-    () => computeFacets(items, filter, subject.id),
-    [items, filter, subject.id],
-  );
-  /** 已有数据的归属用户（排除当前用户：它由「当前用户」选项单独提供） */
-  const ownerOptions = useMemo(() => {
-    const owners = new Map<string, { name: string; count: number }>();
-    for (const it of items) {
-      if (!it.ownerId) continue;
-      const cur = owners.get(it.ownerId) ?? { name: it.ownerName || '未知用户', count: 0 };
-      cur.count += 1;
-      owners.set(it.ownerId, cur);
+  const libQ = useCreativeLibrary(libraryParams);
+  // 任务全部结束后刷新一次当前列表（分页后轮询只覆盖当前页，页外条目状态变化靠这里兜底）
+  const prevActiveJobCountRef = useRef(activeJobCount);
+  useEffect(() => {
+    if (prevActiveJobCountRef.current > 0 && activeJobCount === 0) {
+      void libQ.refetch();
     }
-    const mine = subject.id ? (owners.get(subject.id)?.count ?? 0) : 0;
-    const others = [...owners.entries()]
-      .filter(([id]) => id !== subject.id)
-      .sort((a, b) => b[1].count - a[1].count || a[1].name.localeCompare(b[1].name, 'zh'))
-      .map(([id, v]) => ({ value: id, label: `${v.name}（${v.count}）` }));
+    prevActiveJobCountRef.current = activeJobCount;
+  }, [activeJobCount, libQ]);
+  const items = useMemo(() => libQ.data?.items ?? [], [libQ.data]);
+  const total = libQ.data?.total ?? 0;
+  const scopeTotal = libQ.data?.scopeTotal ?? 0;
+  const facets = libQ.data?.facets ?? EMPTY_FACETS;
+  const compare = libQ.data?.compare ?? EMPTY_COMPARE;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  useEffect(() => {
+    if (libQ.data && page > 0 && page * PAGE_SIZE >= libQ.data.total && libQ.data.total > 0) {
+      setPageState({ key: filterKey, page: totalPages - 1 });
+    }
+  }, [libQ.data, page, filterKey, totalPages]);
+  /** 归属用户选项与计数（服务端按搜索词过滤后的全部条数统计） */
+  const ownerOptions = useMemo(() => {
+    const counts = libQ.data?.ownerCounts;
+    const mine = counts?.me ?? 0;
+    const users = counts?.users ?? [];
     return [
       {
         value: 'me',
         label: subject.name ? `当前用户（${subject.name}）（${mine}）` : `当前用户（${mine}）`,
       },
-      { value: 'all', label: `全部用户（${items.length}）` },
-      ...others,
+      { value: 'all', label: `全部用户（${counts?.all ?? 0}）` },
+      ...users.map((u) => ({ value: u.id, label: `${u.name || '未知用户'}（${u.count}）` })),
     ];
-  }, [items, subject.id, subject.name]);
+  }, [libQ.data?.ownerCounts, subject.name]);
   const products = productsQ.data ?? [];
   const competitors = competitorsQ.data ?? [];
   const tagGroups = tagGroupsQ.data ?? [];
@@ -208,30 +256,46 @@ export default function LibraryPage() {
     filter.techniqueTags.length +
     filter.customTags.length +
     (filter.manualOnly ? 1 : 0);
-  const allSelected = filtered.length > 0 && filtered.every((i) => selected.has(i.id));
+  const clearSelection = () => {
+    selectedCacheRef.current.clear();
+    setSelected(new Set());
+  };
+  const allSelected = items.length > 0 && items.every((i) => selected.has(i.id));
 
-  const toggleSelect = (id: string) => {
+  const toggleSelect = (item: CreativeItemView) => {
     setSelected((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (next.has(item.id)) {
+        next.delete(item.id);
+        selectedCacheRef.current.delete(item.id);
+      } else {
+        next.add(item.id);
+        selectedCacheRef.current.set(item.id, item);
+      }
       return next;
     });
   };
   const toggleAll = () => {
     setSelected((prev) => {
+      const next = new Set(prev);
       if (allSelected) {
-        const next = new Set(prev);
-        filtered.forEach((i) => next.delete(i.id));
+        items.forEach((i) => {
+          next.delete(i.id);
+          selectedCacheRef.current.delete(i.id);
+        });
         return next;
       }
-      const next = new Set(prev);
-      filtered.forEach((i) => next.add(i.id));
+      items.forEach((i) => {
+        next.add(i.id);
+        selectedCacheRef.current.set(i.id, i);
+      });
       return next;
     });
   };
 
-  const selectedItems = filtered.filter((i) => selected.has(i.id));
+  const selectedItems = [...selected]
+    .map((id) => selectedCacheRef.current.get(id))
+    .filter((item): item is CreativeItemView => Boolean(item));
   const canCompare = selected.size === 2 && selectedItems.every((i) => i.status === 'completed' && i.latestReportId);
 
   const goInsight = () => {
@@ -260,7 +324,7 @@ export default function LibraryPage() {
         title="创意库"
         meta={
           <span>
-            筛选结果 <span className="text-ink">{filtered.length}</span> 条 / 当前分类范围 {scopedItems.length} 条
+            筛选结果 <span className="text-ink">{total}</span> 条 / 当前分类范围 {scopeTotal} 条
           </span>
         }
         actions={
@@ -310,7 +374,7 @@ export default function LibraryPage() {
               </Button>
             )}
             {activeFilterCount > 0 && (
-              <Button size="sm" variant="ghost" onClick={() => { setFilter({ ...DEFAULT_LIBRARY_FILTER }); setSelected(new Set()); }}>
+              <Button size="sm" variant="ghost" onClick={() => { setFilter({ ...DEFAULT_LIBRARY_FILTER }); clearSelection(); }}>
                 清空筛选（{activeFilterCount}）
               </Button>
             )}
@@ -352,7 +416,7 @@ export default function LibraryPage() {
             )}
           >
             <span>全部创意</span>
-            <span className="font-mono tabular-nums">{scopedItems.length}</span>
+            <span className="font-mono tabular-nums">{scopeTotal}</span>
           </button>
 
           <div className="mt-3">
@@ -516,7 +580,7 @@ export default function LibraryPage() {
             )}
           </Panel>
 
-          <LibraryComparePanel items={filtered} products={products} competitors={competitors} />
+          <LibraryComparePanel compare={compare} total={total} />
 
           {selected.size > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary-line bg-panel px-3 py-2">
@@ -559,40 +623,52 @@ export default function LibraryPage() {
               {selected.size > 30 && (
                 <span className="text-meta text-warn-deep">AI 洞察最多选 30 条</span>
               )}
-              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+              <Button size="sm" variant="ghost" onClick={clearSelection}>
                 取消选择
               </Button>
             </div>
           )}
 
           <Panel className="mt-3 overflow-hidden p-0">
-            {itemsQ.isLoading ? (
+            {libQ.isLoading ? (
               <div className="flex flex-col gap-2.5 p-4">
                 {Array.from({ length: 5 }).map((_, i) => (
                   <Skeleton key={i} className="h-12 w-full" />
                 ))}
               </div>
-            ) : itemsQ.isError ? (
-              <ErrorState title="创意库加载失败" error={itemsQ.error} onRetry={() => void itemsQ.refetch()} />
-            ) : items.length === 0 ? (
-              <EmptyState
-                icon={<Film size={26} />}
-                title="还没有视频"
-                action={
-                  canManage ? (
-                    <Button variant="primary" onClick={() => document.getElementById('teardown-new-trigger')?.click()}>
-                      新建拆解
+            ) : libQ.isError ? (
+              <ErrorState title="创意库加载失败" error={libQ.error} onRetry={() => void libQ.refetch()} />
+            ) : total === 0 ? (
+              scopeTotal === 0 && activeFilterCount === 0 && !debouncedQ ? (
+                <EmptyState
+                  icon={<Film size={26} />}
+                  title="还没有视频"
+                  action={
+                    canManage ? (
+                      <Button variant="primary" onClick={() => document.getElementById('teardown-new-trigger')?.click()}>
+                        新建拆解
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              ) : (
+                <EmptyState
+                  icon={<Film size={26} />}
+                  title="没有符合条件的视频"
+                  action={
+                    <Button
+                      onClick={() => {
+                        setFilter({ ...DEFAULT_LIBRARY_FILTER });
+                        clearSelection();
+                      }}
+                    >
+                      清空筛选
                     </Button>
-                  ) : undefined
-                }
-              />
-            ) : filtered.length === 0 ? (
-              <EmptyState
-                icon={<Film size={26} />}
-                title="没有符合条件的视频"
-                action={<Button onClick={() => { setFilter({ ...DEFAULT_LIBRARY_FILTER }); setSelected(new Set()); }}>清空筛选</Button>}
-              />
+                  }
+                />
+              )
             ) : (
+              <>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[1160px] border-collapse text-left">
                   <thead>
@@ -601,7 +677,7 @@ export default function LibraryPage() {
                         <input
                           type="checkbox"
                           className="h-3.5 w-3.5 accent-cta"
-                          aria-label="全选当前筛选结果"
+                          aria-label="全选当前页"
                           disabled={!canAnalyze && !canManage}
                           checked={allSelected}
                           onChange={toggleAll}
@@ -621,7 +697,7 @@ export default function LibraryPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filtered.map((item) => {
+                    {items.map((item) => {
                       const meta = STATUS_META[item.status];
                       const checked = selected.has(item.id);
                       const product = products.find((p) => p.id === item.productId);
@@ -654,20 +730,12 @@ export default function LibraryPage() {
                               aria-label={'选择视频 ' + item.title}
                               disabled={!canAnalyze && !canManage}
                               checked={checked}
-                              onChange={() => toggleSelect(item.id)}
+                              onChange={() => toggleSelect(item)}
                             />
                           </td>
                           <td className="px-2 py-3">
                             <div className="flex gap-2.5">
-                              {item.coverUrl ? (
-                                <img
-                                  src={item.coverUrl}
-                                  alt={'视频封面：' + item.title}
-                                  className="h-[60px] w-11 shrink-0 rounded-md border border-line-soft object-cover"
-                                />
-                              ) : (
-                                <CoverImage seed={item.coverSeed} className="h-[60px] w-11 shrink-0 rounded-md" />
-                              )}
+                              <LibraryRowCover item={item} />
                               <div className="min-w-0">
                                 <button
                                   type="button"
@@ -816,6 +884,28 @@ export default function LibraryPage() {
                   </tbody>
                 </table>
               </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-3 py-2.5 text-xs text-ink-soft">
+                <span>
+                  共 <span className="font-mono tabular-nums text-ink">{total}</span> 条 · 本页{' '}
+                  <span className="font-mono tabular-nums text-ink">{items.length}</span> 条 · 第{' '}
+                  <span className="font-mono tabular-nums text-ink">{page + 1}</span> /{' '}
+                  <span className="font-mono tabular-nums text-ink">{totalPages}</span> 页
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Button size="sm" variant="ghost" disabled={page <= 0} onClick={() => setPage(page - 1)}>
+                    上一页
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={page + 1 >= totalPages}
+                    onClick={() => setPage(page + 1)}
+                  >
+                    下一页
+                  </Button>
+                </div>
+              </div>
+              </>
             )}
           </Panel>
         </div>
@@ -861,7 +951,7 @@ export default function LibraryPage() {
         items={selectedItems}
         products={products}
         competitors={competitors}
-        onDone={() => setSelected(new Set())}
+        onDone={clearSelection}
       />
 
       <CaptureDevicesModal
@@ -947,7 +1037,7 @@ export default function LibraryPage() {
           open={batchOpen}
           onClose={() => setBatchOpen(false)}
           itemIds={[...selected]}
-          onStarted={() => setSelected(new Set())}
+          onStarted={clearSelection}
         />
       )}
     </TeardownShell>

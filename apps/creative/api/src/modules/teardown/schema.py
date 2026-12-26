@@ -417,6 +417,64 @@ class CreativeItemOut(CamelModel):
     roi: float | None = None
 
 
+class CreativeFacetsOut(CamelModel):
+    """创意库服务端分面计数（口径同前端原 computeFacets：每个分面排除自身筛选）。"""
+
+    total: int = 0
+    product: dict[str, int] = Field(default_factory=dict)
+    competitor: dict[str, int] = Field(default_factory=dict)
+    form: dict[str, int] = Field(default_factory=dict)
+    technique: dict[str, int] = Field(default_factory=dict)
+    custom: dict[str, int] = Field(default_factory=dict)
+
+
+class CreativeOwnerCountOut(CamelModel):
+    id: str
+    name: str = ""
+    count: int = 0
+
+
+class CreativeOwnerCountsOut(CamelModel):
+    me: int = 0
+    all: int = 0
+    users: list[CreativeOwnerCountOut] = Field(default_factory=list)
+
+
+class CreativeCompareOpeningOut(CamelModel):
+    label: str = ""
+    count: int = 0
+
+
+class CreativeCompareGroupOut(CamelModel):
+    key: str = ""
+    label: str = ""
+    count: int = 0
+    avg_duration: float = 0.0
+    openings: list[CreativeCompareOpeningOut] = Field(default_factory=list)
+
+
+class CreativeCompareOut(CamelModel):
+    """当前筛选结果的分组对比统计（不受分页影响；口径同前端 compareGroups）。"""
+
+    product: list[CreativeCompareGroupOut] = Field(default_factory=list)
+    ownership: list[CreativeCompareGroupOut] = Field(default_factory=list)
+    competitor: list[CreativeCompareGroupOut] = Field(default_factory=list)
+
+
+class CreativeLibraryPageOut(CamelModel):
+    """创意库分页列表：当前页条目 + 筛选总数 + 归属用户/标签分面计数 + 对比统计。"""
+
+    items: list[CreativeItemOut] = Field(default_factory=list)
+    total: int = 0
+    limit: int = 20
+    offset: int = 0
+    #: 仅按归属用户（与搜索词）过滤后的条数，对应页面上的「当前分类范围」
+    scope_total: int = 0
+    facets: CreativeFacetsOut = Field(default_factory=CreativeFacetsOut)
+    owner_counts: CreativeOwnerCountsOut = Field(default_factory=CreativeOwnerCountsOut)
+    compare: CreativeCompareOut = Field(default_factory=CreativeCompareOut)
+
+
 class TeardownCreativeLinksIn(CamelModel):
     #: 整段分享文本或链接（可多行、可一行多条）
     text: str = Field(min_length=1, max_length=20_000)

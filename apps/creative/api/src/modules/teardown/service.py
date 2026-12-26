@@ -11,7 +11,7 @@ import json
 import shutil
 import tempfile
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -105,7 +105,13 @@ from modules.teardown.schema import (
     BatchClassificationOut,
     ClassificationIn,
     ComparisonConclusionOut,
+    CreativeCompareGroupOut,
+    CreativeCompareOut,
+    CreativeFacetsOut,
     CreativeItemOut,
+    CreativeLibraryPageOut,
+    CreativeOwnerCountOut,
+    CreativeOwnerCountsOut,
     CreativeTagSummaryOut,
     ReportFeedbackAdminItemOut,
     ReportFeedbackAdminListOut,
@@ -260,6 +266,17 @@ async def _cover_url(item_id: str, storage_key: str) -> str:
     return await _presigned(key)
 
 
+async def _cover_url_fast(item_id: str, storage_key: str) -> str:
+    """列表用：不逐条探测封面对象是否存在，直接签发固定封面 key。
+
+    封面在登记时写成 teardown/covers/{item_id}.jpg；历史缺封面的条目由前端图片 onError
+    回退到占位封面。列表接口不再对每条创意发一次 S3 HEAD，耗时随条目数线性增长。
+    """
+    if not storage_key:
+        return ""
+    return await _presigned(_cover_key(item_id))
+
+
 async def _report_out(row: TeardownReport) -> ReportOut:
     result = None
     if row.result is not None:
@@ -361,6 +378,54 @@ def _num_or_none(value: Any) -> float | None:
     return num if num == num and num not in (float("inf"), float("-inf")) else None
 
 
+def _best_metric_by_video(
+    snaps: Sequence[TeardownMetricSnapshot],
+) -> dict[str, TeardownMetricSnapshot]:
+    """同一 vid 多条有效快照按 (区间、抓取时间、行号、id) 取最大一条（与列表口径一致）。"""
+
+    def _rank(snap: TeardownMetricSnapshot) -> tuple[str, str, str, int, str]:
+        fetched = snap.fetched_at.isoformat() if snap.fetched_at else ""
+        return (
+            snap.period_end or "",
+            snap.period_start or "",
+            fetched,
+            int(snap.row_no or 0),
+            snap.id,
+        )
+
+    best: dict[str, TeardownMetricSnapshot] = {}
+    for snap in snaps:
+        prev = best.get(snap.video_id)
+        if prev is None or _rank(snap) > _rank(prev):
+            best[snap.video_id] = snap
+    return best
+
+
+def _tag_summary(groups: Any) -> tuple[list[str], list[str], list[str]]:
+    """把报告 result.video_tags 拆成 (创意形式, 手法, 自定义) 三组标签名。"""
+    form: list[str] = []
+    technique: list[str] = []
+    custom: list[str] = []
+    if not isinstance(groups, Sequence) or isinstance(groups, (str, bytes)):
+        return form, technique, custom
+    for group in groups:
+        if not isinstance(group, Mapping):
+            continue
+        names = [
+            str(t.get("name") or "")
+            for t in group.get("tags") or []
+            if isinstance(t, Mapping) and t.get("name")
+        ]
+        gid = group.get("group_id")
+        if gid == G_FORM:
+            form = names
+        elif gid in (G_TECH_OPEN, G_TECH_MID, G_TECH_END):
+            technique.extend(names)
+        elif gid == G_CUSTOM:
+            custom = names
+    return form, technique, custom
+
+
 def _opening_pattern(result: dict[str, Any]) -> str:
     """常见开场：结构段落前两段标签；旧报告没有段落时用前两个镜头的首个功能标签。"""
     segments = [seg for seg in (result.get("structure_segments") or []) if isinstance(seg, dict)]
@@ -376,6 +441,79 @@ def _opening_pattern(result: dict[str, Any]) -> str:
                     labels.append(str(tag.get("name")).strip())
                     break
     return " → ".join(labels[:2])
+
+
+_LIBRARY_SUMMARY_CACHE: dict[str, tuple[Any, dict[str, Any]]] = {}
+_LIBRARY_SUMMARY_CACHE_MAX = 6000
+
+
+def _report_library_summary(result: Any) -> dict[str, Any]:
+    """报告里分面/对比要用的最小摘要：三组标签名 + 开场（前两段标签）。"""
+    data = result if isinstance(result, dict) else {}
+    form, technique, custom = _tag_summary(data.get("video_tags"))
+    return {
+        "form": form,
+        "technique": technique,
+        "custom": custom,
+        "opening": _opening_pattern(data),
+    }
+
+
+async def _library_report_summaries(
+    session: AsyncSession,
+) -> dict[str, dict[str, Any]]:
+    """item_id -> 最新报告摘要（含状态）。
+
+    先只查报告元数据（不搬 result），只对缓存里没有或 updated_at 变过的报告读取 result
+    并解析成摘要，按报告 id+updated_at 缓存在进程内——列表翻页/筛选/轮询不再反复解析
+    全部报告的 JSON；报告被编辑后 updated_at 变化会自动重新解析。
+    """
+    meta = (
+        await session.execute(
+            select(
+                TeardownReport.item_id,
+                TeardownReport.id,
+                TeardownReport.status,
+                TeardownReport.updated_at,
+            ).order_by(TeardownReport.created_at.desc(), TeardownReport.id.desc())
+        )
+    ).all()
+    latest: dict[str, tuple[str, str, Any]] = {}
+    for item_id, rid, status, updated in meta:
+        if item_id not in latest:
+            latest[item_id] = (rid, status, updated)
+    miss: list[str] = []
+    updated_by_id: dict[str, Any] = {}
+    for rid, _status, updated in latest.values():
+        updated_by_id[rid] = updated
+        cached = _LIBRARY_SUMMARY_CACHE.get(rid)
+        if cached is None or cached[0] != updated:
+            miss.append(rid)
+    if miss:
+        rows = (
+            await session.execute(
+                select(TeardownReport.id, TeardownReport.result).where(
+                    TeardownReport.id.in_(miss)
+                )
+            )
+        ).all()
+        for rid, result in rows:
+            _LIBRARY_SUMMARY_CACHE[rid] = (
+                updated_by_id.get(rid),
+                _report_library_summary(result),
+            )
+        if len(_LIBRARY_SUMMARY_CACHE) > _LIBRARY_SUMMARY_CACHE_MAX:
+            overflow = len(_LIBRARY_SUMMARY_CACHE) - _LIBRARY_SUMMARY_CACHE_MAX + 1000
+            for key in list(_LIBRARY_SUMMARY_CACHE)[:overflow]:
+                _LIBRARY_SUMMARY_CACHE.pop(key, None)
+    summaries: dict[str, dict[str, Any]] = {}
+    for item_id, (rid, _status, _updated) in latest.items():
+        cached = _LIBRARY_SUMMARY_CACHE.get(rid)
+        if cached is not None:
+            item = dict(cached[1])
+            item["latest_status"] = _status
+            summaries[item_id] = item
+    return summaries
 
 
 def _structure_formula(result: dict[str, Any]) -> str:
@@ -475,18 +613,7 @@ def _serialize_item(
 
     tags = CreativeTagSummaryOut()
     if result:
-        form: list[str] = []
-        technique: list[str] = []
-        custom: list[str] = []
-        for group in result.get("video_tags") or []:
-            names = [str(t.get("name") or "") for t in group.get("tags") or [] if t.get("name")]
-            gid = group.get("group_id")
-            if gid == G_FORM:
-                form = names
-            elif gid in (G_TECH_OPEN, G_TECH_MID, G_TECH_END):
-                technique.extend(names)
-            elif gid == G_CUSTOM:
-                custom = names
+        form, technique, custom = _tag_summary(result.get("video_tags"))
         tags = CreativeTagSummaryOut(form=form, technique=technique, custom=custom)
 
     shot_count = len(result.get("shots") or []) if result else 0
@@ -787,6 +914,7 @@ class TeardownService:
         comp_names = await self._competitor_names([i.competitor_id or "" for i in items])
         owner_names = await user_names(self.session, [i.owner_id for i in items])
         manual, metrics = await self._item_extras(items)
+        covers = await self._cover_urls(items)
         serialized: list[CreativeItemOut] = []
         for item in items:
             cost, roi = metrics.get(item.id, (None, None))
@@ -795,7 +923,7 @@ class TeardownService:
                     item,
                     reports.get(item.id, []),
                     await _presigned(item.playback_key or item.storage_key),
-                    await _cover_url(item.id, item.storage_key),
+                    covers.get(item.id, ""),
                     comp_names.get(item.competitor_id or "", ""),
                     owner_names.get(item.owner_id, ""),
                     manual_edited=item.id in manual,
@@ -804,6 +932,360 @@ class TeardownService:
                 )
             )
         return serialized
+
+    async def _cover_urls(self, items: Sequence[TeardownItem]) -> dict[str, str]:
+        """旧全量列表用：保留「封面不存在返回空串」语义，但并发探测封面（上限 16）。"""
+        sem = asyncio.Semaphore(16)
+
+        async def _one(it: TeardownItem) -> tuple[str, str]:
+            async with sem:
+                return it.id, await _cover_url(it.id, it.storage_key)
+
+        pairs = await asyncio.gather(*(_one(it) for it in items))
+        return dict(pairs)
+
+
+    # ---------------- 创意库分页（服务端筛选 + 分面/对比计数） ----------------
+    async def _library_light_rows(self, *, q: str) -> list[dict[str, Any]]:
+        """分页/筛选/计数用的轻量行：不搬报告大 JSON、不发存储请求。
+
+        最新报告的标签/开场摘要来自进程内报告摘要缓存（只解析新增或更新过的报告），
+        投放快照按本次条目的 yyt 视频号过滤后取最新一条消耗 / ROI。
+        """
+        summaries = await _library_report_summaries(self.session)
+        stmt = (
+            select(
+                TeardownItem.id,
+                TeardownItem.owner_id,
+                TeardownItem.product_id,
+                TeardownItem.ownership_kind,
+                TeardownItem.competitor_id,
+                TeardownItem.source_label,
+                TeardownItem.duration_sec,
+                TeardownItem.yyt_video_id,
+            )
+            .order_by(TeardownItem.created_at.desc(), TeardownItem.id.desc())
+        )
+        keyword = (q or "").strip()
+        if keyword:
+            pattern = "%" + escape_like(keyword) + "%"
+            stmt = stmt.where(TeardownItem.search_text.ilike(pattern, escape="\\"))
+        raw = (await self.session.execute(stmt)).all()
+        if not raw:
+            return []
+        manual_rows = await self.session.execute(
+            select(TeardownReport.item_id)
+            .join(TeardownReportOriginal, TeardownReportOriginal.report_id == TeardownReport.id)
+            .distinct()
+        )
+        manual = {str(r[0]) for r in manual_rows.all()}
+        vids = list(
+            dict.fromkeys(str(r.yyt_video_id or "").strip() for r in raw if r.yyt_video_id)
+        )
+        snaps: list[TeardownMetricSnapshot] = []
+        if vids:
+            snaps = list(
+                await self.session.scalars(
+                    select(TeardownMetricSnapshot).where(
+                        TeardownMetricSnapshot.excluded == "",
+                        TeardownMetricSnapshot.video_id.in_(vids),
+                    )
+                )
+            )
+        best = _best_metric_by_video(snaps)
+        rows: list[dict[str, Any]] = []
+        for r in raw:
+            summary = summaries.get(r.id) or {}
+            vid = str(r.yyt_video_id or "").strip()
+            matched = best.get(vid) if vid else None
+            cost: float | None = None
+            roi: float | None = None
+            if matched is not None and isinstance(matched.metrics, dict):
+                cost = _num_or_none(matched.metrics.get("cost"))
+                pay = _num_or_none(matched.metrics.get("pay"))
+                roi = pay / cost if cost is not None and cost > 0 and pay is not None else None
+            rows.append(
+                {
+                    "id": r.id,
+                    "owner_id": r.owner_id or "",
+                    "product_id": r.product_id,
+                    "ownership_kind": r.ownership_kind or "",
+                    "competitor_id": r.competitor_id,
+                    "source_label": r.source_label or "",
+                    "duration": float(r.duration_sec or 0.0),
+                    "tags_form": list(summary.get("form") or []),
+                    "tags_technique": list(summary.get("technique") or []),
+                    "tags_custom": list(summary.get("custom") or []),
+                    "manual_edited": r.id in manual,
+                    "cost": cost,
+                    "roi": roi,
+                    "opening": str(summary.get("opening") or ""),
+                }
+            )
+        return rows
+
+    @staticmethod
+    def _compare_groups(
+        rows: Sequence[dict[str, Any]],
+        *,
+        dimension: str,
+        product_names: Mapping[str, str],
+        competitor_names: Mapping[str, str],
+    ) -> list[dict[str, Any]]:
+        """按当前筛选结果算对比分组（口径同前端 compareGroups）。"""
+        groups: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            if dimension == "product":
+                key = row["product_id"] or "__none__"
+                label = (
+                    product_names.get(row["product_id"], "") if row["product_id"] else ""
+                ) or "未标产品"
+            elif dimension == "ownership":
+                kind = row["ownership_kind"]
+                key = kind or "__none__"
+                label = "我方" if kind == "self" else ("竞品" if kind == "competitor" else "未归属")
+            else:
+                kind = row["ownership_kind"]
+                if kind == "self":
+                    key, label = "__self__", "我方"
+                elif kind == "competitor":
+                    key = row["competitor_id"] or "__none__"
+                    label = (
+                        competitor_names.get(row["competitor_id"] or "", "") or "未归属"
+                    )
+                else:
+                    key, label = "__none__", "未归属"
+            bucket = groups.get(key)
+            if bucket is None:
+                bucket = {"key": key, "label": label, "count": 0, "dur": 0.0, "openings": {}}
+                groups[key] = bucket
+            bucket["count"] += 1
+            bucket["dur"] += row["duration"]
+            opening = str(row["opening"] or "").strip()
+            if opening:
+                bucket["openings"][opening] = bucket["openings"].get(opening, 0) + 1
+        result: list[dict[str, Any]] = []
+        for bucket in groups.values():
+            openings = sorted(
+                (
+                    {"label": label, "count": count}
+                    for label, count in bucket["openings"].items()
+                ),
+                key=lambda o: (-o["count"], o["label"]),
+            )
+            count = bucket["count"]
+            result.append(
+                {
+                    "key": bucket["key"],
+                    "label": bucket["label"],
+                    "count": count,
+                    "avg_duration": round(bucket["dur"] / count, 1) if count else 0.0,
+                    "openings": openings,
+                }
+            )
+        result.sort(key=lambda g: (-g["count"], g["label"]))
+        return result
+
+    async def list_library_page(
+        self,
+        actor: CurrentUser,
+        *,
+        q: str = "",
+        owner: str = "all",
+        product_ids: Sequence[str] = (),
+        competitor_ids: Sequence[str] = (),
+        ownership: str = "all",
+        origin: str = "all",
+        form_tags: Sequence[str] = (),
+        technique_tags: Sequence[str] = (),
+        custom_tags: Sequence[str] = (),
+        manual_only: bool = False,
+        sort: str = "default",
+        limit: int = 20,
+        offset: int = 0,
+    ) -> CreativeLibraryPageOut:
+        """创意库分页列表：服务端筛选、排序、分面计数、归属用户计数与对比分组。"""
+        limit = max(1, min(int(limit or 20), 100))
+        offset = max(0, int(offset or 0))
+        rows = await self._library_light_rows(q=q)
+        pids = [str(x) for x in product_ids if str(x)]
+        cids = [str(x) for x in competitor_ids if str(x)]
+        ftags = [str(x) for x in form_tags if str(x)]
+        ttags = [str(x) for x in technique_tags if str(x)]
+        ctags = [str(x) for x in custom_tags if str(x)]
+        owner_wanted = (owner or "all").strip() or "all"
+        me_id = str(actor.id or "")
+        own_kind = (ownership or "all").strip()
+
+        def _match_owner(row: dict[str, Any]) -> bool:
+            if owner_wanted == "me":
+                return bool(me_id) and row["owner_id"] == me_id
+            if owner_wanted != "all":
+                return row["owner_id"] == owner_wanted
+            return True
+
+        def _comp_key(row: dict[str, Any]) -> str:
+            if row["ownership_kind"] == "competitor" and row["competitor_id"]:
+                return str(row["competitor_id"])
+            return "__none__"
+
+        def _match(row: dict[str, Any], skip: str | None = None) -> bool:
+            if skip != "owner" and not _match_owner(row):
+                return False
+            if skip != "productIds" and pids and (row["product_id"] or "__none__") not in pids:
+                return False
+            if skip != "competitorIds" and cids and _comp_key(row) not in cids:
+                return False
+            if (
+                skip != "ownership"
+                and own_kind in ("self", "competitor")
+                and row["ownership_kind"] != own_kind
+            ):
+                return False
+            if skip != "origin" and origin and origin != "all" and row["source_label"] != origin:
+                return False
+            if skip != "formTags" and ftags and not any(t in row["tags_form"] for t in ftags):
+                return False
+            if (
+                skip != "techniqueTags"
+                and ttags
+                and not any(t in row["tags_technique"] for t in ttags)
+            ):
+                return False
+            if skip != "customTags" and ctags and not any(t in row["tags_custom"] for t in ctags):
+                return False
+            return not (manual_only and not row["manual_edited"])
+
+        facets = CreativeFacetsOut()
+        for row in rows:
+            if _match(row, "productIds"):
+                pkey = row["product_id"] or "__none__"
+                facets.product[pkey] = facets.product.get(pkey, 0) + 1
+            if _match(row, "competitorIds"):
+                ckey = _comp_key(row)
+                facets.competitor[ckey] = facets.competitor.get(ckey, 0) + 1
+            if _match(row, "formTags"):
+                for t in row["tags_form"]:
+                    facets.form[t] = facets.form.get(t, 0) + 1
+            if _match(row, "techniqueTags"):
+                for t in row["tags_technique"]:
+                    facets.technique[t] = facets.technique.get(t, 0) + 1
+            if _match(row, "customTags"):
+                for t in row["tags_custom"]:
+                    facets.custom[t] = facets.custom.get(t, 0) + 1
+        filtered = [row for row in rows if _match(row)]
+        facets.total = len(filtered)
+        scope_total = sum(1 for row in rows if _match_owner(row))
+
+        # 归属用户计数：来自搜索词过滤后的全部行（与前端 ownerOptions 同口径）
+        owners_raw: dict[str, int] = {}
+        for row in rows:
+            oid = row["owner_id"]
+            if oid:
+                owners_raw[oid] = owners_raw.get(oid, 0) + 1
+        owner_names_map = (
+            await user_names(self.session, list(owners_raw)) if owners_raw else {}
+        )
+        users = [
+            CreativeOwnerCountOut(id=oid, name=owner_names_map.get(oid, ""), count=cnt)
+            for oid, cnt in owners_raw.items()
+            if oid != me_id
+        ]
+        users.sort(key=lambda u: (-u.count, u.name or ""))
+        owner_counts = CreativeOwnerCountsOut(
+            me=owners_raw.get(me_id, 0) if me_id else 0, all=len(rows), users=users
+        )
+
+        product_names = {
+            str(p.id): str(p.name or "")
+            for p in await self.session.scalars(select(TeardownProduct))
+        }
+        competitor_names = {
+            str(c.id): str(c.name or "")
+            for c in await self.session.scalars(select(TeardownCompetitor))
+        }
+        compare = CreativeCompareOut(
+            product=[
+                CreativeCompareGroupOut.model_validate(g)
+                for g in self._compare_groups(
+                    filtered,
+                    dimension="product",
+                    product_names=product_names,
+                    competitor_names=competitor_names,
+                )
+            ],
+            ownership=[
+                CreativeCompareGroupOut.model_validate(g)
+                for g in self._compare_groups(
+                    filtered,
+                    dimension="ownership",
+                    product_names=product_names,
+                    competitor_names=competitor_names,
+                )
+            ],
+            competitor=[
+                CreativeCompareGroupOut.model_validate(g)
+                for g in self._compare_groups(
+                    filtered,
+                    dimension="competitor",
+                    product_names=product_names,
+                    competitor_names=competitor_names,
+                )
+            ],
+        )
+
+        if sort in ("cost", "roi"):
+            field = sort
+            filtered = sorted(
+                filtered, key=lambda r: (r[field] is None, -(r[field] or 0.0))
+            )
+        page_rows = filtered[offset : offset + limit]
+        page_ids = [row["id"] for row in page_rows]
+        out_items: list[CreativeItemOut] = []
+        if page_ids:
+            orm_items = {
+                it.id: it
+                for it in await self.session.scalars(
+                    select(TeardownItem).where(TeardownItem.id.in_(page_ids))
+                )
+            }
+            reports = await self._reports_by_item(page_ids)
+            comp_names = await self._competitor_names(
+                [orm_items[pid].competitor_id or "" for pid in page_ids if pid in orm_items]
+            )
+            page_owner_names = await user_names(
+                self.session,
+                [orm_items[pid].owner_id for pid in page_ids if pid in orm_items],
+            )
+            row_by_id = {row["id"]: row for row in page_rows}
+            for pid in page_ids:
+                it = orm_items.get(pid)
+                if it is None:
+                    continue
+                row = row_by_id[pid]
+                out_items.append(
+                    _serialize_item(
+                        it,
+                        reports.get(pid, []),
+                        await _presigned(it.playback_key or it.storage_key),
+                        await _cover_url_fast(it.id, it.storage_key),
+                        comp_names.get(it.competitor_id or "", ""),
+                        page_owner_names.get(it.owner_id, ""),
+                        manual_edited=bool(row["manual_edited"]),
+                        cost=row["cost"],
+                        roi=row["roi"],
+                    )
+                )
+        return CreativeLibraryPageOut(
+            items=out_items,
+            total=facets.total,
+            limit=limit,
+            offset=offset,
+            scope_total=scope_total,
+            facets=facets,
+            owner_counts=owner_counts,
+            compare=compare,
+        )
 
     async def _get_item_row(self, item_id: str) -> TeardownItem:
         row = await self.session.get(TeardownItem, item_id)
@@ -837,27 +1319,22 @@ class TeardownService:
                 .distinct()
             )
             manual = {str(r[0]) for r in rows.all()}
-        snaps = list(
-            await self.session.scalars(
-                select(TeardownMetricSnapshot).where(TeardownMetricSnapshot.excluded == "")
+        vids = [
+            vid
+            for vid in dict.fromkeys((i.yyt_video_id or "").strip() for i in items)
+            if vid
+        ]
+        snaps: list[TeardownMetricSnapshot] = []
+        if vids:
+            snaps = list(
+                await self.session.scalars(
+                    select(TeardownMetricSnapshot).where(
+                        TeardownMetricSnapshot.excluded == "",
+                        TeardownMetricSnapshot.video_id.in_(vids),
+                    )
+                )
             )
-        )
-
-        def _rank(snap: TeardownMetricSnapshot) -> tuple[str, str, str, int, str]:
-            fetched = snap.fetched_at.isoformat() if snap.fetched_at else ""
-            return (
-                snap.period_end or "",
-                snap.period_start or "",
-                fetched,
-                int(snap.row_no or 0),
-                snap.id,
-            )
-
-        best: dict[str, TeardownMetricSnapshot] = {}
-        for snap in snaps:
-            prev = best.get(snap.video_id)
-            if prev is None or _rank(snap) > _rank(prev):
-                best[snap.video_id] = snap
+        best = _best_metric_by_video(snaps)
         metrics: dict[str, tuple[float | None, float | None]] = {}
         for item in items:
             vid = (item.yyt_video_id or "").strip()

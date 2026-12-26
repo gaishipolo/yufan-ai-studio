@@ -10,6 +10,8 @@ import type {
   ComparisonView,
   Competitor,
   CreativeItemView,
+  CreativeLibraryPage,
+  CreativeLibraryParams,
   CreativeTagSummary,
   DisplayStatus,
   LanAddress,
@@ -54,6 +56,15 @@ import type {
   YoumiSearchResult,
   YoumiStatus,
 } from './types';
+
+import {
+  EMPTY_LIBRARY_FILTER,
+  compareGroups,
+  computeFacets,
+  filterCreativeItems,
+  sortCreativeItems,
+  type LibraryFilter,
+} from './selectors';
 
 export class StoreError extends Error {
   status: number;
@@ -1047,6 +1058,81 @@ function serializeItem(item: ItemRecord): CreativeItemView {
 /* ------------------------------------------------------------------ */
 /* 对外操作                                                            */
 /* ------------------------------------------------------------------ */
+
+export function buildCreativeLibraryPage(
+  allItems: CreativeItemView[],
+  params: CreativeLibraryParams = {},
+  currentUserId = 'u-demo',
+): CreativeLibraryPage {
+  const sorted = [...allItems].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const q = (params.q ?? '').trim().toLowerCase();
+  const searched = q
+    ? sorted.filter((it) =>
+        [it.title, it.authorName, it.structureFormula, it.keyword].some((text) =>
+          text.toLowerCase().includes(q),
+        ),
+      )
+    : sorted;
+  const filter: LibraryFilter = {
+    productIds: params.productIds ?? [],
+    competitorIds: params.competitorIds ?? [],
+    ownership: (params.ownership as LibraryFilter['ownership']) ?? 'all',
+    origin: params.origin ?? 'all',
+    owner: params.owner ?? 'all',
+    formTags: params.formTags ?? [],
+    techniqueTags: params.techniqueTags ?? [],
+    customTags: params.customTags ?? [],
+    manualOnly: params.manualOnly ?? false,
+  };
+  const facets = computeFacets(searched, filter, currentUserId);
+  const filtered = sortCreativeItems(
+    filterCreativeItems(searched, filter, currentUserId),
+    params.sort ?? 'default',
+  );
+  const scopeTotal = filterCreativeItems(
+    searched,
+    { ...EMPTY_LIBRARY_FILTER, owner: filter.owner },
+    currentUserId,
+  ).length;
+  const owners = new Map<string, { name: string; count: number }>();
+  for (const it of searched) {
+    if (!it.ownerId) continue;
+    const cur = owners.get(it.ownerId) ?? { name: it.ownerName || '未知用户', count: 0 };
+    cur.count += 1;
+    owners.set(it.ownerId, cur);
+  }
+  const me = currentUserId ? (owners.get(currentUserId)?.count ?? 0) : 0;
+  const users = [...owners.entries()]
+    .filter(([id]) => id !== currentUserId)
+    .sort((a, b) => b[1].count - a[1].count || a[1].name.localeCompare(b[1].name, 'zh'))
+    .map(([id, v]) => ({ id, name: v.name, count: v.count }));
+  const limit = Math.max(1, Math.min(params.limit ?? 20, 100));
+  const offset = Math.max(0, params.offset ?? 0);
+  const items = filtered.slice(offset, offset + limit);
+  const { products, competitors } = getState();
+  return {
+    items,
+    total: filtered.length,
+    limit,
+    offset,
+    scopeTotal,
+    facets,
+    ownerCounts: { me, all: searched.length, users },
+    compare: {
+      product: compareGroups(filtered, 'product', products, competitors),
+      ownership: compareGroups(filtered, 'ownership', products, competitors),
+      competitor: compareGroups(filtered, 'competitor', products, competitors),
+    },
+  };
+}
+
+export function listCreativeLibrary(
+  params: CreativeLibraryParams = {},
+  currentUserId = 'u-demo',
+): CreativeLibraryPage {
+  advanceState();
+  return buildCreativeLibraryPage(listCreativeItems(), params, currentUserId);
+}
 
 export function listCreativeItems(): CreativeItemView[] {
   advanceState();

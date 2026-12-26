@@ -8271,6 +8271,187 @@
         }
       }
     },
+    "/api/v1/teardown/creative/library": {
+      "get": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "创意库分页列表（服务端筛选/分面/对比统计）",
+        "operationId": "list_creative_library_api_v1_teardown_creative_library_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "default": "all",
+              "title": "Owner"
+            }
+          },
+          {
+            "name": "productIds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 2000,
+              "default": "",
+              "title": "Productids"
+            }
+          },
+          {
+            "name": "competitorIds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 2000,
+              "default": "",
+              "title": "Competitorids"
+            }
+          },
+          {
+            "name": "ownership",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16,
+              "default": "all",
+              "title": "Ownership"
+            }
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 60,
+              "default": "all",
+              "title": "Origin"
+            }
+          },
+          {
+            "name": "formTags",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 4000,
+              "default": "",
+              "title": "Formtags"
+            }
+          },
+          {
+            "name": "techniqueTags",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 4000,
+              "default": "",
+              "title": "Techniquetags"
+            }
+          },
+          {
+            "name": "customTags",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 2000,
+              "default": "",
+              "title": "Customtags"
+            }
+          },
+          {
+            "name": "manualOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Manualonly"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16,
+              "default": "default",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreativeLibraryPageOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/creative/upload": {
       "post": {
         "tags": [
@@ -23675,6 +23856,33 @@
         "type": "object",
         "title": "ApiResponse[CreativeItemOut]"
       },
+      "ApiResponse_CreativeLibraryPageOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreativeLibraryPageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[CreativeLibraryPageOut]"
+      },
       "ApiResponse_DeleteImagesOut_": {
         "properties": {
           "code": {
@@ -31366,6 +31574,130 @@
         "title": "CreateTaskIn",
         "description": "创建任务入参。\n\n`model` / `durationSec` 不设默认值：合法取值来自模型目录（`GET /models`），\n由 service 按供应商声明的 `paramSchema` 校验，写死默认值会在换模型时变成错值。\n两者都可以不传：不传模型取该能力的默认模型，不传时长取模型 schema 的默认档位。"
       },
+      "CreativeCompareGroupOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "default": ""
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 0
+          },
+          "avgDuration": {
+            "type": "number",
+            "title": "Avgduration",
+            "default": 0.0
+          },
+          "openings": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeCompareOpeningOut"
+            },
+            "type": "array",
+            "title": "Openings"
+          }
+        },
+        "type": "object",
+        "title": "CreativeCompareGroupOut"
+      },
+      "CreativeCompareOpeningOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "CreativeCompareOpeningOut"
+      },
+      "CreativeCompareOut": {
+        "properties": {
+          "product": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeCompareGroupOut"
+            },
+            "type": "array",
+            "title": "Product"
+          },
+          "ownership": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeCompareGroupOut"
+            },
+            "type": "array",
+            "title": "Ownership"
+          },
+          "competitor": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeCompareGroupOut"
+            },
+            "type": "array",
+            "title": "Competitor"
+          }
+        },
+        "type": "object",
+        "title": "CreativeCompareOut",
+        "description": "当前筛选结果的分组对比统计（不受分页影响；口径同前端 compareGroups）。"
+      },
+      "CreativeFacetsOut": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "product": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Product"
+          },
+          "competitor": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Competitor"
+          },
+          "form": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Form"
+          },
+          "technique": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Technique"
+          },
+          "custom": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Custom"
+          }
+        },
+        "type": "object",
+        "title": "CreativeFacetsOut",
+        "description": "创意库服务端分面计数（口径同前端原 computeFacets：每个分面排除自身筛选）。"
+      },
       "CreativeItemOut": {
         "properties": {
           "id": {
@@ -31631,6 +31963,95 @@
           "createdAt"
         ],
         "title": "CreativeItemOut"
+      },
+      "CreativeLibraryPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit",
+            "default": 20
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset",
+            "default": 0
+          },
+          "scopeTotal": {
+            "type": "integer",
+            "title": "Scopetotal",
+            "default": 0
+          },
+          "facets": {
+            "$ref": "#/components/schemas/CreativeFacetsOut"
+          },
+          "ownerCounts": {
+            "$ref": "#/components/schemas/CreativeOwnerCountsOut"
+          },
+          "compare": {
+            "$ref": "#/components/schemas/CreativeCompareOut"
+          }
+        },
+        "type": "object",
+        "title": "CreativeLibraryPageOut",
+        "description": "创意库分页列表：当前页条目 + 筛选总数 + 归属用户/标签分面计数 + 对比统计。"
+      },
+      "CreativeOwnerCountOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "CreativeOwnerCountOut"
+      },
+      "CreativeOwnerCountsOut": {
+        "properties": {
+          "me": {
+            "type": "integer",
+            "title": "Me",
+            "default": 0
+          },
+          "all": {
+            "type": "integer",
+            "title": "All",
+            "default": 0
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeOwnerCountOut"
+            },
+            "type": "array",
+            "title": "Users"
+          }
+        },
+        "type": "object",
+        "title": "CreativeOwnerCountsOut"
       },
       "CreativeTagSummaryOut": {
         "properties": {
