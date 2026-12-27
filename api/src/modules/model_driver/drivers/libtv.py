@@ -462,7 +462,9 @@ class LibTVProvider:
             not await asyncio.to_thread(_request_ready, path)
             or previous.status in ("prepared", "uploading")
         ):
-            upload = await executor.execute_stage(value, "upload")
+            # 账号沿用本轮选好的 `account`：execute_stage 再选一次会推进积分池游标，
+            # 实际执行落到另一个账号上（双账号形同虚设）。
+            upload = await executor.execute_stage(value, "upload", browser=account)
             if upload.code != "OK":
                 raise _stage_failure(upload, value, account)
             # upload 会改 status（uploading→uploaded/waiting_free/service_error），
@@ -508,7 +510,7 @@ class LibTVProvider:
                 raise BadRequest(f"{previous.last_error}；未提交生成")
         if previous.status != "uploaded":
             raise BadRequest("输入尚未完成上传审核，请先继续准备")
-        result = await executor.execute_stage(value, "submit")
+        result = await executor.execute_stage(value, "submit", browser=account)
         latest = await asyncio.to_thread(executor.state, path)
         if latest.task_id:
             return f"{value}:{latest.task_id}"

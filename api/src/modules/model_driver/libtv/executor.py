@@ -509,9 +509,11 @@ def environment_blocked(logfile: Path) -> bool:
         return False
 
 
-async def execute_stage(run_id: str, stage: str) -> ExecutorResult:
+async def execute_stage(
+    run_id: str, stage: str, *, browser: str | None = None
+) -> ExecutorResult:
     try:
-        return await _execute_stage(run_id, stage)
+        return await _execute_stage(run_id, stage, browser=browser)
     except OSError:
         logger.exception("LibTV 阶段文件访问或进程启动失败 run_id=%s stage=%s", run_id, stage)
         return ExecutorResult(
@@ -521,11 +523,18 @@ async def execute_stage(run_id: str, stage: str) -> ExecutorResult:
         )
 
 
-async def _execute_stage(run_id: str, stage: str) -> ExecutorResult:
+async def _execute_stage(
+    run_id: str, stage: str, *, browser: str | None = None
+) -> ExecutorResult:
     path = await asyncio.to_thread(run_path, run_id)
     # 账号在**这一层**定：任务有可能被绑定到 9411/9412 中的某一个，
     # 而绑定关系存在档案里（`run.json::browser_url`），只有这里同时看得到档案与配置。
-    browser = await asyncio.to_thread(browser_for, path)
+    # 调用方（`_submit_untracked`）已经为本轮选过号时必须沿用，**不能再选一次**：
+    # 每调一次 `select_browser` 都会推进积分池的轮转游标（`_credit_cursor`）。
+    # 一次提交选两次的后果是第一次选的号只拿去拼报错文案、实际上传落到另一个号，
+    # 双账号形同虚设（2026-12-27 生产实测 5 天里 100% 落 9412、9411 闲置）。
+    if not browser:
+        browser = await asyncio.to_thread(browser_for, path)
     # 适配器目录由监督进程按仓库内位置计算，这里不再接收任何外部路径配置。
     resultfile = path / "records" / f"operation-{uuid.uuid4().hex}.json"
     # 参数走 stdin 的 JSON（带版本号），不再靠位置对齐：新增参数只要给默认值，

@@ -35,6 +35,7 @@ def _settings(
     credits_browser_url: str = "",
     credits_browser_urls: str = "",
     node: str = "node",
+    free_queue_enabled: bool = False,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         browser_url=browser_url,
@@ -43,6 +44,7 @@ def _settings(
         credits_browser_urls=credits_browser_urls,
         # node 随设置一起搬进了供应商侧（以前在全局配置里）。
         node=node,
+        free_queue_enabled=free_queue_enabled,
     )
 
 
@@ -402,3 +404,106 @@ async def test_progress_does_not_mask_account_error_with_fake_status_3(
     monkeypatch.setattr(account, "_request", fake_request)
     with pytest.raises(UpstreamError, match="9411 cookie expired"):
         await account.progress(["t-free"])
+
+async def test_stage_uses_explicit_browser_without_reselecting(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, two_accounts: None
+) -> None:
+    """调用方已经选过号时，execute_stage 必须沿用，不能再调 browser_for。
+
+    每调一次选号都会推进积分池的轮转游标：一次提交里选两次，第一次选的号
+    只拿去拼报错文案，实际执行落到另一个号上 —— 双账号形同虚设。
+    """
+    monkeypatch.setattr(libtv, "run_path", lambda _: tmp_path)
+
+    def fail_reselect(_: Any) -> str:
+        raise AssertionError("显式传入账号后不得再选号")
+
+    monkeypatch.setattr(libtv, "browser_for", fail_reselect)
+    captured: dict[str, Any] = {}
+    payloads: list[dict[str, Any]] = []
+
+    def start(*args: Any, **kwargs: Any) -> SimpleNamespace:
+        captured.update(kwargs)
+
+        def communicate(payload: bytes) -> None:
+            payloads.append(json.loads(payload))
+
+        return SimpleNamespace(communicate=communicate, returncode=1)
+
+    monkeypatch.setattr(libtv.subprocess, "Popen", start)
+    await libtv.execute_stage("a" * 32, "submit", browser=FREE)
+
+    assert captured["env"]["JS_REVERSE_BROWSER_URL"] == FREE
+    assert payloads[0]["browser"] == FREE
+
+
+async def test_consecutive_new_tasks_really_alternate_credit_accounts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """双账号积分池：连续两条新任务必须真的交替（9411 → 9412）。
+
+    旧实现 `_submit_untracked` 先 `browser_for` 选一次（只用于报错文案），
+    `execute_stage` 内部再选一次、把轮转游标推进两格 → 每条任务固定
+    「文案 9411、实际上传 9412」，9411 闲置（2026-12-27 生产实测）。
+    """
+    from infra.ai.base import Capability, GenerationRequest
+    from modules.model_driver.drivers import libtv as driver_mod
+    from modules.model_driver.libtv.state import ExecutorResult
+
+    _two_credit_accounts(monkeypatch)
+    holders: dict[str, dict[str, Any]] = {}
+    calls: list[tuple[str, str, str | None]] = []
+
+    async def fake_materialize(request: GenerationRequest) -> None:
+        folder = tmp_path / request.request_id
+        (folder / "inputs").mkdir(parents=True, exist_ok=True)
+        (folder / "records").mkdir(parents=True, exist_ok=True)
+        holders[request.request_id] = {
+            "meta": LibTVState(
+                id=request.request_id, status="uploaded", billing_mode="credits"
+            )
+        }
+
+    def fake_state(path: Path) -> LibTVState:
+        return holders[path.name]["meta"]
+
+    def fake_save_state(path: Path, meta: LibTVState) -> None:
+        holders[path.name]["meta"] = meta
+
+    async def fake_execute_stage(
+        run_id: str, stage: str, *, browser: str | None = None
+    ) -> ExecutorResult:
+        calls.append((run_id, stage, browser))
+        meta = holders[run_id]["meta"]
+        if stage == "upload":
+            # 桥接层在第一个阶段把当时用的账号写进 run.json（账号绑定）
+            meta = meta.model_copy(update={"browser_url": browser})
+        elif stage == "submit":
+            meta = meta.model_copy(update={"task_id": "up-" + run_id[:4]})
+        holders[run_id]["meta"] = meta
+        return ExecutorResult(code="OK", stage=stage)
+
+    monkeypatch.setattr(driver_mod, "materialize", fake_materialize)
+    monkeypatch.setattr(libtv, "run_path", lambda run_id: tmp_path / run_id)
+    monkeypatch.setattr(libtv, "state", fake_state)
+    monkeypatch.setattr(libtv, "save_state", fake_save_state)
+    monkeypatch.setattr(libtv, "execute_stage", fake_execute_stage)
+
+    results = []
+    for rid in ("a" * 32, "b" * 32):
+        request = GenerationRequest(
+            capability=Capability.VIDEO,
+            model="libtv-wan3-replacement",
+            prompt="p",
+            params={"billingMode": "credits"},
+            request_id=rid,
+        )
+        results.append(await driver_mod.LibTVProvider()._submit_untracked(request))
+
+    assert results == ["a" * 32 + ":up-aaaa", "b" * 32 + ":up-bbbb"]
+    assert calls == [
+        ("a" * 32, "upload", FREE),
+        ("a" * 32, "submit", FREE),
+        ("b" * 32, "upload", CREDITS),
+        ("b" * 32, "submit", CREDITS),
+    ], "连续两条新任务必须真的交替账号，同一次任务的上传/提交沿用同一个号"

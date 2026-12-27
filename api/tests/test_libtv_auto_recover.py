@@ -529,7 +529,9 @@ def test_half_uploaded_state_retries_upload_instead_of_deadlocking(
     async def fake_materialize(request: GenerationRequest) -> None:
         return None
 
-    async def fake_execute_stage(run_id: str, stage: str) -> ExecutorResult:
+    async def fake_execute_stage(
+        run_id: str, stage: str, *, browser: str | None = None
+    ) -> ExecutorResult:
         stages.append(stage)
         if stage == "upload":
             holder["meta"] = holder["meta"].model_copy(update={"status": "uploaded"})
@@ -580,7 +582,9 @@ def test_uploaded_state_does_not_reupload(
     async def fake_materialize(request: GenerationRequest) -> None:
         return None
 
-    async def fake_execute_stage(run_id: str, stage: str) -> ExecutorResult:
+    async def fake_execute_stage(
+        run_id: str, stage: str, *, browser: str | None = None
+    ) -> ExecutorResult:
         stages.append(stage)
         if stage == "submit":
             holder["meta"] = holder["meta"].model_copy(update={"task_id": "up-2"})
@@ -637,7 +641,9 @@ def test_rejected_service_error_retries_after_safe_release(
     async def fake_materialize(request: GenerationRequest) -> None:
         return None
 
-    async def fake_execute_stage(run_id: str, stage: str) -> ExecutorResult:
+    async def fake_execute_stage(
+        run_id: str, stage: str, *, browser: str | None = None
+    ) -> ExecutorResult:
         stages.append(stage)
         if stage == "submit":
             holder["meta"] = holder["meta"].model_copy(update={"task_id": "up-retry"})
@@ -713,7 +719,9 @@ def test_failed_run_retry_rewinds_archive_and_creates_new_task(
         seen_accounts.append(holder["meta"].browser_url or "(unpinned)")
         return holder["meta"].browser_url or "http://127.0.0.1:9411"
 
-    async def fake_execute_stage(run_id: str, stage: str) -> ExecutorResult:
+    async def fake_execute_stage(
+        run_id: str, stage: str, *, browser: str | None = None
+    ) -> ExecutorResult:
         stages.append(stage)
         if stage == "upload":
             assert not (tmp_path / "inputs/request.json").exists(), "旧请求体必须清掉重建"
@@ -793,7 +801,9 @@ def test_inflight_task_id_is_still_reused_without_rewind(
     async def fake_materialize(request: GenerationRequest) -> None:
         return None
 
-    async def fake_execute_stage(run_id: str, stage: str) -> ExecutorResult:
+    async def fake_execute_stage(
+        run_id: str, stage: str, *, browser: str | None = None
+    ) -> ExecutorResult:
         stages.append(stage)
         return ExecutorResult(code="OK", stage=stage)
 
