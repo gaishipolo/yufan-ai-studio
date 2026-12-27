@@ -13,9 +13,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import tempfile
 from collections.abc import Mapping
 from dataclasses import replace
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -316,6 +318,49 @@ def _stage_failure(result: executor.ExecutorResult, run_id: str, account: str) -
     return BadRequest(f"{result.message or result.code}；未提交生成")
 
 
+#: 上游已判终态失败的档案状态：`failed`（生成失败/审核未通过，积分已返还）与
+#: `timeout`。这两类档案里的 task_id 属于上一轮已经结束的上游任务。
+_TERMINAL_FAILED_RUN = frozenset({"failed", "timeout"})
+
+
+def _rewind_failed_run(path: Path, previous: LibTVState) -> LibTVState:
+    """用户重试「上游已失败」的 LibTV 任务：把档案复位成一轮全新的提交。
+
+    旧行为是 `if previous.task_id: return 旧 task_id`，轮询随即读到上一轮的
+    `failed` 终态 —— 用户点重试拿回的还是同一条死任务，永远不会新建上游单。
+    重试的语义是「重新生成」（接口要求带 confirmCharged=true 确认可能产生的
+    费用），必须复位：
+
+    - 清 `task_id` 与上一轮失败现场，status 回到 `uploaded`；
+    - 清 `browser_url`：旧账号可能已经耗尽积分（1200000136 算力不足），
+      重试要按**当前**账号池重新选号；
+    - 删 `records/uploads.json` 与 `inputs/request.json`：素材 URL 与请求体
+      都绑定在上传时的那个账号上，且 requestId 必须换新（upload 阶段会重建）。
+
+    输入快照（inputs 下的素材、file_checksums、提示词编译结果）原样保留，
+    重新上传的仍是同一份输入。仅通用链（generic）调用：只有它会在提交前
+    重跑 upload 阶段；带 archiveRunId 的旧模板链由自己的 prepare 流程负责。
+    """
+    for relative in ("records/uploads.json", "inputs/request.json"):
+        with contextlib.suppress(FileNotFoundError):
+            (path / relative).unlink()
+    return previous.model_copy(
+        update={
+            "status": "uploaded",
+            "task_id": None,
+            "failed_reason": None,
+            "error_code": None,
+            "last_error": None,
+            "progress_percent": 0,
+            "estimated_credits": None,
+            "credits": None,
+            "browser_url": None,
+            "submit_attempts": 0,
+            "created_at": datetime.now(UTC),
+        }
+    )
+
+
 class LibTVProvider:
     name = "libtv"
     capabilities = frozenset({Capability.VIDEO})
@@ -397,8 +442,15 @@ class LibTVProvider:
             await materialize(request)
             value = request.request_id
         path = await asyncio.to_thread(executor.run_path, value)
-        account = await asyncio.to_thread(executor.browser_for, path)
         previous = await asyncio.to_thread(executor.state, path)
+        if generic and previous.task_id and previous.status in _TERMINAL_FAILED_RUN:
+            # 用户显式重试一条上游已失败（积分已返还/超时）的任务 = 重新生成：
+            # 档案里的旧 task_id 属于上一轮已终结的上游任务，不能当本轮回执返回，
+            # 否则轮询立刻读到旧失败态，重试永远复用同一条死任务。复位档案
+            # （含清账号绑定与旧上传回执）后按当前账号池重新上传、提交新任务。
+            previous = await asyncio.to_thread(_rewind_failed_run, path, previous)
+            await asyncio.to_thread(executor.save_state, path, previous)
+        account = await asyncio.to_thread(executor.browser_for, path)
         # upload 是否完成，唯一权威是 run.json 的 status，不是 request.json 在不在。
         # upload 先写 request.json（bridge.mjs:367）、最后才写 status=uploaded（:378）；
         # 中间失败（SMB 瞬时 EINVAL、素材审核没过）会留下「文件在、status 仍 uploading」

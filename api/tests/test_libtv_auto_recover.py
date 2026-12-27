@@ -667,3 +667,151 @@ def test_rejected_service_error_retries_after_safe_release(
     assert stages == ["submit"], "复位后应直接重跑 submit，不重跑 upload"
     assert len(saved) == 1 and saved[0].status == "uploaded"
     assert saved[0].error_code is None and saved[0].last_error is None
+
+def test_failed_run_retry_rewinds_archive_and_creates_new_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """上游已失败的 LibTV 任务重试时必须新建上游任务，不能复用旧 task_id。
+
+    复现生产：上一轮上游返回「生成失败，积分已返还」，档案 status=failed 且留着
+    旧 task_id、旧账号绑定（已耗尽积分的 9412）。旧行为直接返回档案里的 task_id，
+    轮询立刻读到上一轮的失败态 —— 重试拿回的还是同一条死任务。必须复位档案、
+    清账号绑定与旧上传回执（素材 URL 属于旧账号），按当前账号池重新上传并提交。
+    """
+    from infra.ai.base import Capability, GenerationRequest
+    from modules.model_driver.drivers import libtv as driver_mod
+    from modules.model_driver.libtv import executor
+    from modules.model_driver.libtv.state import ExecutorResult
+
+    (tmp_path / "inputs").mkdir()
+    (tmp_path / "records").mkdir()
+    (tmp_path / "inputs/request.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "records/uploads.json").write_text("{}", encoding="utf-8")
+    holder = {
+        "meta": LibTVState(
+            id="1" * 32,
+            status="failed",
+            task_id="up-old",
+            failed_reason="生成失败，积分已返还，请稍后再试",
+            credits=0,
+            estimated_credits=120,
+            progress_percent=0,
+            created_at=SINCE,
+            browser_url="http://127.0.0.1:9412",
+            billing_mode="credits",
+        )
+    }
+    stages: list[str] = []
+    saved: list[LibTVState] = []
+    seen_accounts: list[str] = []
+
+    async def fake_materialize(request: GenerationRequest) -> None:
+        return None
+
+    def fake_browser_for(path: Path) -> str:
+        # 真实 browser_for：有绑定用绑定，没有绑定才按当前账号池选号
+        seen_accounts.append(holder["meta"].browser_url or "(unpinned)")
+        return holder["meta"].browser_url or "http://127.0.0.1:9411"
+
+    async def fake_execute_stage(run_id: str, stage: str) -> ExecutorResult:
+        stages.append(stage)
+        if stage == "upload":
+            assert not (tmp_path / "inputs/request.json").exists(), "旧请求体必须清掉重建"
+            assert not (tmp_path / "records/uploads.json").exists(), "旧账号的上传回执必须清掉"
+            assert holder["meta"].task_id is None, "旧 task_id 不能带进新一轮"
+            holder["meta"] = holder["meta"].model_copy(
+                update={"status": "uploaded", "browser_url": "http://127.0.0.1:9411"}
+            )
+        elif stage == "submit":
+            holder["meta"] = holder["meta"].model_copy(
+                update={"status": "submitted", "task_id": "up-new"}
+            )
+        return ExecutorResult(code="OK", stage=stage)
+
+    def fake_save_state(path: Path, meta: LibTVState) -> None:
+        saved.append(meta)
+        holder["meta"] = meta
+
+    monkeypatch.setattr(driver_mod, "materialize", fake_materialize)
+    monkeypatch.setattr(executor, "run_path", lambda _: tmp_path)
+    monkeypatch.setattr(executor, "browser_for", fake_browser_for)
+    monkeypatch.setattr(executor, "state", lambda _: holder["meta"])
+    monkeypatch.setattr(executor, "save_state", fake_save_state)
+    monkeypatch.setattr(executor, "execute_stage", fake_execute_stage)
+
+    req = GenerationRequest(
+        capability=Capability.VIDEO,
+        model="libtv-wan3-replacement",
+        prompt=PROMPT,
+        params={"billingMode": "credits"},
+        request_id="1" * 32,
+    )
+    result = asyncio.run(driver_mod.LibTVProvider()._submit_untracked(req))
+
+    assert result == "1" * 32 + ":up-new", "重试必须拿到新上游任务号，不能复用旧 task_id"
+    assert stages == ["upload", "submit"], "复位后应按当前账号池重新上传再提交"
+    assert seen_accounts == ["(unpinned)"], "选号前必须先解除旧账号绑定"
+    assert len(saved) == 1
+    rewound = saved[0]
+    assert rewound.status == "uploaded" and rewound.task_id is None
+    assert rewound.failed_reason is None and rewound.error_code is None
+    assert rewound.last_error is None
+    assert rewound.credits is None and rewound.estimated_credits is None
+    assert rewound.progress_percent == 0 and rewound.submit_attempts == 0
+    assert rewound.browser_url is None, "必须解除旧账号绑定，重试按当前账号池重新选号"
+    assert rewound.created_at is not None and rewound.created_at > SINCE
+
+
+def test_inflight_task_id_is_still_reused_without_rewind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """在途档案的 task_id 必须继续直接复用：它是本轮凭证，重提会重复下单。
+
+    只有上游已终结的 failed/timeout 才复位；queued/running/generated 这些
+    还在上游跑（或已产出待下载）的档案不能被当成「重试」重新提交。
+    """
+    from infra.ai.base import Capability, GenerationRequest
+    from modules.model_driver.drivers import libtv as driver_mod
+    from modules.model_driver.libtv import executor
+    from modules.model_driver.libtv.state import ExecutorResult
+
+    (tmp_path / "inputs").mkdir()
+    (tmp_path / "inputs/request.json").write_text("{}", encoding="utf-8")
+    holder = {
+        "meta": LibTVState(
+            id="2" * 32,
+            status="running",
+            task_id="up-live",
+            created_at=SINCE,
+            browser_url="http://127.0.0.1:9411",
+            billing_mode="credits",
+        )
+    }
+    stages: list[str] = []
+    saved: list[LibTVState] = []
+
+    async def fake_materialize(request: GenerationRequest) -> None:
+        return None
+
+    async def fake_execute_stage(run_id: str, stage: str) -> ExecutorResult:
+        stages.append(stage)
+        return ExecutorResult(code="OK", stage=stage)
+
+    monkeypatch.setattr(driver_mod, "materialize", fake_materialize)
+    monkeypatch.setattr(executor, "run_path", lambda _: tmp_path)
+    monkeypatch.setattr(executor, "browser_for", lambda _: "http://127.0.0.1:9411")
+    monkeypatch.setattr(executor, "state", lambda _: holder["meta"])
+    monkeypatch.setattr(executor, "save_state", lambda _, meta: saved.append(meta))
+    monkeypatch.setattr(executor, "execute_stage", fake_execute_stage)
+
+    req = GenerationRequest(
+        capability=Capability.VIDEO,
+        model="libtv-wan3-replacement",
+        prompt=PROMPT,
+        params={"billingMode": "credits"},
+        request_id="2" * 32,
+    )
+    result = asyncio.run(driver_mod.LibTVProvider()._submit_untracked(req))
+
+    assert result == "2" * 32 + ":up-live"
+    assert stages == [] and saved == [], "在途任务不得被复位或重新提交"
