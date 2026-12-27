@@ -269,3 +269,17 @@ jobs:
             grep -rn "12345" apps/workbench/studio/dist apps/creative/studio/dist | head -5
             exit 1
           fi
+
+  docs-guard:
+    name: 规则与档案 · AGENTS 行数 / 模块地图 / ADR 索引
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: 安装 PyYAML
+        run: python -m pip install pyyaml
+      - name: 校验 AGENTS.md / docs/modules.yaml / docs/adr
+        run: python scripts/check_agents.py

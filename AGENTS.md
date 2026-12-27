@@ -1,29 +1,17 @@
-## 工程约束
+# AGENTS.md
 
-### 代码复用
+雨范 AI 短视频工作台：AI 短视频生产（任务编排、素材/分镜/模板/混剪、模型目录与账号权限）。后端 `api/`（公共核心）+ `apps/workbench/api`、`apps/creative/api`；前端 `studio/`（共享基座）+ `apps/workbench/studio`、`apps/creative/studio`。写代码前先查 `docs/CODE_STYLE.md` 与 `docs/modules.yaml`，优先复用，禁止手改生成物。
 
-写代码前先检索项目里的现有实现（组件、hook、工具函数、校验器、服务、接口）；能复用或扩展的，不要平行重写。
+## 本地验证
+- 后端（`cd api`）：`.\.venv\Scripts\ruff.exe check src tests migrations`；`.\.venv\Scripts\python.exe -m mypy --platform win32 src`；`.\.venv\Scripts\python.exe -m pytest -q -n auto`（按改动范围选择）
+- 契约（`cd api`）：`.\.venv\Scripts\app.exe export-openapi`；根目录 `npm run gen:routes`、`npm run gen:mock-coverage`
+- 前端：对应 workspace 跑 `npm run typecheck` / `lint` / `test` / `build`；全量 `npm run verify`
+- 文档守卫：`cd api` → `.\.venv\Scripts\python.exe ..\scripts\check_agents.py`（AGENTS ≤21 行、模块地图、ADR 索引）
 
-模块私有的代码如果预计会被**超过两个其他模块**（即至少 3 个其他模块）复用，先停下来询问我：继续留在原模块、复制，还是提升为通用代码/组件。询问时给出复用方、建议落点和主要代价。
-
-共享代码只在出现真实复用需求时抽取；不要为假想需求提前抽象。
-
-## Design system
-
-- Follow `DESIGN.md` at the repository root for all UI work: layout, color, type, spacing and components. The Studio implementation contract is `studio/DESIGN.md`.
-- Use its tokens through the exported theme (Tailwind classes or CSS variables). Never hard-code hex, px or font values.
-- Before finishing UI work, check the result against `DESIGN.md`.
-
-## 代理技能
-
-### 问题跟踪器
-
-Issue 与 spec 存放在 GitHub Issues，使用 `gh` CLI 操作。详见 `docs/agents/issue-tracker.md`。
-
-### 分诊标签
-
-使用五个默认角色标签：`needs-triage` / `needs-info` / `ready-for-agent` / `ready-for-human` / `wontfix`。详见 `docs/agents/triage-labels.md`。
-
-### 领域文档
-
-单上下文：根目录 `CONTEXT.md` + `docs/adr/`。详见 `docs/agents/domain.md`。
+## 文档路标
+- 规范与约束（代码复用、Design system、代理技能）：`docs/CODE_STYLE.md`；设计：`DESIGN.md`、`studio/DESIGN.md`
+- 公共能力在哪、怎么复用：`docs/modules.yaml`；术语表：`CONTEXT.md`
+- 关键设计决策：`docs/adr/README.md`（模板 `docs/adr/TEMPLATE.md`，关键设计必须写 ADR）
+- 架构与扩展：`docs/ARCHITECTURE.md`、`api/docs/EXTENDING.md`、`docs/FRONTEND_EXTENSION.md`
+- Issue / 分诊 / 领域流程：`docs/agents/issue-tracker.md`、`docs/agents/triage-labels.md`、`docs/agents/domain.md`
+- 提交前自检：`docs/REVIEW_CHECKLIST.md`；mock 覆盖：`docs/MOCK_COVERAGE.md`

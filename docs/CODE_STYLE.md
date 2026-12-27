@@ -1109,3 +1109,36 @@ npm run test:coverage
 | 测试期望值写成本地常量 `MIN_LEN = 10` | 解析后端源码或调用策略接口 | 后端改了数字测试不会红（FE5-02） |
 | `BATCH=50` 在 Python 里切片 | `stmt.limit(BATCH)` + cutoff 下推 | 全表实例化，数据量一大就炸（R11-04） |
 | 全表所有驱动取 `max(timeout_sec)` | 按 `Capability.IMAGE` 过滤后取 | 无关配置能把阈值拖到 90 分钟（R12-03） |
+
+---
+
+## 7. 协作约定（原 AGENTS.md 细则）
+
+> 本节收纳原根目录 `AGENTS.md` 的细则；`AGENTS.md` 只保留项目定位、本地验证与文档路标。
+
+### 7.1 代码复用
+
+写代码前先查 `docs/modules.yaml` 与项目里的现有实现（组件、hook、工具函数、校验器、服务、接口）；能复用或扩展的，不要平行重写。
+
+模块私有的代码如果预计会被**超过两个其他模块**（即至少 3 个其他模块）复用，先停下来询问（给出复用方、建议落点和主要代价）：继续留在原模块、复制，还是提升为通用代码/组件。
+
+共享代码只在出现真实复用需求时抽取；不要为假想需求提前抽象。
+
+### 7.2 Design system
+
+- Follow `DESIGN.md` at the repository root for all UI work: layout, color, type, spacing and components. The Studio implementation contract is `studio/DESIGN.md`.
+- Use its tokens through the exported theme (Tailwind classes or CSS variables). Never hard-code hex, px or font values.
+- Before finishing UI work, check the result against `DESIGN.md`.
+
+### 7.3 代理技能
+
+- **问题跟踪器**：Issue 与 spec 存放在 GitHub Issues，使用 `gh` CLI 操作。详见 `docs/agents/issue-tracker.md`。
+- **分诊标签**：使用五个默认角色标签：`needs-triage` / `needs-info` / `ready-for-agent` / `ready-for-human` / `wontfix`。详见 `docs/agents/triage-labels.md`。
+- **领域文档**：单上下文：根目录 `CONTEXT.md` + `docs/adr/`。详见 `docs/agents/domain.md`。
+
+### 7.4 规则与档案守卫
+
+- `AGENTS.md` 上限 21 行（按 `wc -l` 口径，含空行）；`scripts/check_agents.py` 在 CI 的 `docs-guard` job 里卡死，超行直接失败。
+- 写新功能前先查 `docs/modules.yaml`，优先复用或扩展现有公共能力；改包路径时同步更新地图。
+- 关键设计决策写 ADR：复制 `docs/adr/TEMPLATE.md`，按 `NNNN-kebab-case.md` 编号（含「否决的替代方案」），并在 `docs/adr/README.md` 登记；与现有 ADR 冲突时显式标注而不是静默覆盖。
+- 本地自检：`cd api` 后运行 `.\.venv\Scripts\python.exe ..\scripts\check_agents.py`。

@@ -1,0 +1,288 @@
+# 模块地图：写新功能前先查这里，优先复用或扩展现有能力，不要平行重写。
+# 改包路径或新增公共能力时同步更新本文件；scripts/check_agents.py 会校验路径真实存在。
+version: 1
+
+capabilities:
+  - id: identity
+    name: 鉴权、账号与权限
+    purpose: 登录会话、用户/角色/权限点、权限点目录、组织与账号状态
+    packages:
+      - api/src/modules/identity
+      - api/src/core/security.py
+      - api/src/core/authz.py
+      - api/src/core/permissions.py
+    entrypoints:
+      - api/src/api/authn.py
+      - api/src/core/ports/accounts.py
+      - api/src/core/ports/permission_directory.py
+      - api/src/core/ports/org_directory.py
+    docs:
+      - docs/PERMISSION_PAGES.md
+    reuse_hint: 当前用户走 api/deps 与 CurrentUser，角色权限走 core/permissions，跨模块查账号/组织/权限走 core/ports；禁止 import identity 模块
+
+  - id: cross-module-ports
+    name: 跨模块注入口（Port）
+    purpose: 业务模块互不 import 时的依赖倒置登记与解析
+    packages:
+      - api/src/core/ports
+      - api/src/api/ports.py
+    entrypoints:
+      - api/src/core/ports/host.py
+      - api/src/api/ports.py
+    docs:
+      - api/docs/EXTENDING.md
+      - docs/ARCHITECTURE.md
+    reuse_hint: 新增注入口先登记 PORT_CATALOG 并用 core.ports.host.Port；未注册时默认返回中性值，删除类不可逆检查才 fail-closed
+
+  - id: persistence
+    name: 数据库会话、仓储与迁移
+    purpose: ORM 基座、async session、通用仓储、事务与 alembic 迁移
+    packages:
+      - api/src/db
+      - api/migrations
+    entrypoints:
+      - api/src/db/base.py
+      - api/src/db/session.py
+      - api/src/db/repository.py
+    docs:
+      - docs/ARCHITECTURE.md
+    reuse_hint: 事务提交只在 service；模型与迁移要同步（tests/test_migrations.py 校验 head）
+
+  - id: storage
+    name: 对象存储与媒体流
+    purpose: S3/本地对象存储、媒体代理、运行归档
+    packages:
+      - api/src/infra/storage
+      - api/src/infra/archive
+    entrypoints:
+      - api/src/infra/storage/base.py
+      - api/src/infra/storage/s3.py
+      - api/src/infra/storage/local.py
+      - api/src/api/media.py
+    docs:
+      - api/docs/EXTENDING.md
+    reuse_hint: 新存储需求走 infra/storage 的 Protocol 与注册表，不直接拼 S3 客户端或写本地磁盘路径
+
+  - id: queue
+    name: 任务队列与 job handler
+    purpose: 延迟投递、幂等键、租约续期与 worker 消费
+    packages:
+      - api/src/infra/queue
+      - api/src/workers.py
+    entrypoints:
+      - api/src/infra/queue/base.py
+      - api/src/workers.py
+      - api/src/generation/worker.py
+    docs:
+      - api/docs/EXTENDING.md
+    reuse_hint: 后台作业用 workers.register_handler + Queue.enqueue(Job, idempotency_key=...)，handler 内不依赖请求上下文
+
+  - id: scheduler
+    name: 周期任务
+    purpose: 进程内单调度器与 @periodic 周期巡检
+    packages:
+      - api/src/core/scheduler.py
+    entrypoints:
+      - api/src/core/scheduler.py
+    docs:
+      - docs/CODE_STYLE.md
+    reuse_hint: 模块 maintenance.py 用 @periodic 注册；保持幂等，多副本场景用 leader_only
+
+  - id: runtime-config
+    name: 运行时配置
+    purpose: env + 数据库覆盖的运行时配置读写与解析
+    packages:
+      - api/src/infra/runtime_settings
+      - api/src/core/runtime_keys.py
+      - api/src/db/runtime_settings.py
+    entrypoints:
+      - api/src/infra/runtime_settings/__init__.py
+      - api/src/infra/runtime_settings/resolve.py
+    docs:
+      - docs/OPS.md
+    reuse_hint: 运营可改的开关/地址走 runtime_settings 并登记 runtime_keys，不要散落硬编码常量
+
+  - id: generation
+    name: 生成编排与模型驱动
+    purpose: 生成任务框架（提交/轮询/重试/超时/恢复）与模型驱动注册
+    packages:
+      - api/src/generation
+      - api/src/modules/model_driver
+    entrypoints:
+      - api/src/generation/spec.py
+      - api/src/generation/worker.py
+      - api/src/modules/model_driver/registry.py
+    docs:
+      - docs/MODEL_DRIVER_STANDARD.md
+      - api/docs/EXTENDING.md
+    reuse_hint: 新生成能力注册为 pipeline/驱动并接全 startup/恢复/retry 出口/巡检/审计槽位；禁止在业务模块另写轮询
+
+  - id: llm
+    name: LLM 调用与配置
+    purpose: 多供应商 LLM 配置、路由与调用客户端
+    packages:
+      - api/src/infra/llm
+      - api/src/infra/ai
+      - api/src/modules/llm_config
+    entrypoints:
+      - api/src/infra/llm/client.py
+      - api/src/infra/ai/router.py
+    docs:
+      - docs/LLM_CAPABILITY_DESIGN_2026-11-26.md
+    reuse_hint: 业务侧只依赖 infra/llm 的客户端与能力路由，不各自直连供应商 HTTP
+
+  - id: asr
+    name: 语音识别（ASR）
+    purpose: 转写驱动注册表与本地/HTTP provider
+    packages:
+      - api/src/infra/asr
+      - api/src/modules/asr_config
+    entrypoints:
+      - api/src/infra/asr/registry.py
+    docs:
+      - docs/adr/0016-mixcut-auto-subtitles.md
+    reuse_hint: 需要转写时走 infra/asr 的 registry 选驱动，不直接调本地/远端服务
+
+  - id: billing
+    name: 计费与额度
+    purpose: 生成计费事件、费率与用量记账
+    packages:
+      - api/src/infra/billing
+    entrypoints:
+      - api/src/infra/billing/service.py
+      - api/src/infra/billing/store.py
+    docs:
+      - docs/USAGE_DASHBOARD.md
+    reuse_hint: 产生扣费/用量时走 infra/billing，不自行写账本表；重试前保证不重复计费
+
+  - id: cache
+    name: 缓存
+    purpose: 内存缓存的键值与计数抽象
+    packages:
+      - api/src/infra/cache
+    entrypoints:
+      - api/src/infra/cache/base.py
+    docs:
+      - docs/ARCHITECTURE.md
+    reuse_hint: 缓存走 infra/cache 的协议与驱动，不直接持有进程级字典
+
+  - id: audit
+    name: 审计与操作留痕
+    purpose: 关键操作审计写入端与落库 sink
+    packages:
+      - api/src/core/audit.py
+      - api/src/db/audit.py
+      - api/src/db/audit_sink.py
+    entrypoints:
+      - api/src/core/audit.py
+    docs:
+      - docs/CODE_STYLE.md
+    reuse_hint: 关键写操作在 service 里调用 audit.record()；未接 sink 时保持可选依赖语义
+
+  - id: common-web
+    name: 异常、响应、限流与幂等
+    purpose: 统一业务异常、ApiResponse 包装、限流策略与幂等键
+    packages:
+      - api/src/core/exceptions.py
+      - api/src/core/response.py
+      - api/src/core/ratelimit.py
+      - api/src/core/idempotency.py
+      - api/src/core/context.py
+    entrypoints:
+      - api/src/core/exceptions.py
+      - api/src/core/response.py
+      - api/src/core/ratelimit.py
+      - api/src/core/idempotency.py
+    docs:
+      - docs/CODE_STYLE.md
+    reuse_hint: 抛业务异常而不是 HTTPException；路由限流用 rate_limit(...)，重入接口用 idempotency
+
+  - id: contract-export
+    name: 契约生成物
+    purpose: OpenAPI / API.md / schema.ts / permissions.ts 唯一产出点
+    packages:
+      - api/src/openapi_export.py
+      - api/src/cli.py
+      - studio/src/shared/api/schema.ts
+      - studio/src/shared/api/permissions.ts
+    entrypoints:
+      - api/src/openapi_export.py
+      - api/src/cli.py
+    docs:
+      - api/docs/EXTENDING.md
+    reuse_hint: 改 schema 或权限点后执行 app export-openapi；前端从生成物派生类型，禁止手改四份生成物
+
+  - id: frontend-api-access
+    name: 前端请求内核与会话/权限
+    purpose: fetch 封装、重试、query client、登录会话与权限判定
+    packages:
+      - studio/src/shared/api
+      - studio/src/shared/access
+    entrypoints:
+      - studio/src/shared/api/rest.ts
+      - studio/src/shared/api/query-client.ts
+      - studio/src/shared/access/index.ts
+    docs:
+      - docs/FRONTEND_EXTENSION.md
+    reuse_hint: 请求走 entities 的 api/queries + useQuery/useMutation；会话与权限只走 shared/access（useCan/Can/endSession），不直接读 token
+
+  - id: frontend-registry
+    name: 前端模块注册表
+    purpose: 模块声明、路由/导航/插槽注册与产品装配
+    packages:
+      - studio/src/shared/registry
+    entrypoints:
+      - studio/src/shared/registry/define-module.ts
+      - studio/src/shared/registry/index.ts
+    docs:
+      - docs/FRONTEND_EXTENSION.md
+    reuse_hint: 新页面/导航/插槽在 modules/<id>/module.ts 声明，不改 app/ 与 widgets/ 骨架
+
+  - id: design-system
+    name: 设计规范与主题 tokens
+    purpose: 布局、颜色、字号、间距与基础 UI 组件
+    packages:
+      - DESIGN.md
+      - studio/DESIGN.md
+      - studio/src/shared/theme/theme.ts
+      - studio/src/shared/ui
+    entrypoints:
+      - studio/src/shared/theme/theme.ts
+      - studio/src/shared/ui/index.ts
+    docs:
+      - DESIGN.md
+      - studio/DESIGN.md
+    reuse_hint: UI 只用主题 token（Tailwind 类或 CSS 变量）与 shared/ui，不硬编码 hex/px/字体
+
+  - id: library
+    name: 素材库
+    purpose: 全站整文件资产、引用关系与生命周期（草稿/在库/回收站）
+    packages:
+      - api/src/modules/library
+    entrypoints:
+      - api/src/modules/library/__init__.py
+    docs:
+      - docs/ASSET_LIBRARY_V2_TASK_LOGIC.md
+    reuse_hint: 素材入库/引用/删除校验复用 library 及 core/ports/library_*，业务模块不要另存整文件资产
+
+products:
+  - id: workbench
+    name: AI 工作台
+    backend_modules: apps/workbench/api/src/modules
+    frontend_src: apps/workbench/studio/src
+    modules:
+      - catalog
+      - export
+      - image
+      - storyboard
+      - task
+      - template_pack
+
+  - id: creative
+    name: 创意（拆解 / 混剪 / 柚柚兔）
+    backend_modules: apps/creative/api/src/modules
+    frontend_src: apps/creative/studio/src
+    modules:
+      - mixcut
+      - teardown
+      - yyt
