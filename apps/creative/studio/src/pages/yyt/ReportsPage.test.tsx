@@ -20,6 +20,30 @@ const spies = vi.hoisted(() => ({
   lastMaterialsParams: { current: null as Record<string, unknown> | null },
 }));
 
+const batchSpy = vi.hoisted(() => ({
+  calls: [] as { body: unknown; onSuccess?: (result: unknown) => void }[],
+}));
+
+vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
+  useYytBatchTeardown: () => ({
+    isPending: false,
+    isError: false,
+    error: null,
+    mutate: (body: unknown, opts?: { onSuccess?: (result: unknown) => void }) => {
+      batchSpy.calls.push({ body, onSuccess: opts?.onSuccess });
+      opts?.onSuccess?.({
+        created: 1,
+        retried: 0,
+        skipped: 0,
+        failed: 0,
+        items: [{ videoId: '20694797', itemId: 'it-1', status: 'created', message: '已发起拆解' }],
+      });
+    },
+  }),
+}));
+
+vi.mock('@/shared/access/use-access', () => ({ useCan: () => true }));
+
 vi.mock('@app/entities/yyt/api/yyt.queries', () => ({
   useYytPlatforms: () => ({
     data: spies.platforms.current,
@@ -148,6 +172,7 @@ const MATERIALS: YytMaterialsPage = {
 
 describe('ReportsPage', () => {
   beforeEach(() => {
+    batchSpy.calls.length = 0;
     try {
       window.localStorage.clear();
     } catch {
@@ -251,5 +276,48 @@ describe('ReportsPage', () => {
     expect(spies.lastMaterialsParams.current).toMatchObject({ publicTag: '2142' });
     fireEvent.click(screen.getByRole('checkbox', { name: '原创' }));
     expect(spies.lastMaterialsParams.current).toMatchObject({ publicTag: '2142,145168' });
+  });
+
+  it('勾选素材后「拆解选中」带当前筛选口径发起批量拆解并展示结果', () => {
+    render(<ReportsPage />);
+    const button = screen.getByRole('button', { name: /拆解选中/ });
+    expect(button).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择 1212测试成片' }));
+    expect(button).toBeEnabled();
+    expect(button).toHaveTextContent('拆解选中（1）');
+    fireEvent.click(button);
+    expect(batchSpy.calls).toHaveLength(1);
+    const body = batchSpy.calls[0].body as {
+      items: { videoId: string; fileName: string }[];
+      startDate: string;
+      endDate: string;
+      authorType: number;
+      authorId: string;
+      authorName: string;
+    };
+    expect(body.items.map((row) => row.videoId)).toEqual(['20694797']);
+    expect(body.items[0].fileName).toBe('1212测试成片');
+    expect(body.authorType).toBe(1);
+    expect(body.authorId).toBe('67');
+    expect(body.authorName).toBe('管理组');
+    expect(body.startDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(body.endDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(screen.getByText(/新建 1 条/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '去创意拆解查看' })).toHaveAttribute(
+      'href',
+      '/teardown/library',
+    );
+    // 提交成功后清空勾选
+    expect(screen.getByRole('button', { name: '拆解选中' })).toBeDisabled();
+  });
+
+  it('表头全选当前页会把本页素材都勾上，取消后清空', () => {
+    render(<ReportsPage />);
+    const all = screen.getByRole('checkbox', { name: '全选当前页' });
+    fireEvent.click(all);
+    expect(screen.getByRole('button', { name: '拆解选中（1）' })).toBeEnabled();
+    fireEvent.click(all);
+    expect(screen.getByRole('checkbox', { name: '选择 1212测试成片' })).not.toBeChecked();
+    expect(screen.getByRole('button', { name: /拆解选中/ })).toBeDisabled();
   });
 });

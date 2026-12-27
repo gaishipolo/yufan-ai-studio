@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **427** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **428** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -362,7 +362,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 161 | 见下方 `4.8` |
+| 创意拆解 | 162 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3492,7 +3492,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（161 个）
+### 4.8 创意拆解（162 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3560,6 +3560,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/creative/youmi/search` | 有米云搜索（按曝光量取前 10 条） | 🔒 |
 | `GET` | `/api/v1/teardown/creative/youmi/status` | 有米云采集状态 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/youmi/status` | 设置有米云采集状态 | 🔒 |
+| `POST` | `/api/v1/teardown/creative/yyt-batch` | 从柚柚兔素材明细批量发起拆解（同步投放数据快照） | 🔒 |
 | `POST` | `/api/v1/teardown/entry-tickets` | 创建一次性入口票据（60 秒有效） | 🔒 |
 | `POST` | `/api/v1/teardown/entry-tickets/exchange` | 兑换一次性入口票据（票据放请求体，仅创建账号或其已配对设备，二次使用失败） | 🔒 |
 | `GET` | `/api/v1/teardown/feedback` | 运维：拆解结果反馈队列（点踩，按处理状态筛选） | 🔒 |
@@ -5412,6 +5413,32 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `status` | `string` | 否 |  |
+
+#### `POST /api/v1/teardown/creative/yyt-batch`
+
+**从柚柚兔素材明细批量发起拆解（同步投放数据快照）**
+
+**请求体** `TeardownYytBatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `TeardownYytMaterialIn[]` | 是 |  |
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `authorType` | `number` | 否 |  |
+| `authorId` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `templateId` | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownYytBatchOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `created` | `number` | 否 |  |
+| `retried` | `number` | 否 |  |
+| `skipped` | `number` | 否 |  |
+| `failed` | `number` | 否 |  |
+| `items` | `TeardownYytBatchItemOut[]` | 否 |  |
 
 #### `POST /api/v1/teardown/entry-tickets`
 
@@ -17665,6 +17692,74 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `message` | `string` | 否 |  |
 | `title` | `string` | 否 |  |
 | `maxBytes` | `number` | 否 |  |
+
+### `TeardownYytBatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `TeardownYytMaterialIn[]` | 是 |  |
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `authorType` | `number` | 否 |  |
+| `authorId` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `templateId` | `string` | 否 |  |
+
+### `TeardownYytBatchItemOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoId` | `string` | 是 |  |
+| `itemId` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `message` | `string` | 否 |  |
+
+### `TeardownYytBatchOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `created` | `number` | 否 |  |
+| `retried` | `number` | 否 |  |
+| `skipped` | `number` | 否 |  |
+| `failed` | `number` | 否 |  |
+| `items` | `TeardownYytBatchItemOut[]` | 否 |  |
+
+### `TeardownYytMaterialIn`
+
+柚柚兔素材明细里勾选的一行（字段与 /yyt/materials 的素材行同口径）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoId` | `string` | 是 |  |
+| `fileName` | `string` | 否 |  |
+| `coverPath` | `string` | 否 |  |
+| `videoPath` | `string` | 否 |  |
+| `linkUrl` | `string \| null` | 否 |  |
+| `category` | `string` | 否 |  |
+| `tags` | `string[]` | 否 |  |
+| `teamName` | `string` | 否 |  |
+| `groupName` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `materialIds` | `string[]` | 否 |  |
+| `statCost` | `number` | 否 |  |
+| `payOrderAmount` | `number` | 否 |  |
+| `payOrderCount` | `number` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
+| `showCount` | `number` | 否 |  |
+| `clickCount` | `number` | 否 |  |
+| `clickRate` | `number \| null` | 否 |  |
+| `convertCount` | `number` | 否 |  |
+| `convertRate` | `number \| null` | 否 |  |
+| `convertCost` | `number \| null` | 否 |  |
+| `payOrderCost` | `number \| null` | 否 |  |
+| `totalPlay` | `number` | 否 |  |
+| `playOverRate` | `number \| null` | 否 |  |
+| `likeCount` | `number` | 否 |  |
+| `commentCount` | `number` | 否 |  |
+| `launchStatus` | `number \| null` | 否 |  |
+| `launchStatusText` | `string` | 否 |  |
+| `auditReason` | `string` | 否 |  |
+| `createTime` | `string` | 否 |  |
 
 ### `TemplateCaseCreateIn`
 

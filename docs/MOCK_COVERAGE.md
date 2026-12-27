@@ -2,7 +2,7 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 427 条（来自 `schema.ts` 的 `EndpointData`），
+后端端点 428 条（来自 `schema.ts` 的 `EndpointData`），
 已注册 mock 路由 139 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 142 条。
 
@@ -212,6 +212,7 @@
 | POST | `/api/v1/teardown/creative/youmi/search` |
 | GET | `/api/v1/teardown/creative/youmi/status` |
 | PUT | `/api/v1/teardown/creative/youmi/status` |
+| POST | `/api/v1/teardown/creative/yyt-batch` |
 | POST | `/api/v1/teardown/entry-tickets` |
 | POST | `/api/v1/teardown/entry-tickets/exchange` |
 | GET | `/api/v1/teardown/feedback` |
@@ -320,4 +321,4 @@
 | GET | `/api/v1/yyt/tasks/report` |
 | GET | `/api/v1/yyt/tasks/states` |
 
-（未命中 285 条；已命中 142 条不在本表重复列出。）
+（未命中 286 条；已命中 142 条不在本表重复列出。）

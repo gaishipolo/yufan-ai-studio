@@ -8591,6 +8591,52 @@
         ]
       }
     },
+    "/api/v1/teardown/creative/yyt-batch": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "从柚柚兔素材明细批量发起拆解（同步投放数据快照）",
+        "operationId": "batch_teardown_from_yyt_api_v1_teardown_creative_yyt_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownYytBatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownYytBatchOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/teardown/creative/items/{item_id}/source": {
       "post": {
         "tags": [
@@ -28439,6 +28485,33 @@
         },
         "type": "object",
         "title": "ApiResponse[TeardownYouyouSubmitOut]"
+      },
+      "ApiResponse_TeardownYytBatchOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownYytBatchOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownYytBatchOut]"
       },
       "ApiResponse_TemplateCaseListOut_": {
         "properties": {
@@ -54170,6 +54243,350 @@
         },
         "type": "object",
         "title": "TeardownYouyouSubmitOut"
+      },
+      "TeardownYytBatchIn": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownYytMaterialIn"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Items"
+          },
+          "startDate": {
+            "type": "string",
+            "maxLength": 10,
+            "minLength": 10,
+            "title": "Startdate"
+          },
+          "endDate": {
+            "type": "string",
+            "maxLength": 10,
+            "minLength": 10,
+            "title": "Enddate"
+          },
+          "authorType": {
+            "type": "integer",
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Authortype",
+            "default": 1
+          },
+          "authorId": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Authorid",
+            "default": ""
+          },
+          "authorName": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Authorname",
+            "default": ""
+          },
+          "templateId": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Templateid",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "startDate",
+          "endDate"
+        ],
+        "title": "TeardownYytBatchIn"
+      },
+      "TeardownYytBatchItemOut": {
+        "properties": {
+          "videoId": {
+            "type": "string",
+            "title": "Videoid"
+          },
+          "itemId": {
+            "type": "string",
+            "title": "Itemid",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": ""
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "videoId"
+        ],
+        "title": "TeardownYytBatchItemOut"
+      },
+      "TeardownYytBatchOut": {
+        "properties": {
+          "created": {
+            "type": "integer",
+            "title": "Created",
+            "default": 0
+          },
+          "retried": {
+            "type": "integer",
+            "title": "Retried",
+            "default": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "default": 0
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed",
+            "default": 0
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TeardownYytBatchItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "title": "TeardownYytBatchOut"
+      },
+      "TeardownYytMaterialIn": {
+        "properties": {
+          "videoId": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Videoid"
+          },
+          "fileName": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Filename",
+            "default": ""
+          },
+          "coverPath": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Coverpath",
+            "default": ""
+          },
+          "videoPath": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Videopath",
+            "default": ""
+          },
+          "linkUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linkurl"
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Category",
+            "default": ""
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Tags"
+          },
+          "teamName": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Teamname",
+            "default": ""
+          },
+          "groupName": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Groupname",
+            "default": ""
+          },
+          "authorName": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Authorname",
+            "default": ""
+          },
+          "materialIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Materialids"
+          },
+          "statCost": {
+            "type": "number",
+            "title": "Statcost",
+            "default": 0.0
+          },
+          "payOrderAmount": {
+            "type": "number",
+            "title": "Payorderamount",
+            "default": 0.0
+          },
+          "payOrderCount": {
+            "type": "integer",
+            "title": "Payordercount",
+            "default": 0
+          },
+          "roi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roi"
+          },
+          "showCount": {
+            "type": "integer",
+            "title": "Showcount",
+            "default": 0
+          },
+          "clickCount": {
+            "type": "integer",
+            "title": "Clickcount",
+            "default": 0
+          },
+          "clickRate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clickrate"
+          },
+          "convertCount": {
+            "type": "integer",
+            "title": "Convertcount",
+            "default": 0
+          },
+          "convertRate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Convertrate"
+          },
+          "convertCost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Convertcost"
+          },
+          "payOrderCost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payordercost"
+          },
+          "totalPlay": {
+            "type": "integer",
+            "title": "Totalplay",
+            "default": 0
+          },
+          "playOverRate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playoverrate"
+          },
+          "likeCount": {
+            "type": "integer",
+            "title": "Likecount",
+            "default": 0
+          },
+          "commentCount": {
+            "type": "integer",
+            "title": "Commentcount",
+            "default": 0
+          },
+          "launchStatus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Launchstatus"
+          },
+          "launchStatusText": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Launchstatustext",
+            "default": ""
+          },
+          "auditReason": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Auditreason",
+            "default": ""
+          },
+          "createTime": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Createtime",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "videoId"
+        ],
+        "title": "TeardownYytMaterialIn",
+        "description": "柚柚兔素材明细里勾选的一行（字段与 /yyt/materials 的素材行同口径）。"
       },
       "TemplateCaseCreateIn": {
         "properties": {

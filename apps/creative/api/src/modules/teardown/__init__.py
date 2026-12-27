@@ -120,6 +120,7 @@ module = ModuleSpec(
         "teardown.insight_agent",
         "teardown.similarity",
         "teardown.youyou.download",
+        "teardown.yyt.download",
     ),
     periodic=("teardown.gc", "teardown.upload_cleanup"),
 )

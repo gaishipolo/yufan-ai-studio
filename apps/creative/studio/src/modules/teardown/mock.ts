@@ -3,6 +3,7 @@ import {
   StoreError,
   addRemakeItems,
   addTag,
+  batchYytTeardown,
   collectCompetitor,
   collectProduct,
   createComparison,
@@ -170,6 +171,21 @@ export const routes: MockRoute[] = [
           durationSec: num(ctx.body.durationSec),
           productId: str(ctx.body.productId) || undefined,
           period: str(ctx.body.period) || undefined,
+        }),
+      ),
+  },
+  {
+    method: 'POST',
+    pattern: /^\/teardown\/creative\/yyt-batch$/,
+    handler: (ctx) =>
+      guard(() =>
+        batchYytTeardown({
+          items: arr(ctx.body.items).map((raw) => {
+            const o = (raw ?? {}) as Record<string, unknown>;
+            return { videoId: str(o.videoId), fileName: str(o.fileName) };
+          }),
+          startDate: str(ctx.body.startDate),
+          endDate: str(ctx.body.endDate),
         }),
       ),
   },

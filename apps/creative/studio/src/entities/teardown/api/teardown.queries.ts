@@ -136,6 +136,17 @@ export function useImportLinks() {
   });
 }
 
+export function useYytBatchTeardown() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Parameters<typeof teardownApi.creative.batchYytTeardown>[0]) =>
+      teardownApi.creative.batchYytTeardown(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+    },
+  });
+}
+
 export function useBackfillCreative() {
   const qc = useQueryClient();
   return useMutation({

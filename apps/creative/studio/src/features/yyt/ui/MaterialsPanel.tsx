@@ -28,6 +28,9 @@ import {
 } from '@app/entities/yyt/api/yyt.queries';
 import { formatYytNumber } from '@app/entities/yyt/model/format';
 import type { YytMaterialRow, YytOrgOption } from '@app/entities/yyt/model/types';
+import { useYytBatchTeardown } from '@app/entities/teardown/api/teardown.queries';
+import type { YytBatchTeardownResult } from '@app/entities/teardown/model/types';
+import { useCan } from '@/shared/access';
 
 type Dim = '1' | '2' | '3';
 
@@ -340,6 +343,10 @@ export function MaterialsPanel({ startDate, endDate, enabled, refreshNonce }: Ma
   const [tagIds, setTagIds] = useState<string[]>(saved.tagIds);
   const [page, setPage] = useState(1);
   const [active, setActive] = useState<YytMaterialRow | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [batchResult, setBatchResult] = useState<YytBatchTeardownResult | null>(null);
+  const canManage = useCan('teardown:manage');
+  const batchTeardown = useYytBatchTeardown();
 
   const orgQ = useYytOrgOptions(enabled);
   const tagsQ = useYytTags(enabled);
@@ -385,6 +392,8 @@ export function MaterialsPanel({ startDate, endDate, enabled, refreshNonce }: Ma
 
   useEffect(() => {
     setPage(1);
+    setSelected(new Set());
+    setBatchResult(null);
   }, [dim, targetId, sort, tagKey, startDate, endDate, refreshNonce]);
 
   useEffect(() => {
@@ -425,6 +434,54 @@ export function MaterialsPanel({ startDate, endDate, enabled, refreshNonce }: Ma
   const targetOptions = options.map((option) => ({ value: option.id, label: option.name }));
   const data = materialsQ.data;
   const rows = data?.rows ?? [];
+  const selectedCount = selected.size;
+  const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.videoId));
+
+  const toggleRow = (videoId: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(videoId)) next.delete(videoId);
+      else next.add(videoId);
+      return next;
+    });
+  };
+
+  const toggleAll = () => {
+    setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.videoId)));
+  };
+
+  const submitBatchTeardown = () => {
+    if (selectedCount === 0 || batchTeardown.isPending) return;
+    const items = rows.filter((row) => selected.has(row.videoId));
+    if (items.length === 0) return;
+    setBatchResult(null);
+    const authorName = options.find((option) => option.id === targetId)?.name ?? '';
+    batchTeardown.mutate(
+      { items, startDate, endDate, authorType: Number(dim), authorId: targetId, authorName },
+      {
+        onSuccess: (result) => {
+          setBatchResult(result);
+          setSelected(new Set());
+        },
+      },
+    );
+  };
+
+  const batchSummary = batchResult
+    ? [
+        `新建 ${batchResult.created} 条`,
+        `重跑 ${batchResult.retried} 条`,
+        `跳过 ${batchResult.skipped} 条`,
+        ...(batchResult.failed > 0 ? [`失败 ${batchResult.failed} 条`] : []),
+      ].join('、')
+    : '';
+  const batchFailures = batchResult
+    ? batchResult.items
+        .filter((item) => item.status === 'failed' && item.message)
+        .slice(0, 3)
+        .map((item) => item.message)
+        .join('；')
+    : '';
 
   return (
     <Panel className="flex flex-col gap-3">
@@ -494,7 +551,35 @@ export function MaterialsPanel({ startDate, endDate, enabled, refreshNonce }: Ma
             <Loader2 size={12} className="animate-spin" /> 更新中…
           </span>
         ) : null}
+        {canManage ? (
+          <Button
+            size="sm"
+            className="ml-auto"
+            loading={batchTeardown.isPending}
+            disabled={selectedCount === 0}
+            onClick={submitBatchTeardown}
+          >
+            拆解选中{selectedCount > 0 ? `（${selectedCount}）` : ''}
+          </Button>
+        ) : null}
       </div>
+
+      {batchTeardown.isError ? (
+        <Notice tone="error" title="发起拆解失败">
+          {batchTeardown.error instanceof Error ? batchTeardown.error.message : '请稍后重试'}
+        </Notice>
+      ) : null}
+      {batchResult ? (
+        <Notice tone={batchResult.failed > 0 ? 'warning' : 'success'} title="已发起拆解">
+          {batchSummary}。{batchFailures ? `${batchFailures}。` : ''}
+          <a
+            href="/teardown/library"
+            className="text-primary underline-offset-2 hover:underline"
+          >
+            去创意拆解查看
+          </a>
+        </Notice>
+      ) : null}
 
       {orgQ.isError ? (
         <ErrorState
@@ -536,9 +621,18 @@ export function MaterialsPanel({ startDate, endDate, enabled, refreshNonce }: Ma
             }
             aria-busy={materialsQ.isFetching || undefined}
           >
-            <table className="w-full min-w-[820px] border-collapse text-xs">
+            <table className="w-full min-w-[856px] border-collapse text-xs">
               <thead>
                 <tr className="border-b border-line text-left text-meta text-ink-mute">
+                  <th className="w-8 py-2 pr-2 font-medium">
+                    <input
+                      type="checkbox"
+                      aria-label="全选当前页"
+                      checked={allSelected}
+                      onChange={toggleAll}
+                      className="h-3.5 w-3.5 align-middle accent-primary"
+                    />
+                  </th>
                   <th className="py-2 pr-3 font-medium">素材</th>
                   <th className="py-2 pr-3 font-medium">归属</th>
                   <th className="py-2 pr-3 text-right font-medium">消耗（元）</th>
@@ -553,6 +647,15 @@ export function MaterialsPanel({ startDate, endDate, enabled, refreshNonce }: Ma
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.videoId} className="border-b border-line-soft align-middle last:border-0">
+                    <td className="py-2 pr-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`选择 ${row.fileName}`}
+                        checked={selected.has(row.videoId)}
+                        onChange={() => toggleRow(row.videoId)}
+                        className="h-3.5 w-3.5 align-middle accent-primary"
+                      />
+                    </td>
                     <td className="py-2 pr-3">
                       <div className="flex items-center gap-2">
                         <ProtectedCoverImage
@@ -618,7 +721,10 @@ export function MaterialsPanel({ startDate, endDate, enabled, refreshNonce }: Ma
               page={data.page}
               totalPages={data.totalPages}
               busy={materialsQ.isFetching}
-              onChange={setPage}
+              onChange={(next) => {
+                setSelected(new Set());
+                setPage(next);
+              }}
             />
           ) : null}
         </>

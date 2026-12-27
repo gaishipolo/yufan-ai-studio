@@ -15,7 +15,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -55,6 +55,14 @@ class YytMaterialsSource(Protocol):
         page_size: int = 20,
         refresh: bool = False,
     ) -> YytMaterialsPage: ...
+
+    def iter_material_video(self, path: str) -> AsyncIterator[bytes]:
+        """按素材相对路径流式读取原片字节（与 /yyt/materials/video 同一上游与鉴权）。
+
+        拆解模块「从柚柚兔素材明细批量拆解」要把原片下载入库，而柚柚兔上游只在
+        yyt 模块里；返回字节流而不是取流地址，带登录态的地址不出 yyt 模块。
+        """
+        ...
 
 
 _source: Port[YytMaterialsSource] = Port("yyt-materials", multi=False)

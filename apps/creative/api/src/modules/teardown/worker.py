@@ -69,6 +69,7 @@ from modules.teardown.search import build_search_text
 from modules.teardown.similarity import run_similarity_scan
 from modules.teardown.usage import append_usage_run, build_usage_detail
 from modules.teardown.youyou_capture import DOWNLOAD_JOB_NAME, process_youyou_download
+from modules.teardown.yyt_batch import JOB_YYT_DOWNLOAD, process_yyt_download
 from workers import register_handler
 
 logger = get_logger(__name__)
@@ -734,6 +735,15 @@ async def youyou_download(job: Job) -> None:
     payload = dict(job.payload or {})
     async with get_session_factory()() as session:
         await process_youyou_download(session, payload)
+
+
+@register_handler(JOB_YYT_DOWNLOAD)
+async def yyt_download(job: Job) -> None:
+    """柚柚兔素材明细批量拆解：从素材上游下载原片 → 入库 → 自动发起拆解。"""
+
+    payload = dict(job.payload or {})
+    async with get_session_factory()() as session:
+        await process_yyt_download(session, payload)
 
 
 @register_handler("teardown.compare")

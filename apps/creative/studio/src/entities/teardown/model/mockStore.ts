@@ -1212,6 +1212,22 @@ export function uploadCreativeItem(input: {
   return serializeItem(item);
 }
 
+/* ---------------- 柚柚兔素材明细批量拆解（mock：只回发起结果，不落地状态） ---------------- */
+
+export function batchYytTeardown(input: {
+  items: { videoId: string; fileName?: string }[];
+  startDate: string;
+  endDate: string;
+}) {
+  const items = input.items.map((row) => ({
+    videoId: row.videoId,
+    itemId: '',
+    status: 'created',
+    message: '已发起拆解',
+  }));
+  return { created: items.length, retried: 0, skipped: 0, failed: 0, items };
+}
+
 /* ---------------- 投放数据（单条条目） ---------------- */
 
 function serializeMetricSnapshot(row: MetricSnapshotRecord): TeardownMetricSnapshotView {

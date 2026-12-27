@@ -5764,6 +5764,68 @@ export interface TeardownYouyouSubmitOut {
   maxBytes?: number;
 }
 
+/** TeardownYytBatchIn */
+export interface TeardownYytBatchIn {
+  items: TeardownYytMaterialIn[];
+  startDate: string;
+  endDate: string;
+  authorType?: number;
+  authorId?: string;
+  authorName?: string;
+  templateId?: string;
+}
+
+/** TeardownYytBatchItemOut */
+export interface TeardownYytBatchItemOut {
+  videoId: string;
+  itemId?: string;
+  status?: string;
+  message?: string;
+}
+
+/** TeardownYytBatchOut */
+export interface TeardownYytBatchOut {
+  created?: number;
+  retried?: number;
+  skipped?: number;
+  failed?: number;
+  items?: TeardownYytBatchItemOut[];
+}
+
+/** 柚柚兔素材明细里勾选的一行（字段与 /yyt/materials 的素材行同口径）。 */
+export interface TeardownYytMaterialIn {
+  videoId: string;
+  fileName?: string;
+  coverPath?: string;
+  videoPath?: string;
+  linkUrl?: string | null;
+  category?: string;
+  tags?: string[];
+  teamName?: string;
+  groupName?: string;
+  authorName?: string;
+  materialIds?: string[];
+  statCost?: number;
+  payOrderAmount?: number;
+  payOrderCount?: number;
+  roi?: number | null;
+  showCount?: number;
+  clickCount?: number;
+  clickRate?: number | null;
+  convertCount?: number;
+  convertRate?: number | null;
+  convertCost?: number | null;
+  payOrderCost?: number | null;
+  totalPlay?: number;
+  playOverRate?: number | null;
+  likeCount?: number;
+  commentCount?: number;
+  launchStatus?: number | null;
+  launchStatusText?: string;
+  auditReason?: string;
+  createTime?: string;
+}
+
 /** TemplateCaseCreateIn */
 export interface TemplateCaseCreateIn {
   specKey: string;
@@ -7190,6 +7252,8 @@ export interface EndpointData {
   "GET /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
   /** 设置有米云采集状态 */
   "PUT /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
+  /** 从柚柚兔素材明细批量发起拆解（同步投放数据快照） */
+  "POST /api/v1/teardown/creative/yyt-batch": TeardownYytBatchOut;
   /** 创建一次性入口票据（60 秒有效） */
   "POST /api/v1/teardown/entry-tickets": TeardownEntryTicketOut;
   /** 兑换一次性入口票据（票据放请求体，仅创建账号或其已配对设备，二次使用失败） */

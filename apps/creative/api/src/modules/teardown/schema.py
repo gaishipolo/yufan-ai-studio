@@ -2299,3 +2299,68 @@ class TeardownAdapterRunOut(CamelModel):
 
 class TeardownEntryTicketExchangeIn(CamelModel):
     ticket: str = Field(min_length=1, max_length=256)
+
+
+# ---------------- 柚柚兔素材明细 → 批量拆解 ----------------
+
+
+class TeardownYytMaterialIn(CamelModel):
+    """柚柚兔素材明细里勾选的一行（字段与 /yyt/materials 的素材行同口径）。"""
+
+    video_id: str = Field(min_length=1, max_length=100)
+    file_name: str = Field(default="", max_length=255)
+    cover_path: str = Field(default="", max_length=1024)
+    video_path: str = Field(default="", max_length=1024)
+    link_url: str | None = Field(default=None, max_length=2000)
+    category: str = Field(default="", max_length=255)
+    tags: list[str] = Field(default_factory=list, max_length=50)
+    team_name: str = Field(default="", max_length=80)
+    group_name: str = Field(default="", max_length=80)
+    author_name: str = Field(default="", max_length=80)
+    material_ids: list[str] = Field(default_factory=list, max_length=50)
+    stat_cost: float = 0.0
+    pay_order_amount: float = 0.0
+    pay_order_count: int = 0
+    roi: float | None = None
+    show_count: int = 0
+    click_count: int = 0
+    click_rate: float | None = None
+    convert_count: int = 0
+    convert_rate: float | None = None
+    convert_cost: float | None = None
+    pay_order_cost: float | None = None
+    total_play: int = 0
+    play_over_rate: float | None = None
+    like_count: int = 0
+    comment_count: int = 0
+    launch_status: int | None = None
+    launch_status_text: str = Field(default="", max_length=40)
+    audit_reason: str = Field(default="", max_length=500)
+    create_time: str = Field(default="", max_length=40)
+
+
+class TeardownYytBatchIn(CamelModel):
+    items: list[TeardownYytMaterialIn] = Field(min_length=1, max_length=50)
+    start_date: str = Field(min_length=10, max_length=10)
+    end_date: str = Field(min_length=10, max_length=10)
+    #: 1 团队 / 2 小组 / 3 成员（与 yyt 素材接口一致），随投放快照记录当前下钻维度
+    author_type: int = Field(default=1, ge=1, le=3)
+    author_id: str = Field(default="", max_length=64)
+    author_name: str = Field(default="", max_length=80)
+    template_id: str = Field(default="", max_length=32)
+
+
+class TeardownYytBatchItemOut(CamelModel):
+    video_id: str
+    item_id: str = ""
+    #: created（新建并入队）/ retried（重新发起拆解或重新下载）/ skipped（已拆解或拆解中）/ failed
+    status: str = ""
+    message: str = ""
+
+
+class TeardownYytBatchOut(CamelModel):
+    created: int = 0
+    retried: int = 0
+    skipped: int = 0
+    failed: int = 0
+    items: list[TeardownYytBatchItemOut] = Field(default_factory=list)

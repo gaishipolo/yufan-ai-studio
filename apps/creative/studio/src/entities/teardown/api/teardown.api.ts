@@ -26,6 +26,7 @@ import type {
 } from '@/shared/api/schema';
 import { USE_MOCK } from '@/shared/api/mock-adapter-loader';
 import { teardownPaths as p } from './teardown.paths';
+import type { YytMaterialRow } from '@app/entities/yyt/model/types';
 import type {
   AgentInsight,
   AgentMessage,
@@ -76,6 +77,7 @@ import type {
   TeardownRuleBindings,
   TeardownTemplate,
   TemplateSpec,
+  YytBatchTeardownResult,
   YoumiImportResult,
   YoumiSearchMode,
   YoumiSearchResponse,
@@ -169,6 +171,16 @@ export const teardownApi = {
         { responseType: 'blob', timeout: 300_000 },
       ),
     createLinks: (text: string) => api.post<CreativeLinksResult>(p.creative.links, { text }),
+    /* 柚柚兔素材明细批量拆解：items 原样带上选中行（含当期投放指标），后端写投放快照、建条目、下载原片并自动拆解 */
+    batchYytTeardown: (body: {
+      items: YytMaterialRow[];
+      startDate: string;
+      endDate: string;
+      authorType: number;
+      authorId: string;
+      authorName?: string;
+      templateId?: string;
+    }) => api.post<YytBatchTeardownResult>(p.creative.yytBatch, body),
     backfill: async (id: string, body: { title?: string; file: File }) => {
       if (!USE_MOCK && body.file) {
         const up = await uploadBlobChunked(teardownApi.uploads, body.file, {

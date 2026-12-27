@@ -15,6 +15,7 @@ export const teardownPaths = {
     batchClassify: P + '/creative/items/classification/batch',
     upload: P + '/creative/upload',
     links: P + '/creative/links',
+    yytBatch: P + '/creative/yyt-batch',
     itemMetrics: (id: string) => P + '/creative/items/' + enc(id) + '/metrics',
     metricLink: (id: string) => P + '/creative/items/' + enc(id) + '/metric-link',
     source: (id: string) => P + '/creative/items/' + enc(id) + '/source',

@@ -1,5 +1,7 @@
 """柚柚兔数据：只读接入柚柚兔投放报表与任务进度（经本机 yyt-cli）。"""
 
+from collections.abc import AsyncIterator
+
 from api.module import ModuleSpec
 from core.pages import PageSpec
 from core.permissions import PermissionSpec, register_role_permissions
@@ -35,6 +37,17 @@ class _YytMaterialsSource:
             rows=[row.model_dump(mode="json", by_alias=True) for row in result.rows],
             total_pages=result.total_pages,
         )
+
+    async def iter_material_video(self, path: str) -> AsyncIterator[bytes]:
+        """流式读取素材原片字节：与 GET /yyt/materials/video 走同一条上游与鉴权。"""
+        client, resp = await yyt_service.open_material_video(path, None)
+        try:
+            async for chunk in resp.aiter_bytes(256 * 1024):
+                if chunk:
+                    yield chunk
+        finally:
+            await resp.aclose()
+            await client.aclose()
 
 
 register_yyt_materials_source(_YytMaterialsSource())

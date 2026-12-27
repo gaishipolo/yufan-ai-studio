@@ -1251,6 +1251,22 @@ export interface TeardownJobList {
   counts: Record<string, number>;
 }
 
+export interface YytBatchTeardownItemResult {
+  videoId: string;
+  itemId: string;
+  /** created / retried / skipped / failed */
+  status: string;
+  message: string;
+}
+
+export interface YytBatchTeardownResult {
+  created: number;
+  retried: number;
+  skipped: number;
+  failed: number;
+  items: YytBatchTeardownItemResult[];
+}
+
 
 export interface ShareLinkView {
   id: string;

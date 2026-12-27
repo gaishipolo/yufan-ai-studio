@@ -104,6 +104,8 @@ from modules.teardown.schema import (
     TeardownYoumiSearchOut,
     TeardownYoumiStatusIn,
     TeardownYoumiStatusOut,
+    TeardownYytBatchIn,
+    TeardownYytBatchOut,
     TemplateOut,
 )
 from modules.teardown.service import TeardownService
@@ -111,6 +113,7 @@ from modules.teardown.share_router import router as share_router
 from modules.teardown.upload_router import router as upload_router
 from modules.teardown.uploads import save_upload_stream, upload_meta
 from modules.teardown.youyou_router import router as youyou_router
+from modules.teardown.yyt_batch import TeardownYytService
 
 router = APIRouter(prefix="/teardown", tags=["创意拆解"])
 router.include_router(capture_router)
@@ -137,6 +140,15 @@ def get_teardown_upload_service(session: SessionDep) -> TeardownUploadService:
 
 
 TeardownUploadServiceDep = Annotated[TeardownUploadService, Depends(get_teardown_upload_service)]
+
+
+def get_yyt_batch_service(session: SessionDep) -> TeardownYytService:
+    return TeardownYytService(session)
+
+
+TeardownYytBatchServiceDep = Annotated[
+    TeardownYytService, Depends(get_yyt_batch_service)
+]
 
 TeardownReadDep = Annotated[CurrentUser, Depends(require("teardown:read"))]
 TeardownManageDep = Annotated[CurrentUser, Depends(require("teardown:manage"))]
@@ -248,6 +260,19 @@ async def create_creative_links(
     actor: TeardownManageDep,
 ) -> ApiResponse[TeardownCreativeLinksOut]:
     return ApiResponse.ok(await service.create_link_items(actor, payload))
+
+
+@router.post(
+    "/creative/yyt-batch",
+    summary="从柚柚兔素材明细批量发起拆解（同步投放数据快照）",
+    dependencies=[Depends(rate_limit("teardown.yyt.batch", limit=20))],
+)
+async def batch_teardown_from_yyt(
+    payload: TeardownYytBatchIn,
+    service: TeardownYytBatchServiceDep,
+    actor: TeardownManageDep,
+) -> ApiResponse[TeardownYytBatchOut]:
+    return ApiResponse.ok(await service.batch_teardown(actor, payload))
 
 
 @router.post(
