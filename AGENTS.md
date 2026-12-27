@@ -11,7 +11,7 @@
 ## 文档路标
 - 规范与约束（代码复用、Design system、代理技能）：`docs/CODE_STYLE.md`；设计：`DESIGN.md`、`studio/DESIGN.md`
 - 公共能力在哪、怎么复用：`docs/modules.yaml`；术语表：`CONTEXT.md`
-- 关键设计决策：`docs/adr/README.md`（模板 `docs/adr/TEMPLATE.md`，关键设计必须写 ADR）
+- 关键设计决策：`docs/adr/README.md`（模板 `docs/adr/TEMPLATE.md`；触发清单见 `docs/CODE_STYLE.md` §7.5，关键设计必须写 ADR）
 - 架构与扩展：`docs/ARCHITECTURE.md`、`api/docs/EXTENDING.md`、`docs/FRONTEND_EXTENSION.md`
 - Issue / 分诊 / 领域流程：`docs/agents/issue-tracker.md`、`docs/agents/triage-labels.md`、`docs/agents/domain.md`
 - 提交前自检：`docs/REVIEW_CHECKLIST.md`；mock 覆盖：`docs/MOCK_COVERAGE.md`
