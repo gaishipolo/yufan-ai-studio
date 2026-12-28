@@ -1280,8 +1280,8 @@ function GroupStats({ grid, stats }: { grid?: boolean; stats?: TeardownPerforman
     <div className={grid ? 'grid grid-cols-2 gap-x-4 gap-y-2' : 'flex flex-col gap-1'}>
       {rows.map(([label, value]) => (
         <div key={label} className="flex justify-between gap-2 text-xs">
-          <span className="text-ink-mute">{label}</span>
-          <b className="font-mono tabular-nums text-ink">{value}</b>
+          <span className="shrink-0 whitespace-nowrap text-ink-mute">{label}</span>
+          <b className="min-w-0 text-right font-mono tabular-nums text-ink">{value}</b>
         </div>
       ))}
     </div>
