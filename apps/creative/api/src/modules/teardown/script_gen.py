@@ -786,6 +786,274 @@ def enforce_dialogue_speakers(video_prompt: str, script: Mapping[str, Any]) -> t
     return "\n".join(out_lines), fixed_count
 
 
+#: 口播语速上限（去标点后的字数 / 秒）：超过真人正常语速，脚本与成片提示词都不合格。
+MAX_SPEECH_RATE = 5.0
+_PRODUCT_FIXED_SENTENCE = (
+    "参考图1（产品正面图）为产品正面主参考，锁定目标产品的真实款式、配色与结构，"
+    "仅按参考图实际可见内容呈现，不自行增加或改造"
+)
+_BANNED_PROMPT_WORDS = ("高级感", "氛围感", "绝美", "惊艳", "质感拉满", "电影感", "大片感")
+_PRODUCT_COLOR_WORDS = (
+    "肤色", "米色", "粉色", "白色", "黑色", "浅紫", "紫色", "深棕", "棕色", "卡其",
+    "酒红", "红色", "杏色", "裸色", "浅蓝", "蓝色", "灰色", "绿色", "黄色", "驼色",
+)
+_CORE_MODULE_ORDER = ("总体描述", "产品", "场景", "镜头", "负面提示词")
+_MODULE_LINE_RE = re.compile(r"^【([^】]+)】\s*$")
+_TIME_BLOCK_RE = re.compile(
+    r"^\[\s*(\d+(?:\.\d+)?)\s*[–—-]\s*(\d+(?:\.\d+)?)\s*秒\s*\]$"
+)
+_REF_INDEX_RE = re.compile(r"参考图\s*(\d+)")
+_DIALOGUE_PIPE_RE = re.compile(r"｜(画内|画外)，")
+_SPEECH_PUNCT_RE = re.compile(r"[\s，。！？、；：,.!?;:…\"'“”‘’（）()【】\[\]—\-–·]+")
+_DIALOGUE_NORM_RE = re.compile(r"[\s，。！？、；：,.!?;:…\"'“”‘’]+")
+
+
+def spoken_char_count(text: str) -> int:
+    """口播字数口径：去掉空白与标点后的字符数。"""
+    return len(_SPEECH_PUNCT_RE.sub("", text or ""))
+
+
+def script_speech_violations(
+    script: Mapping[str, Any], *, max_rate: float = MAX_SPEECH_RATE
+) -> list[str]:
+    """分镜口播语速校验：每个分镜的 voiceover（有 dialogue 时为其 text 合计）按去标点字数计，
+    超过 duration_sec × max_rate 的返回问题描述；用于生成后重试，避免 TTS/口播靠吞字硬塞。"""
+    issues: list[str] = []
+    for idx, shot in enumerate(script.get("shots") or [], start=1):
+        if not isinstance(shot, Mapping):
+            continue
+        try:
+            dur = float(shot.get("duration_sec", shot.get("durationSec", 0)) or 0)
+        except (TypeError, ValueError):
+            dur = 0.0
+        if dur <= 0:
+            continue
+        dialogue = shot.get("dialogue")
+        texts = (
+            [str(e.get("text") or "") for e in dialogue if isinstance(e, Mapping)]
+            if isinstance(dialogue, list)
+            else []
+        )
+        text = "".join(t.strip() for t in texts if t.strip()) or str(shot.get("voiceover") or "")
+        count = spoken_char_count(text)
+        limit = max(4, int(dur * max_rate + 1e-6))
+        if count > limit:
+            label = shot.get("index") or idx
+            issues.append(f"第{label}镜 {count}字/{dur:g}秒（上限{limit}字）")
+    return issues
+
+
+def _prompt_sections(video_prompt: str) -> tuple[list[str], dict[str, list[str]], list[str]]:
+    lines = video_prompt.splitlines()
+    sections: dict[str, list[str]] = {}
+    order: list[str] = []
+    current = ""
+    for line in lines:
+        match = _MODULE_LINE_RE.match(line.strip())
+        if match:
+            current = match.group(1).strip()
+            sections.setdefault(current, [])
+            order.append(current)
+        elif current:
+            sections[current].append(line)
+    return lines, sections, order
+
+
+def expected_time_blocks(
+    script: Mapping[str, Any], duration_sec: float
+) -> list[tuple[float, float]]:
+    """与 build_prompt_messages 相同的整数秒换算口径，返回每个时间块应有的起止秒。"""
+    durs: list[float] = []
+    for shot in script.get("shots") or []:
+        if not isinstance(shot, Mapping):
+            continue
+        try:
+            durs.append(max(0.0, float(shot.get("duration_sec") or 0)))
+        except (TypeError, ValueError):
+            durs.append(0.0)
+    total_raw = sum(durs)
+    total_int = _round_half_up(duration_sec) if duration_sec > 0 else 0
+    if total_raw > 0 and total_int > 0:
+        scaled = [max(0.1, round(d * total_int / total_raw, 1)) for d in durs]
+        diff = round(total_int - sum(scaled), 1)
+        scaled[-1] = round(max(0.1, scaled[-1] + diff), 1)
+    else:
+        scaled = durs
+    blocks: list[tuple[float, float]] = []
+    cursor = 0.0
+    for dur in scaled:
+        blocks.append((round(cursor, 2), round(cursor + dur, 2)))
+        cursor += dur
+    if blocks and total_int > 0:
+        blocks[-1] = (blocks[-1][0], round(float(total_int), 2))
+    return blocks
+
+
+_PRODUCT_NOUNS = (
+    "内衣|文胸|胸罩|抹胸|内裤|裤袜|连裤袜|长袜|丝袜|紧身袜|袜口|袜子|胸贴|"
+    "塑身背心|提拉背心|保暖背心|贴身背心|杯面|杯垫|产品|样品"
+)
+_COLOR_ALT = "|".join(_PRODUCT_COLOR_WORDS)
+_PRODUCT_MODIFIERS = (
+    "蕾丝|无肩带|无痕|宽肩带|细肩带|提拉|聚拢|塑身|运动|软支撑|轻薄|纯棉|高腰|加绒|"
+    "羊毛|蚕丝|保暖|光面|冰丝|无钢圈|背心式|紧身|修身|抹胸|内搭|外穿|防凸点|兔耳杯|"
+    "无尺码|一片式|美背|收腹|裸感|软糯|加厚|薄款|厚款|短款|长款|高弹|弹力|绒面"
+)
+_PRODUCT_COLOR_RE = re.compile(
+    rf"(?:{_COLOR_ALT})(?:[、/](?:{_COLOR_ALT}))?的?"
+    rf"(?:(?:{_PRODUCT_MODIFIERS})的?){{0,3}}(?:{_PRODUCT_NOUNS})"
+    rf"|(?:{_PRODUCT_NOUNS})(?:为|是|呈)(?:{_COLOR_ALT})"
+    rf"|(?:{_PRODUCT_NOUNS})[（(][^）)\n]{{0,20}}?(?:{_COLOR_ALT})[^）)\n]{{0,10}}?[）)]"
+)
+_META_LEAK_HINTS = (
+    "整数总时长", "首块从0起", "不写具体色名", "以参考图为准", "以产品图为准",
+    "此处指代", "此处", "若参考图", "同款深色", "末块结束", "连续无缝",
+    "一镜到底或硬切", "无需描述全身服装",
+)
+
+
+def _product_color_mentions(lines: Sequence[str]) -> list[str]:
+    """画面描述（非对白、非负面提示词）里把颜色词写到产品/品类词附近的命中。"""
+    hits: list[str] = []
+    in_negative = False
+    for line in lines:
+        stripped = line.strip()
+        if _MODULE_LINE_RE.match(stripped):
+            in_negative = stripped == "【负面提示词】"
+            continue
+        if in_negative or "｜" in line:
+            continue
+        # 「内衣式上装」是出镜服装，不是目标产品。
+        line = line.replace("内衣式上装", "上衣")
+        match = _PRODUCT_COLOR_RE.search(line)
+        if match:
+            color = next((c for c in _PRODUCT_COLOR_WORDS if c in match.group(0)), "")
+            hits.append(color or match.group(0)[:12])
+    return hits
+
+
+def video_prompt_violations(
+    video_prompt: str,
+    script: Mapping[str, Any],
+    reference_slots: Sequence[Mapping[str, Any]],
+    duration_sec: float,
+    *,
+    check_length: bool = True,
+) -> list[str]:
+    """成片提示词硬性规则校验（只查可确定判定的项）：模块骨架、产品固定句与颜色词、空词、
+    参考槽位一致、时间块对齐、对白逐字覆盖且无脚本外台词、每块有「声音：」行、长度上限。"""
+    prompt = (video_prompt or "").strip()
+    if not prompt:
+        return ["提示词为空"]
+    issues: list[str] = []
+    lines, sections, order = _prompt_sections(prompt)
+    if lines[0].strip() != "【总体描述】":
+        issues.append("第一行不是【总体描述】")
+    unknown = [
+        t for t in order
+        if t not in _CORE_MODULE_ORDER and not t.startswith("人物_") and not t.startswith("服装_")
+    ]
+    if unknown:
+        issues.append("模块标题不符合固定模块式：" + "、".join(unknown[:6]))
+    core = [t for t in order if t in _CORE_MODULE_ORDER]
+    if core != list(_CORE_MODULE_ORDER):
+        issues.append("五个核心模块不全或顺序不对")
+    if order and order[-1] != "负面提示词":
+        issues.append("最后一个模块不是【负面提示词】")
+    people = [t for t in order if t.startswith("人物_")]
+    outfits = [t for t in order if t.startswith("服装_")]
+    if len(people) != len(outfits) or sorted(t[-1] for t in people) != sorted(
+        t[-1] for t in outfits
+    ):
+        issues.append("人物与服装模块不配对")
+    product_text = "\n".join(sections.get("产品", []))
+    if _PRODUCT_FIXED_SENTENCE not in product_text:
+        issues.append("【产品】首句没使用固定句式")
+    product_colors = [word for word in _PRODUCT_COLOR_WORDS if word in product_text]
+    if product_colors:
+        issues.append("【产品】写了具体颜色/色名：" + "、".join(product_colors))
+    plain = re.sub(r"“[^”]*”", "“”", prompt)
+    banned = [word for word in _BANNED_PROMPT_WORDS if word in plain]
+    if banned:
+        issues.append("出现禁用空词：" + "、".join(banned))
+    color_hits = _product_color_mentions(lines)
+    if color_hits:
+        issues.append(
+            "画面描述写了产品颜色/色名（" + "、".join(list(dict.fromkeys(color_hits))[:6]) + "）"
+        )
+    meta_hits = [hint for hint in _META_LEAK_HINTS if hint in prompt]
+    if meta_hits:
+        issues.append("提示词里漏出模板说明/元指令：" + "、".join(meta_hits[:6]))
+    negative_text = "\n".join(sections.get("负面提示词", []))
+    if re.search(r"(?:禁止|不得)出现[^。\n]*(?:内衣|文胸|胸型|罩杯|聚拢|副乳)", negative_text):
+        issues.append("【负面提示词】把产品/品类词列为禁止出现（与正文矛盾）")
+    refs = {int(n) for n in _REF_INDEX_RE.findall(prompt)}
+    slot_indexes: set[int] = set()
+    for idx, slot in enumerate(reference_slots or [], start=1):
+        if isinstance(slot, Mapping):
+            try:
+                number = int(slot.get("index") or idx)
+            except (TypeError, ValueError):
+                number = idx
+            slot_indexes.add(number)
+    if refs != slot_indexes:
+        issues.append(
+            f"参考图引用与槽位不一致（正文 {sorted(refs)} / 槽位 {sorted(slot_indexes)}）"
+        )
+    blocks: list[tuple[int, float, float]] = []
+    for line_idx, line in enumerate(lines):
+        match = _TIME_BLOCK_RE.match(line.strip())
+        if match:
+            blocks.append((line_idx, float(match.group(1)), float(match.group(2))))
+    shots = [s for s in (script.get("shots") or []) if isinstance(s, Mapping)]
+    expected = expected_time_blocks(script, float(duration_sec or 0))
+    if len(blocks) != len(shots):
+        issues.append(f"时间块数量 {len(blocks)} ≠ 分镜数 {len(shots)}")
+    else:
+        for k, ((_, start, end), (exp_start, exp_end)) in enumerate(
+            zip(blocks, expected, strict=True), start=1
+        ):
+            if abs(start - exp_start) > 0.06 or abs(end - exp_end) > 0.06:
+                issues.append(
+                    f"第{k}个时间块 [{start:g}–{end:g}秒] 应为 [{exp_start:g}–{exp_end:g}秒]"
+                )
+    for k, (line_idx, _start, _end) in enumerate(blocks):
+        end_idx = blocks[k + 1][0] if k + 1 < len(blocks) else len(lines)
+        block_lines = lines[line_idx + 1 : end_idx]
+        if not any(line.strip().startswith("声音：") for line in block_lines):
+            issues.append(f"第{k + 1}个时间块缺少「声音：」行")
+        quotes: list[str] = []
+        bad_format = False
+        for line in block_lines:
+            if "｜" in line:
+                if not _DIALOGUE_PIPE_RE.search(line):
+                    bad_format = True
+                quotes.extend(re.findall(r"“([^”]*)”", line))
+        if bad_format:
+            issues.append(f"第{k + 1}个时间块对白行格式不对")
+        if k < len(shots):
+            shot = shots[k]
+            entries = [
+                e for e in (shot.get("dialogue") or [])
+                if isinstance(e, Mapping) and str(e.get("text") or "").strip()
+            ]
+            want_parts = (
+                [str(e.get("text") or "") for e in entries]
+                if entries
+                else [str(shot.get("voiceover") or "")]
+            )
+            want = _DIALOGUE_NORM_RE.sub("", "".join(want_parts))
+            got = _DIALOGUE_NORM_RE.sub("", "".join(quotes))
+            if want and want not in got:
+                issues.append(f"第{k + 1}个时间块对白未逐字覆盖分镜台词")
+            extra = got.replace(want, "") if want else got
+            if extra:
+                issues.append(f"第{k + 1}个时间块出现脚本外对白")
+    if check_length and len(prompt) > 2200:
+        issues.append(f"提示词总长 {len(prompt)} 字超过 2200 字硬上限")
+    return issues
+
+
 def normalize_video_prompt(parsed: dict[str, Any]) -> dict[str, Any]:
     video_prompt = _as_text(parsed.get("videoPrompt") or parsed.get("video_prompt"))[:8000]
     # 模型偶尔把换行写成字面 \\n（双反斜杠转义），统一还原为真实换行，保证时间块/模块可被识别
@@ -910,9 +1178,69 @@ async def generate_script(
     script_cfg = runtime_config("script", states, auto_model=auto_text)
     prompt_cfg = runtime_config("prompt", states, auto_model=auto_text)
     deadline = time.monotonic() + 300
+    script_messages = build_script_messages(
+        item_title=item_title,
+        result=result,
+        product_name=product_name,
+        points=points,
+        audience=audience,
+        extra=extra,
+        duration_sec=duration_sec,
+        insight_notes=insight_notes,
+        shot_indices=shot_indices,
+        system_prompt=script_cfg.system_prompt,
+        user_prompt_template=script_cfg.user_prompt_template,
+    )
+    script_retry_hint = (
+        "请只输出一个 JSON 对象，不要代码围栏或解释；分镜描述从简，确保 JSON 完整结束。"
+    )
     parsed, _tokens = await _call_json_retry(
         script_cfg.model,
-        build_script_messages(
+        script_messages,
+        max_tokens=script_cfg.max_tokens,
+        deadline=deadline,
+        retry_hint=script_retry_hint,
+        temperature=script_cfg.temperature,
+        fallback_models=script_cfg.fallbacks,
+        backup_model=script_cfg.fallback_model,
+    )
+    fallback_title = product_name + " · " + (points[0] if points else "同款脚本")
+    body = normalize_script(parsed, fallback_title=fallback_title, duration_sec=duration_sec)
+    speech_issues = script_speech_violations(body)
+    if speech_issues and time.monotonic() < deadline - 20:
+        speech_hint = (
+            "上一版分镜口播超出正常语速："
+            + "；".join(speech_issues[:8])
+            + "。请重出完整 JSON：每个分镜的 voiceover（有 dialogue 时为各条 text 合计）按去标点"
+            "字数计不得超过该分镜时长(秒)×5；超出的句子要精简或把后半句拆到相邻分镜，不能吞字、"
+            "加速或留下半句；其余要求不变，只输出一个 JSON 对象。"
+        )
+        try:
+            retry_parsed, _ = await _call_json_retry(
+                script_cfg.model,
+                [*script_messages, LlmMessage(role="user", content=speech_hint)],
+                max_tokens=script_cfg.max_tokens,
+                deadline=deadline,
+                retry_hint=script_retry_hint,
+                temperature=script_cfg.temperature,
+                fallback_models=script_cfg.fallbacks,
+                backup_model=script_cfg.fallback_model,
+            )
+            retry_body = normalize_script(
+                retry_parsed, fallback_title=fallback_title, duration_sec=duration_sec
+            )
+            retry_issues = script_speech_violations(retry_body)
+            if len(retry_issues) < len(speech_issues):
+                body = retry_body
+            logger.info(
+                "同款脚本语速校验重试完成（问题 %d → %d）",
+                len(speech_issues),
+                len(retry_issues),
+            )
+        except Exception as exc:  # noqa: BLE001 - 语速重试失败沿用首版
+            logger.warning("同款脚本语速校验重试失败，沿用首版：%s", exc)
+    try:
+        prompt_messages = build_prompt_messages(
             item_title=item_title,
             result=result,
             product_name=product_name,
@@ -920,44 +1248,23 @@ async def generate_script(
             audience=audience,
             extra=extra,
             duration_sec=duration_sec,
+            script=body,
             insight_notes=insight_notes,
             shot_indices=shot_indices,
-            system_prompt=script_cfg.system_prompt,
-            user_prompt_template=script_cfg.user_prompt_template,
-        ),
-        max_tokens=script_cfg.max_tokens,
-        deadline=deadline,
-        retry_hint="请只输出一个 JSON 对象，不要代码围栏或解释；分镜描述从简，确保 JSON 完整结束。",
-        temperature=script_cfg.temperature,
-        fallback_models=script_cfg.fallbacks,
-        backup_model=script_cfg.fallback_model,
-    )
-    fallback_title = product_name + " · " + (points[0] if points else "同款脚本")
-    body = normalize_script(parsed, fallback_title=fallback_title, duration_sec=duration_sec)
-    try:
+            system_prompt=prompt_cfg.system_prompt,
+            user_prompt_template=prompt_cfg.user_prompt_template,
+        )
+        prompt_retry_hint = (
+            "请只输出一个 JSON 对象，不要代码围栏或解释；确保 JSON 完整闭合，videoPrompt 仍须"
+            "按模块写足 1550–2050 字（硬上限 2200 字，不超过 5 秒的单镜可 1100 字起），"
+            "不得省略【负面提示词】或任何模块；referenceSlots 的 note 用短句。"
+        )
         prompt_parsed, _prompt_tokens = await _call_json_retry(
             prompt_cfg.model,
-            build_prompt_messages(
-                item_title=item_title,
-                result=result,
-                product_name=product_name,
-                points=points,
-                audience=audience,
-                extra=extra,
-                duration_sec=duration_sec,
-                script=body,
-                insight_notes=insight_notes,
-                shot_indices=shot_indices,
-                system_prompt=prompt_cfg.system_prompt,
-                user_prompt_template=prompt_cfg.user_prompt_template,
-            ),
+            prompt_messages,
             max_tokens=prompt_cfg.max_tokens,
             deadline=deadline,
-            retry_hint=(
-                "请只输出一个 JSON 对象，不要代码围栏或解释；确保 JSON 完整闭合，videoPrompt 仍须"
-                "按模块写足 1550–2050 字（硬上限 2200 字，不超过 5 秒的单镜可 1100 字起），"
-                "不得省略【负面提示词】或任何模块；referenceSlots 的 note 用短句。"
-            ),
+            retry_hint=prompt_retry_hint,
             temperature=prompt_cfg.temperature,
             fallback_models=prompt_cfg.fallbacks,
             backup_model=prompt_cfg.fallback_model,
@@ -970,6 +1277,52 @@ async def generate_script(
             logger.info("对白说话人确定性校正 %d 处", fixed_count)
         body["video_prompt"] = fixed_prompt
         body["reference_slots"] = prompt_part["reference_slots"]
+        # 极短输出（测试桩/回退占位）不做结构校验；成片量级提示词才跑硬性规则并给一次重试。
+        prompt_issues = (
+            video_prompt_violations(
+                fixed_prompt, body, prompt_part["reference_slots"], duration_sec
+            )
+            if len(fixed_prompt) >= 400
+            else []
+        )
+        if prompt_issues and time.monotonic() < deadline - 12:
+            fix_hint = (
+                "上一版 videoPrompt 未通过硬性校验："
+                + "；".join(prompt_issues[:6])
+                + "。请重出完整 JSON，逐项修正：对白引号内只用该时间块 script.shots 的 voiceover "
+                "或 dialogue 原文（没有口播的时间块不写对白行，不添加、不重复台词）；不写空词；"
+                "【产品】不写颜色/色名（含面料、肩带、扣件、包装）；模块齐全且顺序固定、时间块与 "
+                "payload.script.shots 对齐、参考图与 referenceSlots 一致；总长不超过 2200 字。"
+                "只输出一个 JSON 对象。"
+            )
+            try:
+                retry_parsed, _ = await _call_json_retry(
+                    prompt_cfg.model,
+                    [*prompt_messages, LlmMessage(role="user", content=fix_hint)],
+                    max_tokens=prompt_cfg.max_tokens,
+                    deadline=deadline,
+                    retry_hint=prompt_retry_hint,
+                    temperature=prompt_cfg.temperature,
+                    fallback_models=prompt_cfg.fallbacks,
+                    backup_model=prompt_cfg.fallback_model,
+                )
+                retry_part = normalize_video_prompt(retry_parsed)
+                retry_fixed, _ = enforce_dialogue_speakers(
+                    retry_part["video_prompt"], body
+                )
+                retry_issues = video_prompt_violations(
+                    retry_fixed, body, retry_part["reference_slots"], duration_sec
+                )
+                if len(retry_issues) < len(prompt_issues):
+                    body["video_prompt"] = retry_fixed
+                    body["reference_slots"] = retry_part["reference_slots"]
+                logger.info(
+                    "同款提示词硬性校验重试完成（问题 %d → %d）",
+                    len(prompt_issues),
+                    len(retry_issues),
+                )
+            except Exception as exc:  # noqa: BLE001 - 重试失败沿用首版提示词
+                logger.warning("同款提示词硬性校验重试失败，沿用首版：%s", exc)
     except Exception as exc:  # noqa: BLE001 - 详细提示词是增强项，任何失败都保留脚本并回退
         logger.warning("同款脚本详细提示词生成失败: %s", exc)
     return body, script_cfg.model
