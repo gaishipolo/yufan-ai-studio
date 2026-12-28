@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -20,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
 from core.exceptions import BadRequest, Conflict, NotFound
-from db.app_meta import get_json, set_json
+from db.app_meta import AppMeta, get_json, set_json
 from db.base import utcnow
 from infra import get_storage
 from infra.storage.media_url import browser_media_url
@@ -64,6 +65,9 @@ VOCAB_KEY = "teardown.performance.vocab"
 SCAN_META_KEY = "teardown.performance.scan"
 PRESIGN_TTL_SEC = 6 * 3600
 DEFAULT_THRESHOLD = 2.5
+#: 数据集短时缓存：透视/筛选多次请求共享同一份重计算结果，写入表变化会改版本键
+DATASET_CACHE_TTL_SEC = 20.0
+_DATASET_CACHE: dict[str, Any] = {"stamp": None, "expires": 0.0, "data": None}
 
 #: 透视指标键（对齐 tang pivot.js metrics）
 PIVOT_METRICS = (
@@ -258,6 +262,16 @@ class TeardownPerformanceService:
 
     # ------------------------------------------------------------------ 数据集
     async def _dataset(self) -> dict[str, Any]:
+        stamp = await _dataset_stamp(self.session)
+        now = time.monotonic()
+        cached = _DATASET_CACHE
+        if cached["data"] is not None and cached["stamp"] == stamp and now < cached["expires"]:
+            return cached["data"]
+        data = await self._build_dataset()
+        _DATASET_CACHE.update(stamp=stamp, expires=now + DATASET_CACHE_TTL_SEC, data=data)
+        return data
+
+    async def _build_dataset(self) -> dict[str, Any]:
         vocab = await _load_vocab(self.session)
         vocab_digest = pm.vocab_version(vocab)
         terms = pm.base_terms(vocab)
@@ -616,7 +630,7 @@ class TeardownPerformanceService:
             raise BadRequest("分组样本下限不能小于 1")
         dataset = await self._dataset()
         all_items: list[dict[str, Any]] = dataset["items"]
-        visible = _visible(all_items, filters)
+        visible = [dict(item) for item in _visible(all_items, filters)]
         for item in visible:
             item["status"] = pm.status_of(item, threshold, basis)
             item["roi"] = pm.roi_of(item, basis)
@@ -946,7 +960,7 @@ class TeardownPerformanceService:
         if basis not in ("pay", "net"):
             raise BadRequest("ROI 口径不合法")
         dataset = await self._dataset()
-        visible = _visible(dataset["items"], filters)
+        visible = [dict(item) for item in _visible(dataset["items"], filters)]
         for item in visible:
             item["status"] = pm.status_of(item, threshold, basis)
             item["roi"] = pm.roi_of(item, basis)
@@ -1569,6 +1583,34 @@ def _build_pivot(
         "seen": len(selected_by_item),
         "review_count": review_count,
     }
+
+
+async def _dataset_stamp(session: AsyncSession) -> tuple[Any, ...]:
+    """数据集缓存版本键：各来源表行数 + 最新更新时间 + 词表/扫描元信息版本。"""
+
+    parts: list[Any] = []
+    for model in (
+        TeardownItem,
+        TeardownReport,
+        TeardownProduct,
+        TeardownCompetitor,
+        TeardownMetricSnapshot,
+        TeardownPerformanceReview,
+        TeardownSimilarityMatch,
+    ):
+        count, latest = (
+            await session.execute(select(func.count(), func.max(model.updated_at)))
+        ).one()
+        parts.append((int(count or 0), latest.isoformat() if latest else ""))
+    meta_rows = (
+        await session.execute(
+            select(AppMeta.key, AppMeta.version).where(
+                AppMeta.key.in_((VOCAB_KEY, SCAN_META_KEY))
+            )
+        )
+    ).all()
+    parts.append(tuple(sorted((str(key), int(version)) for key, version in meta_rows)))
+    return tuple(parts)
 
 
 def _segment_of(shot: dict[str, Any], segments: list[dict[str, Any]]) -> tuple[str, str]:

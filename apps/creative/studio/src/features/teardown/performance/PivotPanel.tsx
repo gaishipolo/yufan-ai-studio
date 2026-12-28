@@ -40,6 +40,9 @@ const METRIC_OPTIONS = [
   { value: 'length', label: '命中镜长' },
   { value: 'ctr', label: '点击率' },
 ];
+const MATRIX_ROW_H = 72;
+const MATRIX_HEADER_H = 40;
+const MATRIX_OVERSCAN = 6;
 const PRESETS: { label: string; row: number; col: number }[] = [
   { label: '动作 × 主体', row: 2, col: 0 },
   { label: '卖点 × 动作', row: 3, col: 2 },
@@ -148,8 +151,9 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
   const [detailFilter, setDetailFilter] = useState<'all' | 'pass' | 'fail'>('all');
   const [compareOpen, setCompareOpen] = useState(false);
   const [previewKey, setPreviewKey] = useState('');
-  const [matrixRows, setMatrixRows] = useState(30);
-  const [matrixCols, setMatrixCols] = useState(20);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportH, setViewportH] = useState(600);
   const [reviewTarget, setReviewTarget] = useState<{
     reportId: string;
     shotIndex: number;
@@ -220,13 +224,19 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
   );
   const allRows = matrix?.rows ?? [];
   const allCols = matrix?.cols ?? [];
-  const viewRows = allRows.slice(0, matrixRows);
-  const viewCols = allCols.slice(0, matrixCols);
-  const hasMoreMatrix = viewRows.length < allRows.length || viewCols.length < allCols.length;
+  const firstRow = Math.max(
+    0,
+    Math.floor(Math.max(0, scrollTop - MATRIX_HEADER_H) / MATRIX_ROW_H) - MATRIX_OVERSCAN,
+  );
+  const visibleRows = Math.ceil(viewportH / MATRIX_ROW_H) + MATRIX_OVERSCAN * 2;
+  const endRow = Math.min(allRows.length, firstRow + visibleRows);
+  const viewRows = allRows.slice(firstRow, endRow);
+  const topPad = firstRow * MATRIX_ROW_H;
+  const bottomPad = Math.max(0, (allRows.length - endRow) * MATRIX_ROW_H);
 
   useEffect(() => {
-    setMatrixRows(30);
-    setMatrixCols(20);
+    setScrollTop(0);
+    scrollRef.current?.scrollTo({ top: 0 });
   }, [rowDim, colDim]);
 
   useEffect(() => {
@@ -472,15 +482,26 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
         ) : (
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_340px]">
             <Panel className="overflow-hidden p-0">
-              <div className="max-h-[70vh] overflow-auto overscroll-contain">
+              <div
+                ref={scrollRef}
+                className="h-[68vh] overflow-auto overscroll-contain"
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  setScrollTop(el.scrollTop);
+                  if (el.clientHeight !== viewportH) setViewportH(el.clientHeight);
+                }}
+              >
                 <table className="w-full border-collapse text-left">
                   <thead>
                     <tr className="border-b border-line bg-panel-soft text-meta text-ink-mute">
-                      <th className="sticky left-0 top-0 z-[3] w-32 min-w-[120px] max-w-[150px] border-b border-line bg-panel-soft px-3 py-2.5 font-medium">
+                      <th className="sticky left-0 top-0 z-[3] h-10 w-32 min-w-[120px] max-w-[150px] border-b border-line bg-panel-soft px-3 font-medium">
                         {matrix.rowName} ＼ {matrix.colName}
                       </th>
-                      {viewCols.map((c) => (
-                        <th key={c} className="sticky top-0 z-[2] min-w-[88px] border-b border-line bg-panel-soft px-2 py-2.5 text-center font-medium">
+                      {allCols.map((c) => (
+                        <th
+                          key={c}
+                          className="sticky top-0 z-[2] h-10 min-w-[88px] border-b border-line bg-panel-soft px-2 text-center font-medium"
+                        >
                           <span className="block truncate" title={c}>
                             {c}
                           </span>
@@ -489,10 +510,15 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                     </tr>
                   </thead>
                   <tbody>
+                    {topPad > 0 && (
+                      <tr aria-hidden style={{ height: topPad }}>
+                        <td colSpan={allCols.length + 1} style={{ padding: 0, border: 0 }} />
+                      </tr>
+                    )}
                     {viewRows.map((r) => {
                       const total = totalMap.get(r);
                       return (
-                        <tr key={r} className="border-b border-line-soft last:border-b-0">
+                        <tr key={r} style={{ height: MATRIX_ROW_H }} className="border-b border-line-soft">
                           <th className="sticky left-0 z-[1] w-32 min-w-[120px] max-w-[150px] bg-panel px-3 py-2 text-left align-middle">
                             <button
                               type="button"
@@ -508,11 +534,11 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                               {total ? ' › ' + showMetric(metric, total.metrics, total.events, total.length) : ''}
                             </button>
                           </th>
-                          {viewCols.map((c) => {
+                          {allCols.map((c) => {
                             const cell = cellMap.get(cellKey(r, c));
                             if (!cell) {
                               return (
-                                <td key={c} className="px-2 py-2 text-center text-meta text-ink-mute">
+                                <td key={c} className="p-1 text-center text-meta text-ink-mute">
                                   –
                                 </td>
                               );
@@ -523,13 +549,13 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                             const active = key === chosen;
                             const pin = key === pinned;
                             return (
-                              <td key={c} className="px-1 py-1.5 text-center">
+                              <td key={c} className="p-1 text-center">
                                 <button
                                   type="button"
                                   aria-pressed={active}
                                   onClick={() => setChosen(key)}
                                   className={
-                                    'flex w-full min-w-[72px] flex-col items-center gap-0.5 rounded-lg border px-1.5 py-1.5 text-center transition-colors ' +
+                                    'flex h-16 w-full min-w-[72px] flex-col items-center justify-center gap-0.5 overflow-hidden rounded-lg border px-1.5 text-center transition-colors ' +
                                     (active
                                       ? 'border-primary bg-primary text-white'
                                       : pin
@@ -552,25 +578,13 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                         </tr>
                       );
                     })}
+                    {bottomPad > 0 && (
+                      <tr aria-hidden style={{ height: bottomPad }}>
+                        <td colSpan={allCols.length + 1} style={{ padding: 0, border: 0 }} />
+                      </tr>
+                    )}
                   </tbody>
                 </table>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-3 py-2 text-meta text-ink-mute">
-                <span>
-                  显示 {viewRows.length} / {allRows.length} 行 · {viewCols.length} / {allCols.length} 列
-                </span>
-                {hasMoreMatrix && (
-                  <button
-                    type="button"
-                    className="text-gold-deep underline-offset-2 hover:underline"
-                    onClick={() => {
-                      setMatrixRows((v) => Math.min(allRows.length, v + 30));
-                      setMatrixCols((v) => Math.min(allCols.length, v + 20));
-                    }}
-                  >
-                    显示更多
-                  </button>
-                )}
               </div>
             </Panel>
             <Panel className="flex flex-col gap-3">

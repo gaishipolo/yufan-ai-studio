@@ -1218,6 +1218,21 @@ def test_reuse_dims_basis_filters_and_group_detail(client: TestClient, api: str)
     assert detail["stats"]["bigId"] == item_b
 
 
+def test_dataset_cache_invalidates_on_new_item(client: TestClient, api: str) -> None:
+    headers = admin_headers(client)
+    asyncio.run(_add_item(title="perf-test-缓存A", vid="perfvid-c1", duration=20.0))
+    first = client.get(api + "/teardown/performance/data", headers=headers).json()["data"]
+    assert first["total"] == 1
+    # 未写入时复用缓存
+    again = client.get(api + "/teardown/performance/data", headers=headers).json()["data"]
+    assert again["total"] == 1
+    # 直接写库新增素材后，版本键变化使缓存失效
+    asyncio.run(_add_item(title="perf-test-缓存B", vid="perfvid-c2", duration=20.0))
+    third = client.get(api + "/teardown/performance/data", headers=headers).json()["data"]
+    assert third["total"] == 2
+    assert {it["title"] for it in third["items"]} == {"perf-test-缓存A", "perf-test-缓存B"}
+
+
 def test_net_basis_unavailable_returns_pending_without_zero(
     client: TestClient, api: str
 ) -> None:
