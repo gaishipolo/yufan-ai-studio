@@ -69,6 +69,6 @@ export type DrawerView =
       basisLabel: string;
       onApply: (value: number) => void;
     }
-  | { type: 'method' }
+  | { type: 'method'; context?: string }
   | { type: 'pivotHelp' }
   | { type: 'reuse'; pair: TeardownPerformanceReuseOut; basis: Basis; basisLabel: string };

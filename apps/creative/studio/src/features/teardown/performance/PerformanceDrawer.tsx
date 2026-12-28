@@ -164,6 +164,26 @@ function PairList({ rows }: { rows: [string, string][] }) {
   );
 }
 
+function ExpandableLine({ label, text }: { label: string; text?: string }) {
+  const [open, setOpen] = useState(false);
+  if (!text) return null;
+  const long = text.length > 38;
+  return (
+    <p className="mt-1 text-meta text-ink-soft">
+      {label}：<span className={open ? '' : 'line-clamp-1'}>{text}</span>
+      {long && (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="ml-1 text-gold-deep hover:underline"
+        >
+          {open ? '收起' : '展开'}
+        </button>
+      )}
+    </p>
+  );
+}
+
 function FactsGrid({ facts }: { facts: [string, string][] }) {
   return (
     <div className="my-3 grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-3">
@@ -402,8 +422,8 @@ function ClipView({
               <b className="block text-gold-deep">
                 镜头 {shot.index} {sec(shot.startSec)} – {sec(shot.endSec)} {shot.segment || '待标注'}
               </b>
-              <p className="mt-1 text-ink-soft">卖点 {shot.sellingPoint || '未标注'}</p>
-              <p className="mt-0.5 text-ink-soft">口播 {shot.line || '该镜头无转写'}</p>
+              <ExpandableLine label="卖点" text={shot.sellingPoint || '未标注'} />
+              <ExpandableLine label="口播" text={shot.line || '该镜头无转写'} />
               <button
                 type="button"
                 className="mt-2 text-meta text-gold-deep hover:underline"
@@ -595,8 +615,8 @@ function ElementProofRow({
           {sec(shot.startSec)}–{sec(shot.endSec)} · {shot.segment || '待标注'} ·{' '}
           {(shot.functionTags ?? []).join(' / ') || '待标注'}
         </p>
-        <p className="mt-1 text-ink-soft">卖点 {shot.sellingPoint || '未标注'}</p>
-        <p className="mt-0.5 text-ink-soft">口播 {shot.line || '无对应转写'}</p>
+        <ExpandableLine label="卖点" text={shot.sellingPoint || '未标注'} />
+        <ExpandableLine label="口播" text={shot.line || '无对应转写'} />
       </div>
     </div>
   );
@@ -852,15 +872,13 @@ function EditorView({
             <p className="mt-1 text-ink-mute">
               {ctx.timeRange || '镜头 ' + target.shotIndex}
             </p>
-            {ctx.sellingPoint && <p className="mt-1 text-ink-soft">卖点 {ctx.sellingPoint}</p>}
-            {ctx.line && <p className="mt-0.5 text-ink-soft">口播 {ctx.line}</p>}
-            {ctx.caption && <p className="mt-0.5 text-ink-soft">画面文字 {ctx.caption}</p>}
+            <ExpandableLine label="卖点" text={ctx.sellingPoint} />
+            <ExpandableLine label="口播" text={ctx.line} />
+            <ExpandableLine label="画面文字" text={ctx.caption} />
           </div>
         </div>
       )}
-      <p className="text-meta text-ink-mute">
-        复核只改看板使用的元素值，不改报告正文；按镜头证据摘要 + 词表版本隔离，版本变化或词表变更后旧复核不再生效。
-      </p>
+      <p className="text-meta text-ink-mute">仅修改看板元素值，不改报告正文。</p>
       {historyQ.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : (
@@ -1214,7 +1232,7 @@ function LossView({
 
 /* ------------------------------------------------------------------ 视图：口径说明 / 透视说明 */
 
-function MethodView() {
+function MethodView({ context }: { context?: string }) {
   const q = usePerformanceMethodology(true);
   const data = q.data;
   if (q.isLoading) return <Skeleton className="h-48 w-full" />;
@@ -1222,6 +1240,7 @@ function MethodView() {
   if (!data) return <Notice tone="warning">暂无口径说明</Notice>;
   return (
     <div className="flex flex-col gap-4 text-xs leading-relaxed text-ink-soft">
+      {context && <p className="text-meta text-ink-mute">{context}</p>}
       <p className="text-ink-mute">
         版本 {data.version}；{data.disclaimer}
       </p>
@@ -1535,7 +1554,7 @@ export function DrawerHost({ stack, setStack, terms, canManage }: HostProps) {
       body = <LossView view={view} openView={openView} closeAll={closeAll} />;
       break;
     case 'method':
-      body = <MethodView />;
+      body = <MethodView context={view.context} />;
       break;
     case 'pivotHelp':
       body = <PivotHelpView />;

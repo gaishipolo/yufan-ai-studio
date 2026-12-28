@@ -125,8 +125,6 @@ function sideFacts(stats: TeardownPerformanceStatsOut | undefined): [string, str
     ['达标消耗', money(s.qualified)],
     ['单片达标率', s.hit == null ? '—' : fmt(s.hit * 100, 1) + '%'],
     ['整组 ROI', fmt(s.all, 3)],
-    ['去头部 ROI', fmt(s.trim, 3)],
-    ['单片消耗中位数', money(s.median)],
     ['最大单片占比', s.ratio == null ? '—' : fmt(s.ratio * 100, 1) + '%'],
   ];
 }
@@ -180,6 +178,7 @@ export function PivotPanel({
   const [toSec, setToSec] = useState('5');
   const [chosen, setChosen] = useState('');
   const [pinned, setPinned] = useState('');
+  const [moreOpen, setMoreOpen] = useState(false);
   const [reuseShiftOnly, setReuseShiftOnly] = useState(false);
   const [polling, setPolling] = useState(false);
   const pollStartRef = useRef<string | null>(null);
@@ -339,6 +338,7 @@ export function PivotPanel({
     .filter((x) => x.shot?.keyframeUrl)
     .slice(0, 3);
 
+  const extraFilters = (mode !== 'shot' ? 1 : 0) + (whereDim >= 0 ? 1 : 0) + (reviewedOnly ? 1 : 0);
   const resetPivot = () => {
     setRowDim(2);
     setColDim(0);
@@ -426,7 +426,7 @@ export function PivotPanel({
       </div>
 
       {tab === 'matrix' && (
-        <Panel className="flex flex-col gap-2.5 py-3.5">
+        <Panel className="flex flex-col gap-2.5 py-3">
           <div className="flex flex-wrap items-center gap-2">
             <FieldSelect
               label="行"
@@ -487,16 +487,6 @@ export function PivotPanel({
               </span>
             )}
             <FieldSelect
-              label="关系"
-              ariaLabel="透视关系"
-              value={mode}
-              onChange={(v) => setMode(v as 'shot' | 'video')}
-              options={[
-                { value: 'shot', label: '同镜出现' },
-                { value: 'video', label: '同片出现' },
-              ]}
-            />
-            <FieldSelect
               label="数值"
               ariaLabel="透视指标"
               value={metric}
@@ -513,45 +503,67 @@ export function PivotPanel({
                 label: n === 1 ? '不限条数' : '至少 ' + n + ' 条',
               }))}
             />
+            <button
+              type="button"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((v) => !v)}
+              className="ml-auto text-meta text-gold-deep hover:underline"
+            >
+              {extraFilters ? '更多筛选 · ' + extraFilters : '更多筛选'} {moreOpen ? '▴' : '▾'}
+            </button>
           </div>
-          <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-2.5">
-            <FieldSelect
-              label="限定元素"
-              ariaLabel="限定元素维度"
-              value={String(whereDim)}
-              onChange={(v) => {
-                setWhereDim(Number(v));
-                setWhereTerm('');
-              }}
-              options={[
-                { value: '-1', label: '全部' },
-                ...ALL_DIMENSIONS.map((label, i) => ({ value: String(i), label })),
-              ]}
-            />
-            {whereDim >= 0 && (
+          {moreOpen && (
+            <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-2.5">
               <FieldSelect
-                label="取值"
-                ariaLabel="限定元素取值"
-                value={whereTerm}
-                onChange={setWhereTerm}
+                label="关系"
+                ariaLabel="透视关系"
+                value={mode}
+                onChange={(v) => setMode(v as 'shot' | 'video')}
                 options={[
-                  { value: '', label: '不限' },
-                  ...termChoices.map((t) => ({ value: t, label: t })),
+                  { value: 'shot', label: '同镜出现' },
+                  { value: 'video', label: '同片出现' },
                 ]}
               />
-            )}
-            <label className="flex items-center gap-1.5 text-meta text-ink-soft">
-              <input
-                type="checkbox"
-                checked={reviewedOnly}
-                onChange={(e) => setReviewedOnly(e.target.checked)}
+              <FieldSelect
+                label="限定元素"
+                ariaLabel="限定元素维度"
+                value={String(whereDim)}
+                onChange={(v) => {
+                  setWhereDim(Number(v));
+                  setWhereTerm('');
+                }}
+                options={[
+                  { value: '-1', label: '全部' },
+                  ...ALL_DIMENSIONS.map((label, i) => ({ value: String(i), label })),
+                ]}
               />
-              只看已复核镜头
-            </label>
-            <button type="button" onClick={resetPivot} className="text-meta text-gold-deep hover:underline">
+              {whereDim >= 0 && (
+                <FieldSelect
+                  label="取值"
+                  ariaLabel="限定元素取值"
+                  value={whereTerm}
+                  onChange={setWhereTerm}
+                  options={[
+                    { value: '', label: '不限' },
+                    ...termChoices.map((t) => ({ value: t, label: t })),
+                  ]}
+                />
+              )}
+              <label className="flex items-center gap-1.5 text-meta text-ink-soft">
+                <input
+                  type="checkbox"
+                  checked={reviewedOnly}
+                  onChange={(e) => setReviewedOnly(e.target.checked)}
+                />
+                只看已复核镜头
+              </label>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-3 text-meta text-ink-mute">
+            <button type="button" onClick={resetPivot} className="text-gold-deep hover:underline">
               重置透视
             </button>
-            <span className="ml-auto text-meta text-ink-mute">
+            <span className="ml-auto">
               {matrix
                 ? matrix.seen + ' 条片 · ' + matrix.totalShots + ' 个镜头 · 已复核 ' + matrix.reviewCount + ' 镜'
                 : ''}
@@ -559,6 +571,8 @@ export function PivotPanel({
           </div>
         </Panel>
       )}
+
+
 
       {tab === 'matrix' ? (
         matrixQ.isLoading ? (
@@ -590,9 +604,6 @@ export function PivotPanel({
                   <span>高</span>
                 </div>
               </div>
-              <p className="px-4 pb-2.5 pt-1 text-meta text-ink-mute">
-                点行名看汇总 · 小字为达标条数 / 有效片数，缺投放数据时显示镜头数 · 格间可能重叠，勿相加
-              </p>
               <div
                 ref={scrollRef}
                 className="h-[610px] max-h-[68vh] overflow-auto overscroll-contain"
@@ -708,12 +719,6 @@ export function PivotPanel({
                   </tbody>
                 </table>
               </div>
-              <p className="border-t border-line-soft px-4 py-3 text-meta text-ink-mute">
-                {mode === 'video'
-                  ? '同片出现允许两个元素位于不同镜头，命中镜头按两者并集计。'
-                  : '同镜出现要求两个元素同时标在同一镜头。'}
-                数字按历史投放计算，不代表单个镜头贡献。横线为无样本或指标不可算。
-              </p>
             </Panel>
 
             <Panel className="flex flex-col gap-3 xl:sticky xl:top-3">
@@ -814,11 +819,6 @@ export function PivotPanel({
                       : selected.metrics?.valid
                         ? '当前底线下没有达标素材。'
                         : '暂无投放数据，先核对镜头与时长。'}
-                    {(selected.metrics?.count ?? 0) < 3
-                      ? '样本少于 3 条，建议先复核。'
-                      : (selected.metrics?.ratio ?? 0) > 0.6
-                        ? '消耗集中，建议对照未达标片。'
-                        : ''}
                   </p>
                   <Button
                     size="sm"
@@ -828,7 +828,6 @@ export function PivotPanel({
                   >
                     逐镜查看 · {selected.metrics?.count ?? 0} 条片 ›
                   </Button>
-                  <p className="text-meta text-ink-mute">点关键帧跳播，或进入逐镜明细复核。</p>
                 </>
               ) : (
                 <p className="text-xs text-ink-mute">选择有素材的格子查看原片。</p>
@@ -895,9 +894,7 @@ export function PivotPanel({
               )}
             </div>
           </div>
-          <p className="text-meta leading-relaxed text-ink-mute">
-            按关键帧（dHash）+ 口播近似扫描，列出约 1.5 秒以上的连续相似候选。同一对片可能有多段。需对照原片确认，不能据此认定源文件相同。应用顶部样本、时长与结构筛选。
-          </p>
+          <p className="text-meta text-ink-mute">约 1.5 秒以上连续相似候选，需回原片确认。</p>
           {reuseItems.length === 0 ? (
             <EmptyState title="当前范围没有匹配片段" description="可放宽筛选或重新扫描。" />
           ) : (

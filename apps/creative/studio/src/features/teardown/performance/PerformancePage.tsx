@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BarChart3, RefreshCw } from 'lucide-react';
+import { BarChart3, Database, RefreshCw, Settings2 } from 'lucide-react';
 import { Button, EmptyState, ErrorState, Pager, Panel, SearchInput, Select, Skeleton } from '@/shared/ui';
 import { useCan } from '@/shared/access';
 import type { TeardownPerformanceGroupOut, TeardownPerformanceItemOut } from '@/shared/api/schema';
@@ -66,7 +66,8 @@ export default function PerformancePage() {
   const [firstTag, setFirstTag] = useState('');
   const [midTag, setMidTag] = useState('');
   const [lastTag, setLastTag] = useState('');
-  const [structureOpen, setStructureOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [curveOpen, setCurveOpen] = useState(false);
   const [threshold, setThreshold] = useState(2.5);
   const [by, setBy] = useState<ByKey>('frame');
   const [minSample, setMinSample] = useState(1);
@@ -133,7 +134,7 @@ export default function PerformancePage() {
       ? '口播引导'
       : '';
   const presetAvailable = (facets?.midTags ?? []).includes('含实测') && Boolean(guideTag);
-  const structureActive = [firstTag, midTag, lastTag].filter(Boolean).length;
+  const filterActive = [productId, owner, brand, firstTag, midTag, lastTag].filter(Boolean).length;
 
   const productOptions = useMemo(() => {
     const list = ((facets?.products ?? []) as { id?: string; name?: string }[]).map((p) => ({
@@ -243,7 +244,7 @@ export default function PerformancePage() {
     setFirstTag('');
     setMidTag('');
     setLastTag('');
-    setStructureOpen(false);
+    setFiltersOpen(false);
     setThreshold(2.5);
     setBy('frame');
     setMinSample(1);
@@ -257,9 +258,24 @@ export default function PerformancePage() {
   };
 
   const maxQualified = Math.max(1, ...groups.map((g) => g.qualified ?? 0));
-  const footerNotices = (data?.notices ?? []).filter(
-    (n) => n !== '历史消耗按单片 ROI 筛选，不能用于预测新增预算的回报。',
-  );
+  const sampleContext = data
+    ? [
+        '独立素材 ' + (stats?.count ?? 0) + ' 条 · 可算 ROI ' + (stats?.valid ?? 0) + ' 条',
+        (facets?.periods ?? []).length > 0
+          ? '统计期 ' +
+            ((facets?.periods ?? []).length > 2
+              ? (facets?.periods ?? []).slice(0, 2).join('、') +
+                ' 等 ' +
+                (facets?.periods ?? []).length +
+                ' 期'
+              : (facets?.periods ?? []).join('、'))
+          : '',
+        (facets?.sources ?? []).length > 0 ? '来源 ' + (facets?.sources ?? []).join(' / ') : '',
+        '口径版本 ' + data.version,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
 
   return (
     <TeardownShell>
@@ -282,15 +298,33 @@ export default function PerformancePage() {
               </button>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-4 text-meta text-ink-mute">
-            <button type="button" onClick={() => setMetricsOpen(true)} className="hover:text-gold-deep">
-              投放数据
+          <div className="flex items-center gap-1 text-ink-mute">
+            <button
+              type="button"
+              aria-label="投放数据"
+              title="投放数据"
+              onClick={() => setMetricsOpen(true)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-panel-soft hover:text-ink"
+            >
+              <Database size={15} />
             </button>
-            <button type="button" onClick={() => setVocabOpen(true)} className="hover:text-gold-deep">
-              元素词表
+            <button
+              type="button"
+              aria-label="元素词表"
+              title="元素词表"
+              onClick={() => setVocabOpen(true)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-panel-soft hover:text-ink"
+            >
+              <Settings2 size={15} />
             </button>
-            <button type="button" onClick={refetchAll} className="inline-flex items-center gap-1 hover:text-gold-deep">
-              <RefreshCw size={12} /> 刷新
+            <button
+              type="button"
+              aria-label="刷新"
+              title="刷新"
+              onClick={refetchAll}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-panel-soft hover:text-ink"
+            >
+              <RefreshCw size={15} />
             </button>
           </div>
         </div>
@@ -368,30 +402,15 @@ export default function PerformancePage() {
                   {data ? (
                     <>
                       <b className="font-medium text-ink-soft">
-                        独立素材 {stats?.count ?? 0} 条 · 可算 ROI {stats?.valid ?? 0} 条
+                        {stats?.count ?? 0} 条素材 · {stats?.valid ?? 0} 条可算 ROI
                       </b>
-                      {(facets?.periods ?? []).length > 0 && (
-                        <span>
-                          · 统计期{' '}
-                          {(facets?.periods ?? []).length > 2
-                            ? (facets?.periods ?? []).slice(0, 2).join('、') +
-                              ' 等 ' +
-                              (facets?.periods ?? []).length +
-                              ' 期'
-                            : (facets?.periods ?? []).join('、')}
-                        </span>
-                      )}
-                      {(facets?.sources ?? []).length > 0 && (
-                        <span>· 来源 {(facets?.sources ?? []).join(' / ')}</span>
-                      )}
-                      <span>· 口径版本 {data.version}</span>
                       <span>·</span>
                       <button
                         type="button"
-                        onClick={() => openView({ type: 'method' })}
+                        onClick={() => openView({ type: 'method', context: sampleContext })}
                         className="text-gold-deep hover:underline"
                       >
-                        样本说明 · {stats?.count ?? 0} 条入选 · {stats?.valid ?? 0} 条可算 ROI ›
+                        样本说明 ›
                       </button>
                     </>
                   ) : (
@@ -437,10 +456,10 @@ export default function PerformancePage() {
                 <Button
                   size="sm"
                   variant="secondary"
-                  aria-expanded={structureOpen}
-                  onClick={() => setStructureOpen((v) => !v)}
+                  aria-expanded={filtersOpen}
+                  onClick={() => setFiltersOpen((v) => !v)}
                 >
-                  {structureActive ? '结构筛选 · ' + structureActive : '结构筛选'}
+                  {filterActive ? '更多筛选 · ' + filterActive : '更多筛选'}
                 </Button>
                 <Button
                   size="sm"
@@ -453,118 +472,116 @@ export default function PerformancePage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-meta text-ink-mute">
-              <b className="font-medium text-ink-soft">素材归类</b>
-              <Select
-                aria-label="对应产品"
-                value={productId}
-                onChange={(e) => setProductId(e.target.value)}
-                options={productOptions}
-              />
-              <Select
-                aria-label="素材归属"
-                value={owner}
-                onChange={(e) => {
-                  setOwner(e.target.value);
-                  if (e.target.value !== 'competitor') setBrand('');
-                }}
-                options={[
-                  { value: '', label: '全部归属' },
-                  { value: 'self', label: '自家' },
-                  { value: 'competitor', label: '竞品' },
-                  { value: 'unknown', label: '待确认' },
-                ]}
-              />
-              <Select
-                aria-label="竞品品牌"
-                value={brand}
-                onChange={(e) => {
-                  setBrand(e.target.value);
-                  if (e.target.value) setOwner('competitor');
-                }}
-                options={[
-                  { value: '', label: '全部竞品品牌' },
-                  ...(facets?.brands ?? []).map((b) => ({ value: b, label: b })),
-                ]}
-              />
-              <span className="ml-auto">
-                当前 {stats?.count ?? 0} 条素材 · {stats?.valid ?? 0} 条可算 ROI
-              </span>
-              <button
-                type="button"
-                onClick={() => navigate('/teardown/library')}
-                className="text-gold-deep hover:underline"
-              >
-                去创意库归类 ›
-              </button>
-            </div>
-
-            {structureOpen && (
-              <Panel className="flex flex-wrap items-center gap-2 py-3">
-                <span className="mr-1 text-meta text-ink-mute">固定条件</span>
-                <Select
-                  aria-label="首镜功能"
-                  value={firstTag}
-                  onChange={(e) => setFirstTag(e.target.value)}
-                  options={[
-                    { value: '', label: '全部首镜功能' },
-                    ...(facets?.firstTags ?? []).map((t) => ({ value: t, label: t })),
-                  ]}
-                />
-                <Select
-                  aria-label="中段实测"
-                  value={midTag}
-                  onChange={(e) => setMidTag(e.target.value)}
-                  options={[
-                    { value: '', label: '全部中段实测' },
-                    ...(facets?.midTags ?? []).map((t) => ({ value: t, label: t })),
-                  ]}
-                />
-                <Select
-                  aria-label="末镜功能"
-                  value={lastTag}
-                  onChange={(e) => setLastTag(e.target.value)}
-                  options={[
-                    { value: '', label: '全部末镜功能' },
-                    ...(facets?.lastTags ?? []).map((t) => ({ value: t, label: t })),
-                  ]}
-                />
-                {presetAvailable ? (
+            {filtersOpen && (
+              <Panel className="flex flex-col gap-3 py-3.5">
+                <div className="flex flex-wrap items-center gap-2 text-meta text-ink-mute">
+                  <span className="w-16 shrink-0">素材归类</span>
+                  <Select
+                    aria-label="对应产品"
+                    value={productId}
+                    onChange={(e) => setProductId(e.target.value)}
+                    options={productOptions}
+                  />
+                  <Select
+                    aria-label="素材归属"
+                    value={owner}
+                    onChange={(e) => {
+                      setOwner(e.target.value);
+                      if (e.target.value !== 'competitor') setBrand('');
+                    }}
+                    options={[
+                      { value: '', label: '全部归属' },
+                      { value: 'self', label: '自家' },
+                      { value: 'competitor', label: '竞品' },
+                      { value: 'unknown', label: '待确认' },
+                    ]}
+                  />
+                  <Select
+                    aria-label="竞品品牌"
+                    value={brand}
+                    onChange={(e) => {
+                      setBrand(e.target.value);
+                      if (e.target.value) setOwner('competitor');
+                    }}
+                    options={[
+                      { value: '', label: '全部竞品品牌' },
+                      ...(facets?.brands ?? []).map((b) => ({ value: b, label: b })),
+                    ]}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => navigate('/teardown/library')}
+                    className="ml-auto text-gold-deep hover:underline"
+                  >
+                    去创意库归类 ›
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 border-t border-line-soft pt-3 text-meta text-ink-mute">
+                  <span className="w-16 shrink-0">固定条件</span>
+                  <Select
+                    aria-label="首镜功能"
+                    value={firstTag}
+                    onChange={(e) => setFirstTag(e.target.value)}
+                    options={[
+                      { value: '', label: '全部首镜功能' },
+                      ...(facets?.firstTags ?? []).map((t) => ({ value: t, label: t })),
+                    ]}
+                  />
+                  <Select
+                    aria-label="中段实测"
+                    value={midTag}
+                    onChange={(e) => setMidTag(e.target.value)}
+                    options={[
+                      { value: '', label: '全部中段实测' },
+                      ...(facets?.midTags ?? []).map((t) => ({ value: t, label: t })),
+                    ]}
+                  />
+                  <Select
+                    aria-label="末镜功能"
+                    value={lastTag}
+                    onChange={(e) => setLastTag(e.target.value)}
+                    options={[
+                      { value: '', label: '全部末镜功能' },
+                      ...(facets?.lastTags ?? []).map((t) => ({ value: t, label: t })),
+                    ]}
+                  />
+                  {presetAvailable ? (
+                    <button
+                      type="button"
+                      className="text-meta text-gold-deep hover:underline"
+                      onClick={() => {
+                        setMidTag('含实测');
+                        setLastTag(guideTag);
+                        setBy('start');
+                        setMinSample(1);
+                        setSort('qualified');
+                        setDir(-1);
+                        setTab('analysis');
+                      }}
+                    >
+                      {guideTag === '引导直播间' ? '固定实测和直播间，比较开头' : '固定实测和口播引导，比较开头'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="text-meta text-gold-deep hover:underline"
+                      onClick={() => setMidTag('含实测')}
+                    >
+                      固定中段实测
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="text-meta text-gold-deep hover:underline"
                     onClick={() => {
-                      setMidTag('含实测');
-                      setLastTag(guideTag);
-                      setBy('start');
-                      setMinSample(1);
-                      setSort('qualified');
-                      setDir(-1);
-                      setTab('analysis');
+                      setFirstTag('');
+                      setMidTag('');
+                      setLastTag('');
                     }}
                   >
-                    {guideTag === '引导直播间' ? '固定实测和直播间，比较开头' : '固定实测和口播引导，比较开头'}
+                    清空结构条件
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="text-meta text-gold-deep hover:underline"
-                    onClick={() => setMidTag('含实测')}
-                  >
-                    固定中段实测
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="text-meta text-gold-deep hover:underline"
-                  onClick={() => {
-                    setFirstTag('');
-                    setMidTag('');
-                    setLastTag('');
-                  }}
-                >
-                  清空结构条件
-                </button>
+                </div>
               </Panel>
             )}
 
@@ -610,17 +627,19 @@ export default function PerformancePage() {
                 label="达标素材消耗"
                 value={money(stats?.qualified)}
                 tone="ok"
-                small={'占样本消耗 ' + pct(stats?.qualified, stats?.cost)}
+                small={
+                  stats?.qualified === stats?.cost ? '' : '占样本消耗 ' + pct(stats?.qualified, stats?.cost)
+                }
               />
               <MetricCell
                 label="单片达标率"
                 value={pct(stats?.hits, stats?.valid)}
-                small={stats?.valid ? (stats.hits ?? 0) + ' / ' + stats.valid + ' 条素材达标' : '待匹配'}
+                small={stats?.valid ? (stats.hits ?? 0) + ' / ' + stats.valid + ' 达标' : '待匹配'}
               />
               <MetricCell
                 label={'达标组' + basisLabel + ' ROI'}
                 value={fmt(stats?.weighted, 3)}
-                small={'全部样本 ' + fmt(stats?.all, 3)}
+                small={'全样本 ' + fmt(stats?.all, 3)}
               />
               <div className="flex min-w-0 flex-col gap-1 px-4 md:px-5">
                 <span className="text-xs text-ink-mute">达标组最大单片占比</span>
@@ -684,59 +703,52 @@ export default function PerformancePage() {
               </Panel>
             ) : tab === 'analysis' ? (
               <div className="flex flex-col gap-4">
-                <button
-                  type="button"
-                  onClick={() => setTab('threshold')}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-soft bg-panel px-4 py-3 text-left transition-colors hover:border-gold"
-                >
-                  <span className="text-xs">
-                    <b className="font-semibold text-ink">阈值复盘</b>
-                    <span className="ml-2 text-ink-mute">查看底线变化影响的素材</span>
-                  </span>
-                  <strong className="text-meta font-medium text-gold-deep">逐镜对照 ›</strong>
-                </button>
-
-                <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.54fr)_minmax(340px,1fr)]">
+                <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.54fr)_minmax(340px,1fr)]">
                   <Panel className="flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-base font-semibold text-ink">底线与达标消耗</h2>
-                      <span className="text-meta text-ink-mute">点击曲线或拖动底线调整</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-base font-semibold text-ink">底线与达标消耗</h2>
+                        <p className="mt-1 text-meta text-ink-mute">
+                          当前底线 {fmt(threshold, 2)} · 达标消耗 {money(stats?.qualified)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="text-meta text-gold-deep hover:underline"
+                        onClick={() => setCurveOpen((v) => !v)}
+                      >
+                        {curveOpen ? '收起曲线' : '展开曲线'}
+                      </button>
                     </div>
-                    <ThresholdCurve
-                      points={data?.curve ?? []}
-                      threshold={threshold}
-                      onPick={(v) => setThreshold(normalizeCut(v))}
-                    />
-                    <p className="border-t border-line-soft pt-2.5 text-xs leading-relaxed text-ink-soft">
-                      {!data?.outlook ? (
-                        ''
-                      ) : (data.outlook.count ?? 0) > 0 ? (
-                        <>
-                          底线提高至 <b className="text-ink">{fmt(data.outlook.threshold, 2)}</b>，达标消耗减少{' '}
-                          <strong className="text-warn">{cash(data.outlook.loss)}</strong>
-                          <button
-                            type="button"
-                            className="ml-2 text-gold-deep hover:underline"
-                            onClick={() =>
-                              openView({
-                                type: 'loss',
-                                outlook: data.outlook ?? {},
-                                threshold,
-                                basis,
-                                basisLabel,
-                                onApply: (v) => setThreshold(normalizeCut(v)),
-                              })
-                            }
-                          >
-                            查看这 {data.outlook.count} 条 ›
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          底线提高至 <b className="text-ink">{fmt(data.outlook.threshold, 2)}</b>，达标素材不变。
-                        </>
-                      )}
-                    </p>
+                    {curveOpen && (
+                      <ThresholdCurve
+                        points={data?.curve ?? []}
+                        threshold={threshold}
+                        onPick={(v) => setThreshold(normalizeCut(v))}
+                      />
+                    )}
+                    {(data?.outlook?.count ?? 0) > 0 && (
+                      <p className="border-t border-line-soft pt-2.5 text-xs leading-relaxed text-ink-soft">
+                        提高至 <b className="text-ink">{fmt(data?.outlook?.threshold, 2)}</b> 后达标消耗减少{' '}
+                        <strong className="text-warn">{cash(data?.outlook?.loss)}</strong>
+                        <button
+                          type="button"
+                          className="ml-2 text-gold-deep hover:underline"
+                          onClick={() =>
+                            openView({
+                              type: 'loss',
+                              outlook: data?.outlook ?? {},
+                              threshold,
+                              basis,
+                              basisLabel,
+                              onApply: (v) => setThreshold(normalizeCut(v)),
+                            })
+                          }
+                        >
+                          查看这 {data?.outlook?.count} 条 ›
+                        </button>
+                      </p>
+                    )}
                   </Panel>
 
                   <Panel className="flex flex-col gap-3">
@@ -837,13 +849,6 @@ export default function PerformancePage() {
                             编号 {leader.bigN ?? '—'}
                           </button>
                         </div>
-                        <p className="border-t border-line-soft pt-2.5 text-xs leading-relaxed text-ink-soft">
-                          上图为组内达标消耗最高的素材，
-                          {leader.hits === 1
-                            ? '仅此 1 条达标，建议补样。'
-                            : '占本组达标消耗 ' + pct(leader.bigCost, leader.qualified) + '。'}
-                          {(leader.ratio ?? 0) >= 0.5 ? '注意单片影响。' : ''}
-                        </p>
                       </>
                     )}
                   </Panel>
@@ -1008,10 +1013,7 @@ export default function PerformancePage() {
                       </tbody>
                     </table>
                   </div>
-                  <p className="px-5 py-3 text-meta text-ink-mute">
-                    共 {groups.length} 组 · 勾选两组对比。达标消耗只计过线单片，整组 ROI 包含未达标素材，去头部 ROI
-                    剔除本组消耗最高的一条。
-                  </p>
+                  <p className="px-5 py-3 text-meta text-ink-mute">共 {groups.length} 组 · 勾选两组可对比</p>
                 </Panel>
               </div>
             ) : (
@@ -1065,21 +1067,16 @@ export default function PerformancePage() {
               </div>
             )}
 
-            <div className="flex flex-col gap-1.5 pb-4 text-center text-meta text-ink-mute">
-              {footerNotices.map((notice, i) => (
-                <p key={i}>{notice}</p>
-              ))}
-              <p>
-                历史消耗按单片 ROI 筛选，不能用于预测新增预算的回报。
-                <button
-                  type="button"
-                  onClick={() => openView({ type: 'method' })}
-                  className="ml-1.5 text-gold-deep hover:underline"
-                >
-                  查看计算方法
-                </button>
-              </p>
-            </div>
+            <p className="pb-4 text-center text-meta text-ink-mute">
+              历史消耗按单片 ROI 筛选，不能用于预测新增预算的回报。
+              <button
+                type="button"
+                onClick={() => openView({ type: 'method', context: sampleContext })}
+                className="ml-1.5 text-gold-deep hover:underline"
+              >
+                查看计算方法
+              </button>
+            </p>
           </>
         )}
 
