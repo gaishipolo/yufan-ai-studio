@@ -113,6 +113,8 @@ class YoumiMaterial:
     source_url: str
     video_url: str
     cover_url: str = ""
+    #: 按同行/竞品搜索时解析出的竞品名（账号昵称或品牌名）；关键词搜索为空
+    competitor_name: str = ""
 
 
 def _strip_html(value: str) -> str:
@@ -292,6 +294,12 @@ async def _resolve_competitor(query: str, kind: str) -> dict[str, str]:
     return {"op": "getGlobalMaterialList", "brandId": ident, "author": name}
 
 
+async def resolve_competitor_name(query: str, kind: str) -> str:
+    """按同行/竞品名称解析出有米云上的准确竞品名（账号昵称或品牌名）。"""
+    resolved = await _resolve_competitor(query, kind)
+    return str(resolved.get("author") or "").strip()
+
+
 async def _author_names(materials: list[dict[str, Any]]) -> dict[str, str]:
     uids: set[str] = set()
     for item in materials:
@@ -330,7 +338,10 @@ def _metrics_text(material: dict[str, Any]) -> str:
 
 
 def _to_material(
-    item: dict[str, Any], authors: dict[str, str], fallback_author: str
+    item: dict[str, Any],
+    authors: dict[str, str],
+    fallback_author: str,
+    competitor_name: str = "",
 ) -> YoumiMaterial | None:
     material = item.get("material") or {}
     ext_id = str(material.get("id") or "").strip()
@@ -379,6 +390,7 @@ def _to_material(
         source_url=share,
         video_url=video_url,
         cover_url=cover_url,
+        competitor_name=competitor_name.strip(),
     )
 
 
@@ -401,7 +413,7 @@ async def _fetch_list(
         "isSearchAiScene": 0,
         "limit": FETCH_LIMIT,
     }
-    context: dict[str, Any] = {"author": ""}
+    context: dict[str, Any] = {"author": "", "competitor": ""}
     category = str(getattr(payload, "category", "") or "").strip()
     if mode == "keyword":
         if not query:
@@ -416,6 +428,7 @@ async def _fetch_list(
         resolved = await _resolve_competitor(query, kind)
         op = resolved["op"]
         context["author"] = resolved.get("author", "")
+        context["competitor"] = resolved.get("author", "")
         if "uid" in resolved:
             variables["uid"] = resolved["uid"]
         else:
@@ -505,7 +518,12 @@ async def _search(payload: Any) -> dict[str, Any]:
     authors = await _author_names(page_items)
     results: list[YoumiMaterial] = []
     for item in page_items:
-        material = _to_material(item, authors, fallback_author)
+        material = _to_material(
+            item,
+            authors,
+            fallback_author,
+            context.get("competitor", ""),
+        )
         if material:
             results.append(material)
     total = int(context.get("total") or 0)
@@ -551,7 +569,12 @@ async def find_material(payload: Any, external_id: str) -> YoumiMaterial | None:
     if target is None:
         return None
     authors = await _author_names([target])
-    return _to_material(target, authors, context.get("author", ""))
+    return _to_material(
+        target,
+        authors,
+        context.get("author", ""),
+        context.get("competitor", ""),
+    )
 
 
 async def _download_video(url: str) -> bytes:

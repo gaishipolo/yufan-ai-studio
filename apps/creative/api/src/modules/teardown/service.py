@@ -2701,6 +2701,21 @@ class TeardownService:
                 out.add(str(meta["externalId"]))
         return out
 
+    async def _competitor_by_youmi_name(self, name: str) -> TeardownCompetitor | None:
+        """按有米云解析出的竞品名匹配启用中的竞品（忽略首尾空白与大小写）。"""
+        target = name.strip().casefold()
+        if not target:
+            return None
+        rows = list(
+            await self.session.scalars(
+                select(TeardownCompetitor).where(TeardownCompetitor.status == "active")
+            )
+        )
+        return next(
+            (row for row in rows if row.name.strip().casefold() == target),
+            None,
+        )
+
     async def _youmi_item_by_external_id(self, external_id: str) -> str | None:
         rows = await self.session.execute(
             select(TeardownItem.id, TeardownItem.source_meta).where(
@@ -2729,6 +2744,20 @@ class TeardownService:
         self, actor: CurrentUser, payload: TeardownYoumiImportIn
     ) -> TeardownYoumiImportOut:
         await self._youmi_ready()
+        is_competitor_search = (payload.mode or "").strip() == "competitor"
+        resolved_competitor_name = ""
+        if is_competitor_search and (payload.query or "").strip():
+            try:
+                resolved_competitor_name = await youmi.resolve_competitor_name(
+                    payload.query, payload.type
+                )
+            except Exception as exc:  # noqa: BLE001 - 解析失败交给 find_material 报具体错误
+                logger.debug("有米云竞品名解析失败，导入时再解析: %s", exc)
+        matched_existing_competitor = (
+            await self._competitor_by_youmi_name(resolved_competitor_name)
+            if resolved_competitor_name
+            else None
+        )
         results: list[TeardownYoumiImportResultOut] = []
         for entry in payload.items[:20]:
             ext = entry.external_id.strip()
@@ -2737,6 +2766,20 @@ class TeardownService:
                 continue
             existing = await self._youmi_item_by_external_id(ext)
             if existing:
+                if matched_existing_competitor is not None:
+                    existing_row = await self.session.get(TeardownItem, existing)
+                    if existing_row is not None and not existing_row.ownership_kind:
+                        existing_row.ownership_kind = "competitor"
+                        existing_row.competitor_id = matched_existing_competitor.id
+                        existing_meta = (
+                            dict(existing_row.source_meta or {})
+                            if isinstance(existing_row.source_meta, dict)
+                            else {}
+                        )
+                        existing_meta["youmiMode"] = "competitor"
+                        existing_meta["competitorName"] = resolved_competitor_name
+                        existing_row.source_meta = existing_meta
+                        await self.session.commit()
                 results.append(
                     TeardownYoumiImportResultOut(
                         external_id=ext, status="already", item_id=existing
@@ -2747,6 +2790,24 @@ class TeardownService:
                 material = await youmi.find_material(payload, ext)
                 if material is None:
                     raise BadRequest("有米云未找到该素材")
+                competitor_name = ""
+                matched_competitor_id = ""
+                if is_competitor_search:
+                    competitor_name = (
+                        material.competitor_name
+                        or resolved_competitor_name
+                        or payload.query
+                        or ""
+                    ).strip()
+                    if competitor_name:
+                        matched = (
+                            matched_existing_competitor
+                            if competitor_name == resolved_competitor_name
+                            and matched_existing_competitor is not None
+                            else await self._competitor_by_youmi_name(competitor_name)
+                        )
+                        if matched is not None:
+                            matched_competitor_id = matched.id
                 with tempfile.TemporaryDirectory(prefix="youmi-") as folder:
                     path = Path(folder) / f"{ext}.mp4"
                     await youmi.download_video_to_path(material, path)
@@ -2765,7 +2826,14 @@ class TeardownService:
                     row.keyword = (payload.query or "")[:120]
                     row.platform = material.platform
                     row.author_name = material.author_name[:80] or "抖音"
-                    row.source_meta = {"externalId": ext, "metrics": material.metrics}
+                    meta: dict[str, Any] = {"externalId": ext, "metrics": material.metrics}
+                    if competitor_name:
+                        meta["youmiMode"] = "competitor"
+                        meta["competitorName"] = competitor_name
+                    row.source_meta = meta
+                    if matched_competitor_id:
+                        row.ownership_kind = "competitor"
+                        row.competitor_id = matched_competitor_id
                     await self.session.commit()
                 results.append(
                     TeardownYoumiImportResultOut(

@@ -1010,6 +1010,136 @@ def test_youmi_status_returns_snapshot_while_connecting_in_background(
     assert "正在启动" in search.json()["message"]
 
 
+def test_youmi_import_auto_tags_matching_competitor(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """有米云竞品搜索导入：解析出的竞品名与启用中的竞品同名时自动归类；不匹配/关键词模式不标。"""
+    from modules.teardown import service as service_module
+    from modules.teardown import youmi as youmi_module
+
+    competitor_name = "春瓷自动匹配"
+    item_match = "tdtestitem00000000000000000201"
+    item_other = "tdtestitem00000000000000000202"
+    item_keyword = "tdtestitem00000000000000000203"
+    item_existing = "tdtestitem00000000000000000204"
+    for item_id in (item_match, item_other, item_keyword, item_existing):
+        _add_item(item_id)
+
+    async def mark_existing() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownItem, item_existing)
+            assert row is not None
+            row.origin = "youmi_web"
+            row.source_meta = {"externalId": "ext-existing"}
+            await session.commit()
+
+    asyncio.run(mark_existing())
+    competitor_id = ""
+    try:
+        r = client.post(api + "/teardown/competitors", json={"name": competitor_name})
+        assert r.status_code == 201, r.text
+        competitor_id = r.json()["data"]["id"]
+
+        async def ready(self: Any) -> None:
+            return None
+
+        async def fake_find(payload: Any, ext: str) -> Any:
+            name = ""
+            if payload.mode == "competitor":
+                name = competitor_name if ext == "ext-match" else "其他竞品"
+            return youmi_module.YoumiMaterial(
+                external_id=ext,
+                title="素材",
+                duration_sec=5.0,
+                author_name="作者",
+                platform="抖音",
+                cover_seed=ext,
+                metrics="",
+                source_url="",
+                video_url="",
+                competitor_name=name,
+            )
+
+        async def fake_download(material: Any, path: Any) -> None:
+            path.write_bytes(b"fake")
+
+        item_by_ext = {
+            "ext-match": item_match,
+            "ext-other": item_other,
+            "ext-keyword": item_keyword,
+        }
+
+        async def fake_register(self: Any, actor: Any, **kwargs: Any) -> Any:
+            ext = str(kwargs.get("file_name") or "").removesuffix(".mp4")
+            return SimpleNamespace(id=item_by_ext[ext])
+
+        async def fake_resolve_name(query: str, kind: str) -> str:
+            return competitor_name if "春瓷" in query else ""
+
+        monkeypatch.setattr(service_module.TeardownService, "_youmi_ready", ready)
+        monkeypatch.setattr(service_module.TeardownService, "register_upload", fake_register)
+        monkeypatch.setattr(youmi_module, "find_material", fake_find)
+        monkeypatch.setattr(youmi_module, "download_video_to_path", fake_download)
+        monkeypatch.setattr(youmi_module, "resolve_competitor_name", fake_resolve_name)
+
+        r = client.post(
+            api + "/teardown/creative/youmi/import",
+            json={
+                "items": [
+                    {"externalId": "ext-match", "title": "春瓷素材1"},
+                    {"externalId": "ext-other", "title": "春瓷素材2"},
+                ],
+                "mode": "competitor",
+                "query": "春瓷",
+                "type": "账号",
+            },
+        )
+        assert r.status_code == 200, r.text
+        assert [x["status"] for x in r.json()["data"]["results"]] == ["importing", "importing"]
+        matched = client.get(api + f"/teardown/creative/items/{item_match}").json()["data"]
+        assert matched["ownershipKind"] == "competitor"
+        assert matched["competitorId"] == competitor_id
+        assert matched["competitorName"] == competitor_name
+        assert matched["sourceMeta"]["competitorName"] == competitor_name
+        assert matched["sourceMeta"]["youmiMode"] == "competitor"
+        other = client.get(api + f"/teardown/creative/items/{item_other}").json()["data"]
+        assert other["ownershipKind"] == "" and other["competitorId"] is None
+
+        r = client.post(
+            api + "/teardown/creative/youmi/import",
+            json={
+                "items": [{"externalId": "ext-keyword", "title": "关键词素材"}],
+                "mode": "keyword",
+                "query": competitor_name,
+            },
+        )
+        assert r.status_code == 200, r.text
+        keyword = client.get(api + f"/teardown/creative/items/{item_keyword}").json()["data"]
+        assert keyword["ownershipKind"] == "" and keyword["competitorId"] is None
+
+        # 之前已导入但未归类的同条素材：再次导入时补打匹配到的竞品标签
+        r = client.post(
+            api + "/teardown/creative/youmi/import",
+            json={
+                "items": [{"externalId": "ext-existing", "title": "旧素材"}],
+                "mode": "competitor",
+                "query": "春瓷",
+                "type": "账号",
+            },
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["data"]["results"][0]["status"] == "already"
+        existing = client.get(api + f"/teardown/creative/items/{item_existing}").json()["data"]
+        assert existing["ownershipKind"] == "competitor"
+        assert existing["competitorId"] == competitor_id
+        assert existing["sourceMeta"]["competitorName"] == competitor_name
+    finally:
+        if competitor_id:
+            client.delete(api + f"/teardown/competitors/{competitor_id}")
+        for item_id in (item_match, item_other, item_keyword, item_existing):
+            client.delete(api + f"/teardown/creative/items/{item_id}")
+
+
 def test_remake_items_include_cover_url(client: TestClient, api: str) -> None:
     item_id = "tdtestitem00000000000000000006"
     _add_item(item_id)

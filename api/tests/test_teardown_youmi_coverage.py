@@ -132,6 +132,50 @@ def test_youmi_setting_cdp_url_and_small_helpers(monkeypatch: pytest.MonkeyPatch
     assert len(start) == 10 and len(end) == 10
 
 
+def test_youmi_competitor_search_material_carries_resolved_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a = youmi_module
+
+    async def fake_resolve(query: str, kind: str) -> dict[str, str]:
+        return {"op": "getGlobalMaterialList", "brandId": "b1", "author": "春瓷"}
+
+    async def fake_gql(operation: str, variables: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "globalMaterialList": {
+                "data": [
+                    {
+                        "material": {
+                            "id": "m1",
+                            "slogan": "春瓷素材",
+                            "resource": [{"url": "https://cdn/v.mp4", "type": "mp4"}],
+                        }
+                    }
+                ],
+                "total": 1,
+            }
+        }
+
+    async def fake_authors(items: Any) -> dict[str, str]:
+        return {}
+
+    monkeypatch.setattr(a, "_resolve_competitor", fake_resolve)
+    monkeypatch.setattr(a, "_gql", fake_gql)
+    monkeypatch.setattr(a, "_author_names", fake_authors)
+    assert asyncio.run(a.resolve_competitor_name("春瓷", "品牌")) == "春瓷"
+    found = asyncio.run(
+        a.find_material(SimpleNamespace(mode="competitor", query="春瓷", type="品牌"), "m1")
+    )
+    assert found is not None and found.competitor_name == "春瓷"
+    mat = a._to_material(
+        {"material": {"id": "x1", "resource": [{"url": "https://cdn/x.mp4", "type": "mp4"}]}},
+        {},
+        "fb",
+        "  春瓷  ",
+    )
+    assert mat is not None and mat.competitor_name == "春瓷"
+
+
 def test_youmi_key_fields_and_material_branches() -> None:
     a = youmi_module
     kf = a._key_fields
