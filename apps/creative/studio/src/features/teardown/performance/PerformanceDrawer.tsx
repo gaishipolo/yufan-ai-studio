@@ -1179,7 +1179,7 @@ function LossView({
           size="sm"
           variant="primary"
           onClick={() => {
-            view.onApply(view.threshold);
+            view.onApply(outlook.threshold ?? view.threshold);
             closeAll();
           }}
         >
@@ -1199,7 +1199,7 @@ function LossView({
                 n: it.n,
                 basis: view.basis,
                 basisLabel: view.basisLabel,
-                threshold: outlook.threshold ?? view.threshold,
+                threshold: view.threshold,
               })
             }
           />

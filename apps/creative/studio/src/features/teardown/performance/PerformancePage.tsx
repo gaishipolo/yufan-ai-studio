@@ -257,7 +257,9 @@ export default function PerformancePage() {
   };
 
   const maxQualified = Math.max(1, ...groups.map((g) => g.qualified ?? 0));
-  const activeNotices = data?.notices ?? [];
+  const footerNotices = (data?.notices ?? []).filter(
+    (n) => n !== '历史消耗按单片 ROI 筛选，不能用于预测新增预算的回报。',
+  );
 
   return (
     <TeardownShell>
@@ -345,7 +347,7 @@ export default function PerformancePage() {
                                 n: it.n,
                                 basis,
                                 basisLabel,
-                                threshold: data?.outlook?.threshold ?? threshold + 0.1,
+                                threshold,
                               })
                             }
                           />
@@ -719,7 +721,7 @@ export default function PerformancePage() {
                               openView({
                                 type: 'loss',
                                 outlook: data.outlook ?? {},
-                                threshold: data.outlook?.threshold ?? threshold + 0.1,
+                                threshold,
                                 basis,
                                 basisLabel,
                                 onApply: (v) => setThreshold(normalizeCut(v)),
@@ -1064,7 +1066,7 @@ export default function PerformancePage() {
             )}
 
             <div className="flex flex-col gap-1.5 pb-4 text-center text-meta text-ink-mute">
-              {activeNotices.map((notice, i) => (
+              {footerNotices.map((notice, i) => (
                 <p key={i}>{notice}</p>
               ))}
               <p>
