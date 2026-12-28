@@ -540,7 +540,7 @@ export default function PerformancePage() {
                       setMinSample(1);
                       setSort('qualified');
                       setDir(-1);
-                      setStructureOpen(false);
+                      setTab('analysis');
                     }}
                   >
                     {guideTag === '引导直播间' ? '固定实测和直播间，比较开头' : '固定实测和口播引导，比较开头'}
