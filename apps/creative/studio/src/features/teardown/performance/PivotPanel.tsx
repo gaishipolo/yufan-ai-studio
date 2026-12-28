@@ -149,6 +149,7 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
   const [pinned, setPinned] = useState('');
   const [detail, setDetail] = useState<{ r: string; c: string } | null>(null);
   const [detailFilter, setDetailFilter] = useState<'all' | 'pass' | 'fail'>('all');
+  const [playingId, setPlayingId] = useState('');
   const [compareOpen, setCompareOpen] = useState(false);
   const [previewKey, setPreviewKey] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -813,7 +814,10 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
 
       <Modal
         open={Boolean(detail)}
-        onClose={() => setDetail(null)}
+        onClose={() => {
+          setPlayingId('');
+          setDetail(null);
+        }}
         title={detail ? detail.r + ' × ' + detail.c : '元素明细'}
         width={980}
       >
@@ -845,7 +849,10 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                           key={f}
                           size="sm"
                           variant={detailFilter === f ? 'primary' : 'secondary'}
-                          onClick={() => setDetailFilter(f)}
+                          onClick={() => {
+                            setPlayingId('');
+                            setDetailFilter(f);
+                          }}
                         >
                           {(f === 'all' ? '全部' : f === 'pass' ? '达标' : '未达标') + ' ' + count}
                         </Button>
@@ -855,7 +862,11 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                 {(cellQ.data.items ?? [])
                   .filter((h) => detailFilter === 'all' || h.status === detailFilter)
                   .map((hit) => (
-                  <article key={hit.itemId} className="flex flex-col gap-2 rounded-lg border border-line-soft p-3">
+                  <article
+                    key={hit.itemId}
+                    style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 180px' }}
+                    className="flex flex-col gap-2 rounded-lg border border-line-soft p-3"
+                  >
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <div className="min-w-0">
                         <h4 className="truncate text-xs font-semibold text-ink">
@@ -865,17 +876,39 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                           {[hit.product || '未关联产品', hit.brand].filter(Boolean).join(' · ')} · 消耗 {cash(hit.cost)} · ROI {fmt(hit.roi, 3)} · {verdict(hit.status)}
                         </span>
                       </div>
-                      {hit.playbackUrl && (
-                        <video
-                          controls
-                          muted
-                          playsInline
-                          preload="metadata"
-                          poster={hit.images?.[0] || undefined}
-                          src={hit.playbackUrl}
-                          className="h-28 w-48 shrink-0 rounded-lg bg-black object-contain"
-                        />
-                      )}
+                      {hit.playbackUrl &&
+                        (playingId === hit.itemId ? (
+                          <video
+                            controls
+                            autoPlay
+                            muted
+                            playsInline
+                            preload="metadata"
+                            poster={hit.images?.[0] || hit.shots?.[0]?.keyframeUrl || undefined}
+                            src={hit.playbackUrl}
+                            className="h-28 w-48 shrink-0 rounded-lg bg-black object-contain"
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label={'播放编号 ' + hit.n + ' 原片'}
+                            onClick={() => setPlayingId(hit.itemId)}
+                            className="relative h-28 w-48 shrink-0 overflow-hidden rounded-lg border border-line-soft bg-panel-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                          >
+                            {hit.images?.[0] || hit.shots?.[0]?.keyframeUrl ? (
+                              <img
+                                src={hit.images?.[0] || hit.shots?.[0]?.keyframeUrl}
+                                alt={'编号 ' + hit.n + ' 关键帧'}
+                                loading="lazy"
+                                decoding="async"
+                                className="h-full w-full object-cover"
+                              />
+                            ) : null}
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/20 text-white">
+                              <Play size={20} />
+                            </span>
+                          </button>
+                        ))}
                     </div>
                     <div className="flex flex-col gap-1.5">
                       {(hit.shots ?? []).map((shot: TeardownPerformanceShotOut) => (
@@ -884,6 +917,8 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                             <img
                               src={shot.keyframeUrl}
                               alt={'镜头 ' + shot.index + ' 关键帧'}
+                              loading="lazy"
+                              decoding="async"
                               className="h-14 w-24 rounded object-cover"
                             />
                           )}
