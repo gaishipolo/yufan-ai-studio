@@ -14,10 +14,11 @@
 
 from __future__ import annotations
 
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
-from core.exceptions import AppError, BadRequest, Forbidden, NotFound
+from core.exceptions import AppError, BadRequest, ErrorCode, Forbidden, NotFound
 from infra.storage.base import ObjectStorage
 from modules.library import access
 from modules.library.errors import AssetNotEditable
@@ -37,18 +38,30 @@ from modules.library.tags import add_asset_tags, remove_asset_tags
 
 __all__ = ["BulkService"]
 
-#: 每个动作需要的权限点。批量入口本身只要求「至少有一个」，具体动作在这里判。
-PERMISSION_BY_ACTION = {
-    BulkAction.ADD_TAG: "library:update",
-    BulkAction.REMOVE_TAG: "library:update",
-    BulkAction.RENAME: "library:update",
-    BulkAction.DELETE: "library:delete",
-    BulkAction.RESTORE: "library:delete",
-    BulkAction.APPROVE_DRAFT: "library:create",
-    BulkAction.REJECT_DRAFT: "library:create",
-    BulkAction.REQUEST_SHARE: "library:share",
-    BulkAction.REQUEST_REVOKE: "library:share",
+#: 每个动作需要的权限点（任一满足即可）。与单条接口同口径：草稿采纳/驳回
+#: 本人（`library:create`）或代审（`library:draft:review`）都能做。
+PERMISSION_BY_ACTION: dict[BulkAction, tuple[str, ...]] = {
+    BulkAction.ADD_TAG: ("library:update",),
+    BulkAction.REMOVE_TAG: ("library:update",),
+    BulkAction.RENAME: ("library:update",),
+    BulkAction.DELETE: ("library:delete",),
+    BulkAction.RESTORE: ("library:delete",),
+    BulkAction.APPROVE_DRAFT: ("library:create", "library:draft:review"),
+    BulkAction.REJECT_DRAFT: ("library:create", "library:draft:review"),
+    BulkAction.REQUEST_SHARE: ("library:share",),
+    BulkAction.REQUEST_REVOKE: ("library:share",),
 }
+
+
+def _validation_message(exc: ValidationError) -> str:
+    """把嵌套入参模型的校验错误压成一条可展示文案（不把异常抛成整单 500）。"""
+    errors = exc.errors()
+    if not errors:
+        return "参数不合法"
+    first = errors[0]
+    loc = ".".join(str(part) for part in first.get("loc", ()) if part not in ("body",))
+    message = str(first.get("msg") or "参数不合法")
+    return f"{loc}：{message}" if loc else message
 
 #: 这些动作会把版本透传给下游服务做乐观锁比对（改名会覆盖名字、草稿决策会改状态、
 #: 共享申请会写申请单快照）。
@@ -87,10 +100,10 @@ class BulkService:
         self.storage = storage
 
     async def run(self, payload: BulkIn, actor: CurrentUser) -> BulkOut:
-        permission = PERMISSION_BY_ACTION.get(payload.action)
-        if permission is None:  # pragma: no cover - 枚举穷尽，防御新增动作漏登记
+        permissions = PERMISSION_BY_ACTION.get(payload.action)
+        if permissions is None:  # pragma: no cover - 枚举穷尽，防御新增动作漏登记
             raise BadRequest(f"不支持的批量动作：{payload.action}")
-        if not actor.has(permission):
+        if not any(actor.has(permission) for permission in permissions):
             raise Forbidden(f"没有执行 {payload.action} 的权限")
         if payload.action in VERSIONED_ACTIONS:
             # 版本必须逐条给全：少一条，那一条就会在「没有保护」的情况下改写别人的成果。
@@ -121,6 +134,18 @@ class BulkService:
                         error_code=exc.code,
                         message=exc.message,
                         details=exc.details if isinstance(exc.details, dict) else None,
+                    )
+                )
+            except ValidationError as exc:
+                # 嵌套入参模型（ShareRequestIn / DraftDecisionIn）校验失败也是
+                # 「这一条不合法」，逐条记明细，不能整单 500（审查 P2-15）。
+                await self.session.rollback()
+                results.append(
+                    BulkItemResult(
+                        id=asset_id,
+                        ok=False,
+                        error_code=ErrorCode.VALIDATION_FAILED,
+                        message=_validation_message(exc),
                     )
                 )
         succeeded = sum(1 for item in results if item.ok)

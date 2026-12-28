@@ -68,6 +68,7 @@ from modules.teardown.models import (
     TeardownAgentMessage,
     TeardownAgentThread,
     TeardownBatch,
+    TeardownBatchEvent,
     TeardownBatchItem,
     TeardownCaptureDevice,
     TeardownComparison,
@@ -2035,6 +2036,50 @@ class TeardownService:
             )
         )
         report_ids = [rep.id for rep in reports]
+        # 排队中的报告会随条目一起删掉；对应的批次条目必须在同一事务里标失败并
+        # 重算批次状态，否则 worker 领取不到报告、批次条目永远停在 queued（审查 P2-8）。
+        batch_conditions = [TeardownBatchItem.item_id == item_id]
+        if report_ids:
+            batch_conditions.append(TeardownBatchItem.report_id.in_(report_ids))
+        batch_items = list(
+            await self.session.scalars(
+                select(TeardownBatchItem).where(
+                    TeardownBatchItem.state.in_(("pending", "claimed", "queued")),
+                    or_(*batch_conditions),
+                )
+            )
+        )
+        affected_batches: set[str] = set()
+        for batch_item in batch_items:
+            batch_item.state = "failed"
+            batch_item.error = "视频已删除"
+            batch_item.last_failure = batch_item.error
+            batch_item.lease = ""
+            affected_batches.add(batch_item.batch_id)
+            self.session.add(
+                TeardownBatchEvent(
+                    batch_id=batch_item.batch_id,
+                    video_id=batch_item.video_id,
+                    event="item_failed",
+                    note=batch_item.error,
+                    created_by="",
+                )
+            )
+        active_batch_states = ("pending", "claimed", "queued")
+        for batch_id in affected_batches:
+            batch = await self.session.get(TeardownBatch, batch_id)
+            if batch is None or batch.status != "running":
+                continue
+            all_items = list(
+                await self.session.scalars(
+                    select(TeardownBatchItem).where(TeardownBatchItem.batch_id == batch_id)
+                )
+            )
+            if any((it.state or "") in active_batch_states for it in all_items):
+                continue
+            batch.status = (
+                "partial_failed" if any(it.state == "failed" for it in all_items) else "completed"
+            )
         for rep in reports:
             if isinstance(rep.result, dict):
                 for shot in rep.result.get("shots") or []:

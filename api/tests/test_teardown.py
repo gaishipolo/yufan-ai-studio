@@ -4701,6 +4701,93 @@ def test_delete_item_cleans_associations_and_gc_orphans(
     assert asyncio.run(get_storage().exists(upload_key)) is False
 
 
+def test_delete_item_fails_queued_batch_item_and_updates_batch(
+    client: TestClient, api: str
+) -> None:
+    """删除带排队中拆解报告的素材：批次条目不能永远停在 queued（审查 P2-8）。"""
+    from sqlalchemy import select
+
+    from modules.teardown.models import TeardownBatch, TeardownBatchEvent, TeardownBatchItem
+
+    item_id = "tdtestitem00000000000000000081"
+    report_id = "tdtestreport000000000000000081"
+    batch_id = "tdtestbatch0000000000000000081"
+    batch_item_id = "tdtestbaitem000000000000000081"
+    _add_item(item_id)
+    _add_report(report_id, item_id, status="queued")
+
+    async def seed() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownBatch(
+                    id=batch_id,
+                    name="排队批次",
+                    source="excel",
+                    status="running",
+                    created_by="tester",
+                )
+            )
+            session.add(
+                TeardownBatchItem(
+                    id=batch_item_id,
+                    batch_id=batch_id,
+                    video_id="video-queued",
+                    state="queued",
+                    item_id=item_id,
+                    report_id=report_id,
+                    attempts=1,
+                    total_attempts=1,
+                )
+            )
+            await session.commit()
+
+    asyncio.run(seed())
+    try:
+        deleted = client.delete(api + f"/teardown/creative/items/{item_id}")
+        assert deleted.status_code == 200, deleted.text
+
+        async def state() -> tuple[Any, Any, Any, list[str]]:
+            async with get_session_factory()() as session:
+                batch = await session.get(TeardownBatch, batch_id)
+                batch_item = await session.get(TeardownBatchItem, batch_item_id)
+                events = list(
+                    await session.scalars(
+                        select(TeardownBatchEvent).where(
+                            TeardownBatchEvent.batch_id == batch_id
+                        )
+                    )
+                )
+                assert batch is not None and batch_item is not None
+                return (
+                    batch.status,
+                    batch_item.state,
+                    batch_item.error,
+                    [event.event for event in events],
+                )
+
+        batch_status, item_state, item_error, events = asyncio.run(state())
+        assert item_state == "failed", "排队中的批次条目不能继续停在 queued"
+        assert "删除" in item_error
+        assert batch_status == "partial_failed"
+        assert "item_failed" in events
+    finally:
+
+        async def cleanup() -> None:
+            async with get_session_factory()() as session:
+                await session.execute(
+                    delete(TeardownBatchEvent).where(TeardownBatchEvent.batch_id == batch_id)
+                )
+                await session.execute(
+                    delete(TeardownBatchItem).where(TeardownBatchItem.batch_id == batch_id)
+                )
+                await session.execute(delete(TeardownBatch).where(TeardownBatch.id == batch_id))
+                await session.execute(delete(TeardownReport).where(TeardownReport.id == report_id))
+                await session.execute(delete(TeardownItem).where(TeardownItem.id == item_id))
+                await session.commit()
+
+        asyncio.run(cleanup())
+
+
 def test_extract_shot_strip_builds_three_frame_jpeg(tmp_path: Any) -> None:
     """真实 ffmpeg 生成竖屏 MP4，三帧拼图应为 3×320px 宽（960px）的 JPEG。"""
     import subprocess

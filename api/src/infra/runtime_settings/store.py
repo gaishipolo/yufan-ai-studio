@@ -200,22 +200,28 @@ async def write(
         key: (encrypt_secret(key, value) if key in secret_keys else value)
         for key, value in written.items()
     }
+    # 重试时 upsert 会重放：DO NOTHING 写入在第一轮已命中，第二轮同一事务里
+    # 会变成冲突命中 0 行。已写过的键必须跨轮累计，否则会被误判成「没有变化」
+    # 提交后不推进 revision，调用方也看不到真正写入的键（2026-12-27 审查 P2-4）。
+    written_once: list[str] = []
     for _ in range(WRITE_RETRIES):
-        written_keys: list[str] = []
         for _key, statement in _upsert(
             stored, secret_keys, actor, overwrite=overwrite_existing
         ):
             result = await session.execute(statement)
-            written_keys.extend(str(row) for row in result.scalars().all())
+            for row in result.scalars().all():
+                key = str(row)
+                if key not in written_once:
+                    written_once.append(key)
         if removed:
             await session.execute(delete(RuntimeSetting).where(RuntimeSetting.key.in_(removed)))
-        if not written_keys and not removed:
+        if not written_once and not removed:
             # 一个键都没写进去：没有变化就不推进 revision —— 别让各副本白轮询一轮。
             await session.commit()
             return ()
         if await _bump_revision(session, actor):
             await session.commit()
-            return tuple(dict.fromkeys([*written_keys, *removed]))
+            return tuple(dict.fromkeys([*written_once, *removed]))
         # 本轮没 bump 成功：revision 的 CAS 命中 0 行（别人抢先改了）。会话仍然脏，
         # 上一轮的 upsert / delete 还挂在事务里 —— 直接进入下一轮（下一轮会重新
         # 执行这些 upsert / delete，都是幂等的），失败到底由下面的 rollback 兜底。

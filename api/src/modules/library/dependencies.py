@@ -73,7 +73,7 @@ LibraryTagManageDep = Annotated[CurrentUser, Depends(require("library:tag:manage
 LibraryDraftDep = Annotated[
     CurrentUser, Depends(require("library:create", "library:draft:review", mode="any"))
 ]
-#: 批量入口：只要在四种写权限里有任意一个就放行，具体动作在服务层判
+#: 批量入口：只要在写权限（含草稿代审）里有任意一个就放行，具体动作在服务层判
 BulkDep = Annotated[
     CurrentUser,
     Depends(
@@ -82,6 +82,7 @@ BulkDep = Annotated[
             "library:delete",
             "library:create",
             "library:share",
+            "library:draft:review",
             mode="any",
         )
     ),

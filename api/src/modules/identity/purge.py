@@ -56,12 +56,17 @@ class Reference:
 
     `where` 用于「同一张表里只数某一类行」：`permission_grants` 三层共用一张表，
     只有 `scope='user'` 的那些才是这个人的个人例外。
+
+    `via` 用于「本表没有直接归属列、要经父表归属」的从表，例如下载任务的资产
+    关联行只有 `job_id`，归属要看 `library_download_jobs.owner_id`：
+    `(父表名, 父表主键列, 父表归属列)`。
     """
 
     table_name: str
     column_name: str
     label: str
     where: str = ""
+    via: tuple[str, str, str] | None = None
 
 
 #: 删账号时一并清掉的行。判据：这些行**只表达「某人绑定了什么」**，
@@ -78,6 +83,13 @@ CLEARED: tuple[Reference, ...] = (
     Reference("permission_grants", "scope_id", "个人权限例外", "scope = 'user'"),
     Reference("task_favorites", "user_id", "任务收藏"),
     Reference("library_group_leaders", "user_id", "小组负责人"),
+    # 关联行必须先删：它经父表判定归属，父表删完就数不出/删不到了。
+    Reference(
+        "library_download_job_assets",
+        "job_id",
+        "下载任务资产关联",
+        via=("library_download_jobs", "id", "owner_id"),
+    ),
     Reference("library_download_jobs", "owner_id", "下载记录"),
 )
 
@@ -158,7 +170,14 @@ def _scope(ref: Reference, ids: Sequence[str]) -> tuple[TableClause, ColumnEleme
     算成笛卡尔积（数字翻倍）。两个库错法不同，只有真跑一遍才看得出。
     """
     tbl = table(ref.table_name, column(ref.column_name))
-    predicate: ColumnElement[bool] = tbl.c[ref.column_name].in_(list(ids))
+    if ref.via is not None:
+        parent_table, parent_id, parent_owner = ref.via
+        parent = table(parent_table, column(parent_id), column(parent_owner))
+        predicate: ColumnElement[bool] = tbl.c[ref.column_name].in_(
+            select(parent.c[parent_id]).where(parent.c[parent_owner].in_(list(ids)))
+        )
+    else:
+        predicate = tbl.c[ref.column_name].in_(list(ids))
     if ref.where:
         predicate = and_(predicate, text(ref.where))
     return tbl, predicate

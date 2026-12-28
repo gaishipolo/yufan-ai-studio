@@ -179,8 +179,16 @@ def test_reference_tables_and_columns_exist() -> None:
         table = Base.metadata.tables.get(ref.table_name)
         if table is None:
             problems.append(f"表不存在：{ref.table_name}")
-        elif ref.column_name not in table.c:
+            continue
+        if ref.column_name not in table.c:
             problems.append(f"列不存在：{ref.table_name}.{ref.column_name}")
+        if ref.via is not None:
+            parent_table, parent_id, parent_owner = ref.via
+            parent = Base.metadata.tables.get(parent_table)
+            if parent is None:
+                problems.append(f"父表不存在：{parent_table}")
+            elif parent_id not in parent.c or parent_owner not in parent.c:
+                problems.append(f"父表列不存在：{parent_table}.{parent_id}/{parent_owner}")
     assert not problems, problems
 
 
@@ -301,6 +309,69 @@ def test_delete_clears_bindings_but_keeps_content() -> None:
             assert len(jobs) == 1
             await session.execute(delete(ImageJob).where(ImageJob.owner_id == user_id))
             await session.commit()
+
+    _run(scenario())
+
+
+def test_delete_clears_download_job_asset_associations() -> None:
+    """删除账号要连同下载任务的资产关联行一起清掉，zip 对象交给孤儿清理（P2-17）。"""
+    from modules.library.models import LibraryDownloadJob, LibraryDownloadJobAsset
+
+    async def scenario() -> None:
+        from uuid import uuid4
+
+        user_id = await _make_user(f"{PREFIX}downloads")
+        job_id = uuid4().hex
+        asset_id = uuid4().hex
+        async with get_session_factory()() as session:
+            session.add(
+                LibraryDownloadJob(
+                    id=job_id,
+                    owner_id=user_id,
+                    asset_count=1,
+                    status="succeeded",
+                    storage_key=f"library/downloads/{job_id}.zip",
+                    size_bytes=16,
+                )
+            )
+            await session.flush()
+            session.add(
+                LibraryDownloadJobAsset(job_id=job_id, asset_id=asset_id, position=0)
+            )
+            await session.commit()
+        try:
+            dry = await _purge(f"{PREFIX}*", mode="dry-run")
+            assert dry.cleared["下载任务资产关联"] == 1
+            assert dry.cleared["下载记录"] == 1
+
+            report = await _purge(f"{PREFIX}*", mode="delete", allow_orphans=True)
+            assert report.executed is True
+            async with get_session_factory()() as session:
+                left_jobs = (
+                    await session.execute(
+                        select(LibraryDownloadJob).where(LibraryDownloadJob.owner_id == user_id)
+                    )
+                ).scalars().all()
+                left_links = (
+                    await session.execute(
+                        select(LibraryDownloadJobAsset).where(
+                            LibraryDownloadJobAsset.job_id == job_id
+                        )
+                    )
+                ).scalars().all()
+            assert left_jobs == []
+            assert left_links == [], "下载任务的资产关联行不能留成孤儿"
+        finally:
+            async with get_session_factory()() as session:
+                await session.execute(
+                    delete(LibraryDownloadJobAsset).where(
+                        LibraryDownloadJobAsset.job_id == job_id
+                    )
+                )
+                await session.execute(
+                    delete(LibraryDownloadJob).where(LibraryDownloadJob.id == job_id)
+                )
+                await session.commit()
 
     _run(scenario())
 

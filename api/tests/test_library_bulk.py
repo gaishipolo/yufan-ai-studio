@@ -222,6 +222,100 @@ def test_bulk_requires_the_action_permission(client: TestClient, api: str) -> No
     assert denied.status_code == 403
 
 
+def test_bulk_share_invalid_nested_payload_is_reported_per_item(
+    client: TestClient, api: str
+) -> None:
+    """嵌套参数非法（target 错 / reason 过长）应按条失败，不能整单 500（审查 P2-15）。"""
+    admin = admin_headers(client)
+    owner, owner_h = make_user(client, admin, LIB_RW + ["library:share:direct"])
+    first = upload_image(client, api, owner_h, color="thistle")
+    second = upload_image(client, api, owner_h, color="wheat")
+    versions = {
+        first["id"]: fetch_asset(first["id"])["state_version"],
+        second["id"]: fetch_asset(second["id"])["state_version"],
+    }
+
+    bad_target = _bulk(
+        client,
+        api,
+        owner_h,
+        {
+            "ids": [first["id"], second["id"]],
+            "action": "requestShare",
+            "payload": {"target": "bad"},
+            "expectedVersions": versions,
+        },
+    )
+    assert bad_target.status_code == 200, bad_target.text
+    data = bad_target.json()["data"]
+    assert (data["succeeded"], data["failed"]) == (0, 2)
+    for item in data["results"]:
+        assert item["ok"] is False
+        assert item["errorCode"] == 40001
+        assert item["message"]
+
+    bad_reason = _bulk(
+        client,
+        api,
+        owner_h,
+        {
+            "ids": [first["id"], second["id"]],
+            "action": "requestShare",
+            "payload": {"target": "team", "reason": "x" * 201},
+            "expectedVersions": versions,
+        },
+    )
+    assert bad_reason.status_code == 200, bad_reason.text
+    data = bad_reason.json()["data"]
+    assert (data["succeeded"], data["failed"]) == (0, 2)
+    for item in data["results"]:
+        assert item["ok"] is False
+        assert item["errorCode"] == 40001
+        assert item["message"]
+
+
+def test_bulk_draft_review_works_with_only_draft_review_permission(
+    client: TestClient, api: str
+) -> None:
+    """只有 library:draft:review 的代审也能用批量通过/驳回（审查 P2-16）。"""
+    admin = admin_headers(client)
+    owner, _owner_h = make_user(client, admin, LIB_RW)
+    reviewer, reviewer_h = make_user(client, admin, ["library:read", "library:draft:review"])
+    assert reviewer["id"]
+    approve_id = insert_asset(owner_id=owner["id"], name="bulk-approve.png")
+    reject_id = insert_asset(owner_id=owner["id"], name="bulk-reject.png")
+
+    approved = _bulk(
+        client,
+        api,
+        reviewer_h,
+        {
+            "ids": [approve_id],
+            "action": "approveDraft",
+            "payload": {"reason": "可用"},
+            "expectedVersions": {approve_id: fetch_asset(approve_id)["state_version"]},
+        },
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["data"]["succeeded"] == 1
+    assert fetch_asset(approve_id)["state"] == "active"
+
+    rejected = _bulk(
+        client,
+        api,
+        reviewer_h,
+        {
+            "ids": [reject_id],
+            "action": "rejectDraft",
+            "payload": {"reason": "需要重做"},
+            "expectedVersions": {reject_id: fetch_asset(reject_id)["state_version"]},
+        },
+    )
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["data"]["succeeded"] == 1
+    assert fetch_asset(reject_id)["state"] == "trash"
+
+
 def test_bulk_add_tag_then_filter_by_tag(client: TestClient, api: str) -> None:
     admin = admin_headers(client)
     owner, owner_h = make_user(client, admin, LIB_RW)

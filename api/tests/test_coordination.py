@@ -285,6 +285,58 @@ def test_a_stale_expired_read_cannot_replace_a_newer_healthy_lease() -> None:
     assert storage.data[LEASE_KEY]["holder"] == "b"
 
 
+def test_corrupted_s3_lease_is_taken_over_instead_of_wedging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S3 归档里的坏租约被驱动包成 UpstreamError 时，选主器仍须能当作坏租约接管。"""
+    import io
+
+    from infra.archive import _ArchiveLeaseStore
+    from infra.archive.s3 import ArchiveS3Settings, S3ArchiveStorage
+
+    class _FakeS3:
+        def __init__(self) -> None:
+            self.objects: dict[str, bytes] = {}
+
+        def head_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+            if Key not in self.objects:
+                raise FileNotFoundError(Key)
+            return {"ContentLength": len(self.objects[Key]), "LastModified": None}
+
+        def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+            return {"Body": io.BytesIO(self.objects[Key])}
+
+        def put_object(
+            self, *, Bucket: str, Key: str, Body: bytes, **kwargs: Any
+        ) -> None:
+            self.objects[Key] = Body
+
+        def delete_object(self, *, Bucket: str, Key: str) -> None:
+            self.objects.pop(Key, None)
+
+    fake = _FakeS3()
+    monkeypatch.setattr("infra.archive.s3.s3_client", lambda *a, **k: fake)
+    settings = ArchiveS3Settings(
+        endpoint="http://127.0.0.1:9000",
+        access_key="key",
+        secret_key="secret",
+        use_ssl=False,
+        bucket_mode="separate",
+        archive_bucket="arc",
+    )
+    storage = S3ArchiveStorage(settings=settings)
+    key = storage._key(LEASE_KEY)
+    fake.objects[key] = b'{"holder": "a", "expiresAt"'
+    monkeypatch.setattr("infra.archive.get_archive_storage", lambda: storage)
+
+    elector = BackendLeaderElector(
+        storage=_ArchiveLeaseStore(),  # type: ignore[arg-type]
+        instance_id="b",
+    )
+    assert elector.acquire("asset.gc") is True
+    assert json.loads(fake.objects[key].decode("utf-8"))["holder"] == "b"
+
+
 class _TimedStorage(_MemoryLeaseStorage):
     """能报修改时间的假驱动（用来模拟「这份文件刚被改过」）。"""
 

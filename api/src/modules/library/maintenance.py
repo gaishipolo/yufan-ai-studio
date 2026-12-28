@@ -27,7 +27,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from core.audit import record as audit
 from core.config import settings
@@ -44,10 +44,8 @@ from modules.library.service import clip_key, large_preview_key, preview_key
 
 logger = get_logger(__name__)
 
-#: 封面修复一轮最多处理多少条资产。
-#: **必须有上限**：CLI 的 --batch 默认 0（= 用默认值），而原来那句
-#: 「if batch: query = query.limit(batch)」让默认路径**一次把整张资产表读进
-#: 进程**——十万条资产的库上就是十万个 ORM 实体。
+#: 封面修复每页读取多少条资产。默认路径按页扫完整库（keyset 游标），
+#: 每页只加载这么多 ORM 实体，不会整表读进内存（审查 P2-18）。
 PREVIEW_REPAIR_BATCH = 200
 
 #: 存量标签归层一轮最多处理多少个一级标签。词表本身是人工维护的小表（父子的
@@ -319,9 +317,14 @@ async def run_blob_prune(
     return report
 
 
-#: 彻底删除留下的孤儿可能落在两个前缀下：原片在 blobs、缩略图在 previews。
-#: 下载 zip 归 `library.download.gc` 管，不在这里抢。
-ORPHAN_OBJECT_PREFIXES: tuple[str, ...] = ("library/blobs/", "library/previews/")
+#: 孤儿可能落在三个前缀下：原片在 blobs、缩略图在 previews；下载 zip 在
+#: 任务行已被 purge 删掉后没有任何记录可清（`library.download.gc` 只扫仍有
+#: 任务行的记录），也交给这里按保护期回收（审查 P2-17）。
+ORPHAN_OBJECT_PREFIXES: tuple[str, ...] = (
+    "library/blobs/",
+    "library/previews/",
+    "library/downloads/",
+)
 
 
 async def run_orphan_gc(
@@ -439,56 +442,75 @@ async def run_preview_repair(
     """
     storage = get_storage()
     report = PreviewReport(dry_run=dry_run)
+    page_size = max(1, batch or PREVIEW_REPAIR_BATCH)
+    cursor: tuple[datetime, str] | None = None
     async with get_session_factory()() as session:
-        query = (
-            select(LibraryAsset)
-            .where(
-                LibraryAsset.deleted_at.is_(None),
-                LibraryAsset.kind.in_(("image", "video")),
-                LibraryAsset.storage_key != "",
-                LibraryAsset.sha256 != "",
+        while True:
+            query = (
+                select(LibraryAsset)
+                .where(
+                    LibraryAsset.deleted_at.is_(None),
+                    LibraryAsset.kind.in_(("image", "video")),
+                    LibraryAsset.storage_key != "",
+                    LibraryAsset.sha256 != "",
+                )
+                .order_by(LibraryAsset.created_at, LibraryAsset.id)
+                .limit(page_size)
             )
-            .order_by(LibraryAsset.created_at)
-        )
-        if owner:
-            query = query.where(LibraryAsset.owner_id == owner)
-        # 始终加 LIMIT：batch 为空时用默认批大小，不再无上限地整表读进内存
-        query = query.limit(batch or PREVIEW_REPAIR_BATCH)
-        rows = (await session.scalars(query)).all()
+            if owner:
+                query = query.where(LibraryAsset.owner_id == owner)
+            if cursor is not None:
+                created_at, last_id = cursor
+                query = query.where(
+                    or_(
+                        LibraryAsset.created_at > created_at,
+                        and_(
+                            LibraryAsset.created_at == created_at,
+                            LibraryAsset.id > last_id,
+                        ),
+                    )
+                )
+            rows = list(await session.scalars(query))
+            if not rows:
+                break
 
-        for row in rows:
-            report.scanned += 1
-            try:
-                intact = bool(row.cover_key) and await storage.exists(row.cover_key)
-                if (
-                    intact
-                    and refresh_blank
-                    and row.kind == "video"
-                    and row.sha256
-                    and row.cover_key != preview_key(row.sha256)
-                ):
-                    intact = not await _is_flat_cover(storage, row.cover_key)
-            except StorageError:
-                # 探测本身失败（权限、网关）：记成失败继续下一条，别让一条坏账号
-                # 把整轮修复停住——这正是要来修「裂图」的人最不想看到的。
-                report.failed.append((row.id, "封面探测失败"))
-                continue
-            if intact:
-                report.ok += 1
-                continue
-            if dry_run:
-                continue
-            try:
-                key = await _rebuild_cover(storage, row)
-            except (StorageError, OSError, RuntimeError) as exc:
-                report.failed.append((row.id, str(exc)[:120]))
-                continue
-            if not key:
-                report.failed.append((row.id, "生成缩略图失败（原图可能已损坏）"))
-                continue
-            row.cover_key = key
-            await session.commit()
-            report.rebuilt += 1
+            for row in rows:
+                report.scanned += 1
+                try:
+                    intact = bool(row.cover_key) and await storage.exists(row.cover_key)
+                    if (
+                        intact
+                        and refresh_blank
+                        and row.kind == "video"
+                        and row.sha256
+                        and row.cover_key != preview_key(row.sha256)
+                    ):
+                        intact = not await _is_flat_cover(storage, row.cover_key)
+                except StorageError:
+                    # 探测本身失败（权限、网关）：记成失败继续下一条，别让一条坏账号
+                    # 把整轮修复停住——这正是要来修「裂图」的人最不想看到的。
+                    report.failed.append((row.id, "封面探测失败"))
+                    continue
+                if intact:
+                    report.ok += 1
+                    continue
+                if dry_run:
+                    continue
+                try:
+                    key = await _rebuild_cover(storage, row)
+                except (StorageError, OSError, RuntimeError) as exc:
+                    report.failed.append((row.id, str(exc)[:120]))
+                    continue
+                if not key:
+                    report.failed.append((row.id, "生成缩略图失败（原图可能已损坏）"))
+                    continue
+                row.cover_key = key
+                await session.commit()
+                report.rebuilt += 1
+
+            cursor = (rows[-1].created_at, rows[-1].id)
+            if len(rows) < page_size:
+                break
 
     if report.rebuilt:
         logger.info(

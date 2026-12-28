@@ -868,7 +868,18 @@ async def _drop_job(session: Any, job_id: str, *, force: bool) -> None:
             "崩溃留下的 running 行会在租约过期后被接手；要立刻处理请先停掉 worker。"
         )
         raise SystemExit(1)
-    await session.execute(delete(QueuedJob).where(QueuedJob.id == job_id))
+    # 条件删除：查状态与删除之间，worker 可能把这一行领取为 running；
+    # 只删「此刻仍不是 running」的行，避免把正在执行的队列记录删掉（审查 P2-6）。
+    deleted = await session.execute(
+        delete(QueuedJob).where(QueuedJob.id == job_id, QueuedJob.status != JOB_RUNNING)
+    )
+    if getattr(deleted, "rowcount", 0) != 1:
+        await session.rollback()
+        print(
+            f"{job_id} 在检查和删除之间已被 worker 领取为 running（或记录已变化），拒绝删除。\n"
+            "崩溃留下的 running 行会在租约过期后被接手；要立刻处理请先停掉 worker。"
+        )
+        raise SystemExit(1)
     await session.commit()
     print(f"已删除 {job_id}（{row.name}，状态 {row.status}）")
 

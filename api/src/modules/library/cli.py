@@ -158,7 +158,7 @@ def register(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
         "--batch",
         type=int,
         default=0,
-        help="最多处理多少条（0 = 用默认批大小，不会整表读进内存）",
+        help="每页读取多少条（0 = 用默认页大小；一条命令按页扫完整库）",
     )
     previews.add_argument("--owner", default="", help="只修指定 owner_id 的素材")
     previews.add_argument(

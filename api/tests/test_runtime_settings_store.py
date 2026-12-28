@@ -165,6 +165,41 @@ async def test_conflict_then_replay_succeeds(monkeypatch: pytest.MonkeyPatch) ->
     assert rows["AGNES_BASE_URL"].value == "https://a"
 
 
+async def test_no_overwrite_conflict_replay_bumps_revision_and_returns_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """不覆盖写入遇 CAS 冲突重放：已插入的行不能变成「空写入」而不推进 revision。"""
+    from infra.runtime_settings import store
+
+    real_bump = store._bump_revision
+    attempts: list[int] = []
+
+    async def _fail_once(session: AsyncSession, actor: str) -> bool:
+        attempts.append(1)
+        if len(attempts) == 1:
+            return False
+        return await real_bump(session, actor)
+
+    monkeypatch.setattr(store, "_bump_revision", _fail_once)
+
+    async with get_session_factory()() as session:
+        base = await read_revision(session)
+        written = await write(
+            session,
+            {"AGNES_BASE_URL": "https://a"},
+            secret_keys=set(),
+            actor="t",
+            overwrite_existing=False,
+        )
+        assert written == ("AGNES_BASE_URL",)
+        assert await read_revision(session) == base + 1
+
+    assert len(attempts) == 2
+    async with get_session_factory()() as session:
+        rows = await read_rows(session)
+    assert rows["AGNES_BASE_URL"].value == "https://a"
+
+
 async def test_missing_master_key_aborts_write(monkeypatch: pytest.MonkeyPatch) -> None:
     """没有主密钥时密钥写入必须失败（而不是降级成明文），且什么都不落库。"""
     monkeypatch.setattr(get_settings(), "config_secret_key", "")

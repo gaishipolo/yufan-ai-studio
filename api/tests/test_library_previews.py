@@ -73,14 +73,10 @@ def test_repreview_rebuilds_a_missing_cover(client: TestClient, api: str) -> Non
     assert again.rebuilt == 0
 
 
-def test_repreview_defaults_to_a_bounded_batch(
+def test_repreview_pages_through_the_whole_library(
     client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """默认路径必须有上限：不能一次把整张资产表读进内存。
-
-    原来那句「if batch: 才加 LIMIT」配上 CLI 的 `--batch` 默认 0，等于默认路径
-    没有任何分页——十万条资产的库上就是十万个 ORM 实体。
-    """
+    """默认路径按页扫完整库：每页有上限，但不会停在前 N 条（审查 P2-18）。"""
     from modules.library import maintenance
 
     admin = admin_headers(client)
@@ -90,14 +86,57 @@ def test_repreview_defaults_to_a_bounded_batch(
 
     monkeypatch.setattr(maintenance, "PREVIEW_REPAIR_BATCH", 1)
     report = asyncio.run(maintenance.run_preview_repair(owner=owner["id"], dry_run=True))
-    assert report.scanned == 1, "默认路径必须分批扫描，不能整表读进内存"
+    assert report.scanned == 2, "每页只读 1 条，但一条命令要扫完整个库"
 
-    # 显式给 batch 时按给的来
-    monkeypatch.setattr(maintenance, "PREVIEW_REPAIR_BATCH", 1)
+    # 显式给 batch 时作为页大小，仍然扫完整库
     wider = asyncio.run(
         maintenance.run_preview_repair(owner=owner["id"], batch=10, dry_run=True)
     )
     assert wider.scanned == 2
+
+
+def test_repreview_repairs_a_broken_cover_beyond_the_first_page(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """第 201 条之后的坏封面也必须能被一次 repreview 扫到并重建（审查 P2-18）。"""
+    from sqlalchemy import select
+
+    from modules.library import maintenance
+    from modules.library.models import LibraryAsset
+
+    admin = admin_headers(client)
+    owner, owner_h = make_user(client, admin, LIB_RW)
+    uploaded = [
+        upload_image(client, api, owner_h, name=f"p{i}.png", color=color)
+        for i, color in enumerate(("teal", "olive", "khaki"))
+    ]
+
+    async def newest_asset() -> dict[str, str]:
+        async with maintenance.get_session_factory()() as session:
+            ids = list(
+                await session.scalars(
+                    select(LibraryAsset.id)
+                    .where(LibraryAsset.owner_id == owner["id"])
+                    .order_by(LibraryAsset.created_at, LibraryAsset.id)
+                )
+            )
+        assert len(ids) == len(uploaded)
+        return {"id": ids[-1]}
+
+    newest_id = asyncio.run(newest_asset())["id"]
+    row = fetch_asset(newest_id)
+    assert row is not None
+    cover_key = row["cover_key"]
+    assert cover_key
+    storage = _storage()
+    asyncio.run(storage.delete(cover_key))
+    assert asyncio.run(storage.exists(cover_key)) is False
+
+    monkeypatch.setattr(maintenance, "PREVIEW_REPAIR_BATCH", 1)
+    report = asyncio.run(maintenance.run_preview_repair(owner=owner["id"]))
+    assert report.scanned == 3
+    assert report.rebuilt == 1
+    assert asyncio.run(storage.exists(cover_key)) is True
 
 
 def test_repreview_scans_images_and_videos_only(client: TestClient, api: str) -> None:

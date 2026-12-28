@@ -37,7 +37,6 @@ from infra.http import validate_public_url
 __all__ = ["HttpAsrTranscriber"]
 
 _PLACEHOLDER_RE = re.compile(r"\{\{\s*([A-Za-z0-9_]+)\s*\}\}")
-_AUDIO_URL_RE = re.compile(r"\{\{\s*audio_url\s*\}\}")
 _TOKEN_RE = re.compile(r"\[\d+\]|[^.\[\]]+")
 _MAX_ERROR_BODY = 200
 #: 异步转写结果 JSON 的响应体上限（防止供应商响应异常/被篡改把内存打满，审查 P2-3）
@@ -155,11 +154,15 @@ def _audio_chunks(path: Path, cfg: AsrHttpConfig) -> Iterator[list[_Chunk]]:
         yield chunks
 
 
-def _uses_audio_url(cfg: AsrHttpConfig) -> bool:
+def _submit_placeholders(cfg: AsrHttpConfig) -> set[str]:
+    """提交请求模板用到哪些占位符（决定是否构造体积很大的音频字段）。"""
     texts = [cfg.url, cfg.body_template]
     texts.extend(value for _, value in cfg.headers)
     texts.extend(value for _, value in cfg.form_fields)
-    return any(_AUDIO_URL_RE.search(text) for text in texts)
+    found: set[str] = set()
+    for text in texts:
+        found.update(_PLACEHOLDER_RE.findall(text))
+    return found
 
 
 class HttpAsrTranscriber:
@@ -249,17 +252,23 @@ class HttpAsrTranscriber:
             "filename": chunk.path.name,
             "mime": "audio/wav",
             "format": "wav",
-            "audio_base64": base64.b64encode(data).decode("ascii"),
-            "audio_data_uri": "data:audio/wav;base64," + base64.b64encode(data).decode("ascii"),
         }
+        # 只构造模板实际引用到的音频字段；base64 只编码一次（审查 P2-5）。
+        placeholders = _submit_placeholders(self.cfg)
+        if "audio_base64" in placeholders or "audio_data_uri" in placeholders:
+            encoded_audio = base64.b64encode(data).decode("ascii")
+            if "audio_base64" in placeholders:
+                ctx["audio_base64"] = encoded_audio
+            if "audio_data_uri" in placeholders:
+                ctx["audio_data_uri"] = f"data:audio/wav;base64,{encoded_audio}"
         uploaded_key = ""
         try:
-            if _uses_audio_url(self.cfg):
+            if "audio_url" in placeholders:
                 ctx["audio_url"], uploaded_key = await self._upload_audio(data)
             if self.cfg.mode == "async":
-                payload = await self._run_async(ctx)
+                payload = await self._run_async(ctx, data)
             else:
-                payload = await self._submit(ctx)
+                payload = await self._submit(ctx, data)
             return self._map_result(payload, chunk.duration, language)
         finally:
             if uploaded_key:
@@ -330,14 +339,13 @@ class HttpAsrTranscriber:
         except ValueError as exc:
             raise RuntimeError(f"响应不是合法 JSON（HTTP {response.status_code}）") from exc
 
-    async def _submit(self, ctx: Mapping[str, str]) -> Any:
+    async def _submit(self, ctx: Mapping[str, str], data: bytes) -> Any:
         url = _render(self.cfg.url, ctx)
         headers = self._headers(self.cfg.headers, ctx)
         method = self.cfg.method
         if self.cfg.content_type == "multipart":
             form = {name: _render(value, ctx) for name, value in self.cfg.form_fields}
-            audio = base64.b64decode(ctx["audio_base64"])
-            files = {self.cfg.file_field: (ctx["filename"], audio, ctx["mime"])}
+            files = {self.cfg.file_field: (ctx["filename"], data, ctx["mime"])}
             return await self._request(method, url, headers=headers, data=form, files=files)
         try:
             template = json.loads(self.cfg.body_template)
@@ -348,8 +356,8 @@ class HttpAsrTranscriber:
         headers.setdefault("Content-Type", "application/json")
         return await self._request(method, url, headers=headers, content=encoded)
 
-    async def _run_async(self, ctx: Mapping[str, str]) -> Any:
-        payload = await self._submit(ctx)
+    async def _run_async(self, ctx: Mapping[str, str], data: bytes) -> Any:
+        payload = await self._submit(ctx, data)
         task_id = _as_text(get_path(payload, self.cfg.task_id_path))
         if not task_id:
             raise RuntimeError("异步任务响应缺少 task_id")

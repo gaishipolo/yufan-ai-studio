@@ -10,11 +10,13 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from functools import lru_cache
 from typing import Any
 
 from core.config import settings
+from core.exceptions import UpstreamError
 from infra.archive.base import ArchiveStorage, checksum, lease, read_json, within, write_json
 from infra.archive.blobs import BlobStore, blob_key, clip_key, is_blob_key, preview_key
 from infra.archive.local import local_storage
@@ -46,7 +48,16 @@ class _ArchiveLeaseStore:
         return get_archive_storage().exists(location)
 
     def read(self, location: Any) -> Any:
-        return get_archive_storage().read(location)
+        try:
+            return get_archive_storage().read(location)
+        except UpstreamError as exc:
+            # 坏 JSON 是「对象内容读不动」，不是上游不可达：对选主器按
+            # ValueError（与本地驱动 read_json 的 JSONDecodeError 同族）上报，
+            # 才能走损坏租约接管；其他归档调用方仍保持 UpstreamError 语义。
+            cause = exc.__cause__
+            if isinstance(cause, (UnicodeDecodeError, json.JSONDecodeError)):
+                raise ValueError(str(exc)) from exc
+            raise
 
     def create(self, location: Any, value: Any) -> bool:
         return get_archive_storage().create(location, value)

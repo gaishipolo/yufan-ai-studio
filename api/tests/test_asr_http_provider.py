@@ -400,6 +400,74 @@ def test_同步HTTP错误抛错并由上层降级(tmp_path: Path) -> None:
         _run(cfg, audio, handler)
 
 
+def test_only_one_inline_audio_field_is_base64_encoded_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """模板只用 audio_data_uri 时只编码一次（审查 P2-5）。"""
+    import infra.asr.http_provider as provider
+
+    audio = _wav(tmp_path / "audio.wav", 1.0)
+    calls: list[int] = []
+    real_b64 = base64.b64encode
+
+    def counting_b64(data: Any) -> bytes:
+        calls.append(len(data))
+        return real_b64(data)
+
+    monkeypatch.setattr(provider.base64, "b64encode", counting_b64)
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"text": "ok"})
+
+    cfg = {
+        "model": "m",
+        "url": "https://x.example/asr",
+        "content_type": "json",
+        "body_template": json.dumps({"audio": "{{audio_data_uri}}"}),
+        "text_path": "text",
+    }
+    result = _run(cfg, audio, handler)
+    assert result.text == "ok"
+    assert len(calls) == 1, "同一段音频只应 base64 编码一次"
+    data_uri = seen["body"]["audio"]
+    assert base64.b64decode(data_uri.split(",", 1)[1]).startswith(b"RIFF")
+
+
+def test_multipart_does_not_build_base64_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """multipart 直接传原始字节，不应构造 base64（审查 P2-5）。"""
+    import infra.asr.http_provider as provider
+
+    audio = _wav(tmp_path / "audio.wav", 1.0)
+    calls: list[int] = []
+    real_b64 = base64.b64encode
+
+    def counting_b64(data: Any) -> bytes:
+        calls.append(len(data))
+        return real_b64(data)
+
+    monkeypatch.setattr(provider.base64, "b64encode", counting_b64)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert b"RIFF" in request.content
+        return httpx.Response(200, json={"text": "ok"})
+
+    cfg = {
+        "model": "asr-1.0",
+        "url": "https://api.minimax.example/v1/speech_to_text",
+        "content_type": "multipart",
+        "form_fields": {"model": "{{model}}"},
+        "file_field": "file",
+        "text_path": "text",
+    }
+    result = _run(cfg, audio, handler)
+    assert result.text == "ok"
+    assert calls == [], "multipart 上传不应构造音频 base64"
+
+
 def _run_async_result_case(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

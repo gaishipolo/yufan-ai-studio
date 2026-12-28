@@ -82,11 +82,40 @@ def test_orphan_gc_covers_blobs_and_previews(
     assert {report.prefix for report in reports} == {
         "library/blobs/",
         "library/previews/",
+        "library/downloads/",
     }
     assert sum(report.deleted for report in reports) == 2
     assert not asyncio.run(storage.exists("library/blobs/aa/orphan.png"))
     assert not asyncio.run(storage.exists("library/previews/aa/orphan.jpg"))
     assert asyncio.run(storage.exists("library/blobs/aa/keep.png"))
+
+
+def test_orphan_gc_covers_purged_download_zip_objects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """账号 purge 删掉下载任务行后，旧 zip 由孤儿清理按保护期回收（P2-17）。"""
+    root = tmp_path / "storage"
+    storage = LocalStorage(root=str(root))
+
+    async def seed() -> None:
+        await storage.put("library/downloads/orphan.zip", b"old-zip")
+        await storage.put("library/downloads/keep.zip", b"kept-zip")
+
+    asyncio.run(seed())
+    _age(root / "library/downloads/orphan.zip", 48)
+    _age(root / "library/downloads/keep.zip", 48)
+
+    async def referenced() -> set[str]:
+        return {"library/downloads/keep.zip"}
+
+    monkeypatch.setattr(maintenance, "get_storage", lambda: storage)
+    monkeypatch.setattr(maintenance, "_referenced_object_keys", referenced)
+
+    reports = asyncio.run(maintenance.run_orphan_gc(min_age_hours=24))
+
+    assert "library/downloads/" in {report.prefix for report in reports}
+    assert not asyncio.run(storage.exists("library/downloads/orphan.zip"))
+    assert asyncio.run(storage.exists("library/downloads/keep.zip"))
 
 
 def test_orphan_gc_is_registered_as_leader_only() -> None:
