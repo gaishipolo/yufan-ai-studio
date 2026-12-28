@@ -126,6 +126,18 @@ class ReportEvidenceRefOut(CamelModel):
     verified: bool = False
 
 
+class ReportTranscriptLineOut(CamelModel):
+    """逐句台词行（带说话人/声线标注，可在报告页人工修改）。"""
+
+    start_sec: float = 0.0
+    end_sec: float = 0.0
+    original: str = ""
+    zh: str = ""
+    speaker: str = ""
+    voice: str = ""
+    speaker_label: str = ""
+
+
 class ReportShotOut(CamelModel):
     index: int
     start_sec: float
@@ -133,6 +145,7 @@ class ReportShotOut(CamelModel):
     segment_index: int = 0
     transcript_original: str = ""
     transcript_zh: str = ""
+    transcript_lines: list[ReportTranscriptLineOut] = Field(default_factory=list)
     on_screen_text: list[str] = Field(default_factory=list)
     proven_selling_points: str = ""
     function_tags: list[TagRefOut] = Field(default_factory=list)
@@ -180,6 +193,8 @@ class TeardownManualEditShotOut(CamelModel):
     on_screen_text: bool = False
     #: 段落归属是否被人工改过（旧数据无此键按 False 处理）
     segment_index: bool = False
+    #: 人工改过说话人的逐句行下标（0 起）
+    transcript_speakers: list[int] = Field(default_factory=list)
 
 
 class TeardownManualEditsOut(CamelModel):
@@ -1242,6 +1257,11 @@ class TeardownReportRevisionVideoFieldIn(CamelModel):
     value: str | list[str]
 
 
+class TeardownReportRevisionTranscriptSpeakerIn(CamelModel):
+    line_index: int
+    speaker: str
+
+
 class TeardownReportRevisionShotIn(CamelModel):
     shot_index: int
     fields: dict[str, str] | None = None
@@ -1249,6 +1269,8 @@ class TeardownReportRevisionShotIn(CamelModel):
     on_screen_text: list[str] | None = None
     #: 改到报告里已有的另一个结构段落（index）；不传表示不改段落
     segment_index: int | None = None
+    #: 修改逐句台词的说话人标签（lineIndex 从 0 起）
+    transcript_speakers: list[TeardownReportRevisionTranscriptSpeakerIn] | None = None
 
 
 class TeardownReportRevisionIn(CamelModel):
@@ -1267,6 +1289,8 @@ class TeardownOriginalShotOut(CamelModel):
     on_screen_text: list[str] | None = None
     #: 人工改归段落前，该镜头原来所属的段落 index
     segment_index: int | None = None
+    #: 人工改过的逐句说话人原值：行下标字符串 → AI 原标签
+    transcript_speakers: dict[str, str] = Field(default_factory=dict)
 
 
 class TeardownOriginalSegmentOut(CamelModel):
@@ -1377,6 +1401,8 @@ class TeardownReportRestoreShotIn(CamelModel):
     proven_selling_points: bool = False
     on_screen_text: bool = False
     segment_index: bool = False
+    #: 要恢复 AI 原说话人的逐句行下标（0 起）
+    transcript_speakers: list[int] = Field(default_factory=list)
 
 
 class TeardownReportRestoreIn(CamelModel):

@@ -341,6 +341,16 @@ export interface ReportEvidenceRef {
   verified?: boolean;
 }
 
+export interface ReportTranscriptLine {
+  startSec: number;
+  endSec: number;
+  original: string;
+  zh: string;
+  speaker: string;
+  voice: string;
+  speakerLabel: string;
+}
+
 export interface ReportShot {
   index: number;
   startSec: number;
@@ -348,6 +358,8 @@ export interface ReportShot {
   segmentIndex: number;
   transcriptOriginal: string;
   transcriptZh: string;
+  /** 逐句台词（带说话人/声线标注）；旧报告由后端按 transcriptSegments 派生 */
+  transcriptLines?: ReportTranscriptLine[];
   onScreenText: string[];
   provenSellingPoints: string;
   functionTags: TagRef[];
@@ -392,6 +404,8 @@ export interface ManualEditShot {
   provenSellingPoints: boolean;
   onScreenText: boolean;
   segmentIndex?: boolean;
+  /** 人工改过说话人的逐句行下标（0 起） */
+  transcriptSpeakers?: number[];
 }
 
 export interface ManualEdits {
@@ -428,6 +442,11 @@ export interface ReportRevisionVideoFieldInput {
   value: string | string[];
 }
 
+export interface ReportRevisionTranscriptSpeakerInput {
+  lineIndex: number;
+  speaker: string;
+}
+
 export interface ReportRevisionShotInput {
   shotIndex: number;
   fields?: Record<string, string>;
@@ -435,6 +454,8 @@ export interface ReportRevisionShotInput {
   onScreenText?: string[];
   /** 改到报告里已有的另一个结构段落（index） */
   segmentIndex?: number;
+  /** 修改逐句台词的说话人标签（lineIndex 从 0 起） */
+  transcriptSpeakers?: ReportRevisionTranscriptSpeakerInput[];
 }
 
 export interface ReportRevisionInput {
@@ -452,6 +473,8 @@ export interface OriginalShot {
   provenSellingPoints?: string | null;
   onScreenText?: string[] | null;
   segmentIndex?: number | null;
+  /** 人工改过的逐句说话人原值：行下标字符串 → AI 原标签 */
+  transcriptSpeakers?: Record<string, string>;
 }
 
 export interface OriginalSegment {
@@ -475,6 +498,8 @@ export interface ReportRestoreShotInput {
   provenSellingPoints?: boolean;
   onScreenText?: boolean;
   segmentIndex?: boolean;
+  /** 要恢复 AI 原说话人的逐句行下标（0 起） */
+  transcriptSpeakers?: number[];
 }
 
 export interface ReportRestoreInput {

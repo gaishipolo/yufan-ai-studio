@@ -54,6 +54,26 @@ function sampleReport(): TeardownReportView {
           segmentIndex: 0,
           transcriptOriginal: '',
           transcriptZh: '',
+          transcriptLines: [
+            {
+              startSec: 0,
+              endSec: 1.5,
+              original: '你好',
+              zh: '你好',
+              speaker: 'S1',
+              voice: '女声',
+              speakerLabel: '女声A',
+            },
+            {
+              startSec: 1.6,
+              endSec: 3.5,
+              original: '再见',
+              zh: '再见',
+              speaker: 'S2',
+              voice: '女声',
+              speakerLabel: '女声B',
+            },
+          ],
           onScreenText: ['旧字幕'],
           provenSellingPoints: '旧卖点',
           functionTags: [],
@@ -124,6 +144,29 @@ describe('报告修订弹窗', () => {
     });
     expect(onSaved).toHaveBeenCalledWith(updated);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('可以修改逐句说话人并只提交有变化的行', async () => {
+    const updated = sampleReport();
+    spies.mutateAsync.mockResolvedValue(updated);
+    renderModal();
+    const speakerInput = screen.getByLabelText('镜 1 第 2 句说话人');
+    expect(speakerInput).toHaveValue('女声B');
+    fireEvent.change(speakerInput, { target: { value: ' 年轻女子 ' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存修订' }));
+    await waitFor(() => expect(spies.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(spies.mutateAsync).toHaveBeenCalledWith({
+      reportId: 'rep-1',
+      revision: {
+        videoFields: [],
+        shots: [
+          {
+            shotIndex: 1,
+            transcriptSpeakers: [{ lineIndex: 1, speaker: '年轻女子' }],
+          },
+        ],
+      },
+    });
   });
 
   it('没有修改内容时提示且不调用接口', async () => {

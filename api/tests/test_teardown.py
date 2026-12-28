@@ -1687,6 +1687,7 @@ def test_report_manual_revision(client: TestClient, api: str) -> None:
                 "provenSellingPoints": True,
                 "onScreenText": True,
                 "segmentIndex": False,
+                "transcriptSpeakers": [],
             }
         ]
 
@@ -1706,6 +1707,7 @@ def test_report_manual_revision(client: TestClient, api: str) -> None:
                 "provenSellingPoints": True,
                 "onScreenText": True,
                 "segmentIndex": False,
+                "transcriptSpeakers": [],
             }
         ]
 
@@ -1820,6 +1822,7 @@ def test_report_revision_shot_segment_and_restore(client: TestClient, api: str) 
                 "provenSellingPoints": True,
                 "onScreenText": False,
                 "segmentIndex": True,
+                "transcriptSpeakers": [],
             }
         ]
         originals = client.get(base + "/originals").json()["data"]
@@ -1846,6 +1849,7 @@ def test_report_revision_shot_segment_and_restore(client: TestClient, api: str) 
                 "provenSellingPoints": True,
                 "onScreenText": False,
                 "segmentIndex": False,
+                "transcriptSpeakers": [],
             }
         ]
         originals = client.get(base + "/originals").json()["data"]
@@ -5123,6 +5127,183 @@ def test_run_pipeline_prompt_evidence_values(
     assert "内容归属：competitor" in macro_text
     assert "不要把翻译稿当原文" in macro_text
     assert any("口播转写失败：asr down" in w for w in outcome.result["warnings"])
+
+
+def test_report_transcript_speaker_revision_and_restore(client: TestClient, api: str) -> None:
+    """逐句说话人可人工修改：记原值，空/不存在/未变化校验，恢复后回到 AI 标签。"""
+    item_id = "tdtestitem00000000000000000198"
+    report_id = "tdtestreport000000000000000198"
+    _add_item(item_id)
+    result = _report_result()
+    shot = result["shots"][0]
+    shot["transcript_lines"] = [
+        {
+            "start_sec": 0.0,
+            "end_sec": 1.5,
+            "original": "你好",
+            "zh": "你好",
+            "speaker": "S1",
+            "voice": "女声",
+            "speaker_label": "S1·女声",
+        },
+        {
+            "start_sec": 1.6,
+            "end_sec": 3.0,
+            "original": "再见",
+            "zh": "再见",
+            "speaker": "S2",
+            "voice": "女声",
+            "speaker_label": "S2·女声",
+        },
+    ]
+    _add_report(report_id, item_id, status="succeeded", result=result)
+    try:
+        base = api + f"/teardown/reports/{report_id}"
+        r = client.put(
+            base + "/revision",
+            json={
+                "shots": [
+                    {
+                        "shotIndex": 1,
+                        "transcriptSpeakers": [{"lineIndex": 1, "speaker": " 女声B "}],
+                    }
+                ]
+            },
+        )
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]["result"]
+        lines = data["shots"][0]["transcriptLines"]
+        assert lines[1]["speakerLabel"] == "女声B"
+        assert lines[1]["voice"] == "女声" and lines[1]["speaker"] == "S2"
+        assert lines[0]["speakerLabel"] == "S1·女声"
+        assert data["manualEdits"]["shots"] == [
+            {
+                "index": 1,
+                "fields": [],
+                "provenSellingPoints": False,
+                "onScreenText": False,
+                "segmentIndex": False,
+                "transcriptSpeakers": [1],
+            }
+        ]
+        originals = client.get(base + "/originals").json()["data"]
+        assert originals["shots"]["1"]["transcriptSpeakers"] == {"1": "S2·女声"}
+
+        # 空说话人 / 行下标越界 / 与当前一致
+        empty = client.put(
+            base + "/revision",
+            json={
+                "shots": [
+                    {"shotIndex": 1, "transcriptSpeakers": [{"lineIndex": 0, "speaker": " "}]}
+                ]
+            },
+        )
+        assert empty.status_code == 400 and "说话人不能为空" in empty.text
+        bad_line = client.put(
+            base + "/revision",
+            json={
+                "shots": [
+                    {"shotIndex": 1, "transcriptSpeakers": [{"lineIndex": 9, "speaker": "女声A"}]}
+                ]
+            },
+        )
+        assert bad_line.status_code == 400 and "台词行不存在" in bad_line.text
+        same = client.put(
+            base + "/revision",
+            json={
+                "shots": [
+                    {"shotIndex": 1, "transcriptSpeakers": [{"lineIndex": 1, "speaker": "女声B"}]}
+                ]
+            },
+        )
+        assert same.status_code == 400
+
+        # 第二次改同句不覆盖原值
+        r = client.put(
+            base + "/revision",
+            json={
+                "shots": [
+                    {"shotIndex": 1, "transcriptSpeakers": [{"lineIndex": 0, "speaker": "婆婆"}]}
+                ]
+            },
+        )
+        assert r.status_code == 200, r.text
+        r = client.put(
+            base + "/revision",
+            json={
+                "shots": [
+                    {"shotIndex": 1, "transcriptSpeakers": [{"lineIndex": 1, "speaker": "女声A"}]}
+                ]
+            },
+        )
+        assert r.status_code == 200, r.text
+        originals = client.get(base + "/originals").json()["data"]
+        assert originals["shots"]["1"]["transcriptSpeakers"] == {"0": "S1·女声", "1": "S2·女声"}
+        assert r.json()["data"]["result"]["manualEdits"]["shots"][0]["transcriptSpeakers"] == [0, 1]
+
+        # 恢复第 2 句说话人：原值行删除、人工修订标记保留第 1 句
+        restored = client.post(
+            base + "/restore",
+            json={"shots": [{"shotIndex": 1, "transcriptSpeakers": [1]}]},
+        )
+        assert restored.status_code == 200, restored.text
+        data = restored.json()["data"]["result"]
+        lines = data["shots"][0]["transcriptLines"]
+        assert lines[1]["speakerLabel"] == "S2·女声"
+        assert lines[0]["speakerLabel"] == "婆婆"
+        assert data["manualEdits"]["shots"][0]["transcriptSpeakers"] == [0]
+        assert client.get(base + "/originals").json()["data"]["shots"]["1"][
+            "transcriptSpeakers"
+        ] == {"0": "S1·女声"}
+    finally:
+        _cleanup(item_id, report_id)
+
+
+def test_old_report_without_transcript_lines_derives_editable_lines(
+    client: TestClient, api: str
+) -> None:
+    """旧报告只有 transcript_segments：输出按镜头派生出逐句行，空说话人可直接改并持久化。"""
+    item_id = "tdtestitem00000000000000000199"
+    report_id = "tdtestreport000000000000000199"
+    _add_item(item_id)
+    result = _report_result()
+    shot = result["shots"][0]
+    shot.pop("transcript_lines", None)
+    shot["transcript_original"] = "旧台词一 旧台词二"
+    shot["transcript_zh"] = "旧台词一 旧台词二"
+    result["transcript_segments"] = [
+        {"start_sec": 0.2, "end_sec": 1.8, "original": "旧台词一", "zh": "旧台词一"},
+        {"start_sec": 2.0, "end_sec": 3.8, "original": "旧台词二", "zh": "旧台词二"},
+    ]
+    _add_report(report_id, item_id, status="succeeded", result=result)
+    try:
+        base = api + f"/teardown/reports/{report_id}"
+        got = client.get(base).json()["data"]["result"]["shots"][0]
+        assert [line["zh"] for line in got["transcriptLines"]] == ["旧台词一", "旧台词二"]
+        assert all(line["speakerLabel"] == "" for line in got["transcriptLines"])
+
+        r = client.put(
+            base + "/revision",
+            json={
+                "shots": [
+                    {
+                        "shotIndex": 1,
+                        "transcriptSpeakers": [{"lineIndex": 0, "speaker": "女声A"}],
+                    }
+                ]
+            },
+        )
+        assert r.status_code == 200, r.text
+        lines = r.json()["data"]["result"]["shots"][0]["transcriptLines"]
+        assert lines[0]["speakerLabel"] == "女声A"
+        assert lines[1]["speakerLabel"] == ""
+        # 已持久化：再次读取与恢复接口都能看到该行原值（空串）
+        again = client.get(base).json()["data"]["result"]["shots"][0]
+        assert again["transcriptLines"][0]["speakerLabel"] == "女声A"
+        originals = client.get(base + "/originals").json()["data"]
+        assert originals["shots"]["1"]["transcriptSpeakers"] == {"0": ""}
+    finally:
+        _cleanup(item_id, report_id)
 
 
 def test_report_originals_and_restore_flow(client: TestClient, api: str) -> None:

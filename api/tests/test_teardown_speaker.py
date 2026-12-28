@@ -59,6 +59,33 @@ def test_annotate_segment_speakers_combines_speaker_and_voice() -> None:
     assert segments[3]["voice"] == "女声" and segments[3]["speaker_label"] == "S2·女声"
 
 
+def test_repair_apply_manual_edits_keeps_manual_speaker() -> None:
+    from modules.teardown.repair import apply_manual_edits
+
+    old_result = {
+        "shots": [
+            {
+                "index": 1,
+                "transcript_lines": [{"speaker_label": "女声A", "voice": "女声"}],
+            }
+        ]
+    }
+    new_result = {
+        "shots": [
+            {
+                "index": 1,
+                "transcript_lines": [{"speaker_label": "S1·女声", "voice": "女声"}],
+            }
+        ]
+    }
+    originals = [{"kind": "shot_transcript_speaker", "target_key": "1:0"}]
+    merged, updates = apply_manual_edits(
+        old_result, new_result, originals, repaired_indices={1}
+    )
+    assert merged["shots"][0]["transcript_lines"][0]["speaker_label"] == "女声A"
+    assert updates[("shot_transcript_speaker", "1:0")]["value"] == "S1·女声"
+
+
 def test_transcript_lines_follow_shot_assignment() -> None:
     shots = [
         {"index": 1, "start_sec": 0.0, "end_sec": 2.0},
@@ -200,6 +227,152 @@ def test_normalize_script_keeps_dialogue_and_rebuilds_voiceover_on_mismatch() ->
         duration_sec=3,
     )
     assert single["shots"][0]["speaker"] == "女声"
+
+
+def test_manual_speaker_labels_preserved_through_script_and_prompt() -> None:
+    result = _result_with_dialogue()
+    result["shots"][0]["transcript_lines"][0]["speaker_label"] = "女声A"
+    result["shots"][0]["transcript_lines"][1]["speaker_label"] = "女声B"
+    script_msgs = script_gen.build_script_messages(
+        item_title="参考视频",
+        result=result,
+        product_name="产品",
+        points=["卖点"],
+        audience="人群",
+        extra="",
+        duration_sec=5,
+        shot_indices=[1],
+    )
+    payload = json.loads(script_msgs[1].content.splitlines()[1])
+    ref_dialogue = payload["reference"]["shots"][0]["dialogue"]
+    assert [row["speaker"] for row in ref_dialogue] == ["女声A", "女声B"]
+    assert "人工/角色标签必须原样沿用" in script_msgs[1].content
+    assert "女声A 与女声B" in script_msgs[1].content
+
+    body = script_gen.normalize_script(
+        {
+            "title": "标题",
+            "shots": [
+                {
+                    "index": 1,
+                    "durationSec": 4,
+                    "voiceover": "你好呀 亲爱的",
+                    "dialogue": [
+                        {"speaker": "女声A", "text": "你好呀"},
+                        {"speaker": "女声B", "text": "亲爱的"},
+                    ],
+                    "visualPrompt": "画面",
+                }
+            ],
+        },
+        fallback_title="兜底",
+        duration_sec=4,
+    )
+    assert [row["speaker"] for row in body["shots"][0]["dialogue"]] == ["女声A", "女声B"]
+    prompt_msgs = script_gen.build_prompt_messages(
+        item_title="参考视频",
+        result=result,
+        product_name="产品",
+        points=["卖点"],
+        audience="人群",
+        extra="",
+        duration_sec=4,
+        script=body,
+        shot_indices=[1],
+    )
+    prompt_payload = json.loads(prompt_msgs[1].content.splitlines()[1])
+    out_dialogue = prompt_payload["script"]["shots"][0]["dialogue"]
+    assert [row["speaker"] for row in out_dialogue] == ["女声A", "女声B"]
+    assert "女声A 与女声B" in prompt_msgs[1].content or "女声A" in prompt_msgs[1].content
+
+
+def test_enforce_dialogue_speakers_keeps_two_female_labels_distinct() -> None:
+    prompt = "\n".join(
+        [
+            "【人物_A】",
+            "女性角色，年轻女子，长发。",
+            "【人物_B】",
+            "女性角色，中年女子，短发。",
+            "【镜头】",
+            "人物A｜画内，语气亲切：“甲台词”",
+            "人物A｜画内，语气温柔：“乙台词”",
+        ]
+    )
+    script = {
+        "shots": [
+            {
+                "dialogue": [
+                    {"speaker": "女声A", "text": "甲台词"},
+                    {"speaker": "女声B", "text": "乙台词"},
+                ]
+            }
+        ]
+    }
+    # 两个不同人工标签被模型写进同一角色：第二个改到同性别另一角色，不合并
+    fixed, count = script_gen.enforce_dialogue_speakers(prompt, script)
+    lines = fixed.splitlines()
+    assert "人物A｜画内，语气亲切：“甲台词”" in lines
+    assert "人物B｜画内，语气温柔：“乙台词”" in lines
+    assert count == 1
+
+    # 已保留人工标签本身作为说话人时原样保留，不归一成男声/女声，也不合并
+    preserved_prompt = "\n".join(
+        [
+            "【人物_A】",
+            "女性角色，年轻女子。",
+            "【人物_B】",
+            "女性角色，中年女子。",
+            "女声A｜画内，语气亲切：“甲台词”",
+            "女声B｜画内，语气温柔：“乙台词”",
+        ]
+    )
+    preserved, preserved_count = script_gen.enforce_dialogue_speakers(preserved_prompt, script)
+    assert "女声A｜画内，语气亲切：“甲台词”" in preserved.splitlines()
+    assert "女声B｜画内，语气温柔：“乙台词”" in preserved.splitlines()
+    assert preserved_count == 0
+
+    # 原始 ASR 标签遇到多个同性别角色：不猜第一个，落成画外女声（不残留 S1·女声）
+    raw_prompt = "\n".join(
+        [
+            "【人物_A】",
+            "女性角色，年轻女子。",
+            "【人物_B】",
+            "女性角色，中年女子。",
+            "S1·女声｜画内，语气亲切：“甲台词”",
+        ]
+    )
+    raw_fixed, raw_count = script_gen.enforce_dialogue_speakers(raw_prompt, script)
+    assert "画外女声｜画内，语气亲切：“甲台词”" in raw_fixed.splitlines()
+    assert "S1·女声" not in raw_fixed
+    assert raw_count == 1
+
+
+def test_enforce_dialogue_speakers_matches_duplicate_text_in_order() -> None:
+    prompt = "\n".join(
+        [
+            "【人物_A】",
+            "女性角色，年轻女子。",
+            "【人物_B】",
+            "男性角色，中年男子。",
+            "人物B｜画内，语气平静：“谢谢”",
+            "人物A｜画内，语气平静：“谢谢”",
+        ]
+    )
+    script = {
+        "shots": [
+            {
+                "dialogue": [
+                    {"speaker": "女声", "text": "谢谢"},
+                    {"speaker": "男声", "text": "谢谢"},
+                ]
+            }
+        ]
+    }
+    fixed, count = script_gen.enforce_dialogue_speakers(prompt, script)
+    lines = fixed.splitlines()
+    assert "人物A｜画内，语气平静：“谢谢”" in lines
+    assert lines.count("人物B｜画内，语气平静：“谢谢”") == 1
+    assert count == 2
 
 
 def test_enforce_dialogue_speakers_fixes_raw_labels_and_gender_mismatch() -> None:

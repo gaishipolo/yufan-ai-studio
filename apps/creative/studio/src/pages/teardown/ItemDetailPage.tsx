@@ -98,6 +98,7 @@ import type {
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
 import { TagEditModal } from '@app/features/teardown/ui/TagEditModal';
 import { ReportReviseModal } from '@app/features/teardown/ui/ReportReviseModal';
+import { ShotTranscriptLines } from '@app/features/teardown/ui/ShotTranscriptLines';
 import { MixcutDraftModal } from '@app/features/teardown/ui/MixcutDraftModal';
 import { ScriptModal } from '@app/features/teardown/ui/ScriptModal';
 import { QrAddressModal } from '@app/features/teardown/ui/QrAddressModal';
@@ -415,6 +416,46 @@ export default function ItemDetailPage() {
       toast('已恢复 AI 原值', 'success');
     } catch (e) {
       toast(e instanceof Error ? e.message : '恢复 AI 原值失败', 'error');
+    } finally {
+      setRestoringKey(null);
+    }
+  };
+  const changeTranscriptSpeaker = async (
+    shot: ReportShot,
+    lineIndex: number,
+    speaker: string,
+  ) => {
+    if (!activeReport) return;
+    try {
+      await reviseReport.mutateAsync({
+        reportId: activeReport.id,
+        revision: {
+          shots: [
+            {
+              shotIndex: shot.index,
+              transcriptSpeakers: [{ lineIndex, speaker }],
+            },
+          ],
+        },
+      });
+      toast('说话人已更新', 'success');
+    } catch (e) {
+      toast(e instanceof Error && e.message ? e.message : '修改说话人失败', 'error');
+      throw e;
+    }
+  };
+  const restoreTranscriptSpeaker = async (shotIndex: number, lineIndex: number) => {
+    if (!activeReport) return;
+    const key = 'speaker:' + shotIndex + ':' + lineIndex;
+    setRestoringKey(key);
+    try {
+      await restoreReport.mutateAsync({
+        reportId: activeReport.id,
+        restore: { shots: [{ shotIndex, transcriptSpeakers: [lineIndex] }] },
+      });
+      toast('已恢复 AI 原值', 'success');
+    } catch (e) {
+      toast(e instanceof Error && e.message ? e.message : '恢复 AI 原值失败', 'error');
     } finally {
       setRestoringKey(null);
     }
@@ -1172,10 +1213,10 @@ export default function ItemDetailPage() {
                     <span className="text-ink-mute">卖点 </span>
                     {activeShot.provenSellingPoints || '—'}
                   </p>
-                  <p className="mt-1 line-clamp-2 text-meta leading-relaxed text-ink-mute">
+                  <div className="mt-1 line-clamp-2 text-meta leading-relaxed text-ink-mute">
                     <span className="text-ink-mute">口播 </span>
-                    {activeShot.transcriptZh || activeShot.transcriptOriginal || '—'}
-                  </p>
+                    <ShotTranscriptLines shot={activeShot} compact />
+                  </div>
                   {activeShotVisual && (
                     <p className="mt-1 line-clamp-2 text-meta leading-relaxed text-ink-mute">
                       <span className="text-ink-mute">画面 </span>
@@ -1729,7 +1770,6 @@ export default function ItemDetailPage() {
                           const group = shotSegmentGroups.get(shot.segmentIndex);
                           const seg = reportSegs.find((s) => s.index === shot.segmentIndex);
                           const on = currentTime >= shot.startSec && currentTime < shot.endSec;
-                          const both = shot.transcriptOriginal !== shot.transcriptZh;
                           const shotOrig = originals?.shots[String(shot.index)];
                           const shotFnOrig = originals?.shotFunctionTags[String(shot.index)];
                           const hasShotFnOrig = Boolean(
@@ -1964,8 +2004,24 @@ export default function ItemDetailPage() {
                                 )}
                               </td>
                               <td className="break-words px-2 py-3 text-meta leading-relaxed">
-                                {both && <span className="block text-ink-mute">{shot.transcriptOriginal}</span>}
-                                <span className="block text-ink-soft">{shot.transcriptZh || shot.transcriptOriginal || '—'}</span>
+                                <ShotTranscriptLines
+                                  shot={shot}
+                                  canManage={canManage}
+                                  onSaveSpeaker={(lineIndex, speaker) =>
+                                    changeTranscriptSpeaker(shot, lineIndex, speaker)
+                                  }
+                                  originalSpeakers={
+                                    originals?.shots[String(shot.index)]?.transcriptSpeakers
+                                  }
+                                  onRestoreSpeaker={(lineIndex) =>
+                                    restoreTranscriptSpeaker(shot.index, lineIndex)
+                                  }
+                                  restoringIndex={
+                                    restoringKey?.startsWith('speaker:' + shot.index + ':')
+                                      ? Number(restoringKey.split(':')[2])
+                                      : null
+                                  }
+                                />
                               </td>
                               {shotFields.map((f) => (
                                 <td key={f.key} className="break-words px-2 py-3 text-meta leading-relaxed text-ink-soft">
@@ -1999,7 +2055,6 @@ export default function ItemDetailPage() {
                       const group = shotSegmentGroups.get(shot.segmentIndex);
                       const seg = reportSegs.find((s) => s.index === shot.segmentIndex);
                       const on = currentTime >= shot.startSec && currentTime < shot.endSec;
-                      const both = shot.transcriptOriginal !== shot.transcriptZh;
                       const shotOrig = originals?.shots[String(shot.index)];
                       const shotFnOrig = originals?.shotFunctionTags[String(shot.index)];
                       const hasShotFnOrig = Boolean(
@@ -2196,8 +2251,24 @@ export default function ItemDetailPage() {
                             <div className="flex gap-2">
                               <dt className="w-16 shrink-0 text-ink-mute">台词</dt>
                               <dd className="min-w-0 flex-1">
-                                {both && <span className="block text-ink-mute">{shot.transcriptOriginal}</span>}
-                                <span className="block text-ink-soft">{shot.transcriptZh || shot.transcriptOriginal || '—'}</span>
+                                <ShotTranscriptLines
+                                  shot={shot}
+                                  canManage={canManage}
+                                  onSaveSpeaker={(lineIndex, speaker) =>
+                                    changeTranscriptSpeaker(shot, lineIndex, speaker)
+                                  }
+                                  originalSpeakers={
+                                    originals?.shots[String(shot.index)]?.transcriptSpeakers
+                                  }
+                                  onRestoreSpeaker={(lineIndex) =>
+                                    restoreTranscriptSpeaker(shot.index, lineIndex)
+                                  }
+                                  restoringIndex={
+                                    restoringKey?.startsWith('speaker:' + shot.index + ':')
+                                      ? Number(restoringKey.split(':')[2])
+                                      : null
+                                  }
+                                />
                               </dd>
                             </div>
                             {shotFields.map((f) => {

@@ -543,8 +543,9 @@ def _character_genders(video_prompt: str) -> dict[str, str]:
     return genders
 
 
-def _script_dialogue_genders(script: Mapping[str, Any]) -> dict[str, str]:
-    genders: dict[str, str] = {}
+def _script_dialogue_hints(script: Mapping[str, Any]) -> dict[str, list[tuple[str, str]]]:
+    """按台词文本记录 expected (speaker 标签, 性别)，同一文本多人时按出现顺序排队。"""
+    hints: dict[str, list[tuple[str, str]]] = {}
     for shot in script.get("shots") or []:
         if not isinstance(shot, Mapping):
             continue
@@ -552,11 +553,11 @@ def _script_dialogue_genders(script: Mapping[str, Any]) -> dict[str, str]:
             if not isinstance(entry, Mapping):
                 continue
             text = str(entry.get("text") or "").strip()
-            speaker = str(entry.get("speaker") or "")
-            gender = "男" if "男声" in speaker else ("女" if "女声" in speaker else "")
-            if text and gender:
-                genders[text] = gender
-    return genders
+            label = str(entry.get("speaker") or "").strip()
+            gender = "男" if "男声" in label else ("女" if "女声" in label else "")
+            if text:
+                hints.setdefault(text, []).append((label, gender))
+    return hints
 
 
 def _speaker_gender(label: str, character_genders: Mapping[str, str]) -> str:
@@ -576,75 +577,146 @@ def _is_raw_speaker(label: str) -> bool:
     return bool(_RAW_SPEAKER_RE.search(compact)) or "·男声" in compact or "·女声" in compact
 
 
-def _target_speaker(
-    gender: str,
-    character_genders: Mapping[str, str],
-    *,
-    allow_multiple: bool,
-) -> str:
-    candidates = [name for name, value in character_genders.items() if value == gender]
-    if len(candidates) == 1:
-        return candidates[0]
-    if len(candidates) > 1:
-        return candidates[0] if allow_multiple else ""
-    return "画外男声" if gender == "男" else "画外女声"
+def _norm_name(value: str) -> str:
+    return re.sub(r"[\s_]+", "", value or "").upper()
+
+
+def _offscreen(gender: str) -> str:
+    return "画外男声" if gender == "男" else ("画外女声" if gender == "女" else "")
 
 
 def enforce_dialogue_speakers(video_prompt: str, script: Mapping[str, Any]) -> tuple[str, int]:
-    """对白行说话人确定性校正：
+    """对白行说话人确定性校正（不猜同性别身份）：
 
-    - 行首不能是 ASR/声线标签（S1、S1·女声、女声、男声）；按该句应属性别映射到
-      唯一同性别【人物_X】，没有同性别角色时写「画外男声/画外女声」；
-    - 行首是【人物_X】但性别与该句 dialogue.speaker 的男声/女声线索冲突时，改到
-      唯一同性别角色（没有则画外），避免出现「男声台词配给女角色」。
+    - 行首不能是纯 ASR/声线标签（S1、S1·女声、女声、男声）：按该句应属性别映射到唯一
+      同性别【人物_X】；同性别候选不唯一且没有同标签已有映射时落成画外男/女声，不取第一个；
+    - 不同 speaker 标签（女声A/女声B、婆婆/儿媳等）必须对应不同角色：同标签全片一致，
+      若模型把两个标签写进同一角色，第二个标签改到同性别未占用角色或画外，不合并；
+    - 行首角色性别与 dialogue.speaker 的男声/女声线索冲突时同样改到对应性别的唯一角色/画外；
+    - 人工/角色标签本身已是对白行说话人（女声A、婆婆等）时原样保留，不被归一成男声/女声。
     """
     if not video_prompt:
         return video_prompt, 0
     character_genders = _character_genders(video_prompt)
-    expected_by_text = _script_dialogue_genders(script)
+    expected_by_text = _script_dialogue_hints(script)
     if not expected_by_text:
         return video_prompt, 0
-    fixed_count = 0
-    out_lines: list[str] = []
-    for line in video_prompt.splitlines():
-        idx = line.find("｜")
-        if idx <= 0:
-            out_lines.append(line)
+    raw_lines = video_prompt.splitlines()
+    used: dict[str, int] = {}
+    records: list[dict[str, Any]] = []
+    for line_idx, line in enumerate(raw_lines):
+        pipe_idx = line.find("｜")
+        if pipe_idx <= 0:
             continue
-        prefix = line[:idx]
+        prefix = line[:pipe_idx]
         cut = max(prefix.rfind("。"), prefix.rfind("！"), prefix.rfind("？")) + 1
-        head, raw_speaker = prefix[:cut], prefix[cut:].strip()
-        if not raw_speaker or len(raw_speaker) > 24:
-            out_lines.append(line)
+        head, speaker = prefix[:cut], prefix[cut:].strip()
+        if not speaker or len(speaker) > 24:
             continue
-        quote_match = re.search(r"“([^”]*)”", line[idx:])
+        quote_match = re.search(r"“([^”]*)”", line[pipe_idx:])
         quote = quote_match.group(1).strip() if quote_match else ""
-        expected = expected_by_text.get(quote)
-        if expected is None:
-            for text, gender in expected_by_text.items():
+        matched_key = ""
+        if quote and quote in expected_by_text:
+            matched_key = quote
+        else:
+            for text in expected_by_text:
                 if text and text in line:
-                    expected = gender
+                    matched_key = text
                     break
-        if expected is None:
-            out_lines.append(line)
+        if not matched_key:
             continue
-        current = _speaker_gender(raw_speaker, character_genders)
-        raw_label = _is_raw_speaker(raw_speaker)
-        mismatch = bool(current) and current != expected
-        if not raw_label and not mismatch:
-            out_lines.append(line)
+        values = expected_by_text[matched_key]
+        position = used.get(matched_key, 0)
+        if position >= len(values):
             continue
-        target = _target_speaker(
-            expected,
-            character_genders,
-            allow_multiple=not raw_label,
+        used[matched_key] = position + 1
+        expected_label, expected_gender = values[position]
+        records.append(
+            {
+                "line_idx": line_idx,
+                "pipe_idx": pipe_idx,
+                "head": head,
+                "speaker": speaker,
+                "expected_label": expected_label,
+                "expected_gender": expected_gender
+                or _speaker_gender(expected_label, character_genders),
+            }
         )
-        if not target:
-            out_lines.append(line)
+    if not records:
+        return video_prompt, 0
+
+    # 1) 从已写成人物/称呼的行里学习「speaker 标签 → 输出称呼」映射；冲突时给后来的标签
+    #    分配同性别未占用角色（或画外），不把不同标签合并到同一角色。
+    label_mapping: dict[str, str] = {}
+    label_gender: dict[str, str] = {}
+    label_order: list[str] = []
+    for rec in records:
+        label = str(rec["expected_label"] or "")
+        if not label:
             continue
-        if target != raw_speaker:
-            fixed_count += 1
-        out_lines.append(head + target + line[idx:])
+        if rec["expected_gender"] and label not in label_gender:
+            label_gender[label] = str(rec["expected_gender"])
+        if label in label_mapping:
+            continue
+        current = str(rec["speaker"])
+        if _is_raw_speaker(current):
+            continue
+        current_gender = _speaker_gender(current, character_genders)
+        expected_gender = str(rec["expected_gender"] or "")
+        if expected_gender and current_gender and current_gender != expected_gender:
+            continue
+        label_mapping[label] = current
+        label_order.append(label)
+
+    claimed: dict[str, str] = {}
+    collision_labels: set[str] = set()
+    for label in label_order:
+        target = label_mapping[label]
+        gender = label_gender.get(label, "") or _speaker_gender(target, character_genders)
+        key = _norm_name(target)
+        if key in claimed and claimed[key] != label:
+            candidates = [
+                name for name, value in character_genders.items() if not gender or value == gender
+            ]
+            free = [name for name in candidates if _norm_name(name) not in claimed]
+            new_target = free[0] if free else _offscreen(gender)
+            if new_target and _norm_name(new_target) != key:
+                label_mapping[label] = new_target
+                collision_labels.add(label)
+                target = new_target
+                key = _norm_name(target)
+        claimed.setdefault(key, label)
+
+    # 2) 逐行校正：纯标签 / 性别错配 / 被冲突重映射的标签才改；人工标签原样保留。
+    out_lines = list(raw_lines)
+    fixed_count = 0
+    for rec in records:
+        current = str(rec["speaker"])
+        label = str(rec["expected_label"] or "")
+        expected_gender = str(rec["expected_gender"] or "")
+        current_gender = _speaker_gender(current, character_genders)
+        raw_label = _is_raw_speaker(current)
+        mismatch = bool(current_gender and expected_gender and current_gender != expected_gender)
+        collision = bool(
+            label in collision_labels
+            and label_mapping.get(label)
+            and _norm_name(current) != _norm_name(label_mapping[label])
+        )
+        if not raw_label and not mismatch and not collision:
+            continue
+        target = label_mapping.get(label, "") if label else ""
+        if not target and expected_gender:
+            candidates = [
+                name for name, value in character_genders.items() if value == expected_gender
+            ]
+            # 同性别候选 0 个或多个：不猜第一个，落成画外声线
+            target = candidates[0] if len(candidates) == 1 else _offscreen(expected_gender)
+        if not target or _norm_name(target) == _norm_name(current):
+            continue
+        out_lines[rec["line_idx"]] = (
+            rec["head"] + target + raw_lines[rec["line_idx"]][rec["pipe_idx"] :]
+        )
+        fixed_count += 1
     return "\n".join(out_lines), fixed_count
 
 

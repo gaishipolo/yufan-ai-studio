@@ -14,6 +14,7 @@ import type {
   ReportRevisionShotInput,
   TeardownReportView,
 } from '@app/entities/teardown/model/types';
+import { lineSpeakerLabel } from '@app/entities/teardown/model/transcriptLines';
 
 const inputCls =
   'w-full min-w-0 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-xs text-ink outline-none transition-colors placeholder:text-ink-mute hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/70';
@@ -22,6 +23,7 @@ interface ShotDraft {
   fields: Record<string, string>;
   proven: string;
   onScreen: string;
+  transcriptSpeakers: Record<number, string>;
 }
 
 function originalText(value: string | string[] | null): string {
@@ -70,6 +72,9 @@ function initShotDrafts(report: TeardownReportView): Record<number, ShotDraft> {
       fields: { ...shot.fields },
       proven: shot.provenSellingPoints ?? '',
       onScreen: shot.onScreenText.join('\n'),
+      transcriptSpeakers: Object.fromEntries(
+        (shot.transcriptLines ?? []).map((line, index) => [index, lineSpeakerLabel(line)]),
+      ),
     };
   }
   return map;
@@ -139,6 +144,14 @@ export function ReportReviseModal({
       ...prev,
       [shotIndex]: { ...prev[shotIndex], ...part },
     }));
+  const setShotSpeaker = (shotIndex: number, lineIndex: number, value: string) =>
+    setShotDrafts((prev) => ({
+      ...prev,
+      [shotIndex]: {
+        ...prev[shotIndex],
+        transcriptSpeakers: { ...prev[shotIndex].transcriptSpeakers, [lineIndex]: value },
+      },
+    }));
 
   const buildRevision = (): ReportRevisionInput => {
     const videoFields: NonNullable<ReportRevisionInput['videoFields']> = [];
@@ -181,10 +194,18 @@ export function ReportReviseModal({
       if (afterOnScreen.join('\n') !== beforeOnScreen.join('\n')) {
         patch.onScreenText = afterOnScreen;
       }
+      const speakerChanges: NonNullable<ReportRevisionShotInput['transcriptSpeakers']> = [];
+      (shot.transcriptLines ?? []).forEach((line, lineIndex) => {
+        const before = lineSpeakerLabel(line).trim();
+        const after = (draft.transcriptSpeakers[lineIndex] ?? '').trim();
+        if (after !== before) speakerChanges.push({ lineIndex, speaker: after });
+      });
+      if (speakerChanges.length > 0) patch.transcriptSpeakers = speakerChanges;
       if (
         patch.fields ||
         patch.provenSellingPoints !== undefined ||
-        patch.onScreenText !== undefined
+        patch.onScreenText !== undefined ||
+        patch.transcriptSpeakers !== undefined
       ) {
         shots.push(patch);
       }
@@ -349,6 +370,58 @@ export function ReportReviseModal({
                       )}
                     </FormField>
                   </div>
+                  {(shot.transcriptLines ?? []).length > 0 && (
+                    <div className="mt-2.5">
+                      <p className="mb-1.5 text-meta font-medium text-ink-mute">逐句说话人</p>
+                      <div className="flex flex-col gap-1.5">
+                        {(shot.transcriptLines ?? []).map((line, lineIndex) => {
+                          const origSpeaker = shotOrig?.transcriptSpeakers?.[String(lineIndex)];
+                          return (
+                            <div key={lineIndex} className="flex items-start gap-2">
+                              <span className="min-w-0 flex-1 break-words text-meta leading-relaxed text-ink-soft">
+                                {line.zh || line.original || '—'}
+                              </span>
+                              <div className="w-36 shrink-0">
+                                <input
+                                  aria-label={
+                                    '镜 ' + shot.index + ' 第 ' + (lineIndex + 1) + ' 句说话人'
+                                  }
+                                  value={draft.transcriptSpeakers[lineIndex] ?? ''}
+                                  maxLength={40}
+                                  onChange={(e) =>
+                                    setShotSpeaker(shot.index, lineIndex, e.target.value)
+                                  }
+                                  className={inputCls}
+                                />
+                                {origSpeaker !== undefined && (
+                                  <OriginalRow
+                                    text={origSpeaker || '（空）'}
+                                    busy={
+                                      restoringKey ===
+                                      'shot:' + shot.index + ':speaker:' + lineIndex
+                                    }
+                                    onRestore={() =>
+                                      void doRestore(
+                                        'shot:' + shot.index + ':speaker:' + lineIndex,
+                                        {
+                                          shots: [
+                                            {
+                                              shotIndex: shot.index,
+                                              transcriptSpeakers: [lineIndex],
+                                            },
+                                          ],
+                                        },
+                                      )
+                                    }
+                                  />
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })

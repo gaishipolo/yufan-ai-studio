@@ -42589,6 +42589,13 @@
             "title": "Transcriptzh",
             "default": ""
           },
+          "transcriptLines": {
+            "items": {
+              "$ref": "#/components/schemas/ReportTranscriptLineOut"
+            },
+            "type": "array",
+            "title": "Transcriptlines"
+          },
           "onScreenText": {
             "items": {
               "type": "string"
@@ -42700,6 +42707,48 @@
         },
         "type": "object",
         "title": "ReportTagUpdateIn"
+      },
+      "ReportTranscriptLineOut": {
+        "properties": {
+          "startSec": {
+            "type": "number",
+            "title": "Startsec",
+            "default": 0.0
+          },
+          "endSec": {
+            "type": "number",
+            "title": "Endsec",
+            "default": 0.0
+          },
+          "original": {
+            "type": "string",
+            "title": "Original",
+            "default": ""
+          },
+          "zh": {
+            "type": "string",
+            "title": "Zh",
+            "default": ""
+          },
+          "speaker": {
+            "type": "string",
+            "title": "Speaker",
+            "default": ""
+          },
+          "voice": {
+            "type": "string",
+            "title": "Voice",
+            "default": ""
+          },
+          "speakerLabel": {
+            "type": "string",
+            "title": "Speakerlabel",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ReportTranscriptLineOut",
+        "description": "逐句台词行（带说话人/声线标注，可在报告页人工修改）。"
       },
       "ResetPasswordIn": {
         "properties": {
@@ -49080,6 +49129,13 @@
             "type": "boolean",
             "title": "Segmentindex",
             "default": false
+          },
+          "transcriptSpeakers": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Transcriptspeakers"
           }
         },
         "type": "object",
@@ -49764,6 +49820,13 @@
               }
             ],
             "title": "Segmentindex"
+          },
+          "transcriptSpeakers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Transcriptspeakers"
           }
         },
         "type": "object",
@@ -52261,6 +52324,13 @@
             "type": "boolean",
             "title": "Segmentindex",
             "default": false
+          },
+          "transcriptSpeakers": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Transcriptspeakers"
           }
         },
         "type": "object",
@@ -52344,6 +52414,20 @@
               }
             ],
             "title": "Segmentindex"
+          },
+          "transcriptSpeakers": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TeardownReportRevisionTranscriptSpeakerIn"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcriptspeakers"
           }
         },
         "type": "object",
@@ -52351,6 +52435,24 @@
           "shotIndex"
         ],
         "title": "TeardownReportRevisionShotIn"
+      },
+      "TeardownReportRevisionTranscriptSpeakerIn": {
+        "properties": {
+          "lineIndex": {
+            "type": "integer",
+            "title": "Lineindex"
+          },
+          "speaker": {
+            "type": "string",
+            "title": "Speaker"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lineIndex",
+          "speaker"
+        ],
+        "title": "TeardownReportRevisionTranscriptSpeakerIn"
       },
       "TeardownReportRevisionVideoFieldIn": {
         "properties": {

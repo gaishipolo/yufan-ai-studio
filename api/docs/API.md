@@ -14715,6 +14715,7 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `segmentIndex` | `number` | 否 |  |
 | `transcriptOriginal` | `string` | 否 |  |
 | `transcriptZh` | `string` | 否 |  |
+| `transcriptLines` | `ReportTranscriptLineOut[]` | 否 |  |
 | `onScreenText` | `string[]` | 否 |  |
 | `provenSellingPoints` | `string` | 否 |  |
 | `functionTags` | `TagRefOut[]` | 否 |  |
@@ -14732,6 +14733,20 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `videoTags` | `VideoTagSelectionIn[] \| null` | 否 |  |
 | `shotFunctionTags` | `ShotFunctionTagsIn[] \| null` | 否 |  |
 | `segmentTags` | `SegmentTagIn[] \| null` | 否 |  |
+
+### `ReportTranscriptLineOut`
+
+逐句台词行（带说话人/声线标注，可在报告页人工修改）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startSec` | `number` | 否 |  |
+| `endSec` | `number` | 否 |  |
+| `original` | `string` | 否 |  |
+| `zh` | `string` | 否 |  |
+| `speaker` | `string` | 否 |  |
+| `voice` | `string` | 否 |  |
+| `speakerLabel` | `string` | 否 |  |
 
 ### `ResetPasswordIn`
 
@@ -16468,6 +16483,7 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `provenSellingPoints` | `boolean` | 否 |  |
 | `onScreenText` | `boolean` | 否 |  |
 | `segmentIndex` | `boolean` | 否 |  |
+| `transcriptSpeakers` | `number[]` | 否 |  |
 
 ### `TeardownManualEditsOut`
 
@@ -16634,6 +16650,7 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `provenSellingPoints` | `string \| null` | 否 |  |
 | `onScreenText` | `string[] \| null` | 否 |  |
 | `segmentIndex` | `number \| null` | 否 |  |
+| `transcriptSpeakers` | `Record<string, string>` | 否 |  |
 
 ### `TeardownOriginalVideoFieldOut`
 
@@ -17188,6 +17205,7 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `provenSellingPoints` | `boolean` | 否 |  |
 | `onScreenText` | `boolean` | 否 |  |
 | `segmentIndex` | `boolean` | 否 |  |
+| `transcriptSpeakers` | `number[]` | 否 |  |
 
 ### `TeardownReportRevisionIn`
 
@@ -17205,6 +17223,14 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `provenSellingPoints` | `string \| null` | 否 |  |
 | `onScreenText` | `string[] \| null` | 否 |  |
 | `segmentIndex` | `number \| null` | 否 |  |
+| `transcriptSpeakers` | `TeardownReportRevisionTranscriptSpeakerIn[] \| null` | 否 |  |
+
+### `TeardownReportRevisionTranscriptSpeakerIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `lineIndex` | `number` | 是 |  |
+| `speaker` | `string` | 是 |  |
 
 ### `TeardownReportRevisionVideoFieldIn`
 

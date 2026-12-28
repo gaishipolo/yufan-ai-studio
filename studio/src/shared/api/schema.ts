@@ -3061,6 +3061,7 @@ export interface ReportShotOut {
   segmentIndex?: number;
   transcriptOriginal?: string;
   transcriptZh?: string;
+  transcriptLines?: ReportTranscriptLineOut[];
   onScreenText?: string[];
   provenSellingPoints?: string;
   functionTags?: TagRefOut[];
@@ -3077,6 +3078,17 @@ export interface ReportTagUpdateIn {
   videoTags?: VideoTagSelectionIn[] | null;
   shotFunctionTags?: ShotFunctionTagsIn[] | null;
   segmentTags?: SegmentTagIn[] | null;
+}
+
+/** 逐句台词行（带说话人/声线标注，可在报告页人工修改）。 */
+export interface ReportTranscriptLineOut {
+  startSec?: number;
+  endSec?: number;
+  original?: string;
+  zh?: string;
+  speaker?: string;
+  voice?: string;
+  speakerLabel?: string;
 }
 
 /** ResetPasswordIn */
@@ -4657,6 +4669,7 @@ export interface TeardownManualEditShotOut {
   provenSellingPoints?: boolean;
   onScreenText?: boolean;
   segmentIndex?: boolean;
+  transcriptSpeakers?: number[];
 }
 
 /** TeardownManualEditsOut */
@@ -4809,6 +4822,7 @@ export interface TeardownOriginalShotOut {
   provenSellingPoints?: string | null;
   onScreenText?: string[] | null;
   segmentIndex?: number | null;
+  transcriptSpeakers?: Record<string, string>;
 }
 
 /** TeardownOriginalVideoFieldOut */
@@ -5311,6 +5325,7 @@ export interface TeardownReportRestoreShotIn {
   provenSellingPoints?: boolean;
   onScreenText?: boolean;
   segmentIndex?: boolean;
+  transcriptSpeakers?: number[];
 }
 
 /** TeardownReportRevisionIn */
@@ -5326,6 +5341,13 @@ export interface TeardownReportRevisionShotIn {
   provenSellingPoints?: string | null;
   onScreenText?: string[] | null;
   segmentIndex?: number | null;
+  transcriptSpeakers?: TeardownReportRevisionTranscriptSpeakerIn[] | null;
+}
+
+/** TeardownReportRevisionTranscriptSpeakerIn */
+export interface TeardownReportRevisionTranscriptSpeakerIn {
+  lineIndex: number;
+  speaker: string;
 }
 
 /** TeardownReportRevisionVideoFieldIn */

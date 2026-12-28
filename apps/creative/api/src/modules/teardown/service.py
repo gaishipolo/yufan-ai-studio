@@ -278,10 +278,99 @@ async def _cover_url_fast(item_id: str, storage_key: str) -> str:
     return await _presigned(_cover_key(item_id))
 
 
+def _transcript_line_from_segment(seg: Mapping[str, Any]) -> dict[str, Any]:
+    line: dict[str, Any] = {
+        "start_sec": round(float(seg.get("start_sec", seg.get("startSec", 0.0)) or 0.0), 2),
+        "end_sec": round(float(seg.get("end_sec", seg.get("endSec", 0.0)) or 0.0), 2),
+        "original": str(seg.get("original") or "").strip(),
+        "zh": str(seg.get("zh") or "").strip(),
+    }
+    for key in ("speaker", "voice", "speaker_label"):
+        value = str(seg.get(key) or "").strip()
+        if value:
+            line[key] = value
+    return line
+
+
+def _ensure_transcript_lines(payload: dict[str, Any]) -> None:
+    """旧报告没有 transcript_lines 时，用 transcript_segments 按镜头归属派生出可编辑的逐句行。
+
+    只影响输出/编辑副本，不改变原有 transcript_original / transcript_zh 文本；新报告已带
+    transcript_lines 的镜头保持原样。
+    """
+    shots = [s for s in payload.get("shots") or [] if isinstance(s, dict)]
+    need = [
+        s
+        for s in shots
+        if not isinstance(s.get("transcript_lines"), list) or not s.get("transcript_lines")
+    ]
+    if not need:
+        return
+    bounds: list[tuple[dict[str, Any], float, float]] = []
+    for shot in shots:
+        try:
+            start = float(shot.get("start_sec") or 0.0)
+            end = max(start, float(shot.get("end_sec") or start))
+        except (TypeError, ValueError):
+            start = end = 0.0
+        bounds.append((shot, start, end))
+    buckets: dict[int, list[tuple[float, dict[str, Any]]]] = {}
+    for seg in payload.get("transcript_segments") or []:
+        if not isinstance(seg, dict) or not (
+            str(seg.get("original") or "").strip() or str(seg.get("zh") or "").strip()
+        ):
+            continue
+        try:
+            seg_start = float(seg.get("start_sec", seg.get("startSec", 0.0)) or 0.0)
+            raw_end = seg.get("end_sec", seg.get("endSec", seg_start))
+            seg_end = max(seg_start, float(raw_end if raw_end is not None else seg_start))
+        except (TypeError, ValueError):
+            continue
+        target: dict[str, Any] | None = None
+        best = 0.0
+        for shot, lo, hi in bounds:
+            overlap = min(seg_end, hi) - max(seg_start, lo)
+            if overlap > best + 1e-9:
+                best = overlap
+                target = shot
+        if target is None:
+            mid = (seg_start + seg_end) / 2
+            for shot, lo, hi in bounds:
+                if lo <= mid < hi:
+                    target = shot
+                    break
+        if target is None:
+            continue
+        bucket = buckets.setdefault(int(target.get("index", -1)), [])
+        bucket.append((seg_start, _transcript_line_from_segment(seg)))
+    for shot in need:
+        lines = [
+            row
+            for _, row in sorted(
+                buckets.get(int(shot.get("index", -1)), []), key=lambda pair: pair[0]
+            )
+        ]
+        if not lines:
+            try:
+                start = round(float(shot.get("start_sec") or 0.0), 2)
+                end = round(float(shot.get("end_sec") or start), 2)
+            except (TypeError, ValueError):
+                start = end = 0.0
+            original = str(shot.get("transcript_original") or "").strip()
+            zh = str(shot.get("transcript_zh") or "").strip()
+            if original or zh:
+                lines = [
+                    {"start_sec": start, "end_sec": end, "original": original, "zh": zh}
+                ]
+        if lines:
+            shot["transcript_lines"] = lines
+
+
 async def _report_out(row: TeardownReport) -> ReportOut:
     result = None
     if row.result is not None:
         payload = copy.deepcopy(row.result)
+        _ensure_transcript_lines(payload)
         for shot in payload.get("shots") or []:
             key = str(shot.pop("keyframe_key", "") or "")
             shot["keyframe_url"] = await _presigned(key)
@@ -4423,6 +4512,7 @@ class TeardownService:
         if not payload.video_fields and not payload.shots:
             raise BadRequest("请至少修订一项内容")
         result = copy.deepcopy(row.result)
+        _ensure_transcript_lines(result)
         originals = await self._originals_rows(report_id)
 
         video_fields = {
@@ -4498,6 +4588,7 @@ class TeardownService:
                     "proven_selling_points": False,
                     "on_screen_text": False,
                     "segment_index": False,
+                    "transcript_speakers": [],
                 },
             )
             if shot_update.fields is not None:
@@ -4565,11 +4656,43 @@ class TeardownService:
                     shot["segment_index"] = target_segment
                     entry["segment_index"] = True
                     segment_changed = True
+            if shot_update.transcript_speakers is not None:
+                lines = shot.get("transcript_lines")
+                if not isinstance(lines, list) or not lines:
+                    raise BadRequest(f"镜头 {shot_update.shot_index} 没有逐句台词，暂不能改说话人")
+                for speaker_update in shot_update.transcript_speakers:
+                    line_index = int(speaker_update.line_index)
+                    if line_index < 0 or line_index >= len(lines) or not isinstance(
+                        lines[line_index], dict
+                    ):
+                        raise BadRequest(
+                            f"台词行不存在：镜 {shot_update.shot_index} 第 {line_index + 1} 句"
+                        )
+                    new_speaker = speaker_update.speaker.strip()[:40]
+                    if not new_speaker:
+                        raise BadRequest("说话人不能为空")
+                    line = lines[line_index]
+                    old_speaker = str(
+                        line.get("speaker_label") or line.get("voice") or line.get("speaker") or ""
+                    ).strip()
+                    if old_speaker == new_speaker:
+                        continue
+                    self._remember_original(
+                        originals,
+                        report_id,
+                        "shot_transcript_speaker",
+                        f"{shot_update.shot_index}:{line_index}",
+                        old_speaker,
+                    )
+                    line["speaker_label"] = new_speaker
+                    if line_index not in entry["transcript_speakers"]:
+                        entry["transcript_speakers"].append(line_index)
         has_shot_edit = any(
             e["fields"]
             or e["proven_selling_points"]
             or e["on_screen_text"]
             or e.get("segment_index")
+            or e.get("transcript_speakers")
             for e in edited_shots.values()
         )
         if not edited_video_keys and not has_shot_edit:
@@ -4603,6 +4726,15 @@ class TeardownService:
                     or bool(fresh.get("on_screen_text")),
                     "segment_index": bool(base.get("segment_index"))
                     or bool(fresh.get("segment_index")),
+                    "transcript_speakers": sorted(
+                        {
+                            int(idx)
+                            for idx in [
+                                *(base.get("transcript_speakers") or []),
+                                *(fresh.get("transcript_speakers") or []),
+                            ]
+                        }
+                    ),
                 }
             )
         result["manual_edits"] = {
@@ -4653,6 +4785,14 @@ class TeardownService:
                     shots.setdefault(target_key, {})["segment_index"] = int(orig.value)
                 except (TypeError, ValueError):
                     continue
+            elif kind == "shot_transcript_speaker":
+                shot_key, sep, line_key = target_key.partition(":")
+                if not sep or not shot_key or not line_key:
+                    continue
+                entry = shots.setdefault(shot_key, {})
+                speakers = entry.setdefault("transcript_speakers", {})
+                if isinstance(speakers, dict):
+                    speakers[line_key] = str(orig.value if orig.value is not None else "")
             elif kind == "video_tags":
                 raw = orig.value if isinstance(orig.value, list) else []
                 video_tags[target_key] = [
@@ -4807,6 +4947,27 @@ class TeardownService:
                 restored_segment = True
                 if entry is not None:
                     entry["segment_index"] = False
+            for line_index in dict.fromkeys(shot_update.transcript_speakers):
+                target_line = int(line_index)
+                orig = take("shot_transcript_speaker", f"{idx}:{target_line}")
+                lines = shot.get("transcript_lines")
+                if (
+                    not isinstance(lines, list)
+                    or target_line < 0
+                    or target_line >= len(lines)
+                    or not isinstance(lines[target_line], dict)
+                ):
+                    raise BadRequest("AI 原值的台词行不存在")
+                lines[target_line]["speaker_label"] = str(
+                    orig.value if orig.value is not None else ""
+                )
+                removed.append(orig)
+                if entry is not None:
+                    entry["transcript_speakers"] = [
+                        int(x)
+                        for x in entry.get("transcript_speakers") or []
+                        if int(x) != target_line
+                    ]
             if (
                 manual_dict is not None
                 and entry is not None
@@ -4814,6 +4975,7 @@ class TeardownService:
                 and not entry.get("proven_selling_points")
                 and not entry.get("on_screen_text")
                 and not entry.get("segment_index")
+                and not entry.get("transcript_speakers")
             ):
                 manual_dict["shots"] = [e for e in manual_dict.get("shots") or [] if e is not entry]
 
@@ -4890,6 +5052,7 @@ class TeardownService:
                     or e.get("proven_selling_points")
                     or e.get("on_screen_text")
                     or e.get("segment_index")
+                    or e.get("transcript_speakers")
                 )
             ]
             if manual_dict["video_fields"] or manual_dict["shots"]:

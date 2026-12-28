@@ -206,6 +206,48 @@ def apply_manual_edits(
             new_shot["function_tags"] = copy.deepcopy(
                 list(old_shot.get("function_tags") or [])
             )
+        elif kind == "shot_transcript_speaker":
+            if ":" not in target_key:
+                continue
+            raw_index, raw_line = target_key.split(":", 1)
+            try:
+                index = int(raw_index)
+                line_index = int(raw_line)
+            except ValueError:
+                continue
+            old_shot = old_shots.get(index)
+            new_shot = new_shots.get(index)
+            if old_shot is None or new_shot is None:
+                continue
+            old_lines = old_shot.get("transcript_lines")
+            new_lines = new_shot.get("transcript_lines")
+            if not isinstance(old_lines, list) or not isinstance(new_lines, list):
+                continue
+            if (
+                line_index < 0
+                or line_index >= len(old_lines)
+                or line_index >= len(new_lines)
+                or not isinstance(old_lines[line_index], dict)
+                or not isinstance(new_lines[line_index], dict)
+            ):
+                continue
+            old_line = old_lines[line_index]
+            new_line = new_lines[line_index]
+            if index in repaired_indices:
+                updates[("shot_transcript_speaker", target_key)] = {
+                    "value": str(
+                        new_line.get("speaker_label")
+                        or new_line.get("voice")
+                        or new_line.get("speaker")
+                        or ""
+                    )
+                }
+            new_line["speaker_label"] = str(
+                old_line.get("speaker_label")
+                or old_line.get("voice")
+                or old_line.get("speaker")
+                or ""
+            )
         elif kind == "video_tags":
             old_group = old_tags.get(target_key)
             new_group = new_tags.get(target_key)
