@@ -98,6 +98,7 @@ import type {
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
 import { TagEditModal } from '@app/features/teardown/ui/TagEditModal';
 import { ReportReviseModal } from '@app/features/teardown/ui/ReportReviseModal';
+import { ShotEditModal } from '@app/features/teardown/ui/ShotEditModal';
 import { ShotTranscriptLines } from '@app/features/teardown/ui/ShotTranscriptLines';
 import { MixcutDraftModal } from '@app/features/teardown/ui/MixcutDraftModal';
 import { ScriptModal } from '@app/features/teardown/ui/ScriptModal';
@@ -121,6 +122,7 @@ const STAGE_STEP: Record<ReportStage, number> = {
   visual: 3,
   audio: 4,
   macro: 4,
+  resplit: 3,
   done: 5,
 };
 
@@ -357,6 +359,8 @@ export default function ItemDetailPage() {
   useEffect(() => {
     setSelectedShotIndexes([]);
     setSellingOpen(false);
+    setEditingShotIndex(null);
+    setScriptShotIds([]);
   }, [activeReportId]);
   const [analyzeError, setAnalyzeError] = useState('');
   const [classifyOpen, setClassifyOpen] = useState(false);
@@ -366,7 +370,9 @@ export default function ItemDetailPage() {
   const [classifyError, setClassifyError] = useState('');
   const [tagOpen, setTagOpen] = useState(false);
   const [reviseOpen, setReviseOpen] = useState(false);
+  const [editingShotIndex, setEditingShotIndex] = useState<number | null>(null);
   const [scriptShotIndices, setScriptShotIndices] = useState<number[] | null>(null);
+  const [scriptShotIds, setScriptShotIds] = useState<string[]>([]);
   const [mixcutOpen, setMixcutOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -375,6 +381,7 @@ export default function ItemDetailPage() {
   const [shotTagDraft, setShotTagDraft] = useState<string[]>([]);
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
   const [segmentBusy, setSegmentBusy] = useState<number | null>(null);
+  const wasAnalyzingRef = useRef(false);
 
   const completed = Boolean(activeReport && activeReport.status === 'succeeded' && activeReport.result);
   const originalsQ = useReportOriginals(activeReportId ?? undefined, completed && canManage);
@@ -476,6 +483,20 @@ export default function ItemDetailPage() {
     ? activeReport.status === 'queued' || activeReport.status === 'running'
     : item?.status === 'analyzing';
   const isFailed = activeReport ? activeReport.status === 'failed' : item?.status === 'failed';
+  useEffect(() => {
+    if (isAnalyzing) {
+      wasAnalyzingRef.current = true;
+      return;
+    }
+    if (!wasAnalyzingRef.current) return;
+    wasAnalyzingRef.current = false;
+    if (!activeReportId) return;
+    void qc.invalidateQueries({ queryKey: teardownKeys.reportOriginals(activeReportId) });
+    void qc.invalidateQueries({ queryKey: teardownKeys.reportEvidence(activeReportId) });
+    void qc.invalidateQueries({ queryKey: teardownKeys.reportRaw(activeReportId) });
+    void qc.invalidateQueries({ queryKey: teardownKeys.scriptTasks });
+    void qc.invalidateQueries({ queryKey: teardownKeys.scriptsByReport(activeReportId) });
+  }, [isAnalyzing, activeReportId, qc]);
 
   const templates = templatesQ.data ?? [];
   const products = productsQ.data ?? [];
@@ -699,7 +720,10 @@ export default function ItemDetailPage() {
     }
   };
   const failedShotCount = res ? res.shots.filter((shot) => shot.visionFailed).length : 0;
-  const isRepairing = Boolean(activeReport && activeReport.result && isAnalyzing);
+  const isResplitting = Boolean(
+    activeReport && activeReport.result && isAnalyzing && activeReport.stage === 'resplit',
+  );
+  const isRepairing = Boolean(activeReport && activeReport.result && isAnalyzing && !isResplitting);
   const usageDetail = activeReport?.usageDetail;
   const reportSegs: StructureSegment[] = res?.structureSegments ?? [];
   /* 显示层合并：相邻同名段落合成一段、连续同标签镜头并成色带组；底层镜头与段落数据不变 */
@@ -811,6 +835,18 @@ export default function ItemDetailPage() {
       checked ? normalizeShotSelection([...prev, index]) : prev.filter((each) => each !== index),
     );
   };
+  const openScriptForIndexes = (indexes: number[]) => {
+    setScriptShotIndices(indexes);
+    setScriptShotIds(
+      indexes
+        .map((idx) => res?.shots.find((shot) => shot.index === idx)?.shotId ?? '')
+        .filter(Boolean),
+    );
+  };
+  const editingShot =
+    editingShotIndex !== null && res
+      ? res.shots.find((shot) => shot.index === editingShotIndex) ?? null
+      : null;
 
   return (
     <TeardownShell>
@@ -1341,12 +1377,17 @@ export default function ItemDetailPage() {
             </Panel>
           ) : isAnalyzing ? (
             <Panel>
-              <PanelHeader title={isRepairing ? '补跑失败镜头中' : '拆解中'} meta={totalPct + '%'} />
+              <PanelHeader
+                title={
+                  isResplitting ? '重新拆解镜头中' : isRepairing ? '补跑失败镜头中' : '拆解中'
+                }
+                meta={totalPct + '%'}
+              />
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-panel-soft">
                 <div className="h-full rounded-full bg-cta transition-all duration-500" style={{ width: Math.max(4, totalPct) + '%' }} />
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-                {!isRepairing && STEP_LABELS.map((label, i) => {
+                {!isRepairing && !isResplitting && STEP_LABELS.map((label, i) => {
                   const done = i < stepIdx;
                   const on = i === stepIdx;
                   return (
@@ -1358,11 +1399,13 @@ export default function ItemDetailPage() {
                 })}
               </div>
               <p className="mt-3 text-meta text-ink-mute">
-                {isRepairing
-                  ? '正在补跑失败镜头 ' + (activeReport?.shotsDone ?? 0) + ' / ' + (activeReport?.shotsTotal ?? 0) + ' · 完成后自动更新报告'
-                  : activeReport
-                    ? '逐镜头 ' + activeReport.shotsDone + ' / ' + activeReport.shotsTotal + ' · 完成后自动显示报告'
-                    : '正在准备拆解…'}
+                {isResplitting
+                  ? '正在重新拆解镜头 ' + (activeReport?.shotsDone ?? 0) + ' / ' + (activeReport?.shotsTotal ?? 0) + ' · 完成后自动更新报告'
+                  : isRepairing
+                    ? '正在补跑失败镜头 ' + (activeReport?.shotsDone ?? 0) + ' / ' + (activeReport?.shotsTotal ?? 0) + ' · 完成后自动更新报告'
+                    : activeReport
+                      ? '逐镜头 ' + activeReport.shotsDone + ' / ' + activeReport.shotsTotal + ' · 完成后自动显示报告'
+                      : '正在准备拆解…'}
               </p>
             </Panel>
           ) : isFailed ? (
@@ -1716,7 +1759,7 @@ export default function ItemDetailPage() {
                           icon={<Wand2 size={13} />}
                           disabled={Boolean(remakeDisabledReason) || !canAnalyze}
                           title={remakeDisabledReason || (!canAnalyze ? '需要拆解权限' : '按所选镜头生成同款脚本')}
-                          onClick={() => setScriptShotIndices(selectedShotIndexes)}
+                          onClick={() => openScriptForIndexes(selectedShotIndexes)}
                         >
                           生成同款脚本（{selectedShotIndexes.length}）
                         </Button>
@@ -1845,6 +1888,21 @@ export default function ItemDetailPage() {
                                     <CoverImage seed={shot.keyframeSeed} className="h-20 w-14 rounded-md" />
                                   )}
                                   <div className="flex items-center gap-0.5">
+                                    {canManage && (
+                                      <button
+                                        type="button"
+                                        aria-label={'编辑镜头 ' + shot.index}
+                                        title="编辑这个镜头"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setEditingShotIndex(shot.index);
+                                        }}
+                                        className="inline-flex h-5 items-center gap-0.5 whitespace-nowrap rounded-xs px-1 text-meta text-ink-mute transition-colors hover:bg-panel-soft hover:text-primary"
+                                      >
+                                        <Pencil size={11} />
+                                        编辑
+                                      </button>
+                                    )}
                                     <button
                                       type="button"
                                       aria-label={'下载镜头 ' + shot.index}
@@ -1867,7 +1925,7 @@ export default function ItemDetailPage() {
                                         disabled={shotSeconds(shot) > MAX_SHOT_SECONDS + 0.001}
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          setScriptShotIndices([shot.index]);
+                                          openScriptForIndexes([shot.index]);
                                         }}
                                         className="inline-flex h-5 items-center gap-0.5 whitespace-nowrap rounded-xs px-1 text-meta text-ink-mute transition-colors hover:bg-panel-soft hover:text-primary disabled:opacity-40"
                                       >
@@ -2163,6 +2221,21 @@ export default function ItemDetailPage() {
                               )}
                             </div>
                             <div className="flex shrink-0 flex-col items-stretch gap-0.5">
+                              {canManage && (
+                                <button
+                                  type="button"
+                                  aria-label={'编辑镜头 ' + shot.index}
+                                  title="编辑这个镜头"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setEditingShotIndex(shot.index);
+                                  }}
+                                  className="inline-flex flex-col items-center gap-0.5 rounded-xs px-1.5 py-1 text-meta text-ink-mute transition-colors hover:bg-panel-soft hover:text-primary"
+                                >
+                                  <Pencil size={13} />
+                                  编辑
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 aria-label={'下载镜头 ' + shot.index}
@@ -2185,7 +2258,7 @@ export default function ItemDetailPage() {
                                   disabled={shotSeconds(shot) > MAX_SHOT_SECONDS + 0.001}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setScriptShotIndices([shot.index]);
+                                    openScriptForIndexes([shot.index]);
                                   }}
                                   className="inline-flex flex-col items-center gap-0.5 rounded-xs px-1.5 py-1 text-meta text-ink-mute transition-colors hover:bg-panel-soft hover:text-primary disabled:opacity-40"
                                 >
@@ -2438,11 +2511,32 @@ export default function ItemDetailPage() {
               }}
             />
           )}
+          {editingShot && (
+            <ShotEditModal
+              open
+              onClose={() => setEditingShotIndex(null)}
+              report={activeReport}
+              shot={editingShot}
+              videoUrl={item?.videoUrl}
+              onSaved={(updated: TeardownReportView) => {
+                qc.setQueryData(teardownKeys.report(updated.id), updated);
+              }}
+              onResplitStarted={(updated: TeardownReportView) => {
+                qc.setQueryData(teardownKeys.report(updated.id), updated);
+                setSelectedShotIndexes([]);
+                setEditingShotIndex(null);
+              }}
+            />
+          )}
           <ScriptModal
             open={scriptShotIndices !== null}
-            onClose={() => setScriptShotIndices(null)}
+            onClose={() => {
+              setScriptShotIndices(null);
+              setScriptShotIds([]);
+            }}
             reportId={activeReport.id}
             shotIndices={scriptShotIndices ?? NO_SHOT_INDICES}
+            shotIds={scriptShotIds}
           />
           {mixcutOpen && (
             <MixcutDraftModal

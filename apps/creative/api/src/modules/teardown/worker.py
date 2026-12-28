@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from core.config import get_settings
 from core.logging import get_logger
@@ -29,7 +29,7 @@ from infra.llm import ToolLoopLimitError
 from infra.queue.base import Job
 from modules.teardown.compare import generate_conclusion
 from modules.teardown.contracts import report_contract_digest
-from modules.teardown.evidence import EVIDENCE_VERSION
+from modules.teardown.evidence import EVIDENCE_VERSION, build_evidence
 from modules.teardown.insights_agent import (
     limit_error_message,
     load_agent_scope,
@@ -58,12 +58,14 @@ from modules.teardown.models import (
 from modules.teardown.pipeline import run_pipeline
 from modules.teardown.playback import transcode_for_browser
 from modules.teardown.repair import RepairOutcome, run_repair_pipeline
+from modules.teardown.resplit import ResplitOutcome, run_resplit_pipeline
 from modules.teardown.rules import report_reuse_digest, spec_digest, stored_template_problems
 from modules.teardown.script_gen import (
     MAX_REMAKE_DURATION_SEC,
     generate_script,
+    script_selection_state,
     split_points,
-    validate_shot_range,
+    validate_shot_selection,
 )
 from modules.teardown.search import build_search_text
 from modules.teardown.similarity import run_similarity_scan
@@ -401,9 +403,12 @@ async def _succeed(report_id: str, item_id: str, outcome: Any) -> None:
     await _sync_batch_item(report_id, ok=True)
 
 
-async def _restore_after_failed_repair(report_id: str, message: str) -> None:
-    """补跑失败：保留原成功报告（结果/用量不动），追加一条「补跑失败」warning。"""
-    warning = f"补跑失败：{message}"[:300]
+async def _restore_after_failed_partial(
+    report_id: str, message: str, *, prefix: str
+) -> None:
+    """补跑失败 / 单镜头重拆失败：保留原成功报告（结果/用量不动），追加失败 warning。"""
+    warning = f"{prefix}：{message}"[:300]
+    started = f"{prefix}："
     async with get_session_factory()() as session:
         row = await session.scalar(
             select(TeardownReport)
@@ -420,7 +425,7 @@ async def _restore_after_failed_repair(report_id: str, message: str) -> None:
             else int(row.shots_total or 0)
         )
         warnings = [
-            str(w) for w in (row.warnings or []) if w and not str(w).startswith("补跑失败：")
+            str(w) for w in (row.warnings or []) if w and not str(w).startswith(started)
         ]
         warnings.append(warning)
         if isinstance(result, dict):
@@ -435,6 +440,222 @@ async def _restore_after_failed_repair(report_id: str, message: str) -> None:
         row.error_message = ""
         row.finished_at = utcnow()
         row.updated_at = utcnow()
+        await session.commit()
+
+
+async def _restore_after_failed_repair(report_id: str, message: str) -> None:
+    """补跑失败：保留原成功报告（结果/用量不动），追加一条「补跑失败」warning。"""
+    await _restore_after_failed_partial(report_id, message, prefix="补跑失败")
+
+
+async def _update_evidence_after_resplit(report_id: str, outcome: ResplitOutcome) -> None:
+    """单镜头重拆后更新证据包：新镜头用新拼图/OCR，未动镜头沿用原证据。"""
+    async with get_session_factory()() as session:
+        row = await session.get(TeardownReportEvidence, report_id)
+        existing_payload = (
+            copy.deepcopy(row.payload)
+            if row is not None and isinstance(row.payload, dict)
+            else {}
+        )
+    result = outcome.result
+    shots = [s for s in result.get("shots") or [] if isinstance(s, dict)]
+    storage = get_storage()
+    strip_keys: dict[str, str] = {}
+    for sid, data in outcome.strips.items():
+        if not data:
+            continue
+        key = f"teardown/frames/{report_id}/{sid}-strip.jpg"
+        try:
+            await storage.put(key, data, content_type="image/jpeg")
+        except Exception as exc:  # noqa: BLE001 - 拼图失败不影响报告主体
+            logger.warning("重拆镜头拼图写入失败 report=%s shot=%s: %s", report_id, sid, exc)
+            continue
+        strip_keys[sid] = key
+
+    old_rows: dict[tuple[float, float], dict[str, Any]] = {}
+    for item in existing_payload.get("shots") or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            bounds = (
+                round(float(item.get("startSec") or 0.0), 2),
+                round(float(item.get("endSec") or 0.0), 2),
+            )
+        except (TypeError, ValueError):
+            continue
+        old_rows[bounds] = item
+
+    strip_meta: dict[int, dict[str, Any]] = {}
+    ocr_by_index: dict[int, list[dict[str, Any]]] = {}
+    strip_key_by_index: dict[int, str] = {}
+    for shot in shots:
+        try:
+            index = int(shot.get("index") or 0)
+            bounds = (
+                round(float(shot.get("start_sec") or 0.0), 2),
+                round(float(shot.get("end_sec") or 0.0), 2),
+            )
+        except (TypeError, ValueError):
+            continue
+        sid = str(shot.get("shot_id") or "")
+        old_row = old_rows.get(bounds)
+        if sid in outcome.strip_meta:
+            strip_meta[index] = outcome.strip_meta[sid]
+        elif old_row is not None and isinstance(old_row.get("frames"), dict):
+            frames = old_row["frames"]
+            strip_meta[index] = {
+                "positions": frames.get("positions") or [],
+                "frameCount": frames.get("count") or 0,
+                "frameWidth": frames.get("width") or 0,
+            }
+        if sid in outcome.ocr_by_id:
+            ocr_by_index[index] = outcome.ocr_by_id[sid]
+        elif old_row is not None and isinstance(old_row.get("ocr"), list):
+            ocr_by_index[index] = old_row["ocr"]
+        if sid in strip_keys:
+            strip_key_by_index[index] = strip_keys[sid]
+        elif old_row is not None and isinstance(old_row.get("frames"), dict):
+            old_key = str(old_row["frames"].get("stripKey") or "")
+            if old_key:
+                strip_key_by_index[index] = old_key
+
+    video_raw = existing_payload.get("video")
+    video_payload = video_raw if isinstance(video_raw, dict) else {}
+    duration = max((float(s.get("end_sec") or 0.0) for s in shots), default=0.0)
+    video = {
+        "duration_sec": float(video_payload.get("durationSec") or duration),
+        "width": int(video_payload.get("width") or 0),
+        "height": int(video_payload.get("height") or 0),
+        "fps": float(video_payload.get("fps") or 0.0),
+        "has_audio": bool(video_payload.get("hasAudio")),
+    }
+    existing_asr = existing_payload.get("asr")
+    existing_asr = existing_asr if isinstance(existing_asr, dict) else {}
+    raw_words: list[dict[str, Any]] = []
+    for word in existing_asr.get("words") or []:
+        if not isinstance(word, dict):
+            continue
+        raw_words.append(
+            {
+                "start_sec": word.get("startSec", word.get("start_sec", 0.0)),
+                "end_sec": word.get("endSec", word.get("end_sec", 0.0)),
+                "text": str(word.get("text") or ""),
+            }
+        )
+    asr_raw = result.get("asr")
+    asr_info = asr_raw if isinstance(asr_raw, dict) else {}
+    raw_segments = [
+        dict(seg)
+        for seg in (result.get("transcript_segments") or [])
+        if isinstance(seg, dict)
+    ]
+    audio_raw = existing_payload.get("audio")
+    payload = build_evidence(
+        video=video,
+        asr_info=asr_info,
+        language=str(result.get("transcript_language") or ""),
+        translated=bool(result.get("translated")),
+        raw_words=raw_words,
+        raw_segments=raw_segments,
+        shots=shots,
+        strip_meta=strip_meta,
+        ocr_by_index=ocr_by_index,
+        words_source=str(existing_asr.get("wordsSource") or ""),
+        audio=audio_raw if isinstance(audio_raw, dict) else None,
+    )
+    for item in payload.get("shots") or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            index = int(item.get("index") or 0)
+        except (TypeError, ValueError):
+            continue
+        if index in strip_key_by_index and isinstance(item.get("frames"), dict):
+            item["frames"]["stripKey"] = strip_key_by_index[index]
+    async with get_session_factory()() as session:
+        row = await session.get(TeardownReportEvidence, report_id)
+        if row is None:
+            row = TeardownReportEvidence(
+                report_id=report_id, version=EVIDENCE_VERSION, payload=payload
+            )
+            session.add(row)
+        else:
+            row.version = EVIDENCE_VERSION
+            row.payload = payload
+            row.updated_at = utcnow()
+        await session.commit()
+
+
+async def _succeed_resplit(report_id: str, item_id: str, outcome: ResplitOutcome) -> None:
+    result = outcome.result
+    shots_total = len([s for s in result.get("shots") or [] if isinstance(s, dict)])
+    async with get_session_factory()() as session:
+        item = await session.get(TeardownItem, item_id)
+        search_text = (
+            build_search_text(
+                item_id=item_id,
+                title=item.title or "",
+                yyt_video_id=item.yyt_video_id or "",
+                source_meta=item.source_meta,
+                result=result,
+            )
+            if item is not None
+            else None
+        )
+        row = await session.get(TeardownReport, report_id)
+        existing_usage = int(row.usage or 0) if row is not None else 0
+        existing_detail = row.usage_detail if row is not None else None
+        merged_usage = existing_usage + int(outcome.usage)
+        merged_detail = append_usage_run(existing_detail, outcome.usage_run)
+        await session.execute(
+            update(TeardownReport)
+            .where(TeardownReport.id == report_id, TeardownReport.status == "running")
+            .values(
+                status="succeeded",
+                stage="done",
+                progress_pct=100,
+                shots_done=shots_total,
+                shots_total=shots_total,
+                result=result,
+                warnings=list(result.get("warnings") or []),
+                models=outcome.models[:255],
+                contract_digest=report_contract_digest(result),
+                usage=merged_usage,
+                usage_detail=merged_detail,
+                error_message="",
+                finished_at=utcnow(),
+                updated_at=utcnow(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.execute(
+            update(TeardownItem)
+            .where(TeardownItem.id == item_id)
+            .values(
+                language=str(result.get("transcript_language") or ""),
+                translated=bool(result.get("translated")),
+                updated_at=utcnow(),
+                **({"search_text": search_text} if search_text is not None else {}),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.execute(
+            delete(TeardownReportOriginal).where(
+                TeardownReportOriginal.report_id == report_id
+            )
+        )
+        await session.flush()
+        for original in outcome.originals:
+            session.add(
+                TeardownReportOriginal(
+                    report_id=report_id,
+                    kind=str(original.get("kind") or ""),
+                    target_key=str(original.get("target_key") or ""),
+                    value=copy.deepcopy(original.get("value")),
+                    badge=str(original.get("badge") or ""),
+                )
+            )
+        await delete_report_checkpoints(session, [report_id])
         await session.commit()
 
 
@@ -552,17 +773,30 @@ async def _fail_script(script_id: str, message: str) -> None:
 async def analyze_report(job: Job) -> None:
     report_id = str(job.payload.get("reportId") or "").strip()
     repair = bool(job.payload.get("repair"))
+    resplit_raw = job.payload.get("resplit")
+    resplit = resplit_raw if isinstance(resplit_raw, dict) else None
+    resplit_shot_id = (
+        str(resplit.get("shotId") or resplit.get("shot_id") or "").strip()
+        if resplit is not None
+        else ""
+    )
+    raw_breakpoints = resplit.get("breakpoints") if resplit is not None else None
+    resplit_breakpoints = raw_breakpoints if isinstance(raw_breakpoints, list) else []
     if not report_id:
         return
-    if not await _claim(report_id, stage="visual" if repair else "preflight"):
+    stage = "resplit" if resplit is not None else ("visual" if repair else "preflight")
+    if not await _claim(report_id, stage=stage):
         return
 
     repair_outcome: RepairOutcome | None = None
+    resplit_outcome: ResplitOutcome | None = None
     outcome: Any = None
     try:
         repair_result: dict[str, Any] | None = None
+        resplit_result: dict[str, Any] | None = None
         original_ids: dict[tuple[str, str], str] = {}
         originals: list[dict[str, Any]] = []
+        resplit_originals: list[dict[str, Any]] = []
         async with get_session_factory()() as session:
             report = await session.get(TeardownReport, report_id)
             if report is None:
@@ -577,6 +811,26 @@ async def analyze_report(job: Job) -> None:
             ownership = item.ownership_kind or ""
             llm_settings = await read_all_feature_states(session)
             saved_checkpoint = await get_json(session, _checkpoint_key(report_id))
+            if resplit is not None:
+                if not isinstance(report.result, dict):
+                    raise RuntimeError("报告没有可重新拆解的结果")
+                resplit_result = copy.deepcopy(report.result)
+                original_rows = list(
+                    await session.scalars(
+                        select(TeardownReportOriginal).where(
+                            TeardownReportOriginal.report_id == report_id
+                        )
+                    )
+                )
+                resplit_originals = [
+                    {
+                        "kind": original.kind,
+                        "target_key": original.target_key,
+                        "value": copy.deepcopy(original.value),
+                        "badge": original.badge or "",
+                    }
+                    for original in original_rows
+                ]
             if repair:
                 if not isinstance(report.result, dict):
                     raise RuntimeError("报告没有可补跑的结果")
@@ -595,7 +849,23 @@ async def analyze_report(job: Job) -> None:
         groups = await _load_tag_groups()
         storage = get_storage()
         async with _materialize(storage, storage_key) as video_path:
-            if repair:
+            if resplit is not None:
+                resplit_outcome = await run_resplit_pipeline(
+                    video_path,
+                    existing_result=resplit_result or {},
+                    template_spec=template_spec,
+                    tag_groups=groups,
+                    shot_id=resplit_shot_id,
+                    breakpoints=resplit_breakpoints,
+                    progress=lambda stage, pct, done, total, models: _update_progress(
+                        report_id, "resplit", pct, done, total, models
+                    ),
+                    llm_settings=llm_settings,
+                    ownership=ownership,
+                    coverage_id=coverage_id,
+                    existing_originals=resplit_originals,
+                )
+            elif repair:
                 repair_outcome = await run_repair_pipeline(
                     video_path,
                     existing_result=repair_result or {},
@@ -624,6 +894,28 @@ async def analyze_report(job: Job) -> None:
                     store_keyframe=lambda index, data: _store_keyframe(report_id, index, data),
                     ownership=ownership,
                 )
+        if resplit is not None:
+            assert resplit_outcome is not None
+            for shot in resplit_outcome.result.get("shots") or []:
+                sid = str(shot.get("shot_id") or "")
+                data = resplit_outcome.keyframes.get(sid)
+                if not sid or not data:
+                    continue
+                key = f"teardown/frames/{report_id}/{sid}.jpg"
+                try:
+                    await storage.put(key, data, content_type="image/jpeg")
+                except Exception as exc:  # noqa: BLE001 - 关键帧失败不影响报告主体
+                    logger.warning(
+                        "重拆镜头关键帧写入失败 report=%s shot=%s: %s", report_id, sid, exc
+                    )
+                    continue
+                shot["keyframe_key"] = key
+            await _succeed_resplit(report_id, item_id, resplit_outcome)
+            try:
+                await _update_evidence_after_resplit(report_id, resplit_outcome)
+            except Exception as exc:  # noqa: BLE001 - 证据更新失败不影响报告主体
+                logger.warning("重新拆解证据包更新失败 report=%s: %s", report_id, exc)
+            return
         if repair:
             assert repair_outcome is not None
             await _succeed_repair(report_id, item_id, repair_outcome, original_ids)
@@ -649,7 +941,13 @@ async def analyze_report(job: Job) -> None:
     except asyncio.CancelledError:
         # 队列超时 / 停机取消：外层 wait_for 注入的是 CancelledError（BaseException），
         # 不落 failed 会让报告一直停在 running、前端无限轮询。
-        if repair:
+        if resplit is not None:
+            await asyncio.shield(
+                _restore_after_failed_partial(
+                    report_id, "重新拆解被中断，已保留原报告", prefix="重新拆解失败"
+                )
+            )
+        elif repair:
             await asyncio.shield(
                 _restore_after_failed_repair(report_id, "补跑被中断，已保留原报告")
             )
@@ -658,7 +956,11 @@ async def analyze_report(job: Job) -> None:
         raise
     except Exception as exc:  # noqa: BLE001 - 任务失败要落 failed 让前端可见
         logger.warning("拆解任务失败 report=%s: %s", report_id, exc)
-        if repair:
+        if resplit is not None:
+            await _restore_after_failed_partial(
+                report_id, str(exc) or "重新拆解失败", prefix="重新拆解失败"
+            )
+        elif repair:
             await _restore_after_failed_repair(report_id, str(exc) or "补跑失败")
         else:
             await _fail(report_id, str(exc) or "拆解失败")
@@ -865,7 +1167,17 @@ async def generate_script_draft(job: Job) -> None:
         raw_indices = brief.get("shot_indices")
         if not isinstance(raw_indices, list):
             raw_indices = []
-        shot_indices, selected_total = validate_shot_range(report_result, raw_indices)
+        raw_ids = brief.get("shot_ids")
+        if not isinstance(raw_ids, list):
+            raw_ids = []
+        stale, stale_error = script_selection_state(report_result, brief)
+        if stale:
+            raise ValueError(stale_error)
+        shot_indices, _shot_ids, selected_total = validate_shot_selection(
+            report_result,
+            shot_ids=[str(x) for x in raw_ids],
+            shot_indices=raw_indices,
+        )
         duration_sec = float(brief.get("duration_sec") or 0.0) or selected_total
         if duration_sec < 1.0 or duration_sec > MAX_REMAKE_DURATION_SEC:
             raise ValueError(f"目标时长需在 1～{MAX_REMAKE_DURATION_SEC:g} 秒之间")

@@ -63,6 +63,7 @@ from modules.teardown.rules import (
     resolve_rule_params,
     spec_analysis_guidance,
 )
+from modules.teardown.shot_identity import ensure_shot_ids, new_shot_id
 from modules.teardown.usage import build_usage_run
 from modules.teardown.voice_gender import annotate_segment_speakers, f0_frames_from_wav
 
@@ -1230,6 +1231,7 @@ def _shot_from_parsed(
     picked = [{"tag_id": tid, "name": allowed_tags[tid]["name"]} for tid in valid_ids]
     return {
         "index": span.index,
+        "shot_id": new_shot_id(),
         "start_sec": span.start_sec,
         "end_sec": span.end_sec,
         "segment_index": 0,
@@ -1250,6 +1252,7 @@ def _placeholder_shot(
 ) -> dict[str, Any]:
     return {
         "index": span.index,
+        "shot_id": new_shot_id(),
         "start_sec": span.start_sec,
         "end_sec": span.end_sec,
         "segment_index": 0,
@@ -2495,6 +2498,7 @@ async def run_pipeline(
             raise PipelineError(f"适配器执行失败：{exc}") from exc
         result["adapter_outputs"] = {adapter_name: adapter_result}
 
+    ensure_shot_ids(result)
     sync_warnings(result)
     await report("done", 100, total, total, None)
     if timing_task is not None:

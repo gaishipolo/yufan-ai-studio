@@ -10132,6 +10132,63 @@
         }
       }
     },
+    "/api/v1/teardown/reports/{report_id}/resplit": {
+      "post": {
+        "tags": [
+          "创意拆解"
+        ],
+        "summary": "重新拆解单个镜头（按 1–4 个断点拆成 2–5 个镜头，只重跑新镜头与综合）",
+        "operationId": "resplit_report_api_v1_teardown_reports__report_id__resplit_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeardownReportResplitIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReportOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/products": {
       "get": {
         "tags": [
@@ -42555,6 +42612,13 @@
                 "type": "null"
               }
             ]
+          },
+          "splitShots": {
+            "items": {
+              "$ref": "#/components/schemas/ReportSplitRecordOut"
+            },
+            "type": "array",
+            "title": "Splitshots"
           }
         },
         "type": "object",
@@ -42565,6 +42629,11 @@
           "index": {
             "type": "integer",
             "title": "Index"
+          },
+          "shotId": {
+            "type": "string",
+            "title": "Shotid",
+            "default": ""
           },
           "startSec": {
             "type": "number",
@@ -42659,6 +42728,37 @@
           "endSec"
         ],
         "title": "ReportShotOut"
+      },
+      "ReportSplitRecordOut": {
+        "properties": {
+          "parentShotId": {
+            "type": "string",
+            "title": "Parentshotid",
+            "default": ""
+          },
+          "parentIndex": {
+            "type": "integer",
+            "title": "Parentindex",
+            "default": 0
+          },
+          "shotIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Shotids"
+          },
+          "breakpoints": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Breakpoints"
+          }
+        },
+        "type": "object",
+        "title": "ReportSplitRecordOut",
+        "description": "单镜头重新拆解记录：原镜头按断点拆成哪些新镜头。"
       },
       "ReportTagUpdateIn": {
         "properties": {
@@ -43429,6 +43529,14 @@
             "type": "array",
             "title": "Shotindices",
             "description": "复刻的连续镜头序号（1 起）"
+          },
+          "shotIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Shotids",
+            "description": "复刻的镜头稳定编号"
           },
           "insightNotes": {
             "items": {
@@ -52255,6 +52363,26 @@
         "title": "TeardownReportRawSourceOut",
         "description": "报告对应创意条目的来源快照（已脱敏）。"
       },
+      "TeardownReportResplitIn": {
+        "properties": {
+          "shotId": {
+            "type": "string",
+            "title": "Shotid"
+          },
+          "breakpoints": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Breakpoints"
+          }
+        },
+        "type": "object",
+        "required": [
+          "shotId"
+        ],
+        "title": "TeardownReportResplitIn"
+      },
       "TeardownReportRestoreIn": {
         "properties": {
           "videoFields": {
@@ -52821,6 +52949,16 @@
             "title": "Templateediturl",
             "default": ""
           },
+          "selectionStale": {
+            "type": "boolean",
+            "title": "Selectionstale",
+            "default": false
+          },
+          "selectionError": {
+            "type": "string",
+            "title": "Selectionerror",
+            "default": ""
+          },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
@@ -53011,6 +53149,16 @@
           "templateEditUrl": {
             "type": "string",
             "title": "Templateediturl",
+            "default": ""
+          },
+          "selectionStale": {
+            "type": "boolean",
+            "title": "Selectionstale",
+            "default": false
+          },
+          "selectionError": {
+            "type": "string",
+            "title": "Selectionerror",
             "default": ""
           },
           "shots": {

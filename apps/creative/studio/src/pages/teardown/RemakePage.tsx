@@ -24,6 +24,10 @@ import {
   formatDateTime,
   formatRange,
 } from '@app/entities/teardown/model/format';
+import {
+  scriptSelectionNotice,
+  scriptTaskShotRangeLabel,
+} from '@app/entities/teardown/model/scriptTask';
 import type { ScriptStatus, ScriptTask, ScriptTaskShot } from '@app/entities/teardown/model/types';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
 import { PackagedTemplateLink } from '@app/features/teardown/ui/PackagedTemplateLink';
@@ -40,12 +44,7 @@ function taskPrompt(task: ScriptTask): string {
   return task.script.videoPrompt?.trim() || buildStudioPrompt(task.script, '竖屏 9:16');
 }
 
-function shotRangeLabel(task: ScriptTask): string {
-  const indices = task.brief.shotIndices ?? [];
-  if (indices.length === 0) return '未选镜头';
-  if (indices.length === 1) return `镜 ${indices[0]}`;
-  return `镜 ${indices[0]}–${indices[indices.length - 1]}`;
-}
+const shotRangeLabel = scriptTaskShotRangeLabel;
 
 function TaskCard({
   task,
@@ -65,7 +64,9 @@ function TaskCard({
   onOpenReport: () => void;
 }) {
   const status = STATUS_META[task.status] ?? STATUS_META.succeeded;
-  const shotCount = task.shots.length || (task.brief.shotIndices?.length ?? 0);
+  const staleNotice = scriptSelectionNotice(task);
+  const shotCount =
+    task.shots.length || (task.selectionStale ? 0 : (task.brief.shotIndices?.length ?? 0));
   const totalSec = task.shots.reduce((sum, shot) => sum + shot.durationSec, 0);
   const [promptOpen, setPromptOpen] = useState(false);
   const [shotPreview, setShotPreview] = useState<{
@@ -151,8 +152,14 @@ function TaskCard({
                 {status.label}
               </span>
               <span>
-                复刻 {shotRangeLabel(task)} · {shotCount} 个镜头
-                {totalSec > 0 ? ` · 合计 ${Math.round(totalSec * 100) / 100} 秒` : ''}
+                {staleNotice ? (
+                  '镜头已重新拆解'
+                ) : (
+                  <>
+                    复刻 {shotRangeLabel(task)} · {shotCount} 个镜头
+                    {totalSec > 0 ? ` · 合计 ${Math.round(totalSec * 100) / 100} 秒` : ''}
+                  </>
+                )}
               </span>
               <span>更新 {formatDateTime(task.updatedAt)}</span>
               <PackagedTemplateLink script={task} />
@@ -164,19 +171,34 @@ function TaskCard({
                 编辑
               </Button>
             )}
-            {(task.status === 'failed' || task.status === 'succeeded') && canAnalyze && (
-              <Button
-                size="sm"
-                variant={task.status === 'succeeded' ? 'ghost' : undefined}
-                icon={<RefreshCw size={13} />}
-                loading={retrying}
-                onClick={onRetry}
-              >
-                重试
-              </Button>
-            )}
+            {(task.status === 'failed' || task.status === 'succeeded') &&
+              canAnalyze &&
+              !staleNotice && (
+                <Button
+                  size="sm"
+                  variant={task.status === 'succeeded' ? 'ghost' : undefined}
+                  icon={<RefreshCw size={13} />}
+                  loading={retrying}
+                  onClick={onRetry}
+                >
+                  重试
+                </Button>
+              )}
           </div>
         </div>
+
+        {staleNotice && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-meta text-warn-deep">
+            <span>{staleNotice}</span>
+            <button
+              type="button"
+              onClick={onOpenReport}
+              className="shrink-0 rounded-xs font-medium underline underline-offset-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            >
+              去重新选择镜头
+            </button>
+          </div>
+        )}
 
         {task.status === 'succeeded' ? (
           <div>

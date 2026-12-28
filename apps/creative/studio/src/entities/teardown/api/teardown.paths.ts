@@ -73,6 +73,7 @@ export const teardownPaths = {
     revise: (id: string) => P + '/reports/' + enc(id) + '/revision',
     originals: (id: string) => P + '/reports/' + enc(id) + '/originals',
     restore: (id: string) => P + '/reports/' + enc(id) + '/restore',
+    resplit: (id: string) => P + '/reports/' + enc(id) + '/resplit',
     raw: (id: string) => P + '/reports/' + enc(id) + '/raw',
     evidence: (id: string) => P + '/reports/' + enc(id) + '/evidence',
     feedback: (id: string) => P + '/reports/' + enc(id) + '/feedback',

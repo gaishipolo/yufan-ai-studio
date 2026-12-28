@@ -49,31 +49,12 @@ function sampleReport(): TeardownReportView {
       shots: [
         {
           index: 1,
+          shotId: 's1',
           startSec: 0,
           endSec: 5,
           segmentIndex: 0,
           transcriptOriginal: '',
           transcriptZh: '',
-          transcriptLines: [
-            {
-              startSec: 0,
-              endSec: 1.5,
-              original: '你好',
-              zh: '你好',
-              speaker: 'S1',
-              voice: '女声',
-              speakerLabel: '女声A',
-            },
-            {
-              startSec: 1.6,
-              endSec: 3.5,
-              original: '再见',
-              zh: '再见',
-              speaker: 'S2',
-              voice: '女声',
-              speakerLabel: '女声B',
-            },
-          ],
           onScreenText: ['旧字幕'],
           provenSellingPoints: '旧卖点',
           functionTags: [],
@@ -101,26 +82,22 @@ function renderModal(overrides?: { onSaved?: (v: TeardownReportView) => void; on
   return { report, onSaved, onClose };
 }
 
-describe('报告修订弹窗', () => {
+describe('报告修订弹窗（整条视频字段）', () => {
   beforeEach(() => {
     spies.mutateAsync.mockReset();
     spies.restoreMutateAsync.mockReset();
     spies.originalsState.value = null;
   });
 
-  it('只提交改动过的字段并包含列表/文本/逐镜头修订', async () => {
+  it('只提交改动过的整条字段，不再包含逐镜头内容', async () => {
     const updated = { ...sampleReport(), id: 'rep-1' };
     spies.mutateAsync.mockResolvedValue(updated);
     const { onSaved, onClose } = renderModal();
 
+    expect(screen.queryByLabelText('镜 1 画面')).toBeNull();
     fireEvent.change(screen.getByLabelText('整条字段 场景'), { target: { value: ' 户外夜间 ' } });
     fireEvent.change(screen.getByLabelText('整条字段 卖点'), {
       target: { value: ' 轻便 \n亮度高\n' },
-    });
-    fireEvent.change(screen.getByLabelText('镜 1 画面'), { target: { value: ' 手持特写 ' } });
-    fireEvent.change(screen.getByLabelText('镜 1 卖点举证'), { target: { value: ' 亮度高 ' } });
-    fireEvent.change(screen.getByLabelText('镜 1 画面文字'), {
-      target: { value: ' 一开就亮 \n\n第二行 ' },
     });
     fireEvent.click(screen.getByRole('button', { name: '保存修订' }));
 
@@ -132,47 +109,16 @@ describe('报告修订弹窗', () => {
           { key: 'scene', value: '户外夜间' },
           { key: 'points', value: ['轻便', '亮度高'] },
         ],
-        shots: [
-          {
-            shotIndex: 1,
-            fields: { visual: '手持特写' },
-            provenSellingPoints: '亮度高',
-            onScreenText: ['一开就亮', '第二行'],
-          },
-        ],
       },
     });
     expect(onSaved).toHaveBeenCalledWith(updated);
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('可以修改逐句说话人并只提交有变化的行', async () => {
-    const updated = sampleReport();
-    spies.mutateAsync.mockResolvedValue(updated);
-    renderModal();
-    const speakerInput = screen.getByLabelText('镜 1 第 2 句说话人');
-    expect(speakerInput).toHaveValue('女声B');
-    fireEvent.change(speakerInput, { target: { value: ' 年轻女子 ' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存修订' }));
-    await waitFor(() => expect(spies.mutateAsync).toHaveBeenCalledTimes(1));
-    expect(spies.mutateAsync).toHaveBeenCalledWith({
-      reportId: 'rep-1',
-      revision: {
-        videoFields: [],
-        shots: [
-          {
-            shotIndex: 1,
-            transcriptSpeakers: [{ lineIndex: 1, speaker: '年轻女子' }],
-          },
-        ],
-      },
-    });
-  });
-
-  it('没有修改内容时提示且不调用接口', async () => {
+  it('没有修改内容时提示且不调用接口', () => {
     renderModal();
     fireEvent.click(screen.getByRole('button', { name: '保存修订' }));
-    expect(await screen.findByText('没有修改内容')).toBeInTheDocument();
+    expect(screen.getByText('没有修改内容')).toBeInTheDocument();
     expect(spies.mutateAsync).not.toHaveBeenCalled();
   });
 
@@ -187,13 +133,7 @@ describe('报告修订弹窗', () => {
   it('有 AI 原值时展示并提供恢复', async () => {
     spies.originalsState.value = {
       videoFields: { scene: { value: '室内', badge: 'ai_guess' } },
-      shots: {
-        '1': {
-          fields: { visual: '旧画面' },
-          provenSellingPoints: '旧卖点',
-          onScreenText: ['旧字幕'],
-        },
-      },
+      shots: {},
       videoTags: {},
       shotFunctionTags: {},
       segments: {},
@@ -202,11 +142,7 @@ describe('报告修订弹窗', () => {
     spies.restoreMutateAsync.mockResolvedValue(updated);
     const { onSaved } = renderModal();
     expect(screen.getByText('AI 原值：室内')).toBeInTheDocument();
-    expect(screen.getByText('AI 原值：旧画面')).toBeInTheDocument();
-    expect(screen.getByText('AI 原值：旧卖点')).toBeInTheDocument();
-    expect(screen.getByText('AI 原值：旧字幕')).toBeInTheDocument();
-    const restoreButtons = screen.getAllByRole('button', { name: '恢复' });
-    fireEvent.click(restoreButtons[0]);
+    fireEvent.click(screen.getByRole('button', { name: '恢复' }));
     await waitFor(() =>
       expect(spies.restoreMutateAsync).toHaveBeenCalledWith({
         reportId: 'rep-1',

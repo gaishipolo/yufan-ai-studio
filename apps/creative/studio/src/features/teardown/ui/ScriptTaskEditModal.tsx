@@ -4,6 +4,10 @@ import { Button, Modal, Notice } from '@/shared/ui';
 import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
 import { useUpdateScript } from '@app/entities/teardown/api/teardown.queries';
+import {
+  scriptSelectionNotice,
+  scriptTaskShotRangeLabel,
+} from '@app/entities/teardown/model/scriptTask';
 import type { ScriptBody, ScriptTask } from '@app/entities/teardown/model/types';
 import { PackageTemplateModal } from './PackageTemplateModal';
 import { PackagedTemplateLink } from './PackagedTemplateLink';
@@ -68,6 +72,7 @@ export function ScriptTaskEditModal({
   };
 
   if (!task || !script) return null;
+  const staleNotice = scriptSelectionNotice(task);
   return (
     <Modal open={open} onClose={onClose} title="编辑复刻任务" width={880}>
       <div className="flex max-h-[72vh] flex-col gap-3 overflow-y-auto p-4.5">
@@ -75,16 +80,12 @@ export function ScriptTaskEditModal({
           <span>{task.itemTitle || '参考视频'}</span>
           <span>·</span>
           <span className="font-mono tabular-nums">
-            镜{' '}
-            {task.brief.shotIndices?.length
-              ? task.brief.shotIndices.length > 1
-                ? `${task.brief.shotIndices[0]}–${task.brief.shotIndices[task.brief.shotIndices.length - 1]}`
-                : String(task.brief.shotIndices[0])
-              : '—'}
+            {staleNotice ? '镜头已重新拆解' : scriptTaskShotRangeLabel(task)}
           </span>
           <span>· 目标 {task.brief.durationSec} 秒</span>
           <PackagedTemplateLink script={task} />
         </div>
+        {staleNotice && <Notice tone="warning">{staleNotice}</Notice>}
         <ScriptEditorPanel script={script} onPatchScript={patchScript} onPatchShot={patchShot} />
         {error && <Notice tone="error">{error}</Notice>}
         <div className="flex justify-end gap-2 border-t border-line-soft pt-3">

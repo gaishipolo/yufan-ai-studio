@@ -13,9 +13,9 @@ const spies = vi.hoisted(() => ({
 vi.mock('@/shared/lib/toast', () => ({ toast: spies.toast }));
 vi.mock('@app/entities/teardown/api/teardown.queries', () => {
   const shots = [
-    { index: 1, startSec: 0, endSec: 5, segmentIndex: 0, transcriptOriginal: '', transcriptZh: '开头钩子', onScreenText: [], provenSellingPoints: '', functionTags: [], fields: {}, keyframeSeed: 's1' },
-    { index: 2, startSec: 5, endSec: 12, segmentIndex: 0, transcriptOriginal: '', transcriptZh: '产品展示', onScreenText: [], provenSellingPoints: '', functionTags: [], fields: {}, keyframeSeed: 's2' },
-    { index: 3, startSec: 12, endSec: 18, segmentIndex: 0, transcriptOriginal: '', transcriptZh: '结尾引导', onScreenText: [], provenSellingPoints: '', functionTags: [], fields: {}, keyframeSeed: 's3' },
+    { index: 1, shotId: 's1', startSec: 0, endSec: 5, segmentIndex: 0, transcriptOriginal: '', transcriptZh: '开头钩子', onScreenText: [], provenSellingPoints: '', functionTags: [], fields: {}, keyframeSeed: 's1' },
+    { index: 2, shotId: 's2', startSec: 5, endSec: 12, segmentIndex: 0, transcriptOriginal: '', transcriptZh: '产品展示', onScreenText: [], provenSellingPoints: '', functionTags: [], fields: {}, keyframeSeed: 's2' },
+    { index: 3, shotId: 's3', startSec: 12, endSec: 18, segmentIndex: 0, transcriptOriginal: '', transcriptZh: '结尾引导', onScreenText: [], provenSellingPoints: '', functionTags: [], fields: {}, keyframeSeed: 's3' },
   ];
   return {
     useReport: () => ({
@@ -27,11 +27,17 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => {
   };
 });
 
-function renderModal(shotIndices = [1, 2]) {
+function renderModal(shotIndices = [1, 2], shotIds?: string[]) {
   return render(
     <AccessProvider subject={{ ...GUEST_SUBJECT, permissions: ['*'] }}>
       <MemoryRouter>
-        <ScriptModal open onClose={spies.onClose} reportId="rep-1" shotIndices={shotIndices} />
+        <ScriptModal
+          open
+          onClose={spies.onClose}
+          reportId="rep-1"
+          shotIndices={shotIndices}
+          shotIds={shotIds}
+        />
       </MemoryRouter>
     </AccessProvider>,
   );
@@ -64,10 +70,31 @@ describe('同款脚本弹窗 · 按已选镜头提交', () => {
         sellingPoints: '轻便、耐用',
         durationSec: 12,
         shotIndices: [1, 2],
+        shotIds: ['s1', 's2'],
       },
     });
     expect(spies.onClose).toHaveBeenCalled();
     expect(spies.toast).toHaveBeenCalledWith('已开始复刻，可在翻拍片单查看进度', 'success');
+  });
+
+  it('同时传镜头编号时按编号选镜并提交编号与当前序号', async () => {
+    spies.createMutateAsync.mockResolvedValue({ id: 'scr-1', status: 'queued' });
+    // 旧序号可能已顺延：编号 s2/s3 实际落在当前 2/3 镜
+    renderModal([1, 2], ['s2', 's3']);
+    expect(screen.getByText('镜 2–3')).toBeInTheDocument();
+    expect(screen.getByText('2 个镜头')).toBeInTheDocument();
+    expect(screen.getByText('合计 13 / 15 秒')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/核心卖点/), { target: { value: '轻便' } });
+    fireEvent.click(screen.getByRole('button', { name: '开始生成' }));
+    await waitFor(() => expect(spies.createMutateAsync).toHaveBeenCalledTimes(1));
+    expect(spies.createMutateAsync.mock.calls[0][0]).toMatchObject({
+      reportId: 'rep-1',
+      brief: {
+        durationSec: 13,
+        shotIndices: [2, 3],
+        shotIds: ['s2', 's3'],
+      },
+    });
   });
 
   it('核心卖点未填时不提交', async () => {

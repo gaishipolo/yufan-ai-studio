@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **428** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **429** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -362,7 +362,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 162 | 见下方 `4.8` |
+| 创意拆解 | 163 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3492,7 +3492,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（162 个）
+### 4.8 创意拆解（163 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3616,6 +3616,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/reports/{report_id}/mixcut-draft` | 从拆解报告生成混剪框架草稿（只读，不落库） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}/originals` | 报告的 AI 原值（人工修订前） | 🔒 |
 | `GET` | `/api/v1/teardown/reports/{report_id}/raw` | 拆解报告原始档案（脱敏只读） | 🔒 |
+| `POST` | `/api/v1/teardown/reports/{report_id}/resplit` | 重新拆解单个镜头（按 1–4 个断点拆成 2–5 个镜头，只重跑新镜头与综合） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/restore` | 恢复 AI 原值（字段 / 镜头 / 标签 / 段落） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/resume` | 继续拆解（复用已完成阶段与镜头，仅失败报告可用） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/retry-failed-shots` | 补跑失败镜头（只重跑 vision_failed 镜头并重算综合，原地更新已完成报告） | 🔒 |
@@ -6734,6 +6735,46 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `batch` | `TeardownReportRawBatchOut \| null` | 否 |  |
 | `truncated` | `boolean` | 否 |  |
 
+#### `POST /api/v1/teardown/reports/{report_id}/resplit`
+
+**重新拆解单个镜头（按 1–4 个断点拆成 2–5 个镜头，只重跑新镜头与综合）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `report_id` | path | `string` | 是 |  |
+
+**请求体** `TeardownReportResplitIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `shotId` | `string` | 是 |  |
+| `breakpoints` | `number[]` | 否 |  |
+
+**响应** `ApiResponse<ReportOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `templateId` | `string` | 是 |  |
+| `templateRevision` | `number` | 否 |  |
+| `templateName` | `string` | 否 |  |
+| `templateSnapshot` | `TeardownTemplateSpecOut` | 是 |  |
+| `status` | `"queued" \| "running" \| "succeeded" \| "failed"` | 是 |  |
+| `stage` | `string` | 是 |  |
+| `errorMessage` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `models` | `string` | 否 |  |
+| `usage` | `number \| null` | 否 |  |
+| `contractDigest` | `string` | 否 |  |
+| `usageDetail` | `TeardownReportUsageOut \| null` | 否 |  |
+| `progressPct` | `number` | 否 |  |
+| `shotsDone` | `number` | 否 |  |
+| `shotsTotal` | `number` | 否 |  |
+| `result` | `ReportResultOut \| null` | 否 |  |
+| `warnings` | `string[]` | 否 |  |
+
 #### `POST /api/v1/teardown/reports/{report_id}/restore`
 
 **恢复 AI 原值（字段 / 镜头 / 标签 / 段落）**
@@ -6907,6 +6948,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].templateKey` | `string` | 否 |  |
 | `[].templateName` | `string` | 否 |  |
 | `[].templateEditUrl` | `string` | 否 |  |
+| `[].selectionStale` | `boolean` | 否 |  |
+| `[].selectionError` | `string` | 否 |  |
 | `[].updatedAt` | `string` | 是 |  |
 
 #### `POST /api/v1/teardown/reports/{report_id}/scripts`
@@ -6927,6 +6970,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `extra` | `string` | 否 |  |
 | `durationSec` | `number` | 否 |  |
 | `shotIndices` | `number[]` | 否 | 复刻的连续镜头序号（1 起） |
+| `shotIds` | `string[]` | 否 | 复刻的镜头稳定编号 |
 | `insightNotes` | `string[]` | 否 |  |
 
 **响应** `ApiResponse<TeardownScriptOut>`（前端取 `res.data`）
@@ -6945,6 +6989,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `templateKey` | `string` | 否 |  |
 | `templateName` | `string` | 否 |  |
 | `templateEditUrl` | `string` | 否 |  |
+| `selectionStale` | `boolean` | 否 |  |
+| `selectionError` | `string` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
 
 #### `PUT /api/v1/teardown/reports/{report_id}/tags`
@@ -7055,6 +7101,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].templateKey` | `string` | 否 |  |
 | `[].templateName` | `string` | 否 |  |
 | `[].templateEditUrl` | `string` | 否 |  |
+| `[].selectionStale` | `boolean` | 否 |  |
+| `[].selectionError` | `string` | 否 |  |
 | `[].shots` | `TeardownScriptShotOut[]` | 否 |  |
 
 #### `GET /api/v1/teardown/scripts/{script_id}`
@@ -7081,6 +7129,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `templateKey` | `string` | 否 |  |
 | `templateName` | `string` | 否 |  |
 | `templateEditUrl` | `string` | 否 |  |
+| `selectionStale` | `boolean` | 否 |  |
+| `selectionError` | `string` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
 
 #### `PUT /api/v1/teardown/scripts/{script_id}`
@@ -7113,6 +7163,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `templateKey` | `string` | 否 |  |
 | `templateName` | `string` | 否 |  |
 | `templateEditUrl` | `string` | 否 |  |
+| `selectionStale` | `boolean` | 否 |  |
+| `selectionError` | `string` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
 
 #### `POST /api/v1/teardown/scripts/{script_id}/package-template`
@@ -7151,6 +7203,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `templateKey` | `string` | 否 |  |
 | `templateName` | `string` | 否 |  |
 | `templateEditUrl` | `string` | 否 |  |
+| `selectionStale` | `boolean` | 否 |  |
+| `selectionError` | `string` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
 
 #### `POST /api/v1/teardown/scripts/{script_id}/retry`
@@ -7180,6 +7234,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `templateKey` | `string` | 否 |  |
 | `templateName` | `string` | 否 |  |
 | `templateEditUrl` | `string` | 否 |  |
+| `selectionStale` | `boolean` | 否 |  |
+| `selectionError` | `string` | 否 |  |
 | `shots` | `TeardownScriptShotOut[]` | 否 |  |
 
 #### `GET /api/v1/teardown/share-links`
@@ -14704,12 +14760,14 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `videoTags` | `VideoTagGroupValueOut[]` | 否 |  |
 | `warnings` | `string[]` | 否 |  |
 | `manualEdits` | `TeardownManualEditsOut \| null` | 否 |  |
+| `splitShots` | `ReportSplitRecordOut[]` | 否 |  |
 
 ### `ReportShotOut`
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `index` | `number` | 是 |  |
+| `shotId` | `string` | 否 |  |
 | `startSec` | `number` | 是 |  |
 | `endSec` | `number` | 是 |  |
 | `segmentIndex` | `number` | 否 |  |
@@ -14725,6 +14783,17 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `keyframeSeed` | `string` | 否 |  |
 | `keyframeUrl` | `string` | 否 |  |
 | `visionFailed` | `boolean` | 否 |  |
+
+### `ReportSplitRecordOut`
+
+单镜头重新拆解记录：原镜头按断点拆成哪些新镜头。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `parentShotId` | `string` | 否 |  |
+| `parentIndex` | `number` | 否 |  |
+| `shotIds` | `string[]` | 否 |  |
+| `breakpoints` | `number[]` | 否 |  |
 
 ### `ReportTagUpdateIn`
 
@@ -14926,6 +14995,7 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `extra` | `string` | 否 |  |
 | `durationSec` | `number` | 否 |  |
 | `shotIndices` | `number[]` | 否 | 复刻的连续镜头序号（1 起） |
+| `shotIds` | `string[]` | 否 | 复刻的镜头稳定编号 |
 | `insightNotes` | `string[]` | 否 |  |
 
 ### `ScriptReferenceSlotIn`
@@ -17184,6 +17254,13 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `matchStatus` | `string` | 否 |  |
 | `createdAt` | `string \| null` | 否 |  |
 
+### `TeardownReportResplitIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `shotId` | `string` | 是 |  |
+| `breakpoints` | `number[]` | 否 |  |
+
 ### `TeardownReportRestoreIn`
 
 恢复 AI 原值：指定要恢复的字段/镜头/标签/段落；至少一项。
@@ -17320,6 +17397,8 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `templateKey` | `string` | 否 |  |
 | `templateName` | `string` | 否 |  |
 | `templateEditUrl` | `string` | 否 |  |
+| `selectionStale` | `boolean` | 否 |  |
+| `selectionError` | `string` | 否 |  |
 | `updatedAt` | `string` | 是 |  |
 
 ### `TeardownScriptPackageIn`
@@ -17370,6 +17449,8 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `templateKey` | `string` | 否 |  |
 | `templateName` | `string` | 否 |  |
 | `templateEditUrl` | `string` | 否 |  |
+| `selectionStale` | `boolean` | 否 |  |
+| `selectionError` | `string` | 否 |  |
 | `shots` | `TeardownScriptShotOut[]` | 否 |  |
 
 ### `TeardownScriptUpdateIn`

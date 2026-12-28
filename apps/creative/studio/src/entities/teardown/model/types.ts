@@ -15,6 +15,7 @@ export type ReportStage =
   | 'visual'
   | 'audio'
   | 'macro'
+  | 'resplit'
   | 'done';
 
 export interface TagGroup {
@@ -353,6 +354,8 @@ export interface ReportTranscriptLine {
 
 export interface ReportShot {
   index: number;
+  /** 镜头稳定编号：拆分/重排后不变，脚本选择与重拆用 */
+  shotId?: string;
   startSec: number;
   endSec: number;
   segmentIndex: number;
@@ -424,6 +427,13 @@ export interface ReportAsrUsage {
   error: string;
 }
 
+export interface ReportSplitRecord {
+  parentShotId: string;
+  parentIndex: number;
+  shotIds: string[];
+  breakpoints: number[];
+}
+
 export interface ReportResult {
   transcriptLanguage: string;
   translated: boolean;
@@ -435,6 +445,7 @@ export interface ReportResult {
   videoTags: VideoTagGroupValue[];
   warnings: string[];
   manualEdits?: ManualEdits | null;
+  splitShots?: ReportSplitRecord[];
 }
 
 export interface ReportRevisionVideoFieldInput {
@@ -461,6 +472,12 @@ export interface ReportRevisionShotInput {
 export interface ReportRevisionInput {
   videoFields?: ReportRevisionVideoFieldInput[];
   shots?: ReportRevisionShotInput[];
+}
+
+export interface ReportResplitInput {
+  shotId: string;
+  /** 镜头内断点时间（秒，1–4 个） */
+  breakpoints: number[];
 }
 
 export interface OriginalVideoField {
@@ -932,8 +949,10 @@ export interface ScriptBrief {
   audience: string;
   extra: string;
   durationSec: number;
-  /** 复刻的连续镜头序号（1 起、升序） */
+  /** 复刻的连续镜头序号（1 起、升序）；兼容旧脚本 */
   shotIndices?: number[];
+  /** 复刻镜头的稳定编号（优先于序号） */
+  shotIds?: string[];
   insightNotes?: string[];
 }
 
@@ -985,6 +1004,9 @@ export interface ScriptDraft {
   /** 去 AI 工作台修改模板的链接（后端用全局 AI 工作台地址拼；未配置地址为空串） */
   templateEditUrl?: string;
   templateName?: string;
+  /** 报告镜头已重拆/结构变化，旧选择失效，需要重新选择镜头 */
+  selectionStale?: boolean;
+  selectionError?: string;
 }
 
 /** 复刻脚本封装为模板草稿的入参 */

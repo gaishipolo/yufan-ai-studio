@@ -95,6 +95,7 @@ from modules.teardown.pipeline import (
     sync_warnings,
 )
 from modules.teardown.playback import TRANSCODE_JOB_NAME, is_browser_playable
+from modules.teardown.resplit import normalize_breakpoints
 from modules.teardown.rules import (
     normalize_rule_params,
     report_reuse_digest,
@@ -180,6 +181,7 @@ from modules.teardown.schema import (
     TeardownReportRawOriginalOut,
     TeardownReportRawOut,
     TeardownReportRawSourceOut,
+    TeardownReportResplitIn,
     TeardownReportRestoreIn,
     TeardownReportRevisionIn,
     TeardownReportUsageOut,
@@ -211,13 +213,20 @@ from modules.teardown.schema import (
 )
 from modules.teardown.script_gen import (
     MAX_REMAKE_DURATION_SEC,
+    script_selection_state,
     split_points,
-    validate_shot_range,
+    validate_shot_selection,
 )
 from modules.teardown.search import (
     escape_like,
     refresh_item_search_text,
     refresh_item_search_text_from_db,
+)
+from modules.teardown.shot_identity import (
+    ensure_shot_ids,
+    find_shot_by_id,
+    shot_id_of,
+    shot_id_or_legacy,
 )
 from modules.teardown.workbench_client import WorkbenchError, create_template_draft
 
@@ -370,6 +379,7 @@ async def _report_out(row: TeardownReport) -> ReportOut:
     result = None
     if row.result is not None:
         payload = copy.deepcopy(row.result)
+        ensure_shot_ids(payload)
         _ensure_transcript_lines(payload)
         for shot in payload.get("shots") or []:
             key = str(shot.pop("keyframe_key", "") or "")
@@ -3071,7 +3081,12 @@ class TeardownService:
 
     # ---------------- 同款脚本 ----------------
     @staticmethod
-    def _script_out(row: TeardownScript) -> TeardownScriptOut:
+    def _script_out(
+        row: TeardownScript,
+        *,
+        selection_stale: bool = False,
+        selection_error: str = "",
+    ) -> TeardownScriptOut:
         return TeardownScriptOut(
             id=row.id,
             report_id=row.report_id,
@@ -3085,8 +3100,34 @@ class TeardownService:
             template_key=row.template_key or "",
             template_name=row.template_name or "",
             template_edit_url=_template_edit_url(row.template_key or ""),
+            selection_stale=selection_stale,
+            selection_error=selection_error,
             updated_at=row.updated_at,
         )
+
+    @staticmethod
+    def _is_resplitting_report(report: TeardownReport | None) -> bool:
+        return bool(
+            report is not None
+            and report.status in ("queued", "running")
+            and report.stage == "resplit"
+            and isinstance(report.result, dict)
+        )
+
+    @classmethod
+    def _script_selection_for(
+        cls, row: TeardownScript, report: TeardownReport | None
+    ) -> tuple[bool, str]:
+        brief = row.brief if isinstance(row.brief, dict) else {}
+        if cls._is_resplitting_report(report):
+            return True, "该镜头已重新拆解，请重新选择镜头"
+        if (
+            report is None
+            or report.status != "succeeded"
+            or not isinstance(report.result, dict)
+        ):
+            return True, "拆解报告不存在或未完成，请重新选择镜头"
+        return script_selection_state(report.result, brief)
 
     async def _script_task_out(
         self,
@@ -3109,36 +3150,61 @@ class TeardownService:
             report = await self.session.get(TeardownReport, row.report_id)
         brief = ScriptBriefIn.model_validate(row.brief or {})
         result = report.result if report is not None and isinstance(report.result, dict) else {}
-        by_index: dict[int, dict[str, Any]] = {}
-        for shot in result.get("shots") or []:
-            if not isinstance(shot, dict):
-                continue
-            try:
-                idx = int(shot.get("index") or 0)
-            except (TypeError, ValueError):
-                continue
-            if idx > 0:
-                by_index[idx] = shot
+        if self._is_resplitting_report(report):
+            selection_stale, selection_error = True, "该镜头已重新拆解，请重新选择镜头"
+        elif (
+            report is None
+            or report.status != "succeeded"
+            or not isinstance(report.result, dict)
+        ):
+            selection_stale, selection_error = True, "拆解报告不存在或未完成，请重新选择镜头"
+        else:
+            selection_stale, selection_error = script_selection_state(result, row.brief or {})
         shots: list[TeardownScriptShotOut] = []
-        for idx in brief.shot_indices:
-            shot = by_index.get(idx)
-            if shot is None:
-                continue
-            start = _num_or_none(shot.get("start_sec")) or 0.0
-            end = _num_or_none(shot.get("end_sec")) or 0.0
-            key = str(shot.get("keyframe_key") or "")
-            shots.append(
-                TeardownScriptShotOut(
-                    index=idx,
-                    start_sec=round(start, 2),
-                    end_sec=round(end, 2),
-                    duration_sec=round(max(0.0, end - start), 2),
-                    transcript=str(
-                        shot.get("transcript_zh") or shot.get("transcript_original") or ""
-                    )[:200],
-                    keyframe_url=await _presigned(key),
+        if not selection_stale:
+            try:
+                sel_indices, sel_ids, _selected_total = validate_shot_selection(
+                    result,
+                    shot_ids=brief.shot_ids,
+                    shot_indices=brief.shot_indices,
                 )
-            )
+            except ValueError:
+                selection_stale = True
+                selection_error = "该镜头已重新拆解，请重新选择镜头"
+            else:
+                brief = brief.model_copy(
+                    update={"shot_indices": sel_indices, "shot_ids": sel_ids}
+                )
+                by_id = {
+                    shot_id_or_legacy(shot): shot
+                    for shot in result.get("shots") or []
+                    if isinstance(shot, dict)
+                }
+                for sid in sel_ids:
+                    shot = by_id.get(sid)
+                    if shot is None:
+                        continue
+                    try:
+                        idx = int(shot.get("index") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if idx <= 0:
+                        continue
+                    start = _num_or_none(shot.get("start_sec")) or 0.0
+                    end = _num_or_none(shot.get("end_sec")) or 0.0
+                    key = str(shot.get("keyframe_key") or "")
+                    shots.append(
+                        TeardownScriptShotOut(
+                            index=idx,
+                            start_sec=round(start, 2),
+                            end_sec=round(end, 2),
+                            duration_sec=round(max(0.0, end - start), 2),
+                            transcript=str(
+                                shot.get("transcript_zh") or shot.get("transcript_original") or ""
+                            )[:200],
+                            keyframe_url=await _presigned(key),
+                        )
+                    )
         return TeardownScriptTaskOut(
             id=row.id,
             report_id=row.report_id,
@@ -3154,6 +3220,8 @@ class TeardownService:
             template_key=row.template_key or "",
             template_name=row.template_name or "",
             template_edit_url=_template_edit_url(row.template_key or ""),
+            selection_stale=selection_stale,
+            selection_error=selection_error,
             updated_at=row.updated_at,
             shots=shots,
         )
@@ -3179,8 +3247,18 @@ class TeardownService:
         points = split_points(payload.selling_points)
         if not points:
             raise BadRequest("请填写核心卖点")
+        if not payload.shot_ids:
+            stale, stale_error = script_selection_state(
+                report.result, {"shot_indices": payload.shot_indices}
+            )
+            if stale:
+                raise BadRequest(stale_error)
         try:
-            shot_indices, selected_total = validate_shot_range(report.result, payload.shot_indices)
+            shot_indices, shot_ids, selected_total = validate_shot_selection(
+                report.result,
+                shot_ids=payload.shot_ids,
+                shot_indices=payload.shot_indices,
+            )
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
         product_name = payload.product_name.strip() or "我们的产品"
@@ -3202,6 +3280,7 @@ class TeardownService:
             "extra": extra,
             "duration_sec": duration,
             "shot_indices": shot_indices,
+            "shot_ids": shot_ids,
             "insight_notes": insight_notes,
         }
         row = TeardownScript(
@@ -3250,7 +3329,13 @@ class TeardownService:
                 )
             )
         )
-        return [self._script_out(row) for row in rows]
+        out: list[TeardownScriptOut] = []
+        for row in rows:
+            stale, error = self._script_selection_for(row, report)
+            out.append(
+                self._script_out(row, selection_stale=stale, selection_error=error)
+            )
+        return out
 
     async def list_scripts(self) -> list[TeardownScriptTaskOut]:
         """翻拍任务列表：新复刻任务在前；无镜头选择的旧草稿不展示。"""
@@ -3265,13 +3350,15 @@ class TeardownService:
                 .limit(200)
             )
         )
-        rows = [
-            row
-            for row in rows
-            if isinstance(row.brief, dict)
-            and isinstance(row.brief.get("shot_indices"), list)
-            and row.brief.get("shot_indices")
-        ]
+        def _has_shot_selection(row: TeardownScript) -> bool:
+            brief = row.brief if isinstance(row.brief, dict) else {}
+            for key in ("shot_indices", "shot_ids"):
+                value = brief.get(key)
+                if isinstance(value, list) and value:
+                    return True
+            return False
+
+        rows = [row for row in rows if _has_shot_selection(row)]
         if not rows:
             return []
         item_ids = {row.item_id for row in rows}
@@ -3312,6 +3399,8 @@ class TeardownService:
         if row.status not in ("failed", "succeeded"):
             raise BadRequest("只有已完成或失败的复刻任务可以重试")
         report = await self.session.get(TeardownReport, row.report_id)
+        if self._is_resplitting_report(report):
+            raise BadRequest("该镜头已重新拆解，请重新选择镜头")
         if report is None or report.status != "succeeded" or not isinstance(report.result, dict):
             raise BadRequest("需要先完成拆解才能重试复刻")
         active = await self.session.scalar(
@@ -3326,10 +3415,16 @@ class TeardownService:
         if active:
             raise Conflict("该报告已有复刻任务正在生成，请稍候")
         brief = dict(row.brief or {})
+        stale, stale_error = script_selection_state(report.result, brief)
+        if stale:
+            raise BadRequest(stale_error)
         raw_indices = brief.get("shot_indices")
+        raw_ids = brief.get("shot_ids")
         try:
-            shot_indices, selected_total = validate_shot_range(
-                report.result, raw_indices if isinstance(raw_indices, list) else []
+            shot_indices, shot_ids, selected_total = validate_shot_selection(
+                report.result,
+                shot_ids=[str(x) for x in raw_ids] if isinstance(raw_ids, list) else [],
+                shot_indices=raw_indices if isinstance(raw_indices, list) else [],
             )
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
@@ -3337,6 +3432,7 @@ class TeardownService:
         if raw_duration < 1.0 or raw_duration > MAX_REMAKE_DURATION_SEC:
             raise BadRequest(f"目标时长需在 1～{MAX_REMAKE_DURATION_SEC:g} 秒之间")
         brief["shot_indices"] = shot_indices
+        brief["shot_ids"] = shot_ids
         brief["duration_sec"] = round(raw_duration, 2)
         row.brief = brief
         row.status = "queued"
@@ -3367,7 +3463,9 @@ class TeardownService:
         row = await self.session.get(TeardownScript, script_id)
         if row is None:
             raise NotFound("脚本草稿不存在")
-        return self._script_out(row)
+        report = await self.session.get(TeardownReport, row.report_id)
+        stale, error = self._script_selection_for(row, report)
+        return self._script_out(row, selection_stale=stale, selection_error=error)
 
     async def update_script(
         self, script_id: str, payload: TeardownScriptUpdateIn
@@ -3736,6 +3834,82 @@ class TeardownService:
             result = copy.deepcopy(row.result) if isinstance(row.result, dict) else None
             warnings = [
                 str(w) for w in (row.warnings or []) if w and not str(w).startswith("补跑失败：")
+            ]
+            warnings.append(warning)
+            if isinstance(result, dict):
+                result["warnings"] = warnings
+                row.result = result
+            row.status = "succeeded"
+            row.stage = "done"
+            row.progress_pct = 100
+            row.shots_done = total_shots
+            row.shots_total = total_shots
+            row.warnings = warnings
+            row.error_message = ""
+            row.finished_at = utcnow()
+            await self.session.commit()
+        return await _report_out(row)
+
+    async def resplit_report(self, report_id: str, payload: TeardownReportResplitIn) -> ReportOut:
+        """单镜头重新拆解：按 1–4 个断点把指定镜头原地拆成 2–5 个新镜头。"""
+        row = await self.session.scalar(
+            select(TeardownReport)
+            .where(TeardownReport.id == report_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if row is None:
+            raise NotFound("拆解报告不存在")
+        if row.status in ("queued", "running"):
+            raise Conflict("该报告正在处理中，请等待完成")
+        if row.status != "succeeded" or not isinstance(row.result, dict):
+            raise BadRequest("只有已完成的拆解报告可以重新拆解镜头")
+        result = copy.deepcopy(row.result)
+        ensure_shot_ids(result)
+        shot = find_shot_by_id(result, payload.shot_id)
+        if shot is None:
+            raise BadRequest("该镜头不存在或已重新拆解，请刷新报告")
+        target_id = shot_id_of(shot)
+        try:
+            breakpoints = normalize_breakpoints(shot, payload.breakpoints)
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
+        item = await self.session.get(TeardownItem, row.item_id)
+        if item is None or not item.storage_key:
+            raise BadRequest("创意视频不存在或没有可读取的源文件")
+        total_shots = len([s for s in result.get("shots") or [] if isinstance(s, dict)])
+        row.result = result
+        row.status = "queued"
+        row.stage = "resplit"
+        row.progress_pct = 0
+        row.shots_done = 0
+        row.shots_total = len(breakpoints) + 1
+        row.error_message = ""
+        row.finished_at = None
+        row.updated_at = utcnow()
+        await self.session.commit()
+        await self.session.refresh(row)
+        try:
+            await get_queue().enqueue(
+                Job(
+                    name=ANALYZE_JOB_NAME,
+                    payload={
+                        "reportId": row.id,
+                        "resplit": {"shotId": target_id, "breakpoints": breakpoints},
+                    },
+                    idempotency_key=f"teardown.analyze:{row.id}:resplit:{uuid.uuid4().hex[:8]}",
+                    max_attempts=1,
+                    timeout_sec=1800,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - 入队失败不能让成功报告卡在 queued
+            logger.warning("重新拆解镜头任务入队失败 report=%s: %s", row.id, exc)
+            warning = f"重新拆解失败：任务入队失败：{exc}"[:300]
+            result = copy.deepcopy(row.result) if isinstance(row.result, dict) else None
+            warnings = [
+                str(w)
+                for w in (row.warnings or [])
+                if w and not str(w).startswith("重新拆解失败：")
             ]
             warnings.append(warning)
             if isinstance(result, dict):
@@ -4421,6 +4595,7 @@ class TeardownService:
         group_by_id = {g.id: g for g in groups}
         tags_by_id = {t.id: (g.id, t) for g in groups for t in g.tags}
         result = copy.deepcopy(row.result)
+        ensure_shot_ids(result)
         originals = await self._originals_rows(report_id)
 
         if payload.video_tags is not None:
@@ -4580,6 +4755,7 @@ class TeardownService:
         if not payload.video_fields and not payload.shots:
             raise BadRequest("请至少修订一项内容")
         result = copy.deepcopy(row.result)
+        ensure_shot_ids(result)
         _ensure_transcript_lines(result)
         originals = await self._originals_rows(report_id)
 
@@ -4928,6 +5104,7 @@ class TeardownService:
         if not originals:
             raise BadRequest("没有可恢复的 AI 原值")
         result = copy.deepcopy(row.result)
+        ensure_shot_ids(result)
 
         def take(kind: str, target_key: str) -> TeardownReportOriginal:
             orig = originals.get((kind, target_key))

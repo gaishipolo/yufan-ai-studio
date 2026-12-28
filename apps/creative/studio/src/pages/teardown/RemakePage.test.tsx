@@ -162,6 +162,25 @@ describe('翻拍片单 · 复刻任务列表', () => {
     await waitFor(() => expect(document.querySelector('video')).toBeNull());
   });
 
+  it('旧脚本镜头已重拆时提示重新选择镜头，不再提供重试', async () => {
+    spies.tasks.current = [
+      makeTask({
+        selectionStale: true,
+        selectionError: '该镜头已重新拆解，请重新选择镜头',
+        shots: [],
+      }),
+    ];
+    renderPage();
+    expect(screen.getByText('该镜头已重新拆解，请重新选择镜头')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
+    const reselect = screen.getByRole('button', { name: '去重新选择镜头' });
+    fireEvent.click(reselect);
+    // 编辑打开后仍能看到同一提示
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }));
+    const dialog = await screen.findByRole('dialog', { name: '编辑复刻任务' });
+    expect(within(dialog).getByText('该镜头已重新拆解，请重新选择镜头')).toBeInTheDocument();
+  });
+
   it('失败任务展示错误并允许重试', () => {
     spies.tasks.current = [
       makeTask({ status: 'failed', errorMessage: '模型调用超时', script: { title: '', summary: '', shots: [] } }),

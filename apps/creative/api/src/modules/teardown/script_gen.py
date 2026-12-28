@@ -23,6 +23,7 @@ from modules.teardown.llm_settings import (
     saved_model,
 )
 from modules.teardown.pipeline import _call_json_retry, select_models
+from modules.teardown.shot_identity import shot_id_or_legacy
 
 logger = get_logger(__name__)
 _POINT_SPLIT = re.compile(r"[，,、;；\n]")
@@ -108,6 +109,71 @@ def validate_shot_range(
             f"所选镜头合计 {total:.1f} 秒，超过 {MAX_REMAKE_DURATION_SEC:g} 秒上限"
         )
     return wanted, round(total, 2)
+
+
+def validate_shot_selection(
+    result: Mapping[str, Any],
+    *,
+    shot_ids: Sequence[str] = (),
+    shot_indices: Sequence[int] = (),
+) -> tuple[list[int], list[str], float]:
+    """按稳定编号（优先）或旧序号校验连续镜头选择，返回(序号列表, 编号列表, 总时长)。"""
+    clean_ids = [str(sid).strip() for sid in shot_ids if str(sid).strip()]
+    if clean_ids:
+        by_id: dict[str, Mapping[str, Any]] = {}
+        for shot in result.get("shots") or []:
+            if isinstance(shot, Mapping):
+                by_id[shot_id_or_legacy(shot)] = shot
+        selected: list[Mapping[str, Any]] = []
+        seen: set[str] = set()
+        for sid in clean_ids:
+            if sid in seen:
+                continue
+            seen.add(sid)
+            shot = by_id.get(sid)
+            if shot is None:
+                raise ValueError("该镜头已重新拆解，请重新选择镜头")
+            selected.append(shot)
+        selected.sort(key=_shot_index)
+        indices = [_shot_index(shot) for shot in selected]
+        if not indices or indices[-1] - indices[0] + 1 != len(indices):
+            raise ValueError("只能选择连续的一段镜头")
+        total = sum(_shot_seconds(shot) for shot in selected)
+        if round(total, 2) > MAX_REMAKE_DURATION_SEC:
+            raise ValueError(
+                f"所选镜头合计 {total:.1f} 秒，超过 {MAX_REMAKE_DURATION_SEC:g} 秒上限"
+            )
+        return indices, [shot_id_or_legacy(shot) for shot in selected], round(total, 2)
+    indices, total = validate_shot_range(result, shot_indices)
+    by_index = {
+        _shot_index(shot): shot
+        for shot in result.get("shots") or []
+        if isinstance(shot, Mapping)
+    }
+    ids = [shot_id_or_legacy(by_index[index]) for index in indices if index in by_index]
+    return indices, ids, total
+
+
+def script_selection_state(
+    result: Mapping[str, Any], brief: Mapping[str, Any]
+) -> tuple[bool, str]:
+    """旧脚本/拆分后的脚本选择是否已失效：失效时返回统一提示文案。"""
+    raw_ids = brief.get("shot_ids")
+    id_list = (
+        [str(x).strip() for x in raw_ids if str(x).strip()]
+        if isinstance(raw_ids, list)
+        else []
+    )
+    if id_list:
+        try:
+            validate_shot_selection(result, shot_ids=id_list)
+        except ValueError:
+            return True, "该镜头已重新拆解，请重新选择镜头"
+        return False, ""
+    split_records = result.get("split_shots")
+    if isinstance(split_records, list) and split_records:
+        return True, "该镜头已重新拆解，请重新选择镜头"
+    return False, ""
 
 
 def split_points(text: str) -> list[str]:

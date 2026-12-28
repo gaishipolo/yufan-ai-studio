@@ -19,6 +19,9 @@ import type { ReportShot } from '@app/entities/teardown/model/types';
 const inputCls =
   'w-full min-w-0 rounded-lg border border-line bg-panel px-3 py-2 text-body text-ink outline-none transition-colors placeholder:text-ink-mute hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/70';
 
+/** 未传镜头编号时的稳定空数组，避免弹窗副作用每次渲染重置表单。 */
+const NO_SHOT_IDS: string[] = [];
+
 /**
  * 按镜头复刻弹窗：镜头来自拆解报告页的勾选（跟合并下载共用选区），
  * 这里只填写产品 brief、确认目标时长并发起任务；结果在翻拍片单查看/编辑。
@@ -28,11 +31,13 @@ export function ScriptModal({
   onClose,
   reportId,
   shotIndices,
+  shotIds = NO_SHOT_IDS,
 }: {
   open: boolean;
   onClose: () => void;
   reportId: string;
   shotIndices: number[];
+  shotIds?: string[];
 }) {
   const canAnalyze = useCan('teardown:analyze');
   const create = useCreateScript();
@@ -41,18 +46,30 @@ export function ScriptModal({
     () => [...(reportQ.data?.result?.shots ?? [])].sort((a, b) => a.index - b.index),
     [reportQ.data],
   );
+  const hasIdSelection = shotIds.length > 0;
   const selectedShots = useMemo(() => {
+    if (hasIdSelection) {
+      const wantedIds = new Set(shotIds);
+      return shots.filter((shot) => Boolean(shot.shotId) && wantedIds.has(shot.shotId ?? ''));
+    }
     const wanted = new Set(normalizeShotSelection(shotIndices));
     return shots.filter((shot) => wanted.has(shot.index));
-  }, [shots, shotIndices]);
+  }, [shots, shotIndices, shotIds, hasIdSelection]);
+  const selectedIndices = useMemo(
+    () => normalizeShotSelection(selectedShots.map((shot) => shot.index)),
+    [selectedShots],
+  );
   const selectedTotal = useMemo(
     () => round2(selectedShots.reduce((sum, shot) => sum + shotSeconds(shot), 0)),
     [selectedShots],
   );
+  const expectedCount = hasIdSelection
+    ? new Set(shotIds).size
+    : normalizeShotSelection(shotIndices).length;
   const selectionValid =
-    shotIndices.length > 0 &&
-    isContiguousShotIndexes(shotIndices) &&
-    selectedShots.length === normalizeShotSelection(shotIndices).length &&
+    expectedCount > 0 &&
+    isContiguousShotIndexes(selectedIndices) &&
+    selectedShots.length === expectedCount &&
     selectedTotal <= MAX_SHOT_SECONDS + 0.001;
 
   const [productName, setProductName] = useState('');
@@ -72,7 +89,7 @@ export function ScriptModal({
     setDuration('');
     setError('');
     durationTouchedRef.current = false;
-  }, [open, reportId, shotIndices]);
+  }, [open, reportId, shotIndices, shotIds]);
 
   useEffect(() => {
     if (!open || durationTouchedRef.current) return;
@@ -112,7 +129,8 @@ export function ScriptModal({
           audience: audience.trim(),
           extra: extra.trim(),
           durationSec: round2(targetSec),
-          shotIndices: normalizeShotSelection(shotIndices),
+          shotIndices: selectedIndices,
+          shotIds: selectedShots.map((shot) => shot.shotId ?? '').filter(Boolean),
         },
       });
       if (res.status === 'failed') {

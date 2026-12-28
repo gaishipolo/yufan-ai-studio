@@ -45,6 +45,7 @@ const spies = vi.hoisted(() => ({
   deleteTagMutateAsync: vi.fn(),
   restoreReportMutateAsync: vi.fn(),
   reviseReportMutateAsync: vi.fn(),
+  resplitReportMutateAsync: vi.fn(),
   linkMetricMutateAsync: vi.fn(),
   unlinkMetricMutateAsync: vi.fn(),
   rawState: { calls: [] as { reportId: string; enabled: boolean }[] },
@@ -65,6 +66,11 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
       reports: (id: string) => ['teardown', 'reports', id],
       item: (id: string) => ['teardown', 'item', id],
       items: ['teardown', 'items'],
+      reportOriginals: (id: string) => ['teardown', 'report-originals', id],
+      reportEvidence: (id: string) => ['teardown', 'report-evidence', id],
+      reportRaw: (id: string) => ['teardown', 'report-raw', id],
+      scriptTasks: ['teardown', 'scripts'],
+      scriptsByReport: (id: string) => ['teardown', 'scripts', id],
     },
     useCreativeItem: (id?: string) => {
       let data: unknown;
@@ -148,6 +154,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
     useUpdateReportTags: () => ({ mutate: spies.updateReportTagsMutate, mutateAsync: vi.fn(), isPending: false }),
     useReviseReport: () => ({ mutateAsync: spies.reviseReportMutateAsync, isPending: false }),
     useRestoreReport: () => ({ mutateAsync: spies.restoreReportMutateAsync, isPending: false }),
+    useResplitReport: () => ({ mutateAsync: spies.resplitReportMutateAsync, isPending: false }),
     useReportOriginals: () => ({ data: spies.originalsState.value }),
     useMixcutDraft: () => ({
       data: {
@@ -437,6 +444,7 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(screen.queryAllByRole('button', { name: '重新拆解' })).toHaveLength(0);
     expect(screen.queryByRole('button', { name: '生成同款脚本' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^复刻镜头/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^编辑镜头/ })).toBeNull();
     expect(screen.queryByRole('button', { name: '生成混剪框架' })).toBeNull();
     expect(screen.queryByRole('button', { name: '加入翻拍片单' })).toBeNull();
     expect(screen.queryByRole('button', { name: '修订报告' })).toBeNull();
@@ -446,6 +454,16 @@ describe('视频详情与拆解报告（mock）', () => {
     renderDetail('it-01', ['*']);
     fireEvent.click(screen.getByRole('button', { name: '修订报告' }));
     expect(screen.getByRole('dialog', { name: '修订报告' })).toBeInTheDocument();
+  });
+
+  it('每个镜头行有编辑按钮，打开单镜头编辑弹窗并可进入重新拆解', () => {
+    renderDetail('it-01', ['*']);
+    const editButtons = screen.getAllByRole('button', { name: /^编辑镜头 / });
+    expect(editButtons.length).toBeGreaterThan(0);
+    fireEvent.click(editButtons[0]);
+    const dialog = screen.getByRole('dialog', { name: /^编辑镜头 / });
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByText('重新拆解镜头')).toBeInTheDocument();
   });
 
   it('详情页展示 AI 原值并可点击恢复', async () => {

@@ -3051,11 +3051,13 @@ export interface ReportResultOut {
   videoTags?: VideoTagGroupValueOut[];
   warnings?: string[];
   manualEdits?: TeardownManualEditsOut | null;
+  splitShots?: ReportSplitRecordOut[];
 }
 
 /** ReportShotOut */
 export interface ReportShotOut {
   index: number;
+  shotId?: string;
   startSec: number;
   endSec: number;
   segmentIndex?: number;
@@ -3071,6 +3073,14 @@ export interface ReportShotOut {
   keyframeSeed?: string;
   keyframeUrl?: string;
   visionFailed?: boolean;
+}
+
+/** 单镜头重新拆解记录：原镜头按断点拆成哪些新镜头。 */
+export interface ReportSplitRecordOut {
+  parentShotId?: string;
+  parentIndex?: number;
+  shotIds?: string[];
+  breakpoints?: number[];
 }
 
 /** ReportTagUpdateIn */
@@ -3278,6 +3288,8 @@ export interface ScriptBriefIn {
   durationSec?: number;
   /** 复刻的连续镜头序号（1 起） */
   shotIndices?: number[];
+  /** 复刻的镜头稳定编号 */
+  shotIds?: string[];
   insightNotes?: string[];
 }
 
@@ -5309,6 +5321,12 @@ export interface TeardownReportRawSourceOut {
   createdAt?: string | null;
 }
 
+/** TeardownReportResplitIn */
+export interface TeardownReportResplitIn {
+  shotId: string;
+  breakpoints?: number[];
+}
+
 /** 恢复 AI 原值：指定要恢复的字段/镜头/标签/段落；至少一项。 */
 export interface TeardownReportRestoreIn {
   videoFields?: string[];
@@ -5427,6 +5445,8 @@ export interface TeardownScriptOut {
   templateKey?: string;
   templateName?: string;
   templateEditUrl?: string;
+  selectionStale?: boolean;
+  selectionError?: string;
   updatedAt: string;
 }
 
@@ -5468,6 +5488,8 @@ export interface TeardownScriptTaskOut {
   templateKey?: string;
   templateName?: string;
   templateEditUrl?: string;
+  selectionStale?: boolean;
+  selectionError?: string;
   shots?: TeardownScriptShotOut[];
 }
 
@@ -7394,6 +7416,8 @@ export interface EndpointData {
   "GET /api/v1/teardown/reports/{report_id}/originals": TeardownReportOriginalsOut;
   /** 拆解报告原始档案（脱敏只读） */
   "GET /api/v1/teardown/reports/{report_id}/raw": TeardownReportRawOut;
+  /** 重新拆解单个镜头（按 1–4 个断点拆成 2–5 个镜头，只重跑新镜头与综合） */
+  "POST /api/v1/teardown/reports/{report_id}/resplit": ReportOut;
   /** 恢复 AI 原值（字段 / 镜头 / 标签 / 段落） */
   "POST /api/v1/teardown/reports/{report_id}/restore": ReportOut;
   /** 继续拆解（复用已完成阶段与镜头，仅失败报告可用） */

@@ -84,6 +84,7 @@ from modules.teardown.schema import (
     TeardownReportEvidenceOut,
     TeardownReportOriginalsOut,
     TeardownReportRawOut,
+    TeardownReportResplitIn,
     TeardownReportRestoreIn,
     TeardownReportRevisionIn,
     TeardownScriptOut,
@@ -651,6 +652,20 @@ async def restore_report(
     actor: TeardownManageDep,
 ) -> ApiResponse[ReportOut]:
     return ApiResponse.ok(await service.restore_report(report_id, payload, actor))
+
+
+@router.post(
+    "/reports/{report_id}/resplit",
+    summary="重新拆解单个镜头（按 1–4 个断点拆成 2–5 个镜头，只重跑新镜头与综合）",
+    dependencies=[Depends(rate_limit("teardown.resplit", limit=10))],
+)
+async def resplit_report(
+    report_id: str,
+    payload: TeardownReportResplitIn,
+    service: TeardownServiceDep,
+    _actor: TeardownManageDep,
+) -> ApiResponse[ReportOut]:
+    return ApiResponse.ok(await service.resplit_report(report_id, payload))
 
 
 # ---------------- 产品 ----------------

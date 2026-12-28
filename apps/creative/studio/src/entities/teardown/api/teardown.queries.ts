@@ -748,6 +748,25 @@ export function useReportOriginals(reportId: string | undefined, enabled = true)
   });
 }
 
+export function useResplitReport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { reportId: string; shotId: string; breakpoints: number[] }) =>
+      teardownApi.reports.resplit(vars.reportId, {
+        shotId: vars.shotId,
+        breakpoints: vars.breakpoints,
+      }),
+    onSuccess: (data) => {
+      qc.setQueryData(teardownKeys.report(data.id), data);
+      void qc.invalidateQueries({ queryKey: teardownKeys.reports(data.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.item(data.itemId) });
+      void qc.invalidateQueries({ queryKey: teardownKeys.items });
+      void qc.invalidateQueries({ queryKey: teardownKeys.scriptTasks });
+      void qc.invalidateQueries({ queryKey: teardownKeys.scriptsByReport(data.id) });
+    },
+  });
+}
+
 export function useRestoreReport() {
   const qc = useQueryClient();
   return useMutation({

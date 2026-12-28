@@ -140,6 +140,8 @@ class ReportTranscriptLineOut(CamelModel):
 
 class ReportShotOut(CamelModel):
     index: int
+    #: 镜头稳定编号：拆分/重排后不变，脚本选择与拆分父子关系用它识别镜头
+    shot_id: str = ""
     start_sec: float
     end_sec: float
     segment_index: int = 0
@@ -215,6 +217,15 @@ class ReportAsrOut(CamelModel):
     error: str = ""
 
 
+class ReportSplitRecordOut(CamelModel):
+    """单镜头重新拆解记录：原镜头按断点拆成哪些新镜头。"""
+
+    parent_shot_id: str = ""
+    parent_index: int = 0
+    shot_ids: list[str] = Field(default_factory=list)
+    breakpoints: list[float] = Field(default_factory=list)
+
+
 class ReportResultOut(CamelModel):
     transcript_language: str = ""
     translated: bool = False
@@ -226,6 +237,7 @@ class ReportResultOut(CamelModel):
     video_tags: list[VideoTagGroupValueOut] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     manual_edits: TeardownManualEditsOut | None = None
+    split_shots: list[ReportSplitRecordOut] = Field(default_factory=list)
 
 
 class TeardownLlmCallUsageOut(CamelModel):
@@ -931,10 +943,12 @@ class ScriptBriefIn(CamelModel):
     extra: str = ""
     #: 目标时长（秒）；0 表示按所选镜头合计时长，范围 1～15 秒
     duration_sec: float = 0.0
-    #: 复刻的连续镜头序号（1 起、升序）；新生成必填，旧草稿可为空
+    #: 复刻的连续镜头序号（1 起、升序）；旧草稿/兼容用
     shot_indices: list[int] = Field(
         default_factory=list, description="复刻的连续镜头序号（1 起）"
     )
+    #: 复刻镜头的稳定编号（优先于 shot_indices）；拆分重排后仍指向同一镜头
+    shot_ids: list[str] = Field(default_factory=list, description="复刻的镜头稳定编号")
     insight_notes: list[str] = Field(default_factory=list)
 
 
@@ -996,6 +1010,9 @@ class TeardownScriptOut(CamelModel):
     template_key: str = ""
     template_name: str = ""
     template_edit_url: str = ""
+    #: 报告镜头已重新拆解/结构变化，旧选择失效，需要重新选择镜头
+    selection_stale: bool = False
+    selection_error: str = ""
     updated_at: UtcDateTime
 
 
@@ -1029,6 +1046,8 @@ class TeardownScriptTaskOut(CamelModel):
     template_key: str = ""
     template_name: str = ""
     template_edit_url: str = ""
+    selection_stale: bool = False
+    selection_error: str = ""
     shots: list[TeardownScriptShotOut] = Field(default_factory=list)
 
 
@@ -1403,6 +1422,12 @@ class TeardownReportRestoreShotIn(CamelModel):
     segment_index: bool = False
     #: 要恢复 AI 原说话人的逐句行下标（0 起）
     transcript_speakers: list[int] = Field(default_factory=list)
+
+
+class TeardownReportResplitIn(CamelModel):
+    shot_id: str
+    #: 镜头内断点时间（秒，1–4 个）；按断点把该镜头拆成 2–5 个新镜头
+    breakpoints: list[float] = Field(default_factory=list)
 
 
 class TeardownReportRestoreIn(CamelModel):
