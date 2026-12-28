@@ -364,6 +364,10 @@ async def list_cases(
         category_stmt = category_stmt.where(
             TemplateCase.deleted_at.is_(None), TemplateCase.status == "published"
         )
+    elif scope == "trash":
+        category_stmt = category_stmt.where(
+            TemplateCase.deleted_at.is_not(None), TemplateCase.owner_id == actor.id
+        )
     else:
         category_stmt = category_stmt.where(
             TemplateCase.deleted_at.is_(None), TemplateCase.owner_id == actor.id

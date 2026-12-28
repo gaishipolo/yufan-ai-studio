@@ -357,3 +357,18 @@ describe('AssetPicker · 参考视频单段上限', () => {
     );
   });
 });
+
+describe('AssetPicker · 案例池清掉隐藏标签', () => {
+  it('切到案例池会清掉在「我的素材」挑的标签，只保留槽位候选集', async () => {
+    const user = userEvent.setup();
+    renderPicker(['t1'], 'image', {casePool: true});
+    await openAssetPickerTags(user);
+    const second = within(screen.getByRole('group', {name: '取值标签'}));
+    await user.click(second.getByRole('button', {name: /^3030/}));
+    expect(selectionCalls.at(-1)?.tagIds).toEqual(['t11']);
+
+    await user.click(screen.getByRole('button', {name: '案例池'}));
+    expect(selectionCalls.at(-1)?.purpose).toBe('case');
+    expect(selectionCalls.at(-1)?.tagIds).toEqual(['t1']);
+  });
+});

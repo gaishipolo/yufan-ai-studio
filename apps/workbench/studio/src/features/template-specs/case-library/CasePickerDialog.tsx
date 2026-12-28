@@ -1,8 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { TemplateCaseOut } from '@/shared/api/schema';
 import { useTemplateCases } from '@app/entities/template-case/api/case.queries';
 import { snapshotSlotCount } from '@app/entities/template-case/model/caseMeta';
-import { Button, Chip, EmptyState, Modal, SearchInput } from '@/shared/ui';
+import { Button, Chip, EmptyState, Modal, Notice, SearchInput } from '@/shared/ui';
+
+/** 复用选择器的每页条数（服务端分页，避免案例多了以后只看得到前 100 条）。 */
+const PAGE_SIZE = 50;
 
 export interface CasePickerDialogProps {
   open: boolean;
@@ -22,8 +25,16 @@ export interface CasePickerDialogProps {
  */
 export function CasePickerDialog({ open, onClose, onPick }: CasePickerDialogProps) {
   const [keyword, setKeyword] = useState('');
-  const cases = useTemplateCases({ scope: 'library', keyword, pageSize: 100 });
+  const [page, setPage] = useState(1);
+  const cases = useTemplateCases({ scope: 'library', keyword, pageSize: PAGE_SIZE, page });
   const items = cases.data?.items ?? [];
+  const totalPages = Math.max(1, Math.ceil((cases.data?.total ?? 0) / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+
+  /* 案例数变少（被下架/删除）后当前页可能越界：回到最后一页，避免停在空页。 */
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
 
   return (
     <Modal open={open} onClose={onClose} title="从案例库复用" width={640}>
@@ -37,10 +48,17 @@ export function CasePickerDialog({ open, onClose, onPick }: CasePickerDialogProp
           value={keyword}
           aria-label="搜索案例"
           placeholder="搜索案例名称、描述或模板 key"
-          onChange={event => setKeyword(event.target.value)}
+          onChange={event => {
+            setKeyword(event.target.value);
+            setPage(1);
+          }}
         />
 
-        {cases.isLoading ? (
+        {cases.isError ? (
+          <Notice tone="error">
+            {cases.error instanceof Error ? cases.error.message : '案例加载失败'}
+          </Notice>
+        ) : cases.isLoading ? (
           <p className="py-8 text-center text-xs text-ink-mute">正在读取…</p>
         ) : items.length === 0 ? (
           <EmptyState title="没有可复用的案例" />
@@ -77,8 +95,31 @@ export function CasePickerDialog({ open, onClose, onPick }: CasePickerDialogProp
           </div>
         )}
 
-        <div className="flex items-center justify-end border-t border-line-soft pt-3">
-          <Button size="sm" variant="ghost" onClick={onClose}>
+        <div className="flex items-center gap-1.5 border-t border-line-soft pt-3">
+          {totalPages > 1 && (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={currentPage <= 1}
+                onClick={() => setPage(Math.max(1, currentPage - 1))}
+              >
+                上一页
+              </Button>
+              <span className="text-micro tabular-nums text-ink-mute">
+                第 {currentPage} / {totalPages} 页
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
+              >
+                下一页
+              </Button>
+            </>
+          )}
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={onClose}>
             取消
           </Button>
         </div>

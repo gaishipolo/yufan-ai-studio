@@ -198,7 +198,13 @@ export function AssetPicker({
                 key={value}
                 type="button"
                 aria-pressed={pool === value}
-                onClick={() => setPool(value)}
+                onClick={() => {
+                  if (value === pool) return;
+                  setPool(value);
+                  /* 案例池里不摆标签栏：从「我的素材」带过去的已选标签必须清掉，
+                     否则用户看不到也清不了，还会被它静默筛掉一批案例。 */
+                  setPicked([]);
+                }}
                 className={cn(
                   'rounded-pill px-3 py-[5px] text-meta transition-all duration-150',
                   pool === value

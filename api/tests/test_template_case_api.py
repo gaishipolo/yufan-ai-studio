@@ -16,7 +16,7 @@ from typing import Any
 
 from auth_support import admin_headers, suffix
 from fastapi.testclient import TestClient
-from library_support import LIB_RW, make_user, set_visibility
+from library_support import LIB_RW, make_user, set_visibility, upload_image
 from tests_template_helpers import png_bytes, upload_shared, video_bytes
 
 API = "/api/v1/template-cases"
@@ -457,3 +457,71 @@ def test_snapshot_hides_assets_the_reader_cannot_read(client: TestClient) -> Non
     slot = theirs["config"]["slots"][0]
     assert slot["key"] == "source"
     assert slot["assetId"] is None
+
+
+def test_trash_scope_categories_come_from_trashed_cases(client: TestClient) -> None:
+    """回收站档的分类清单必须来自回收站里的案例，而不是未删除的案例。"""
+    headers = _user(client, WRITE_PERMS)
+    spec = _template(client, headers)
+    category = f"回收站分类-{suffix()}"
+    case = _publish(client, headers, spec["key"], name=f"删了-{suffix()}", category=category)
+    assert client.delete(f"{API}/{case['id']}", headers=headers).status_code == 200
+
+    trash = client.get(f"{API}?scope=trash", headers=headers).json()["data"]
+    assert category in trash["categories"]
+    library = client.get(API, headers=headers).json()["data"]
+    assert category not in library["categories"]
+
+
+def test_case_asset_referenced_by_published_template_cannot_leave_case_pool(
+    client: TestClient,
+) -> None:
+    """被已发布模板展示案例引用的素材，移出案例池会被引用检查拦下。"""
+    owner = _user(client, [*WRITE_PERMS, "library:case:write"])
+    reader = _user(client, _READONLY_PERMS)
+    image = upload_image(client, "/api/v1", owner, name=f"demo-{suffix()}.png")
+    asset_id = str(image["id"])
+    promoted = client.post(
+        f"/api/v1/library/assets/{asset_id}/purpose",
+        json={"purpose": "case"},
+        headers=owner,
+    )
+    assert promoted.status_code == 200, promoted.text
+
+    spec = _template(client, owner)
+    draft = dict(spec["draft"])
+    draft["demoAssetId"] = asset_id
+    saved = client.post(SPECS, json=draft, headers=owner)
+    assert saved.status_code == 200, saved.text
+    published = client.post(f"{SPECS}/{spec['key']}/publish", headers=owner)
+    assert published.status_code == 200, published.text
+    assert client.get(f"/api/v1/library/assets/{asset_id}", headers=reader).status_code == 200
+
+    moved = client.post(
+        f"/api/v1/library/assets/{asset_id}/purpose",
+        json={"purpose": ""},
+        headers=owner,
+    )
+    assert moved.status_code == 409, moved.text
+    assert client.get(f"/api/v1/library/assets/{asset_id}", headers=reader).status_code == 200
+
+
+def test_unreferenced_case_asset_can_leave_case_pool(client: TestClient) -> None:
+    owner = _user(client, [*WRITE_PERMS, "library:case:write"])
+    image = upload_image(client, "/api/v1", owner, name=f"free-{suffix()}.png")
+    asset_id = str(image["id"])
+    assert (
+        client.post(
+            f"/api/v1/library/assets/{asset_id}/purpose",
+            json={"purpose": "case"},
+            headers=owner,
+        ).status_code
+        == 200
+    )
+    moved = client.post(
+        f"/api/v1/library/assets/{asset_id}/purpose",
+        json={"purpose": ""},
+        headers=owner,
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["data"]["purpose"] == ""

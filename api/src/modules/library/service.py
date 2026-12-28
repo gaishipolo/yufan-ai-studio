@@ -846,6 +846,17 @@ class LibraryService:
             raise BadRequest("案例只支持图片或视频")
         if row.purpose == target:
             return await self._to_out(row, owner_name=None)
+        if row.purpose == access.PURPOSE_CASE and target != access.PURPOSE_CASE:
+            if not actor.has("library:case:write"):
+                raise Forbidden("没有设置案例的权限")
+            # 案例池素材对全员可读；被模板/案例快照引用时移出会让引用方直接裂图。
+            # 与彻底删除同一套 fail-closed 引用检查（来源不齐会抛 503）。
+            references = await ask_library_references(self.session, [row.id])
+            blocked = references.get(row.id)
+            if blocked:
+                raise Conflict(
+                    "案例素材仍被引用，不能移出案例池：" + "、".join(blocked[:5])
+                )
         conditions = [LibraryAsset.id == row.id]
         if expected_version is not None:
             conditions.append(LibraryAsset.state_version == expected_version)
