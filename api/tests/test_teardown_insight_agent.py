@@ -783,6 +783,139 @@ def test_agent_ask_validation_and_limits(client: TestClient, api: str) -> None:
         _cleanup_agent(thread_ids)
 
 
+class _MaxTurnRaceSession:
+    """A 的会话代理：读到「当前最大轮次为空」时，让 B 抢先插入第 1 轮并提交。"""
+
+    def __init__(self, inner: Any, on_max_turn: Any) -> None:
+        self._inner = inner
+        self._on_max_turn = on_max_turn
+        self._fired = False
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    async def scalar(self, statement: Any, *args: Any, **kwargs: Any) -> Any:
+        result = await self._inner.scalar(statement, *args, **kwargs)
+        text = str(statement).lower()
+        if (
+            not self._fired
+            and result is None
+            and "max" in text
+            and "teardown_agent_messages" in text
+        ):
+            self._fired = True
+            await self._on_max_turn()
+        return result
+
+
+def test_agent_ask_concurrent_same_turn_returns_readable_conflict(
+    client: TestClient, api: str
+) -> None:
+    """审查 P2-10：同一线程并发追问撞 turn_index 唯一约束，要 400 而不是 500。"""
+    from core.exceptions import BadRequest
+    from modules.teardown.models import TeardownAgentMessage
+    from modules.teardown.schema import TeardownAgentAskIn
+    from modules.teardown.service import TeardownService
+
+    items = [
+        {
+            "item_id": "tdagentitem0000000000000091",
+            "report_id": "tdagentreport00000000000091",
+            "title": "并发追问测试视频",
+            "ownership_kind": "self",
+            "product_id": "prod-agent-race",
+            "competitor_id": None,
+        }
+    ]
+    _seed_items(items)
+    thread_ids: list[str] = []
+    try:
+        created = client.post(
+            api + "/teardown/insights/threads",
+            json={"productId": "prod-agent-race"},
+        )
+        assert created.status_code == 200, created.text
+        thread_id = created.json()["data"]["id"]
+        thread_ids.append(thread_id)
+
+        async def scenario() -> None:
+            factory = get_session_factory()
+
+            async def competitor_commits_turn_one() -> None:
+                async with factory() as other:
+                    other.add(
+                        TeardownAgentMessage(
+                            id="race-turn-one",
+                            thread_id=thread_id,
+                            turn_index=1,
+                            question="抢先提交的第一问",
+                            status="running",
+                        )
+                    )
+                    await other.commit()
+
+            async with factory() as session:
+                proxy = _MaxTurnRaceSession(session, competitor_commits_turn_one)
+                service = TeardownService(proxy)  # type: ignore[arg-type]
+                with pytest.raises(BadRequest, match="上一个问题还没答完"):
+                    await service.ask_agent_thread(
+                        thread_id, TeardownAgentAskIn(question="并发追问")
+                    )
+
+        asyncio.run(scenario())
+    finally:
+        _cleanup_items(items)
+        _cleanup_agent(thread_ids)
+
+
+def test_agent_enqueue_checks_run_under_locks() -> None:
+    """审查 P2-10：限流检查与入队要在全局 advisory 锁 + 线程行锁内完成。"""
+    import ast
+    from pathlib import Path
+
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "apps/creative/api/src/modules/teardown/service.py"
+    )
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    funcs = {
+        node.name: node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AsyncFunctionDef)
+    }
+    helper = funcs["_lock_agent_enqueue"]
+    helper_src = ast.unparse(helper)
+    assert "pg_advisory_xact_lock" in helper_src
+    assert "with_for_update" in helper_src
+
+    def _first_line(node: ast.AST, attr: str) -> int:
+        lines = [
+            call.lineno
+            for call in ast.walk(node)
+            if isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Attribute)
+            and call.func.attr == attr
+        ]
+        assert lines, f"没有调用 {attr}"
+        return min(lines)
+
+    for name in ("ask_agent_thread", "create_agent_thread"):
+        fn = funcs[name]
+        lock_line = _first_line(fn, "_lock_agent_enqueue")
+        enqueue_line = _first_line(fn, "_enqueue_agent_message")
+        assert lock_line < enqueue_line, f"{name} 在锁外入队"
+    ask = funcs["ask_agent_thread"]
+    lock_line = _first_line(ask, "_lock_agent_enqueue")
+    count_lines = [
+        call.lineno
+        for call in ast.walk(ask)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and call.func.attr == "_running_agent_count"
+    ]
+    assert count_lines and min(count_lines) > lock_line, "ask 的全局计数在锁外检查"
+
+
 def test_agent_worker_marks_failed_on_limit_error_and_cancel(
     client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

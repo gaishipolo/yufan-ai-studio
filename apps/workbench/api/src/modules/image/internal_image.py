@@ -10,6 +10,10 @@
 from __future__ import annotations
 
 from pathlib import PurePosixPath
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from core.exceptions import BadRequest
 from core.logging import get_logger
@@ -69,6 +73,7 @@ class InternalImageGeneration:
                     "mimeType": mime,
                 }
             )
+        idempotency_key = (request.idempotency_key or "").strip()[:64] or None
         job = ImageJob(
             name=(request.name or "帧候选")[:200],
             prompt=request.prompt,
@@ -82,10 +87,34 @@ class InternalImageGeneration:
             model=spec.label,
             model_id=spec.id,
             owner_id=request.owner_id,
+            idempotency_key=idempotency_key,
         )
+
+        async def _existing_id(session: Any) -> str | None:
+            if not idempotency_key:
+                return None
+            return await session.scalar(
+                select(ImageJob.id).where(
+                    ImageJob.owner_id == request.owner_id,
+                    ImageJob.purpose == PURPOSE_FRAME_CANDIDATE,
+                    ImageJob.idempotency_key == idempotency_key,
+                )
+            )
+
         async with get_session_factory()() as session:
+            existing = await _existing_id(session)
+            if existing is not None:
+                # 并发/重试命中同一候选同一次尝试：复用原作业，不重复落库计费。
+                return existing
             session.add(job)
-            await session.commit()
+            try:
+                await session.commit()
+            except IntegrityError:
+                await session.rollback()
+                raced = await _existing_id(session)
+                if raced is not None:
+                    return raced
+                raise
             job_id = job.id
         try:
             await get_runner().dispatch(KIND_IMAGE, job_id)

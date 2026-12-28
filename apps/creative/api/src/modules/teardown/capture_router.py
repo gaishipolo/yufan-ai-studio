@@ -262,14 +262,19 @@ async def upload_capture_source(
             )
         else:
             await save_upload_stream(request, path)
-        data = await service.backfill_item_source(
-            auth.actor,
-            item_id,
-            local_path=path,
-            file_name=file_name,
-            title="",
-            content_type=content_type,
-        )
+        try:
+            data = await service.backfill_item_source(
+                auth.actor,
+                item_id,
+                local_path=path,
+                file_name=file_name,
+                title="",
+                content_type=content_type,
+            )
+        except BaseException:
+            if upload_id:
+                await uploads.release_claim(auth.actor, upload_id)
+            raise
     if upload_id:
         await uploads.mark_consumed(auth.actor, upload_id)
     return ApiResponse.ok(data)

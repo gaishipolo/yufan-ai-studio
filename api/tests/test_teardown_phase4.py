@@ -321,6 +321,50 @@ def test_multipart_upload_id_consumed_by_creative_upload(client: TestClient, api
     assert again.status_code == 400
 
 
+def test_download_to_temp_claims_session_atomically(
+    client: TestClient, api: str, tmp_path
+) -> None:
+    """审查 P2-9：同一 uploadId 并发提交时，只有一个请求能领取会话。"""
+    from core.context import CurrentUser
+    from core.exceptions import BadRequest
+    from modules.teardown.multipart import TeardownUploadService
+
+    headers = admin_headers(client)
+    video = video_bytes(2, audio=False)
+    sid = _relay_upload(client, api, headers, video, "p9-claim.mp4")
+    me = client.get(api + "/identity/me", headers=headers).json()["data"]
+    actor = CurrentUser(id=me["id"], name=me["username"])
+
+    async def scenario() -> None:
+        factory = get_session_factory()
+        async with factory() as first:
+            await TeardownUploadService(first).download_to_temp(
+                actor, sid, tmp_path / "first.mp4"
+            )
+        # 第一个消费者还没 mark_consumed 时，第二个并发请求不能也领到同一条
+        async with factory() as second:
+            with pytest.raises(BadRequest):
+                await TeardownUploadService(second).download_to_temp(
+                    actor, sid, tmp_path / "second.mp4"
+                )
+        async with factory() as check:
+            row = await check.get(TeardownUploadSession, sid)
+            assert row is not None and row.state == "consuming"
+
+        # 业务失败时退回 completed，可以重试；成功则 consuming → consumed
+        async with factory() as failed:
+            await TeardownUploadService(failed).release_claim(actor, sid)
+        async with factory() as retry:
+            service = TeardownUploadService(retry)
+            await service.download_to_temp(actor, sid, tmp_path / "third.mp4")
+            await service.mark_consumed(actor, sid)
+        async with factory() as done:
+            row = await done.get(TeardownUploadSession, sid)
+            assert row is not None and row.state == "consumed"
+
+    asyncio.run(scenario())
+
+
 def test_upload_with_product_and_period(client: TestClient, api: str) -> None:
     """上传可带商品与统计区间并落库；不存在的商品拒绝，区间过长 422。"""
     headers = admin_headers(client)

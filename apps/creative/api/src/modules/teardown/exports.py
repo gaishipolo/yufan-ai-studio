@@ -70,7 +70,14 @@ def _add_sheet(workbook: Workbook, title: str, headers: list[str], rows: list[li
         cell.font = bold
         cell.alignment = Alignment(vertical="center", wrap_text=True)
     for row in rows:
-        ws.append(["" if cell is None else cell for cell in row])
+        values = ["" if cell is None else cell for cell in row]
+        ws.append(values)
+        # 标题 / 台词 / 画面文字都是用户可控文本：以 `=` 开头时 openpyxl 会按公式
+        # 写入（data_type='f'），Excel 打开即执行。强制字符串单元格按文本类型落盘；
+        # 数值仍保持数值（2026-12-27 审查 P2-11）。
+        for cell, value in zip(ws[ws.max_row], values, strict=False):
+            if isinstance(value, str):
+                cell.data_type = "s"
     widths = []
     for idx in range(1, len(headers) + 1):
         longest = len(str(headers[idx - 1]))

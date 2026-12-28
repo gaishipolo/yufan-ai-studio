@@ -18,9 +18,10 @@ from __future__ import annotations
 import secrets
 import time
 import uuid
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
@@ -416,50 +417,82 @@ class TeardownBatchesService:
         batch = await self._batch(batch_id)
         if batch.status != "running":
             return None
-        await self.reclaim_expired(batch.id)
-        await self.session.flush()
-        now = time.time()
-        item = await self.session.scalar(
-            select(TeardownBatchItem)
-            .where(
-                TeardownBatchItem.batch_id == batch.id,
-                TeardownBatchItem.state == "pending",
-                TeardownBatchItem.item_id == "",
-                TeardownBatchItem.after <= now,
+        # 选候选与领取必须原子：SELECT 出来的 pending 行在并发下可能已经被另一个
+        # 请求领走；改 ORM 对象再 commit 会用无条件 UPDATE 覆盖对方的 lease 并
+        # 双计 attempts（2026-12-27 审查 P2-7）。改用条件 UPDATE 做 CAS：
+        # rowcount=0 就回滚本轮事务、换下一个候选。
+        for _ in range(8):
+            await self.reclaim_expired(batch_id)
+            await self.session.flush()
+            now = time.time()
+            item = await self.session.scalar(
+                select(TeardownBatchItem)
+                .where(
+                    TeardownBatchItem.batch_id == batch_id,
+                    TeardownBatchItem.state == "pending",
+                    TeardownBatchItem.item_id == "",
+                    TeardownBatchItem.after <= now,
+                )
+                .order_by(
+                    TeardownBatchItem.attempts.asc(),
+                    TeardownBatchItem.created_at.asc(),
+                    TeardownBatchItem.video_id.asc(),
+                )
+                .limit(1)
             )
-            .order_by(
-                TeardownBatchItem.attempts.asc(),
-                TeardownBatchItem.created_at.asc(),
-                TeardownBatchItem.video_id.asc(),
+            if item is None:
+                await self.session.commit()
+                return None
+            lease = secrets.token_hex(12)
+            claimed = cast(
+                "CursorResult[Any]",
+                await self.session.execute(
+                    update(TeardownBatchItem)
+                    .where(
+                        TeardownBatchItem.id == item.id,
+                        TeardownBatchItem.state == "pending",
+                    )
+                    .values(
+                        state="claimed",
+                        lease=lease,
+                        attempts=TeardownBatchItem.attempts + 1,
+                        total_attempts=TeardownBatchItem.total_attempts + 1,
+                        after=now + LEASE_SEC,
+                        error="",
+                    )
+                    .execution_options(synchronize_session=False)
+                ),
             )
-            .limit(1)
-        )
-        if item is None:
+            if claimed.rowcount != 1:
+                # 候选在 SELECT 与 CAS 之间被别的请求领走：不能覆盖对方，回滚后重选
+                await self.session.rollback()
+                continue
+            fresh = await self.session.scalar(
+                select(TeardownBatchItem)
+                .where(TeardownBatchItem.id == item.id)
+                .execution_options(populate_existing=True)
+            )
+            assert fresh is not None  # pragma: no cover - 刚更新过的行
+            video_id = fresh.video_id
+            title = fresh.title or ""
+            attempts = fresh.attempts or 0
+            record: dict[str, Any] = fresh.record if isinstance(fresh.record, dict) else {}
+            self._event(batch_id, video_id, "claim", f"第 {attempts} 次")
             await self.session.commit()
-            return None
-        lease = secrets.token_hex(12)
-        item.state = "claimed"
-        item.lease = lease
-        item.attempts = (item.attempts or 0) + 1
-        item.total_attempts = (item.total_attempts or 0) + 1
-        item.after = now + LEASE_SEC
-        item.error = ""
-        self._event(batch.id, item.video_id, "claim", f"第 {item.attempts} 次")
-        await self.session.commit()
-        record: dict[str, Any] = item.record if isinstance(item.record, dict) else {}
-        raw_fields = record.get("fields")
-        fields: dict[str, Any] = raw_fields if isinstance(raw_fields, dict) else {}
-        detail_url = str(fields.get(DETAIL_LINK_FIELD) or "")
-        return TeardownBatchClaimOut(
-            batch_id=batch.id,
-            video_id=item.video_id,
-            title=item.title or "",
-            lease=lease,
-            attempts=item.attempts or 0,
-            expires_in=LEASE_SEC,
-            detail_url=detail_url,
-            record=dict(record),
-        )
+            raw_fields = record.get("fields")
+            fields: dict[str, Any] = raw_fields if isinstance(raw_fields, dict) else {}
+            detail_url = str(fields.get(DETAIL_LINK_FIELD) or "")
+            return TeardownBatchClaimOut(
+                batch_id=batch_id,
+                video_id=video_id,
+                title=title,
+                lease=lease,
+                attempts=attempts,
+                expires_in=LEASE_SEC,
+                detail_url=detail_url,
+                record=dict(record),
+            )
+        return None
 
     async def fail(
         self, batch_id: str, video_id: str, lease: str, error: str, actor: CurrentUser

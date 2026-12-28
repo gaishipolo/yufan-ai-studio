@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Request
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
@@ -138,7 +138,7 @@ class TeardownUploadService:
         return row
 
     async def _require_active(self, row: TeardownUploadSession) -> None:
-        if row.state in ("completed", "consumed"):
+        if row.state in ("completed", "consumed", "consuming"):
             raise BadRequest("上传会话已完成")
         if row.state == "aborted":
             raise BadRequest("上传会话已取消")
@@ -511,7 +511,7 @@ class TeardownUploadService:
         row = await self._owned(actor, session_id)
         if row.state in ("aborted", "expired"):
             return self._session_out(row)
-        if row.state in ("completed", "consumed"):
+        if row.state in ("completed", "consumed", "consuming"):
             raise BadRequest("上传已完成，不能取消")
         await self._abort_storage(row)
         row.state = "aborted"
@@ -524,36 +524,97 @@ class TeardownUploadService:
     async def download_to_temp(
         self, actor: CurrentUser, session_id: str, dest: Path
     ) -> tuple[str, str, int, str]:
-        """把已完成上传的收件箱对象落成本地临时文件，供业务入库复用。"""
+        """原子领取已完成上传并落成本地临时文件，供业务入库复用（审查 P2-9）。
+
+        先用条件 UPDATE 把会话从 completed 改成 consuming（同一 uploadId 的并发
+        提交只有一个请求能成功），再下载校验；失败退回 completed，业务侧失败由
+        调用方 `release_claim` 退回，成功后 `mark_consumed` 再转 consumed。
+        """
 
         row = await self._owned(actor, session_id)
         if row.state != "completed":
             raise BadRequest("上传尚未完成或已被使用")
         if _as_utc(row.expires_at) <= utcnow():
             raise BadRequest("上传会话已过期，请重新上传")
-        storage: Any = get_storage()
-        size = 0
-        digest = hashlib.sha256()
-        with dest.open("wb") as handle:
-            async for chunk in storage.iter_chunks(row.storage_key, chunk_size=1024 * 1024):
-                size += len(chunk)
-                digest.update(chunk)
-                await asyncio.to_thread(handle.write, chunk)
-        if size != row.size_bytes:
-            raise BadRequest("上传文件大小不一致，请重新上传")
-        sha = digest.hexdigest()
-        if row.sha256 and sha != row.sha256:
-            raise BadRequest("上传文件 sha256 不一致，请重新上传")
-        return row.filename or "upload.mp4", row.content_type or "video/mp4", size, sha
+        # commit 可能让 ORM 属性过期，先取出后面要用的值
+        filename = row.filename or "upload.mp4"
+        content_type = row.content_type or "video/mp4"
+        storage_key = row.storage_key
+        expected_size = row.size_bytes
+        expected_sha = row.sha256
+        claimed = await self.session.execute(
+            update(TeardownUploadSession)
+            .where(
+                TeardownUploadSession.id == row.id,
+                TeardownUploadSession.owner_id == actor.id,
+                TeardownUploadSession.state == "completed",
+            )
+            .values(state="consuming")
+            .execution_options(synchronize_session=False)
+        )
+        await self.session.commit()
+        if getattr(claimed, "rowcount", 0) != 1:
+            raise BadRequest("上传尚未完成或已被使用")
+        try:
+            storage: Any = get_storage()
+            size = 0
+            digest = hashlib.sha256()
+            with dest.open("wb") as handle:
+                async for chunk in storage.iter_chunks(storage_key, chunk_size=1024 * 1024):
+                    size += len(chunk)
+                    digest.update(chunk)
+                    await asyncio.to_thread(handle.write, chunk)
+            if size != expected_size:
+                raise BadRequest("上传文件大小不一致，请重新上传")
+            sha = digest.hexdigest()
+            if expected_sha and sha != expected_sha:
+                raise BadRequest("上传文件 sha256 不一致，请重新上传")
+            return filename, content_type, size, sha
+        except BaseException:
+            await self.release_claim(actor, session_id)
+            raise
+
+    async def release_claim(self, actor: CurrentUser, session_id: str) -> None:
+        """消费失败时把 consuming 退回 completed，允许用同一 uploadId 重试。"""
+        try:
+            with contextlib.suppress(Exception):
+                await self.session.rollback()
+            await self.session.execute(
+                update(TeardownUploadSession)
+                .where(
+                    TeardownUploadSession.id == session_id,
+                    TeardownUploadSession.owner_id == actor.id,
+                    TeardownUploadSession.state == "consuming",
+                )
+                .values(state="completed")
+                .execution_options(synchronize_session=False)
+            )
+            await self.session.commit()
+        except Exception as exc:  # noqa: BLE001 - 释放失败由过期清理兜底
+            logger.warning("释放上传会话领取失败 session=%s: %s", session_id, exc)
+            with contextlib.suppress(Exception):
+                await self.session.rollback()
 
     async def mark_consumed(self, actor: CurrentUser, session_id: str) -> None:
         row = await self._owned(actor, session_id)
-        if row.state != "completed":
+        if row.state != "consuming":
             return
-        row.state = "consumed"
+        storage_key = row.storage_key
+        consumed = await self.session.execute(
+            update(TeardownUploadSession)
+            .where(
+                TeardownUploadSession.id == row.id,
+                TeardownUploadSession.owner_id == actor.id,
+                TeardownUploadSession.state == "consuming",
+            )
+            .values(state="consumed")
+            .execution_options(synchronize_session=False)
+        )
         await self.session.commit()
+        if getattr(consumed, "rowcount", 0) != 1:
+            return
         try:
-            await get_storage().delete(row.storage_key)
+            await get_storage().delete(storage_key)
         except Exception as exc:  # noqa: BLE001 - 收件箱残留由清理任务兜底
             logger.warning("清理已用上传收件箱失败 session=%s: %s", row.id, exc)
 
@@ -564,7 +625,7 @@ class TeardownUploadService:
             await self.session.scalars(
                 select(TeardownUploadSession)
                 .where(
-                    TeardownUploadSession.state.in_(("active", "completed")),
+                    TeardownUploadSession.state.in_(("active", "completed", "consuming")),
                     TeardownUploadSession.expires_at <= now,
                 )
                 .order_by(TeardownUploadSession.expires_at.asc())

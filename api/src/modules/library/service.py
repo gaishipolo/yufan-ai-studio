@@ -1496,13 +1496,21 @@ class LibraryService:
             # 「大小字段与字节不符」的行——它会让配额、下载包大小全部失真。
             raise LibraryFileTypeNotAllowed("文件在写入过程中发生变化，请重试")
 
+        # 上传的查重只认库内 active 行（审查 P2-12）：命中草稿或回收站里的
+        # 同 sourceKey / 同内容时返回 409，让用户先去处理旧记录；不能 201 回到
+        # 一条库内看不见的行，更不能顺手改掉非 active 行的 purpose。
         if source_key:
             existing = await self._by_source_key(source_key)
             if existing is not None:
-                return await self._duplicate_out(existing, origin=origin, purpose=purpose)
+                if existing.state == "active" and existing.deleted_at is None:
+                    return await self._duplicate_out(existing, origin=origin, purpose=purpose)
+                raise self._inactive_upload_conflict(existing)
         duplicate = await self._find_duplicate(actor.id, digest, kind)
         if duplicate is not None:
             return await self._duplicate_out(duplicate, origin=origin, purpose=purpose)
+        inactive = await self._find_inactive_same_content(actor.id, digest, kind)
+        if inactive is not None:
+            raise self._inactive_upload_conflict(inactive)
 
         key = blob_key(digest, extension)
         await self.storage.put_file(key, path, mime)
@@ -1561,12 +1569,18 @@ class LibraryService:
             # 口径再查一次——索引拦下了、这里又查不到，说明口径不一致，那就把
             # IntegrityError 原样抛出去，别伪装成成功。
             await self.session.rollback()
-            existing = await self._find_duplicate(actor.id, digest, kind)
-            if existing is None and source_key:
-                existing = await self._by_source_key(source_key)
-            if existing is None:
-                raise
-            return await self._to_out(existing)
+            active = await self._find_duplicate(actor.id, digest, kind)
+            by_key = await self._by_source_key(source_key) if source_key else None
+            if by_key is not None and by_key.state == "active" and by_key.deleted_at is None:
+                active = active or by_key
+            if active is not None:
+                return await self._to_out(active)
+            refused = by_key
+            if refused is None:
+                refused = await self._find_inactive_same_content(actor.id, digest, kind)
+            if refused is not None:
+                raise self._inactive_upload_conflict(refused) from None
+            raise
         return await self._to_out(row)
 
     async def _ensure_preview(self, source: Path, digest: str, kind: str) -> str:
@@ -1613,13 +1627,42 @@ class LibraryService:
         )
 
     async def _find_duplicate(self, owner_id: str, digest: str, kind: str) -> LibraryAsset | None:
+        """秒传命中的库内素材：只认 active 且未删除的行（审查 P2-12）。"""
         return await self.session.scalar(
             select(LibraryAsset).where(
                 LibraryAsset.owner_id == owner_id,
                 LibraryAsset.sha256 == digest,
                 LibraryAsset.kind == kind,
+                LibraryAsset.state == "active",
                 LibraryAsset.deleted_at.is_(None),
             )
+        )
+
+    async def _find_inactive_same_content(
+        self, owner_id: str, digest: str, kind: str
+    ) -> LibraryAsset | None:
+        """同 owner + 同内容 + 同类型的草稿或回收站行：上传时给出可读的 409。"""
+        return await self.session.scalar(
+            select(LibraryAsset)
+            .where(
+                LibraryAsset.owner_id == owner_id,
+                LibraryAsset.sha256 == digest,
+                LibraryAsset.kind == kind,
+                or_(
+                    LibraryAsset.state.in_(("draft", "trash")),
+                    LibraryAsset.deleted_at.is_not(None),
+                ),
+            )
+            .order_by(LibraryAsset.created_at.desc())
+            .limit(1)
+        )
+
+    @staticmethod
+    def _inactive_upload_conflict(row: LibraryAsset) -> Conflict:
+        where = "回收站" if row.state == "trash" or row.deleted_at is not None else "草稿箱"
+        return Conflict(
+            f"{where}里已有同一份素材「{row.name}」，请先在{where}处理掉这条后再上传",
+            details={"existingId": row.id, "state": row.state},
         )
 
     async def _by_source_key(self, source_key: str) -> LibraryAsset | None:

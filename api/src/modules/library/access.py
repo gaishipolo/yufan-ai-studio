@@ -574,6 +574,31 @@ async def load_visible(
     raise NotFound("资产不存在")
 
 
+async def load_visible_for_update(
+    session: AsyncSession, asset_id: str, actor: CurrentUser
+) -> LibraryAsset:
+    """可见即可读，并锁住资产行（`SELECT ... FOR UPDATE`）。
+
+    共享 / 撤销共享的发起与审批同用这一把锁：直接共享与自审撤销都会改
+    visibility 与组行，并发撤销两个组时不锁行会留下「无组行但 visibility=group」
+    的死状态（与 `load_asset_for_update` 同因，2026-12-27 审查 P2-13）。
+    SQLite 忽略 FOR UPDATE（单写者天然串行）；需要它的是 PG。
+    """
+    row = await session.scalar(
+        select(LibraryAsset)
+        .where(LibraryAsset.id == asset_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        raise NotFound("资产不存在")
+    my_groups = await all_groups(session, actor)
+    rows = await asset_group_ids(session, [asset_id])
+    if can_read(row, actor, my_groups, rows.get(asset_id, [])):
+        return row
+    raise NotFound("资产不存在")
+
+
 async def load_readable(
     session: AsyncSession, asset_id: str, actor: CurrentUser
 ) -> LibraryAsset:

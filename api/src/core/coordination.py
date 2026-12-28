@@ -97,6 +97,9 @@ def get_leader_lease_store() -> LeaderLeaseStore:
 # 太小会让「刚写下、还没做完」的标记被误判为过期。
 TAKEOVER_TICKET_TTL_SEC = 300.0
 
+# 过期接管票据最多向后找多少个后继键。正常只在接管者崩溃后才会往后走。
+_MAX_TICKET_ATTEMPTS = 64
+
 # 「读不动的租约」的宽限期：文件刚被改过就先不接管。
 #
 # 为什么需要：独占创建与内容发布之间有一个极短的窗口（`O_EXCL` 占位 → 发布），
@@ -175,6 +178,8 @@ class BackendLeaderElector:
     `takeover-<旧到期>` 命名天然按代际隔离，不会挡住下一代租约的接管。
     它带 `TAKEOVER_TICKET_TTL_SEC` 的有效期：接管者如果崩在「删旧租约」和
     「写新租约」之间，这块标记会过期，后人可以接手，不至于把任务永久锁死。
+    过期票据也不删除重写：后来者按确定性的后继键（`.1`、`.2` …）用 create
+    重新抢占，避免两个实例互相删掉对方刚创建的票据（2026-12-27 审查 P2-1）。
     """
 
     name = "backend"
@@ -256,48 +261,52 @@ class BackendLeaderElector:
         except Exception:  # noqa: BLE001 - 存储不可达时不该让调度器崩掉
             return False
 
+    @staticmethod
+    def _ticket_attempt_key(ticket: str, attempt: int) -> str:
+        """过期/损坏票据的后继键：票据只创建、不删除，靠下一个键重新原子抢占。"""
+        return ticket if attempt == 0 else f"{ticket}.{attempt}"
+
     def _claim_ticket(self, ticket: str, now: float) -> bool:
-        """抢「接管权」；返回是否归我。"""
+        """抢「接管权」；返回是否归我。
+
+        票据只创建、不删除也不重写：上一轮票据过期或读不动时，所有竞争者按
+        同一顺序找到第一个还没创建的后继键（`.1`、`.2` …）去 `create`，
+        原子性照样只给出一个赢家。以前「过期就 remove 再 create」会让 A、B
+        互相删掉对方刚建的票据、双双成为接管者（2026-12-27 审查 P2-1）。
+        """
         payload = {"holder": self.instance_id, "takenAt": now}
-        try:
-            if self.storage.create(ticket, payload):
-                return True
-        except Exception:  # noqa: BLE001 - 抢不到就是没抢到，失败方向是安全
-            return False
-        try:
-            existing = self._read(ticket)
-        except _CorruptLease:
-            # 标记读不动：上一位接管者崩在了写标记的路上。跟租约一样处理 ——
-            # 刚被改过的先不动（可能正有人在写），旧的当过期处理：删掉重抢。
-            if self._recently_modified(ticket):
-                return False
-            with suppress(Exception):
-                self.storage.remove(ticket)
+        for attempt in range(_MAX_TICKET_ATTEMPTS):
+            key = self._ticket_attempt_key(ticket, attempt)
             try:
-                return self.storage.create(ticket, payload)
+                existing = self._read(key)
+            except _CorruptLease:
+                # 读不动：可能上一位接管者正写到一半。刚改过的先放过；
+                # 早已损坏的跳过，换下一个后继键重抢，不删它。
+                if self._recently_modified(key):
+                    return False
+                continue
             except Exception:  # noqa: BLE001
                 return False
-        except Exception:  # noqa: BLE001
-            return False
-        if existing is None:
-            # 刚好被清掉（上一次接管崩在中间）：再抢一次
+            if existing is None:
+                try:
+                    if self.storage.create(key, payload):
+                        return True
+                except Exception:  # noqa: BLE001 - 抢不到就是没抢到，失败方向是安全
+                    return False
+                # 别人抢先写了同一个键：回头按它的内容判断是否仍有效。
+                try:
+                    existing = self._read(key)
+                except Exception:  # noqa: BLE001
+                    return False
+                if existing is None:
+                    return False
             try:
-                return self.storage.create(ticket, payload)
-            except Exception:  # noqa: BLE001
+                taken_at = float(existing.get("takenAt", 0))
+            except (TypeError, ValueError):
+                taken_at = 0.0
+            if now - taken_at < TAKEOVER_TICKET_TTL_SEC:
                 return False
-        try:
-            taken_at = float(existing.get("takenAt", 0))
-        except (TypeError, ValueError):
-            taken_at = 0.0
-        if now - taken_at < TAKEOVER_TICKET_TTL_SEC:
-            return False
-        # 标记已过期：接管者要么早就做完，要么崩在中间。此刻不可能还有人握着
-        # 一份这么旧的读结果，所以删掉重抢是安全的。
-        try:
-            self.storage.remove(ticket)
-            return bool(self.storage.create(ticket, payload))
-        except Exception:  # noqa: BLE001
-            return False
+        return False
 
     def acquire(self, name: str, *, ttl: float = 60.0) -> bool:
         key = self._key(name)
@@ -323,7 +332,14 @@ class BackendLeaderElector:
             # 未过期：只有我自己能「续租」。**不要在这里删别人的租约**——
             # 那一句正是上面那段竞态的入口。
             return holder == self.instance_id
-        return self._take_over(key, self._ticket_key(name, expires_at), now, ttl)
+        return self._take_over(
+            key,
+            self._ticket_key(name, expires_at),
+            now,
+            ttl,
+            expected_holder=holder,
+            expected_expires_at=expires_at,
+        )
 
     def _take_over(
         self,
@@ -333,6 +349,8 @@ class BackendLeaderElector:
         ttl: float,
         *,
         only_if_corrupt: bool = False,
+        expected_holder: str | None = None,
+        expected_expires_at: float | None = None,
     ) -> bool:
         if not self._claim_ticket(ticket, now):
             return False
@@ -345,6 +363,26 @@ class BackendLeaderElector:
             except _CorruptLease:
                 pass
             else:
+                return False
+        else:
+            # 重新确认这一行还是我们刚才读到的那份过期租约：拿票据期间它可能
+            # 已被别人接管，或旧持有者释放后又被重新 create。无校验的 remove(key)
+            # 会把新 leader 的租约删掉，两个实例就都以为自己是 leader（P2-1）。
+            try:
+                latest = self._read(key)
+            except _CorruptLease:
+                return False
+            if not isinstance(latest, dict):
+                return False
+            try:
+                latest_expires = float(latest.get("expiresAt", 0))
+            except (TypeError, ValueError):
+                return False
+            if (
+                str(latest.get("holder", "")) != (expected_holder or "")
+                or latest_expires != expected_expires_at
+                or latest_expires > now
+            ):
                 return False
         # 到此为止我是唯一有权清理这份过期租约的实例
         try:
@@ -369,6 +407,14 @@ class BackendLeaderElector:
         except Exception:  # noqa: BLE001
             return
         if current is None or str(current.get("holder", "")) != self.instance_id:
+            return
+        try:
+            expires_at = float(current.get("expiresAt", 0))
+        except (TypeError, ValueError):
+            expires_at = 0.0
+        if expires_at <= time.time():
+            # 已过期交给接管流程（票据串行），不在这里删：与接管者删除/重建
+            # 交错时可能把别人刚写的新租约删掉。
             return
         try:
             self.storage.remove(key)

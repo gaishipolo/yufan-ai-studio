@@ -32,6 +32,7 @@ from infra.asr.base import (
     record_audio_cleanup,
 )
 from infra.asr.registry import AsrHttpConfig, config_version
+from infra.http import validate_public_url
 
 __all__ = ["HttpAsrTranscriber"]
 
@@ -39,6 +40,9 @@ _PLACEHOLDER_RE = re.compile(r"\{\{\s*([A-Za-z0-9_]+)\s*\}\}")
 _AUDIO_URL_RE = re.compile(r"\{\{\s*audio_url\s*\}\}")
 _TOKEN_RE = re.compile(r"\[\d+\]|[^.\[\]]+")
 _MAX_ERROR_BODY = 200
+#: 异步转写结果 JSON 的响应体上限（防止供应商响应异常/被篡改把内存打满，审查 P2-3）
+_MAX_RESULT_BYTES = 16 * 1024 * 1024
+_MAX_RESULT_REDIRECTS = 5
 
 
 def _render(text: str, ctx: Mapping[str, str]) -> str:
@@ -375,17 +379,56 @@ class HttpAsrTranscriber:
         if not result_url.startswith(("http://", "https://")):
             raise RuntimeError("转写结果地址不是 http(s) URL")
         # 结果文件地址可能是第三方签名链接：不带本次供应商的鉴权头，避免泄露密钥。
-        try:
-            async with self._client() as client:
-                response = await client.get(result_url)
-        except httpx.HTTPError as exc:
-            raise RuntimeError(f"下载结果失败：{type(exc).__name__}") from exc
-        if response.status_code >= 400:
-            raise RuntimeError(f"下载结果失败：HTTP {response.status_code}")
-        try:
-            return response.json()
-        except ValueError as exc:
-            raise RuntimeError("转写结果不是合法 JSON") from exc
+        # 地址来自供应商响应：下载前过公网地址校验 + 重定向逐跳校验 + 大小上限。
+        return await self._fetch_result(result_url)
+
+    async def _fetch_result(self, result_url: str) -> Any:
+        """下载异步转写结果 JSON（审查 P2-3）。
+
+        result_url 来自供应商轮询响应，只判 http(s) 前缀不够：必须过
+        `validate_public_url`，重定向手动逐跳跟随并每跳重新校验，响应体流式
+        读取并限制大小。使用 `self._client()` 以保留测试注入的 transport。
+        """
+        current = result_url
+        for hop in range(_MAX_RESULT_REDIRECTS + 1):
+            try:
+                validate_public_url(current, label="转写结果地址")
+            except ValueError as exc:
+                raise RuntimeError(str(exc)) from exc
+            try:
+                async with (
+                    self._client() as client,
+                    client.stream("GET", current) as response,
+                ):
+                    if response.is_redirect:
+                        if hop >= _MAX_RESULT_REDIRECTS:
+                            raise RuntimeError(
+                                f"下载结果失败：重定向超过 {_MAX_RESULT_REDIRECTS} 次"
+                            )
+                        location = response.headers.get("location")
+                        if not location:
+                            raise RuntimeError("下载结果失败：重定向缺少 Location")
+                        current = str(response.url.join(location))
+                        continue
+                    if response.status_code >= 400:
+                        raise RuntimeError(f"下载结果失败：HTTP {response.status_code}")
+                    declared = response.headers.get("content-length", "")
+                    if declared.isdigit() and int(declared) > _MAX_RESULT_BYTES:
+                        raise RuntimeError("下载结果失败：响应体超过上限")
+                    chunks: list[bytes] = []
+                    size = 0
+                    async for chunk in response.aiter_bytes():
+                        size += len(chunk)
+                        if size > _MAX_RESULT_BYTES:
+                            raise RuntimeError("下载结果失败：响应体超过上限")
+                        chunks.append(chunk)
+                    try:
+                        return json.loads(b"".join(chunks))
+                    except ValueError as exc:
+                        raise RuntimeError("转写结果不是合法 JSON") from exc
+            except httpx.HTTPError as exc:
+                raise RuntimeError(f"下载结果失败：{type(exc).__name__}") from exc
+        raise RuntimeError("下载结果失败：重定向次数过多")
 
     # ---------- 返回映射 ----------
 

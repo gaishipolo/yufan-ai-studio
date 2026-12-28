@@ -47,6 +47,8 @@ class FrameImageRequest:
     references: tuple[FrameImageReference, ...] = ()
     params: Mapping[str, Any] = field(default_factory=dict)
     name: str = ""
+    #: 同一候选同一次尝试的幂等键：非空时实现必须复用同一内部作业，不能重复计费。
+    idempotency_key: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +64,11 @@ class FrameImageJobStatus:
 @runtime_checkable
 class FrameImageGeneration(Protocol):
     async def submit(self, request: FrameImageRequest) -> str:
-        """建一条内部生图作业（purpose=frame_candidate）并入队，返回作业 id。"""
+        """建一条内部生图作业（purpose=frame_candidate）并入队，返回作业 id。
+
+        request.idempotency_key 非空时，同键重复提交必须返回同一个作业 id，
+        不得创建第二条作业或再次触发付费生成。
+        """
         ...
 
     async def status(self, job_id: str) -> FrameImageJobStatus | None:

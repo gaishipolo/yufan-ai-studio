@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import tempfile
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import get_settings
@@ -43,6 +44,10 @@ from modules.template_pack.models import (
 from workers import register_handler
 
 logger = get_logger(__name__)
+
+#: 候选停在 submitting 超过该时长视为进程中断，交回 pending 重试；
+#: 重试沿用同一幂等键，不会重复创建付费生图作业。
+SUBMITTING_STALE_SEC = 120
 
 
 def _as_utc(value: datetime | None) -> datetime | None:
@@ -96,7 +101,7 @@ def _finalize_if_done(
     inputs: dict[str, Any],
     candidates: list[TemplateFrameCandidate],
 ) -> bool:
-    if any(c.status in ("pending", "queued", "running") for c in candidates):
+    if any(c.status in ("pending", "submitting", "queued", "running") for c in candidates):
         return False
     frames = inputs.get("frames")
     frame_keys = [
@@ -180,14 +185,135 @@ async def _frame_references(
     return tuple(refs)
 
 
+async def _fresh_candidates(
+    session: AsyncSession, batch_id: str
+) -> list[TemplateFrameCandidate]:
+    rows = await session.scalars(
+        select(TemplateFrameCandidate)
+        .where(TemplateFrameCandidate.batch_id == batch_id)
+        .order_by(
+            TemplateFrameCandidate.frame_index, TemplateFrameCandidate.candidate_index
+        )
+        .execution_options(populate_existing=True)
+    )
+    return list(rows)
+
+
+async def _reset_stale_submitting(
+    session: AsyncSession, batch_id: str, now: datetime
+) -> None:
+    """把长时间停在 submitting 的候选交回 pending（崩溃/中断恢复）。
+
+    条件更新要求 updated_at 早于宽限期：刚被其他实例领走并刷新过 updated_at
+    的候选不会被误重置；重试沿用同一幂等键，不会重复创建付费生图作业。
+    """
+    cutoff = now - timedelta(seconds=SUBMITTING_STALE_SEC)
+    result = await session.execute(
+        update(TemplateFrameCandidate)
+        .where(
+            TemplateFrameCandidate.batch_id == batch_id,
+            TemplateFrameCandidate.status == "submitting",
+            TemplateFrameCandidate.updated_at <= cutoff,
+        )
+        .values(status="pending", error="", updated_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if (cast(CursorResult[Any], result).rowcount or 0) > 0:
+        await session.commit()
+
+
+async def _merge_frame_inputs(
+    session: AsyncSession,
+    batch_id: str,
+    slot_key: str,
+    *,
+    frame_key: str | None = None,
+    prompt: str | None = None,
+    job_id: str | None = None,
+) -> None:
+    """把抽帧 key / 包装提示词 / 新提交的作业 id 合并回批次 inputs_json。
+
+    并发 worker 可能各自提交同一批次的不同候选：读改写前锁住批次行，避免
+    后提交者拿旧快照覆盖前者的 imageJobIds（费用归属会漏算）。
+    """
+    locked = await session.get(
+        TemplateFrameBatch,
+        batch_id,
+        with_for_update=True,
+        populate_existing=True,
+    )
+    if locked is None:
+        return
+    inputs = _load_inputs(locked)
+    frames = inputs.get("frames")
+    for item in frames if isinstance(frames, list) else []:
+        if not isinstance(item, dict) or str(item.get("frameSlotKey") or "") != slot_key:
+            continue
+        if frame_key:
+            item["frameStorageKey"] = frame_key
+        if prompt:
+            item["prompt"] = prompt
+        if job_id:
+            job_ids = item.get("imageJobIds")
+            if not isinstance(job_ids, list):
+                job_ids = []
+                item["imageJobIds"] = job_ids
+            if job_id not in job_ids:
+                job_ids.append(job_id)
+        break
+    locked.inputs_json = json.dumps(inputs, ensure_ascii=False)
+    await session.commit()
+
+
+async def _claim_candidate(
+    session: AsyncSession, candidate_id: str, now: datetime
+) -> bool:
+    """原子领取候选：只有把 pending 改成 submitting 的那次调用才能提交付费生图。"""
+    result = await session.execute(
+        update(TemplateFrameCandidate)
+        .where(
+            TemplateFrameCandidate.id == candidate_id,
+            TemplateFrameCandidate.status == "pending",
+        )
+        .values(status="submitting", updated_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    return (cast(CursorResult[Any], result).rowcount or 0) == 1
+
+
+async def _fail_pending_candidate(
+    session: AsyncSession, candidate_id: str, error: str
+) -> None:
+    """只把仍是 pending 的候选标失败，不覆盖其他 worker 已领走的 submitting/queued。"""
+    await session.execute(
+        update(TemplateFrameCandidate)
+        .where(
+            TemplateFrameCandidate.id == candidate_id,
+            TemplateFrameCandidate.status == "pending",
+        )
+        .values(status="failed", error=error[:300], updated_at=utcnow())
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+
+
 async def _submit_pending(session: AsyncSession, batch: TemplateFrameBatch) -> None:
-    """把批次里 pending 的候选提交为内部生图作业（失败逐候选标记）。"""
+    """把批次里 pending 的候选提交为内部生图作业（失败逐候选标记）。
+
+    每个候选先原子领取 pending→submitting 才调用付费生图提交，避免周期
+    reconcile / 多实例 / 队列 worker 并发进入时同一候选被提交多次
+    （2026-12-27 审查 P2-19）。提交请求带候选+轮次幂等键，进程中断重试也
+    只会复用同一个内部生图作业。
+    """
     inputs = _load_inputs(batch)
     frames = [item for item in (inputs.get("frames") or []) if isinstance(item, dict)]
-    candidates = await _candidates_of(session, batch.id)
     if batch.status == "queued":
         batch.status = "running"
         batch.started_at = batch.started_at or utcnow()
+    await session.commit()
+    await _reset_stale_submitting(session, batch.id, utcnow())
+    candidates = await _fresh_candidates(session, batch.id)
     if not has_frame_image_generation():
         for candidate in candidates:
             if candidate.status == "pending":
@@ -198,7 +324,6 @@ async def _submit_pending(session: AsyncSession, batch: TemplateFrameBatch) -> N
         batch.finished_at = utcnow()
         await session.commit()
         return
-    changed_inputs = False
     for item in frames:
         slot_key = str(item.get("frameSlotKey") or "")
         pending = [
@@ -213,12 +338,12 @@ async def _submit_pending(session: AsyncSession, batch: TemplateFrameBatch) -> N
         except Exception as exc:  # noqa: BLE001 - 单帧失败只影响该帧候选
             logger.warning("帧候选抽帧失败 batch=%s slot=%s", batch.id, slot_key, exc_info=True)
             for candidate in pending:
-                candidate.status = "failed"
-                candidate.error = f"帧提取失败：{exc}"[:300]
+                await _fail_pending_candidate(
+                    session, candidate.id, f"帧提取失败：{exc}"[:300]
+                )
             continue
         if item.get("frameStorageKey") != frame_key:
             item["frameStorageKey"] = frame_key
-            changed_inputs = True
         try:
             references = await _frame_references(frame_key, slot_key, item)
         except Exception as exc:  # noqa: BLE001 - 参考图读不到只影响该帧候选
@@ -226,28 +351,39 @@ async def _submit_pending(session: AsyncSession, batch: TemplateFrameBatch) -> N
                 "帧候选参考图读取失败 batch=%s slot=%s", batch.id, slot_key, exc_info=True
             )
             for candidate in pending:
-                candidate.status = "failed"
-                candidate.error = f"参考图读取失败：{exc}"[:300]
+                await _fail_pending_candidate(
+                    session, candidate.id, f"参考图读取失败：{exc}"[:300]
+                )
             continue
         if len(references) < 2:
             for candidate in pending:
-                candidate.status = "failed"
-                candidate.error = "目标参考图与原视频帧内容重复，没有可用的替换参考图"
+                await _fail_pending_candidate(
+                    session,
+                    candidate.id,
+                    "目标参考图与原视频帧内容重复，没有可用的替换参考图",
+                )
             continue
         user_prompt = str(item.get("userPrompt") or item.get("prompt") or "")
         prompt = compose_frame_prompt(user_prompt, len(references) - 1)
-        if item.get("prompt") != prompt:
-            item["prompt"] = prompt
-            changed_inputs = True
-        request = FrameImageRequest(
-            owner_id=batch.owner_id,
-            model=batch.image_model,
-            prompt=prompt,
-            references=references,
-            params=dict(inputs.get("imageParams") or {}),
-            name="帧候选",
+        # 抽帧 key / 包装提示词先落库：其他并发 worker 读到的是同一份输入。
+        await _merge_frame_inputs(
+            session, batch.id, slot_key, frame_key=frame_key, prompt=prompt
         )
         for candidate in pending:
+            request = FrameImageRequest(
+                owner_id=batch.owner_id,
+                model=batch.image_model,
+                prompt=prompt,
+                references=references,
+                params=dict(inputs.get("imageParams") or {}),
+                name="帧候选",
+                idempotency_key=f"frame-candidate:{candidate.id}:{candidate.attempts}",
+            )
+            if not await _claim_candidate(session, candidate.id, utcnow()):
+                # 已被其他 worker 领取/提交；刷新后跳过，绝不重复提交付费生图。
+                await session.refresh(candidate)
+                continue
+            candidate.status = "submitting"
             try:
                 job_id = await get_frame_image_generation().submit(request)
             except Exception as exc:  # noqa: BLE001 - 逐候选失败可重试
@@ -259,24 +395,17 @@ async def _submit_pending(session: AsyncSession, batch: TemplateFrameBatch) -> N
                 )
                 candidate.status = "failed"
                 candidate.error = str(exc)[:300]
+                await session.commit()
                 continue
             candidate.status = "queued"
             candidate.image_job_id = job_id
             candidate.error = ""
             # 候选行只保留最近一次作业；历次尝试的作业 id 一并记进批次输入，
             # 视频任务合并截帧费用时才能把重试前的花费也算进去。
-            job_ids = item.get("imageJobIds")
-            if not isinstance(job_ids, list):
-                job_ids = []
-                item["imageJobIds"] = job_ids
-            if job_id not in job_ids:
-                job_ids.append(job_id)
-                changed_inputs = True
-    if changed_inputs:
-        batch.inputs_json = json.dumps(inputs, ensure_ascii=False)
+            await _merge_frame_inputs(session, batch.id, slot_key, job_id=job_id)
     await session.flush()
-    candidates = await _candidates_of(session, batch.id)
-    _finalize_if_done(batch, inputs, candidates)
+    candidates = await _fresh_candidates(session, batch.id)
+    _finalize_if_done(batch, _load_inputs(batch), candidates)
     await session.commit()
 
 
@@ -318,7 +447,9 @@ async def reconcile_frame_batches() -> None:
             if _is_expired(batch, now):
                 continue
             candidates = await _candidates_of(session, batch.id)
-            if batch.status == "queued" or any(c.status == "pending" for c in candidates):
+            if batch.status == "queued" or any(
+                c.status in ("pending", "submitting") for c in candidates
+            ):
                 await _submit_pending(session, batch)
                 refreshed = await session.get(TemplateFrameBatch, batch.id)
                 if refreshed is None:

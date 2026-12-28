@@ -160,6 +160,23 @@ class _RacyStorage(_MemoryLeaseStorage):
         return super().read(key)
 
 
+class _KeyedRacyStorage(_MemoryLeaseStorage):
+    """按 key 存放「旧的读结果快照」，用于复现跨多个键的交织。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stale: dict[str, list[Any]] = {}
+
+    def prime(self, key: str, value: Any, count: int = 1) -> None:
+        self.stale.setdefault(key, []).extend(copy.deepcopy(value) for _ in range(count))
+
+    def read(self, key: str) -> Any:
+        queued = self.stale.get(key)
+        if queued:
+            return queued.pop(0)
+        return super().read(key)
+
+
 LEASE_KEY = "system/leases/asset.gc.json"
 
 
@@ -229,6 +246,43 @@ def test_a_live_takeover_ticket_blocks_a_second_winner() -> None:
 
     assert BackendLeaderElector(storage=storage, instance_id="b").acquire("asset.gc") is False
     assert storage.data[LEASE_KEY]["expiresAt"] == 0  # 旧租约没被动过
+
+
+def test_expired_takeover_ticket_race_still_yields_one_leader() -> None:
+    """过期接管票据的「删后重抢」不能造出两个接管者（2026-12-27 审查 P2-1）。
+
+    上一轮接管票据过期后，A、B 都读到同一份过期票据：旧实现各自 remove+create，
+    B 能删掉 A 刚建的票据并也拿到接管权，随后 B 的 remove(key) 再删掉 A 的新租约，
+    两个实例都 acquire 成功。票据只能靠原子 create 抢占，不能靠删除重写。
+    """
+    storage = _KeyedRacyStorage()
+    first = BackendLeaderElector(storage=storage, instance_id="a")  # type: ignore[arg-type]
+    second = BackendLeaderElector(storage=storage, instance_id="b")  # type: ignore[arg-type]
+    assert first.acquire("asset.gc", ttl=0.001) is True
+    storage.data[LEASE_KEY]["expiresAt"] = 0.0
+    expired_lease = copy.deepcopy(storage.data[LEASE_KEY])
+    base_ticket = BackendLeaderElector._ticket_key("asset.gc", 0.0)
+    expired_ticket = {"holder": "ghost", "takenAt": 0.0}
+    storage.data[base_ticket] = copy.deepcopy(expired_ticket)
+    # A 先跑完；B 拿着「过期租约 + 过期票据」的旧快照进入接管。
+    storage.prime(LEASE_KEY, expired_lease, 2)
+    storage.prime(base_ticket, expired_ticket, 2)
+
+    winners = [first.acquire("asset.gc"), second.acquire("asset.gc")]
+    assert winners.count(True) == 1, f"接管出现了 {winners.count(True)} 个赢家"
+    assert storage.data[LEASE_KEY]["holder"] == ("a" if winners[0] else "b")
+
+
+def test_a_stale_expired_read_cannot_replace_a_newer_healthy_lease() -> None:
+    """拿旧过期快照接管时，不能无校验 remove(key) 删掉别人刚建好的租约。"""
+    storage = _KeyedRacyStorage()
+    holder = BackendLeaderElector(storage=storage, instance_id="b")  # type: ignore[arg-type]
+    assert holder.acquire("asset.gc", ttl=60.0) is True
+    storage.prime(LEASE_KEY, {"holder": "ghost", "expiresAt": 0.0})
+
+    late = BackendLeaderElector(storage=storage, instance_id="a")  # type: ignore[arg-type]
+    assert late.acquire("asset.gc") is False
+    assert storage.data[LEASE_KEY]["holder"] == "b"
 
 
 class _TimedStorage(_MemoryLeaseStorage):

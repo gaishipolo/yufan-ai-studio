@@ -235,15 +235,20 @@ async def upload_creative(
             file_name, content_type, _, _ = await uploads.download_to_temp(actor, upload_id, path)
         else:
             await save_upload_stream(request, path)
-        data = await service.register_upload(
-            actor,
-            local_path=path,
-            file_name=file_name,
-            title=title,
-            content_type=content_type,
-            product_id=product_id,
-            period=period,
-        )
+        try:
+            data = await service.register_upload(
+                actor,
+                local_path=path,
+                file_name=file_name,
+                title=title,
+                content_type=content_type,
+                product_id=product_id,
+                period=period,
+            )
+        except BaseException:
+            if upload_id:
+                await uploads.release_claim(actor, upload_id)
+            raise
     if upload_id:
         await uploads.mark_consumed(actor, upload_id)
     return ApiResponse.ok(data)
@@ -298,14 +303,19 @@ async def backfill_creative_source(
             file_name, content_type, _, _ = await uploads.download_to_temp(actor, upload_id, path)
         else:
             await save_upload_stream(request, path)
-        data = await service.backfill_item_source(
-            actor,
-            item_id,
-            local_path=path,
-            file_name=file_name,
-            title=title,
-            content_type=content_type,
-        )
+        try:
+            data = await service.backfill_item_source(
+                actor,
+                item_id,
+                local_path=path,
+                file_name=file_name,
+                title=title,
+                content_type=content_type,
+            )
+        except BaseException:
+            if upload_id:
+                await uploads.release_claim(actor, upload_id)
+            raise
     if upload_id:
         await uploads.mark_consumed(actor, upload_id)
     return ApiResponse.ok(data)

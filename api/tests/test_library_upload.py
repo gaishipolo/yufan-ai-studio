@@ -130,6 +130,99 @@ def test_unknown_asset_is_404(client: TestClient, api: str) -> None:
 
 
 
+def test_upload_conflicts_with_same_content_in_draft(client: TestClient, api: str) -> None:
+    """审查 P2-12：草稿箱已有同一份字节时，上传要 409，不能再 201 返回草稿。"""
+    import hashlib
+    import uuid
+
+    from library_support import fetch_asset, insert_asset
+
+    content = png_bytes(size=(37, 53), color="crimson")
+    digest = hashlib.sha256(content).hexdigest()
+    draft_id = insert_asset(
+        owner_id="u_001",
+        state="draft",
+        kind="image",
+        sha256=digest,
+        mime_type="image/png",
+        name="草稿里的同一张.png",
+        storage_key="",
+    )
+    resp = _upload(client, api, content, filename=f"再传-{uuid.uuid4().hex[:6]}.png")
+    assert resp.status_code == 409, resp.text
+    assert "草稿箱" in resp.json()["message"]
+    row = fetch_asset(draft_id)
+    assert row is not None and row["state"] == "draft" and row["purpose"] == ""
+
+
+def test_upload_conflicts_with_same_content_in_trash(client: TestClient, api: str) -> None:
+    """审查 P2-12：回收站里已有同一份字节时，再上传直接 409，不再悄悄新建 active 行。"""
+    from library_support import fetch_asset
+
+    content = png_bytes(size=(39, 57), color="teal")
+    first = _upload(client, api, content, filename="先传.png")
+    assert first.status_code == 201, first.text
+    asset_id = first.json()["data"]["id"]
+    deleted = client.delete(f"{api}/library/assets/{asset_id}")
+    assert deleted.status_code == 200, deleted.text
+
+    resp = _upload(client, api, content, filename="再传.png")
+    assert resp.status_code == 409, resp.text
+    assert "回收站" in resp.json()["message"]
+    row = fetch_asset(asset_id)
+    assert row is not None and row["state"] == "trash"
+
+
+def test_upload_source_key_conflicts_when_old_row_in_trash(
+    client: TestClient, api: str
+) -> None:
+    """审查 P2-12：同 sourceKey 的旧行在回收站时，上传要 409，不能 201 返回回收站条目。"""
+    import uuid
+
+    from library_support import fetch_asset
+
+    key = f"trash-key-{uuid.uuid4().hex[:8]}"
+    first = _upload(client, api, png_bytes(size=(31, 43), color="navy"), source_key=key)
+    assert first.status_code == 201, first.text
+    asset_id = first.json()["data"]["id"]
+    deleted = client.delete(f"{api}/library/assets/{asset_id}")
+    assert deleted.status_code == 200, deleted.text
+
+    resp = _upload(
+        client, api, png_bytes(size=(33, 47), color="olive"), source_key=key
+    )
+    assert resp.status_code == 409, resp.text
+    assert "回收站" in resp.json()["message"]
+    row = fetch_asset(asset_id)
+    assert row is not None and row["state"] == "trash"
+
+
+def test_upload_source_key_conflicts_when_old_row_in_draft(
+    client: TestClient, api: str
+) -> None:
+    """审查 P2-12：同 sourceKey 的旧行在草稿箱时，上传要 409 并指出草稿箱。"""
+    import uuid
+
+    from library_support import fetch_asset, insert_asset
+
+    key = f"draft-key-{uuid.uuid4().hex[:8]}"
+    draft_id = insert_asset(
+        owner_id="u_001",
+        state="draft",
+        kind="image",
+        name="草稿占着这个幂等键.png",
+        storage_key="",
+        source_key=f"upload:u_001:{key}",
+    )
+    resp = _upload(
+        client, api, png_bytes(size=(35, 49), color="purple"), source_key=key
+    )
+    assert resp.status_code == 409, resp.text
+    assert "草稿箱" in resp.json()["message"]
+    row = fetch_asset(draft_id)
+    assert row is not None and row["state"] == "draft"
+
+
 def test_duplicate_upload_keeps_explicit_case_purpose(client: TestClient, api: str) -> None:
     """秒传命中旧行时，本次显式要求的 purpose=case 不能被静默吞掉。"""
     content = png_bytes(color="mediumpurple")

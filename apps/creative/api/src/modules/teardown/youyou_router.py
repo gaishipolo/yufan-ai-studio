@@ -115,17 +115,22 @@ async def relay_youyou_source(
         else:
             clean_name, _ = upload_meta(request, file_name or quote("original.mp4"))
             await save_upload_stream(request, path, max_bytes=limits.youyou_max_bytes)
-        data = await service.attach_relay_video(
-            actor,
-            item_id,
-            local_path=path,
-            file_name=clean_name,
-            video_id=video_id,
-            detail_url=detail_url,
-            batch_id=batch_id,
-            lease=lease,
-            source_version=source_version or "原片",
-        )
+        try:
+            data = await service.attach_relay_video(
+                actor,
+                item_id,
+                local_path=path,
+                file_name=clean_name,
+                video_id=video_id,
+                detail_url=detail_url,
+                batch_id=batch_id,
+                lease=lease,
+                source_version=source_version or "原片",
+            )
+        except BaseException:
+            if upload_id:
+                await uploads.release_claim(actor, upload_id)
+            raise
     if upload_id:
         await uploads.mark_consumed(actor, upload_id)
     return ApiResponse.ok(data)

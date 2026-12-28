@@ -65,6 +65,8 @@ class FakeFrameImage:
         self.statuses: dict[str, FrameImageJobStatus] = {}
         self.purged: list[str] = []
         self.fail_submit = False
+        self.submit_entered: asyncio.Event | None = None
+        self.submit_gate: asyncio.Event | None = None
 
     async def submit(self, request: FrameImageRequest) -> str:
         if self.fail_submit:
@@ -72,6 +74,10 @@ class FakeFrameImage:
         job_id = f"fake-{uuid4().hex[:12]}"
         self.submitted.append((job_id, request))
         self.statuses[job_id] = FrameImageJobStatus(status="queued")
+        if self.submit_entered is not None:
+            self.submit_entered.set()
+        if self.submit_gate is not None:
+            await self.submit_gate.wait()
         return job_id
 
     async def status(self, job_id: str) -> FrameImageJobStatus | None:
@@ -1218,3 +1224,69 @@ def test_multi_target_references_check_model_max_references(
     rejected = _create_batch(client, headers, key, {"hero": [first], "extra": [second]})
     assert rejected.status_code == 400, rejected.text
     assert "最多接受 2 张" in rejected.json()["message"]
+
+
+# --------------------------------------------------------------------------- #
+# 6. 并发提交：同一候选只允许一次付费生图提交（2026-12-27 审查 P2-19）
+# --------------------------------------------------------------------------- #
+def test_concurrent_frame_batch_runs_submit_each_candidate_once(
+    client: TestClient, fake_frame_image: FakeFrameImage
+) -> None:
+    headers = spec_headers(client)
+    key, _video, first, _second = _frame_template(client, headers, candidate_count=3)
+    created = _create_batch(client, headers, key, {"hero": [first]})
+    assert created.status_code == 201, created.text
+    batch_id = str(created.json()["data"]["id"])
+
+    async def race() -> None:
+        entered = asyncio.Event()
+        gate = asyncio.Event()
+        fake_frame_image.submit_entered = entered
+        fake_frame_image.submit_gate = gate
+        job = Job(name=FRAME_BATCH_JOB, payload={"id": batch_id})
+        first_run = asyncio.create_task(run_frame_batch(job))
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        second_run = asyncio.create_task(run_frame_batch(job))
+        deadline = asyncio.get_running_loop().time() + 2.0
+        while len(fake_frame_image.submitted) < 2 and not second_run.done():
+            if asyncio.get_running_loop().time() >= deadline:
+                break
+            await asyncio.sleep(0.02)
+        gate.set()
+        results = await asyncio.gather(first_run, second_run, return_exceptions=True)
+        errors = [item for item in results if isinstance(item, BaseException)]
+        assert errors == [], errors
+        fake_frame_image.submit_entered = None
+        fake_frame_image.submit_gate = None
+
+    asyncio.run(race())
+    # 修复前两个并发调用各提交 3 个候选（共 6 次付费生图）；修复后每个候选只提交一次。
+    assert len(fake_frame_image.submitted) == 3
+    batch = _batch(client, headers, key, batch_id)
+    job_ids = [c["imageJobId"] for c in batch["frames"][0]["candidates"]]
+    assert None not in job_ids
+    assert sorted(job_ids) == sorted(job_id for job_id, _ in fake_frame_image.submitted)
+
+
+def test_reconcile_recovers_stale_submitting_candidates(
+    client: TestClient, fake_frame_image: FakeFrameImage
+) -> None:
+    headers = spec_headers(client)
+    key, _video, first, _second = _frame_template(client, headers, candidate_count=3)
+    created = _create_batch(client, headers, key, {"hero": [first]})
+    assert created.status_code == 201, created.text
+    batch_id = str(created.json()["data"]["id"])
+    cands = created.json()["data"]["frames"][0]["candidates"]
+    stale_at = datetime.now(UTC) - timedelta(seconds=600)
+    for cand in cands:
+        _update_candidate(cand["id"], status="submitting", updated_at=stale_at)
+    _update_batch(batch_id, status="running", started_at=datetime.now(UTC))
+
+    asyncio.run(reconcile_frame_batches())
+
+    assert len(fake_frame_image.submitted) == 3
+    batch = _batch(client, headers, key, batch_id)
+    assert batch["status"] == "running"
+    for cand in batch["frames"][0]["candidates"]:
+        assert cand["status"] == "queued"
+        assert cand["imageJobId"] is not None

@@ -582,6 +582,50 @@ def test_approval_version_check_uses_the_locked_read() -> None:
     assert "load_asset" not in loads, "校验与写入用了两次读取，版本推进会被漏掉"
 
 
+def test_share_request_uses_the_locked_visible_read() -> None:
+    """发起撤销 / 直接共享必须与审批同用资产行锁（2026-12-27 审查 P2-13）。
+
+    撤销共享是「删组行 → 数剩余组行 → 写 visibility」三步；两个并发撤销不锁
+    资产行时各自看到对方尚未提交的组行，都写 visibility=group，最终零组行却
+    group 可见（既删不掉也撤不了）。`request` 必须走带 FOR UPDATE 的可见性读取。
+    """
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "src/modules/library"
+    sharing_tree = ast.parse((root / "sharing.py").read_text(encoding="utf-8"))
+    request = next(
+        node
+        for node in ast.walk(sharing_tree)
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "request"
+    )
+    loads = {
+        node.func.attr
+        for node in ast.walk(request)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+    }
+    assert "load_visible_for_update" in loads
+    assert "load_visible" not in loads, "发起共享/撤销共享用了无锁读取"
+
+    access_tree = ast.parse((root / "access.py").read_text(encoding="utf-8"))
+    helper = next(
+        (
+            node
+            for node in ast.walk(access_tree)
+            if isinstance(node, ast.AsyncFunctionDef)
+            and node.name == "load_visible_for_update"
+        ),
+        None,
+    )
+    assert helper is not None, "缺少 access.load_visible_for_update"
+    lock_calls = {
+        node.func.attr
+        for node in ast.walk(helper)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+    }
+    assert "with_for_update" in lock_calls, "load_visible_for_update 没有真的加行锁"
+
+
 def test_share_to_team_is_visible_to_everyone(client: TestClient, api: str) -> None:
     admin = admin_headers(client)
     owner, owner_h = make_user(client, admin, SHARE_PERMISSIONS)

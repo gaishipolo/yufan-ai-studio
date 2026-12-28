@@ -18,7 +18,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
@@ -5483,6 +5484,31 @@ class TeardownService:
         )
         return int(count or 0)
 
+    async def _lock_agent_enqueue(self, thread_id: str = "") -> None:
+        """串行化「数 running + 取 max turn + 入队」（审查 P2-10）。
+
+        - PG 事务级 advisory lock：全局串行化「同时答几个问题」的计数与轮次分配；
+        - 指定 thread_id 时再锁线程行（`SELECT ... FOR UPDATE`）：同一对话的并发
+          追问在这里排队，拿到锁后重新数 running 才能看到前一个已提交的 running 消息。
+        - 锁随 `_enqueue_agent_message` 里的 commit 释放；未入队就抛错时由请求会话
+          的 rollback 释放。
+        """
+        bind = self.session.bind
+        if bind is not None and bind.dialect.name == "postgresql":
+            await self.session.execute(
+                text("SELECT pg_advisory_xact_lock(:key)"),
+                {"key": 0x4147454E},
+            )
+        if thread_id:
+            locked = await self.session.scalar(
+                select(TeardownAgentThread)
+                .where(TeardownAgentThread.id == thread_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if locked is None:
+                raise NotFound("对话不存在")
+
     @staticmethod
     def _agent_message_out(row: TeardownAgentMessage) -> TeardownAgentMessageOut:
         return TeardownAgentMessageOut(
@@ -5564,7 +5590,12 @@ class TeardownService:
         if not thread.title:
             thread.title = question[:40]
         thread.updated_at = utcnow()
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except IntegrityError as exc:
+            # 并发同一线程都抢到同一个 turn_index：唯一约束兜底，转成可读的 400
+            await self.session.rollback()
+            raise BadRequest("上一个问题还没答完") from exc
         await self.session.refresh(msg)
         try:
             await get_queue().enqueue(
@@ -5682,6 +5713,7 @@ class TeardownService:
         question = payload.question.strip()
         if question:
             question = self._validate_agent_question(question)
+            await self._lock_agent_enqueue()
             if await self._running_agent_count() >= AGENT_RUNNING_LIMIT:
                 raise BadRequest(f"AI 这会儿同时在答 {AGENT_RUNNING_LIMIT} 个问题，等一下再问")
         thread = TeardownAgentThread(
@@ -5709,6 +5741,9 @@ class TeardownService:
         if thread is None:
             raise NotFound("对话不存在")
         question = self._validate_agent_question(payload.question)
+        # 限流检查与入队必须在锁内：否则两个并发追问都会读到 0，同时入队
+        # （撞唯一约束 500 或突破限流，2026-12-27 审查 P2-10）。
+        await self._lock_agent_enqueue(thread.id)
         running_for_thread = await self.session.scalar(
             select(func.count())
             .select_from(TeardownAgentMessage)

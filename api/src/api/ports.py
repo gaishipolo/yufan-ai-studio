@@ -75,6 +75,7 @@ from core.ports.export_sources import export_sources
 from core.ports.frame_candidates import has_frame_reference_resolver
 from core.ports.frame_image_generation import has_frame_image_generation
 from core.ports.generation_feed import has_generation_feed
+from core.ports.group_cleanup import has_group_cleanup
 from core.ports.library_asset_observer import has_library_asset_observer
 from core.ports.library_ingest import has_library_ingest
 from core.ports.library_lookup import has_library_lookup
@@ -202,6 +203,15 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         when_unregistered="fail-closed（见本文件开头的例外说明）：抛 503，不返回空映射。"
         "退化成「查不到 = 不存在」会把装配故障报成用户数据问题",
         is_registered=has_library_lookup,
+    ),
+    PortSpec(
+        name="group-cleanup",
+        module="core.ports.group_cleanup",
+        protocol="GroupCleanup",
+        implementer="modules/library（删组时清理 library_asset_groups 与 library_group_leaders，"
+        "重算只靠该组可见素材的 visibility）",
+        when_unregistered="返回 0（中性值）：删组照常，素材库未部署时没有共享数据要清",
+        is_registered=has_group_cleanup,
     ),
     PortSpec(
         name="library-ingest",

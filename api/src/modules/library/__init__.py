@@ -8,12 +8,14 @@
 from api.module import ModuleSpec
 from core.pages import PageSpec
 from core.permissions import PermissionSpec
+from core.ports.group_cleanup import register_group_cleanup
 from core.ports.library_ingest import register_library_ingest
 from core.ports.library_references import (
     LibraryReferenceSource,
     bind_library_reference_sources,
 )
 from modules.library.cli import register as register_cli
+from modules.library.group_cleanup import SqlGroupCleanup
 from modules.library.health import check as health_check
 from modules.library.ingest import SqlLibraryIngest
 from modules.library.lookup import install as install_lookup
@@ -32,6 +34,9 @@ install_lookup()
 # 生成结果写进草稿箱的唯一通道。fail-closed —— 没接上时生成侧 503，
 # 而不是「生成成功但库里找不到」。
 register_library_ingest(SqlLibraryIngest())
+
+# 身份模块删组时清理素材库的组共享与负责人记录（审查 P2-14）。
+register_group_cleanup(SqlGroupCleanup())
 
 # 彻底删除前的引用检查：v2 自己的下载任务在这里聚合。
 # fail-closed —— 没接上时 `purge` 一律 503，不把「查不到」当「没人引用」。

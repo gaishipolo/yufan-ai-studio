@@ -107,7 +107,10 @@ class ShareService:
     async def request(
         self, payload: ShareRequestIn, actor: CurrentUser
     ) -> ShareRequestOut:
-        asset = await access.load_visible(self.session, payload.asset_id, actor)
+        # 与审批路径同一把资产行锁：直接共享 / 自审撤销会改 visibility 与组行，
+        # 两个并发撤销不锁行会留下「零组行却 visibility=group」的死状态
+        # （2026-12-27 审查 P2-13）。
+        asset = await access.load_visible_for_update(self.session, payload.asset_id, actor)
         if asset.state != "active":
             raise BadRequest("只有库内的资产可以共享或撤销共享")
         # 乐观锁：与 `decide()` 同一口径（比的是 `state_version`）。

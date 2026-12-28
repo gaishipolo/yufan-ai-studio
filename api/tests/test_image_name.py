@@ -95,21 +95,82 @@ def test_传了name就用它当任务名(client: TestClient) -> None:
         _cleanup(job_id)
 
 
+def _insert_template(key: str, name: str, *, current_version: int = 1) -> None:
+    async def run() -> None:
+        from modules.template_pack.models import TemplateSpec
+
+        async with get_session_factory()() as session:
+            session.add(
+                TemplateSpec(
+                    spec_key=key,
+                    name=name,
+                    owner_id="u_001",
+                    status="published",
+                    current_version=current_version,
+                )
+            )
+            await session.commit()
+
+    asyncio.run(run())
+
+
+def _cleanup_template(key: str) -> None:
+    async def run() -> None:
+        from sqlalchemy import delete
+
+        from modules.template_pack.models import TemplateSpec
+
+        async with get_session_factory()() as session:
+            await session.execute(delete(TemplateSpec).where(TemplateSpec.spec_key == key))
+            await session.commit()
+
+    asyncio.run(run())
+
+
 def test_模板身份随生图记录落库(client: TestClient) -> None:
-    """从模板库提交时冻结 key/version/name；直接生图三列都为空。"""
+    """从模板库提交时由模板目录解析并冻结 key/version/name；直接生图三列都为空。"""
+    from uuid import uuid4
+
+    headers = admin_headers(client)
+    key = f"tpl-usage-{uuid4().hex[:8]}"
+    _insert_template(key, "用法模板", current_version=3)
+    job_id = ""
+    try:
+        job_id = _submit(
+            client,
+            headers,
+            {
+                "prompt": "模板生成",
+                "templateKey": key,
+                "templateVersion": 2,
+                "templateName": "客户端自报的名字",
+            },
+        )
+        # 版本按请求且经目录确认；名字必须取目录里的真实模板名，不采信客户端自报
+        assert _stored_template(job_id) == (key, 2, "用法模板")
+    finally:
+        if job_id:
+            _cleanup(job_id)
+        _cleanup_template(key)
+
+
+def test_伪造或不存在的模板身份不落库(client: TestClient) -> None:
+    """审查 P2-20：带假 templateKey 提交生图，不能原样写进模板用量统计。"""
+    from uuid import uuid4
+
     headers = admin_headers(client)
     job_id = _submit(
         client,
         headers,
         {
-            "prompt": "模板生成",
-            "templateKey": "tpl-usage",
-            "templateVersion": 3,
-            "templateName": "用法模板",
+            "prompt": "伪造模板身份",
+            "templateKey": f"fake-{uuid4().hex[:8]}",
+            "templateVersion": 99,
+            "templateName": "被刷出来的模板",
         },
     )
     try:
-        assert _stored_template(job_id) == ("tpl-usage", 3, "用法模板")
+        assert _stored_template(job_id) == (None, None, None)
     finally:
         _cleanup(job_id)
 

@@ -31,6 +31,7 @@ from core.library_text import dumps_text_refs, freeze_text_refs, inject_text_ref
 from core.logging import get_logger
 from core.param_schema import resolve_params
 from core.ports.submission_ledger import abandon_submission
+from core.ports.template_catalog import get_template_catalog, has_template_catalog
 from core.response import Page, PageParams
 from db.clock import read_now
 from db.repository import BaseRepository
@@ -322,6 +323,22 @@ class ImageService:
         template_name = (
             (payload.template_name or "").strip() or None if template_key else None
         )
+        if template_key:
+            # 模板身份只做统计，绝不能由客户端自报：任意 key 都能刷高使用次数、
+            # 伪造版本与名称。与视频任务入口同口径（2026-12-27 审查 P2-20）：
+            # 有目录就问真实版本；不存在 / 越界就整组丢弃（不落半截）。
+            info = (
+                await get_template_catalog().resolve(template_key, template_version)
+                if has_template_catalog()
+                else None
+            )
+            if info is None:
+                template_key = None
+                template_version = None
+                template_name = None
+            else:
+                template_version = info.version
+                template_name = info.name
         job = ImageJob(
             name=(given or display)[:_MAX_JOB_NAME] or "未命名",
             prompt=payload.prompt,

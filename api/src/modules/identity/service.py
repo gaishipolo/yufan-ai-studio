@@ -37,6 +37,7 @@ from core.permissions import (
     catalog,
     expand_grants,
 )
+from core.ports.group_cleanup import cleanup_deleted_group
 from core.response import Page, PageParams
 from core.security import (
     create_access_token,
@@ -1695,6 +1696,10 @@ class IdentityService:
         group = await self._require_group(group_id)
         current = await self.layers.grants(SCOPE_GROUP, group.id)
         self._guard_layer_not_above(current, await self._actor_codes(actor), what="小组")
+        # 先通知其他模块清理以 group_id 为键的数据（素材库的小组共享与负责人记录），
+        # 同一个事务提交：否则组删了共享行还指着已删组，素材卡在「组可见」却撤不掉
+        # （2026-12-27 审查 P2-14）。
+        await cleanup_deleted_group(self.session, group.id)
         # 成员与 grant 由 repository 在同一个事务里清掉；没有外键级联可依赖
         await self.layers.delete_group(group.id)
         await self._guard_has_superuser()

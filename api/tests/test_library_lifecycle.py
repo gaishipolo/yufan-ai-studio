@@ -652,23 +652,42 @@ def test_trash_entries_cannot_be_edited(client: TestClient, api: str) -> None:
 def test_restore_is_a_readable_conflict_when_a_duplicate_was_reuploaded(
     client: TestClient, api: str
 ) -> None:
-    """先删后重传同一份字节：恢复旧行要给 409，而不是撞唯一索引报 500。"""
+    """回收站旧行：同内容再上传直接 409；恢复路径遇到库里已有同内容仍给可读 409。"""
+    from library_support import insert_asset, png_bytes
+
     admin = admin_headers(client)
-    _, owner_h = make_user(client, admin, LIB_RW)
+    owner, owner_h = make_user(client, admin, LIB_RW)
 
     first = upload_image(client, api, owner_h, name="重复-a.png", color="gold")
     trashed = client.delete(f"{api}/library/assets/{first['id']}", headers=owner_h)
     assert trashed.status_code == 200, trashed.text
 
-    # 同一份字节再传一次：旧行在回收站，不参与秒传去重，会新建一条 active 行
-    upload_image(client, api, owner_h, name="重复-b.png", color="gold")
-
-    restored = client.post(f"{api}/library/trash/{first['id']}/restore", headers=owner_h)
-    assert restored.status_code == 409, restored.text
-    assert "内容相同" in restored.json()["message"]
+    # 审查 P2-12 后：回收站里有同内容时，再上传直接 409（不再新建 active 行）
+    reupload = client.post(
+        f"{api}/library/assets/upload",
+        content=png_bytes(color="gold"),
+        params={"filename": "重复-b.png", "kind": "image"},
+        headers=owner_h,
+    )
+    assert reupload.status_code == 409, reupload.text
+    assert "回收站" in reupload.json()["message"]
 
     row = fetch_asset(first["id"])
     assert row is not None and row["state"] == "trash"
+    # 恢复冲突路径仍需可读 409：模拟库里已经有一条同内容的 active 行
+    insert_asset(
+        owner_id=owner["id"],
+        kind="image",
+        state="active",
+        sha256=row["sha256"],
+        mime_type="image/png",
+        name="重复-b.png",
+    )
+    restored = client.post(f"{api}/library/trash/{first['id']}/restore", headers=owner_h)
+    assert restored.status_code == 409, restored.text
+    assert "内容相同" in restored.json()["message"]
+    still = fetch_asset(first["id"])
+    assert still is not None and still["state"] == "trash"
 
 
 def _insert_frame_batch(

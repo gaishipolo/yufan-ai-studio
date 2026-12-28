@@ -398,3 +398,137 @@ def test_同步HTTP错误抛错并由上层降级(tmp_path: Path) -> None:
     }
     with pytest.raises(RuntimeError, match="HTTP 500"):
         _run(cfg, audio, handler)
+
+
+def _run_async_result_case(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    transcription_url: str,
+    result_handler: Any,
+) -> tuple[Any, list[str]]:
+    """跑一次异步转写：提交/轮询打桩，结果地址的响应交给 result_handler。"""
+    audio = _wav(tmp_path / "audio.wav", 0.5)
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        if request.url.path == "/submit":
+            return httpx.Response(200, json={"output": {"task_id": "task-1"}})
+        if request.url.path == "/tasks/task-1":
+            return httpx.Response(
+                200,
+                json={
+                    "output": {
+                        "task_status": "SUCCEEDED",
+                        "results": [{"transcription_url": transcription_url}],
+                    }
+                },
+            )
+        return result_handler(request)
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "asr_media_url_base", "http://public.example")
+
+    class FakeStorage:
+        async def put(self, key: str, data: bytes, content_type: str = "") -> str:
+            return key
+
+        async def delete(self, key: str) -> None:
+            return None
+
+    import infra
+    import infra.storage.media_url as media_url
+
+    monkeypatch.setattr(infra, "get_storage", lambda: FakeStorage())
+
+    async def fake_media_url(key: str, **kwargs: Any) -> str:
+        return f"/api/v1/media/{key}?token=t"
+
+    monkeypatch.setattr(media_url, "browser_media_url", fake_media_url)
+
+    cfg = {
+        "model": "qwen-audio-filetrans",
+        "mode": "async",
+        "url": "https://dashscope.example/submit",
+        "auth_prefix": "Bearer ",
+        "content_type": "json",
+        "body_template": json.dumps(
+            {"model": "{{model}}", "input": {"file_urls": ["{{audio_url}}"]}}
+        ),
+        "task_id_path": "output.task_id",
+        "poll_url": "https://dashscope.example/tasks/{{task_id}}",
+        "status_path": "output.task_status",
+        "result_url_path": "output.results[0].transcription_url",
+        "poll_interval_sec": 0.01,
+        "poll_timeout_sec": 5,
+        "text_path": "text",
+    }
+    parsed = parse_http_config("demo", cfg)
+    transcriber = HttpAsrTranscriber(
+        parsed, "sk-test", settings, transport=httpx.MockTransport(handler)
+    )
+    return asyncio.run(transcriber.atranscribe(audio, "zh")), calls
+
+
+def test_异步结果地址拒绝内网地址(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """审查 P2-3：result_url 来自供应商响应，GET 前必须过公网地址校验。"""
+    fetched: list[str] = []
+
+    def result_handler(request: httpx.Request) -> httpx.Response:
+        fetched.append(str(request.url))
+        return httpx.Response(200, json={"text": "不该被访问"})
+
+    with pytest.raises(RuntimeError, match="非公网|内网"):
+        _run_async_result_case(
+            tmp_path,
+            monkeypatch,
+            transcription_url="http://127.0.0.1:8080/result.json",
+            result_handler=result_handler,
+        )
+    assert fetched == [], "内网地址在校验阶段就该被拒绝，不能真的发请求"
+
+
+def test_异步结果重定向到内网被逐跳拒绝(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """审查 P2-3：重定向每一跳都要过校验，不能跳到 127.0.0.1 再取内容。"""
+    fetched: list[str] = []
+
+    def result_handler(request: httpx.Request) -> httpx.Response:
+        fetched.append(str(request.url))
+        if request.url.host == "cdn.example":
+            return httpx.Response(302, headers={"location": "http://127.0.0.1/evil.json"})
+        return httpx.Response(200, json={"text": "不该被访问"})
+
+    with pytest.raises(RuntimeError, match="重定向|非公网|内网"):
+        _run_async_result_case(
+            tmp_path,
+            monkeypatch,
+            transcription_url="https://cdn.example/r.json",
+            result_handler=result_handler,
+        )
+    assert not any("127.0.0.1" in url for url in fetched), "重定向后的内网地址被真实请求了"
+
+
+def test_异步结果响应体超过上限被拒绝(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """审查 P2-3：结果 JSON 不能无上限读进内存。"""
+    import infra.asr.http_provider as http_provider
+
+    monkeypatch.setattr(http_provider, "_MAX_RESULT_BYTES", 1024)
+    big = json.dumps({"text": "x" * 4096}).encode("utf-8")
+
+    def result_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=big, headers={"content-type": "application/json"})
+
+    with pytest.raises(RuntimeError, match="上限"):
+        _run_async_result_case(
+            tmp_path,
+            monkeypatch,
+            transcription_url="https://cdn.example/r.json",
+            result_handler=result_handler,
+        )

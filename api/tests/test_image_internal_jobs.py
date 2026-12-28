@@ -278,6 +278,48 @@ def test_submit_creates_frame_candidate_job_and_purges_output(client: TestClient
         _cleanup_jobs([job_id])
 
 
+def test_submit_with_same_idempotency_key_reuses_job(client: TestClient) -> None:
+    headers = admin_headers(client)
+    owner = _me(client, headers)
+    frame_key = put_blob(f"template-frames/test/{uuid4().hex}.jpg", png_bytes(), "image/jpeg")
+    target_key = put_blob(f"library/test/{uuid4().hex}.png", png_bytes(), "image/png")
+    key = f"frame-candidate:{uuid4().hex}:0"
+    request = FrameImageRequest(
+        owner_id=owner,
+        model=IMAGE_MODEL,
+        prompt="替换提示词",
+        references=(
+            FrameImageReference(
+                id="frame:frame_1", storage_key=frame_key, mime_type="image/jpeg"
+            ),
+            FrameImageReference(id="ref:hero", storage_key=target_key, mime_type="image/png"),
+        ),
+        name="帧候选",
+        idempotency_key=key,
+    )
+    generator = InternalImageGeneration()
+    first_id = asyncio.run(generator.submit(request))
+    second_id = asyncio.run(generator.submit(request))
+    try:
+        assert second_id == first_id
+
+        async def rows() -> list[str]:
+            async with get_session_factory()() as session:
+                return list(
+                    await session.scalars(
+                        select(ImageJob).where(
+                            ImageJob.owner_id == owner,
+                            ImageJob.idempotency_key == key,
+                        )
+                    )
+                )
+
+        found = asyncio.run(rows())
+        assert len(found) == 1, "同一幂等键重复提交不能创建第二条付费生图作业"
+    finally:
+        _cleanup_jobs([first_id, second_id])
+
+
 def test_submit_rejects_placeholder_models(client: TestClient) -> None:
     headers = admin_headers(client)
     owner = _me(client, headers)
