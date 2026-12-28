@@ -15,6 +15,8 @@ class TranscriptWord:
     start: float
     end: float
     text: str
+    #: 供应商返回的说话人标签（如 S1 / S2）；不返回为空
+    speaker: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +25,8 @@ class TranscriptSegment:
     end: float
     text: str
     words: tuple[TranscriptWord, ...] = ()
+    #: 供应商的说话人分离标签（如 S1 / S2）；不支持或未返回为空
+    speaker: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +43,8 @@ class Transcript:
     degraded: bool = False
     #: 词级 / 字级时间戳（全局时间轴，秒）。
     words: tuple[TranscriptWord, ...] = ()
+    #: 供应商识别出的说话人数（0 = 未返回 / 未知）。
+    n_speakers: int = 0
 
 
 @dataclass(frozen=True, slots=True)

@@ -202,6 +202,26 @@ def _reference_digest(
             )[:200],
             "fields": fields,
         }
+        raw_lines = sh.get("transcript_lines")
+        if isinstance(raw_lines, list):
+            dialogue: list[dict[str, str]] = []
+            for line in raw_lines:
+                if not isinstance(line, Mapping):
+                    continue
+                line_text = _clean(
+                    str(line.get("zh") or line.get("original") or "")
+                ).strip()[:200]
+                if not line_text:
+                    continue
+                line_speaker = str(
+                    line.get("speaker_label")
+                    or line.get("voice")
+                    or line.get("speaker")
+                    or ""
+                ).strip()[:40]
+                dialogue.append({"speaker": line_speaker, "text": line_text})
+            if dialogue and any(row["speaker"] for row in dialogue):
+                shot_row["dialogue"] = dialogue
         screen_texts = [
             _clean(str(t)).strip()[:80]
             for t in (sh.get("on_screen_text") or [])
@@ -362,12 +382,32 @@ def build_prompt_messages(
             dur = max(0.0, float(raw_dur or 0))
         except (TypeError, ValueError):
             dur = 0.0
+        speaker = _as_text(shot.get("speaker") or shot.get("speaker_label"))[:40]
+        dialogue_rows: list[dict[str, str]] = []
+        raw_dialogue = shot.get("dialogue")
+        if isinstance(raw_dialogue, list):
+            for entry in raw_dialogue:
+                if not isinstance(entry, Mapping):
+                    continue
+                entry_text = _as_text(entry.get("text"))
+                if not entry_text:
+                    continue
+                dialogue_rows.append(
+                    {
+                        "speaker": _as_text(
+                            entry.get("speaker") or entry.get("speaker_label")
+                        )[:40],
+                        "text": entry_text,
+                    }
+                )
         raw_rows.append(
             {
                 "index": shot.get("index"),
                 "dur": dur,
                 "voiceover": _as_text(shot.get("voiceover")),
                 "visualPrompt": _as_text(shot.get("visual_prompt", shot.get("visualPrompt"))),
+                "speaker": speaker,
+                "dialogue": dialogue_rows,
             }
         )
     # 视频生成按整数秒出片：把分镜时长按比例换算到 四舍五入(duration_sec) 的整数秒，
@@ -386,16 +426,19 @@ def build_prompt_messages(
     shots: list[dict[str, Any]] = []
     cursor = 0.0
     for row, dur in zip(raw_rows, scaled, strict=True):
-        shots.append(
-            {
-                "index": row["index"],
-                "durationSec": dur,
-                "startSec": round(cursor, 2),
-                "endSec": round(cursor + dur, 2),
-                "voiceover": row["voiceover"],
-                "visualPrompt": row["visualPrompt"],
-            }
-        )
+        shot_payload: dict[str, Any] = {
+            "index": row["index"],
+            "durationSec": dur,
+            "startSec": round(cursor, 2),
+            "endSec": round(cursor + dur, 2),
+            "voiceover": row["voiceover"],
+            "visualPrompt": row["visualPrompt"],
+        }
+        if row["speaker"]:
+            shot_payload["speaker"] = row["speaker"]
+        if row["dialogue"]:
+            shot_payload["dialogue"] = row["dialogue"]
+        shots.append(shot_payload)
         cursor += dur
     if shots and total_int > 0:
         shots[-1]["endSec"] = round(float(total_int), 2)
@@ -456,6 +499,155 @@ _NEGATIVE_FALLBACK_LINES = (
 )
 
 
+_GENDER_TOKEN_RE = re.compile(
+    r"(男性|男子|男生|男士|男青年|男孩|中年男|青年男|大叔|老公|丈夫|父亲|男声)"
+    r"|(女性|女子|女生|女士|女青年|女孩|中年女|青年女|宝妈|婆婆|儿媳|姐姐|妹妹|老婆|妻子|母亲|妈妈|女声)"
+)
+_MODULE_TITLE_RE = re.compile(r"^【([^】]+)】\s*$")
+_CHARACTER_NAME_RE = re.compile(r"人物[_\s]*([A-Za-z0-9]+)")
+_RAW_SPEAKER_RE = re.compile(
+    r"(?:^|[·_\s])S\d+(?:$|[·_\s])|\u00b7(?:男声|女声)|^(?:男声|女声|男|女)$"
+)
+
+
+def _gender_of_text(text: str) -> str:
+    hit = _GENDER_TOKEN_RE.search(text or "")
+    if not hit:
+        return ""
+    return "男" if hit.group(1) else "女"
+
+
+def _character_genders(video_prompt: str) -> dict[str, str]:
+    """从 videoPrompt 的【人物_X】模块正文判断每个出镜人物的性别（归一成 人物A）。"""
+    genders: dict[str, str] = {}
+    current = ""
+    body: dict[str, list[str]] = {}
+    for line in video_prompt.splitlines():
+        stripped = line.strip()
+        match = _MODULE_TITLE_RE.match(stripped)
+        if match:
+            title = match.group(1).strip()
+            name_hit = _CHARACTER_NAME_RE.search(title)
+            if name_hit:
+                current = "人物" + name_hit.group(1).upper()
+                body.setdefault(current, [])
+            else:
+                current = ""
+            continue
+        if current:
+            body[current].append(stripped)
+    for name, lines in body.items():
+        gender = _gender_of_text(" ".join(lines))
+        if gender:
+            genders[name] = gender
+    return genders
+
+
+def _script_dialogue_genders(script: Mapping[str, Any]) -> dict[str, str]:
+    genders: dict[str, str] = {}
+    for shot in script.get("shots") or []:
+        if not isinstance(shot, Mapping):
+            continue
+        for entry in shot.get("dialogue") or []:
+            if not isinstance(entry, Mapping):
+                continue
+            text = str(entry.get("text") or "").strip()
+            speaker = str(entry.get("speaker") or "")
+            gender = "男" if "男声" in speaker else ("女" if "女声" in speaker else "")
+            if text and gender:
+                genders[text] = gender
+    return genders
+
+
+def _speaker_gender(label: str, character_genders: Mapping[str, str]) -> str:
+    compact = re.sub(r"[\s_·]+", "", label)
+    for name, gender in character_genders.items():
+        if compact.upper() == name.upper():
+            return gender
+    if "·男声" in label or "男" in label:
+        return "男" if "女" not in label else "女"
+    if "女" in label or "女声" in label:
+        return "女"
+    return ""
+
+
+def _is_raw_speaker(label: str) -> bool:
+    compact = label.strip()
+    return bool(_RAW_SPEAKER_RE.search(compact)) or "·男声" in compact or "·女声" in compact
+
+
+def _target_speaker(
+    gender: str,
+    character_genders: Mapping[str, str],
+    *,
+    allow_multiple: bool,
+) -> str:
+    candidates = [name for name, value in character_genders.items() if value == gender]
+    if len(candidates) == 1:
+        return candidates[0]
+    if len(candidates) > 1:
+        return candidates[0] if allow_multiple else ""
+    return "画外男声" if gender == "男" else "画外女声"
+
+
+def enforce_dialogue_speakers(video_prompt: str, script: Mapping[str, Any]) -> tuple[str, int]:
+    """对白行说话人确定性校正：
+
+    - 行首不能是 ASR/声线标签（S1、S1·女声、女声、男声）；按该句应属性别映射到
+      唯一同性别【人物_X】，没有同性别角色时写「画外男声/画外女声」；
+    - 行首是【人物_X】但性别与该句 dialogue.speaker 的男声/女声线索冲突时，改到
+      唯一同性别角色（没有则画外），避免出现「男声台词配给女角色」。
+    """
+    if not video_prompt:
+        return video_prompt, 0
+    character_genders = _character_genders(video_prompt)
+    expected_by_text = _script_dialogue_genders(script)
+    if not expected_by_text:
+        return video_prompt, 0
+    fixed_count = 0
+    out_lines: list[str] = []
+    for line in video_prompt.splitlines():
+        idx = line.find("｜")
+        if idx <= 0:
+            out_lines.append(line)
+            continue
+        prefix = line[:idx]
+        cut = max(prefix.rfind("。"), prefix.rfind("！"), prefix.rfind("？")) + 1
+        head, raw_speaker = prefix[:cut], prefix[cut:].strip()
+        if not raw_speaker or len(raw_speaker) > 24:
+            out_lines.append(line)
+            continue
+        quote_match = re.search(r"“([^”]*)”", line[idx:])
+        quote = quote_match.group(1).strip() if quote_match else ""
+        expected = expected_by_text.get(quote)
+        if expected is None:
+            for text, gender in expected_by_text.items():
+                if text and text in line:
+                    expected = gender
+                    break
+        if expected is None:
+            out_lines.append(line)
+            continue
+        current = _speaker_gender(raw_speaker, character_genders)
+        raw_label = _is_raw_speaker(raw_speaker)
+        mismatch = bool(current) and current != expected
+        if not raw_label and not mismatch:
+            out_lines.append(line)
+            continue
+        target = _target_speaker(
+            expected,
+            character_genders,
+            allow_multiple=not raw_label,
+        )
+        if not target:
+            out_lines.append(line)
+            continue
+        if target != raw_speaker:
+            fixed_count += 1
+        out_lines.append(head + target + line[idx:])
+    return "\n".join(out_lines), fixed_count
+
+
 def normalize_video_prompt(parsed: dict[str, Any]) -> dict[str, Any]:
     video_prompt = _as_text(parsed.get("videoPrompt") or parsed.get("video_prompt"))[:8000]
     # 模型偶尔把换行写成字面 \\n（双反斜杠转义），统一还原为真实换行，保证时间块/模块可被识别
@@ -492,16 +684,53 @@ def normalize_script(
                 or item.get("visual")
                 or item.get("画面")
             )
+            speaker = _as_text(
+                item.get("speaker") or item.get("speaker_label") or item.get("说话人")
+            )[:40]
+            dialogue_rows: list[dict[str, str]] = []
+            raw_dialogue = item.get("dialogue") or item.get("lines")
+            if isinstance(raw_dialogue, list):
+                for entry in raw_dialogue[:12]:
+                    if not isinstance(entry, Mapping):
+                        continue
+                    entry_text = _as_text(entry.get("text") or entry.get("台词"))[:500]
+                    if not entry_text:
+                        continue
+                    dialogue_rows.append(
+                        {
+                            "speaker": _as_text(
+                                entry.get("speaker")
+                                or entry.get("speaker_label")
+                                or entry.get("说话人")
+                            )[:40],
+                            "text": entry_text,
+                        }
+                    )
+            if dialogue_rows:
+                squashed_voice = re.sub(r"[\s，。！？、；：,.!?;:…\"'“”‘’]+", "", voiceover)
+                if not all(
+                    re.sub(r"[\s，。！？、；：,.!?;:…\"'“”‘’]+", "", row["text"])
+                    in squashed_voice
+                    for row in dialogue_rows
+                ):
+                    voiceover = "\n".join(row["text"] for row in dialogue_rows)
+                if not speaker:
+                    speakers = {row["speaker"] for row in dialogue_rows if row["speaker"]}
+                    if len(speakers) == 1:
+                        speaker = next(iter(speakers))
             if not voiceover and not visual:
                 continue
-            shots.append(
-                {
-                    "index": len(shots) + 1,
-                    "duration_sec": dur if dur > 0 else 3.0,
-                    "voiceover": voiceover,
-                    "visual_prompt": visual,
-                }
-            )
+            shot_row: dict[str, Any] = {
+                "index": len(shots) + 1,
+                "duration_sec": dur if dur > 0 else 3.0,
+                "voiceover": voiceover,
+                "visual_prompt": visual,
+            }
+            if speaker:
+                shot_row["speaker"] = speaker
+            if dialogue_rows:
+                shot_row["dialogue"] = dialogue_rows
+            shots.append(shot_row)
     if not shots:
         raise ValueError("模型未生成有效分镜")
     total = sum(s["duration_sec"] for s in shots)
@@ -596,7 +825,12 @@ async def generate_script(
             backup_model=prompt_cfg.fallback_model,
         )
         prompt_part = normalize_video_prompt(prompt_parsed)
-        body["video_prompt"] = prompt_part["video_prompt"]
+        fixed_prompt, fixed_count = enforce_dialogue_speakers(
+            prompt_part["video_prompt"], body
+        )
+        if fixed_count:
+            logger.info("对白说话人确定性校正 %d 处", fixed_count)
+        body["video_prompt"] = fixed_prompt
         body["reference_slots"] = prompt_part["reference_slots"]
     except Exception as exc:  # noqa: BLE001 - 详细提示词是增强项，任何失败都保留脚本并回退
         logger.warning("同款脚本详细提示词生成失败: %s", exc)

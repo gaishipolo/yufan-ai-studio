@@ -185,17 +185,30 @@ class HttpAsrTranscriber:
             texts: list[str] = []
             segments: list[TranscriptSegment] = []
             words: list[TranscriptWord] = []
+            n_speakers: list[int] = []
             detected = ""
             for chunk in chunks:
                 result = await self._transcribe_chunk(chunk, lang)
                 if result.text:
                     texts.append(result.text)
+                if result.n_speakers:
+                    n_speakers.append(result.n_speakers)
                 for seg in result.segments:
                     segments.append(
                         TranscriptSegment(
                             start=round(seg.start + chunk.start, 3),
                             end=round(seg.end + chunk.start, 3),
                             text=seg.text,
+                            words=tuple(
+                                TranscriptWord(
+                                    start=round(w.start + chunk.start, 3),
+                                    end=round(w.end + chunk.start, 3),
+                                    text=w.text,
+                                    speaker=w.speaker,
+                                )
+                                for w in seg.words
+                            ),
+                            speaker=seg.speaker,
                         )
                     )
                 for word in result.words:
@@ -204,6 +217,7 @@ class HttpAsrTranscriber:
                             start=round(word.start + chunk.start, 3),
                             end=round(word.end + chunk.start, 3),
                             text=word.text,
+                            speaker=word.speaker,
                         )
                     )
                 if not detected and result.language:
@@ -220,6 +234,7 @@ class HttpAsrTranscriber:
             provider=self.cfg.name,
             upstream_model=self.cfg.model,
             words=tuple(words),
+            n_speakers=max((n for n in n_speakers if n > 0), default=0),
         )
 
     async def _transcribe_chunk(self, chunk: _Chunk, language: str) -> Transcript:
@@ -389,6 +404,12 @@ class HttpAsrTranscriber:
                 seg_text = _as_text(get_path(item, cfg.segment_text))
                 if not seg_text:
                     continue
+                speaker = _as_text(
+                    item.get("speaker")
+                    or item.get("speaker_id")
+                    or item.get("speaker_label")
+                    or ""
+                )
                 start = _as_float(get_path(item, cfg.segment_start))
                 end = _as_float(get_path(item, cfg.segment_end), start)
                 if cfg.time_unit == "ms":
@@ -413,6 +434,12 @@ class HttpAsrTranscriber:
                                 start=round(max(0.0, w_start), 3),
                                 end=round(max(w_start, w_end), 3),
                                 text=word_text,
+                                speaker=_as_text(
+                                    word.get("speaker")
+                                    or word.get("speaker_id")
+                                    or word.get("speaker_label")
+                                    or ""
+                                ),
                             )
                         )
                 words.extend(parsed_words)
@@ -422,6 +449,7 @@ class HttpAsrTranscriber:
                         end=round(max(start, end), 3),
                         text=seg_text,
                         words=tuple(parsed_words),
+                        speaker=speaker,
                     )
                 )
         if not text:
@@ -429,6 +457,8 @@ class HttpAsrTranscriber:
         if text and not segments:
             segments = [TranscriptSegment(0.0, round(max(0.0, duration), 3), text)]
         detected = _as_text(get_path(payload, cfg.language_path)) if cfg.language_path else ""
+        raw_n = payload.get("n_speakers") if isinstance(payload, Mapping) else None
+        n_speakers = max(0, int(_as_float(raw_n, 0.0)))
         return Transcript(
             text=text,
             segments=tuple(segments),
@@ -438,6 +468,7 @@ class HttpAsrTranscriber:
             provider=cfg.name,
             upstream_model=cfg.model,
             words=tuple(words),
+            n_speakers=n_speakers,
         )
 
     # ---------- {{audio_url}}：临时上传对象存储并取可访问地址 ----------

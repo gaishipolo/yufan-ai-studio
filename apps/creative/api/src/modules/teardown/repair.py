@@ -25,9 +25,11 @@ from modules.teardown.pipeline import (
     PipelineError,
     ShotSpan,
     _apply_macro_parsed,
+    _attach_transcript_lines,
     _call_json_retry,
     _macro_messages,
     _macro_shots_payload,
+    _segment_label,
     analyze_visual_shot,
     select_models,
     sync_warnings,
@@ -332,6 +334,7 @@ async def run_repair_pipeline(
 
     def transcript_for(span: ShotSpan) -> str:
         pieces: list[str] = []
+        has_label = False
         for seg in raw_segments:
             try:
                 mid = (float(seg["start_sec"]) + float(seg["end_sec"])) / 2
@@ -340,8 +343,13 @@ async def run_repair_pipeline(
             if span.start_sec - 0.15 <= mid <= span.end_sec + 0.15:
                 text = seg.get("zh") or seg.get("original") or ""
                 if text:
-                    pieces.append(str(text))
-        return " ".join(pieces)
+                    label = _segment_label(seg)
+                    if label:
+                        pieces.append(f"[{label}] {text}")
+                        has_label = True
+                    else:
+                        pieces.append(str(text))
+        return "\n".join(pieces) if has_label else " ".join(pieces)
 
     groups_by_id = {str(g["id"]): g for g in tag_groups}
     shot_group = groups_by_id.get(str(template_spec.get("shot_tag_group_id") or ""))
@@ -429,6 +437,7 @@ async def run_repair_pipeline(
         ]
         shot["transcript_original"] = " ".join(str(x) for x in own_o if x)
         shot["transcript_zh"] = " ".join(str(x) for x in own_z if x)
+    _attach_transcript_lines(shots, raw_segments)
 
     await report("macro", 85, total, total, None)
     duration = max((float(s.get("end_sec") or 0.0) for s in shots), default=0.0)

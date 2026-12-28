@@ -14921,6 +14921,15 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `role` | `string` | 否 |  |
 | `note` | `string` | 否 |  |
 
+### `ScriptShotDialogueIn`
+
+脚本分镜的一句台词及说话人标签（供下游提示词逐句归属）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `speaker` | `string` | 否 |  |
+| `text` | `string` | 否 |  |
+
 ### `ScriptShotIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -14929,6 +14938,8 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `durationSec` | `number` | 否 |  |
 | `voiceover` | `string` | 否 |  |
 | `visualPrompt` | `string` | 否 |  |
+| `speaker` | `string` | 否 |  |
+| `dialogue` | `ScriptShotDialogueIn[]` | 否 |  |
 
 ### `SegmentTagIn`
 

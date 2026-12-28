@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import re
 import shutil
 import tempfile
 import uuid
@@ -3233,14 +3234,36 @@ class TeardownService:
                 raise BadRequest(f"第 {index} 镜的口播和画面不能同时为空")
             if shot.duration_sec <= 0:
                 raise BadRequest(f"第 {index} 镜时长必须大于 0")
-            shots.append(
-                {
-                    "index": index,
-                    "duration_sec": round(float(shot.duration_sec), 2),
-                    "voiceover": voiceover,
-                    "visual_prompt": visual,
-                }
-            )
+            speaker = shot.speaker.strip()[:40]
+            dialogue: list[dict[str, str]] = []
+            for entry in shot.dialogue[:12]:
+                text = entry.text.strip()[:500]
+                if not text:
+                    continue
+                dialogue.append({"speaker": entry.speaker.strip()[:40], "text": text})
+            if dialogue:
+                squashed = re.sub(r"[\s，。！？、；：,.!?;:…\"'“”‘’]+", "", voiceover)
+                if not all(
+                    re.sub(r"[\s，。！？、；：,.!?;:…\"'“”‘’]+", "", row["text"]) in squashed
+                    for row in dialogue
+                ):
+                    # 用户改过口播原文：旧的逐句归属已对不上，清掉避免下游误用
+                    dialogue = []
+                elif not speaker:
+                    speakers = {row["speaker"] for row in dialogue if row["speaker"]}
+                    if len(speakers) == 1:
+                        speaker = next(iter(speakers))
+            shot_payload: dict[str, Any] = {
+                "index": index,
+                "duration_sec": round(float(shot.duration_sec), 2),
+                "voiceover": voiceover,
+                "visual_prompt": visual,
+            }
+            if speaker:
+                shot_payload["speaker"] = speaker
+            if dialogue:
+                shot_payload["dialogue"] = dialogue
+            shots.append(shot_payload)
         slots: list[dict[str, Any]] = []
         for slot in body.reference_slots[:4]:
             role = slot.role.strip()[:40]

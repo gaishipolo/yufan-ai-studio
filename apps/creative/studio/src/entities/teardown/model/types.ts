@@ -912,11 +912,20 @@ export interface ScriptBrief {
   insightNotes?: string[];
 }
 
+export interface ScriptShotDialogue {
+  speaker: string;
+  text: string;
+}
+
 export interface ScriptShot {
   index: number;
   durationSec: number;
   voiceover: string;
   visualPrompt: string;
+  /** 本镜主说话人（男声 / 女声 / 带编号标签），多说话人时由 dialogue 逐句给出 */
+  speaker?: string;
+  /** 逐句台词及说话人（由拆解报告 ASR 说话人 + 声线估计承接） */
+  dialogue?: ScriptShotDialogue[];
 }
 
 export interface ScriptReferenceSlot {

@@ -923,11 +923,21 @@ class ScriptBriefIn(CamelModel):
     insight_notes: list[str] = Field(default_factory=list)
 
 
+class ScriptShotDialogueIn(CamelModel):
+    """脚本分镜的一句台词及说话人标签（供下游提示词逐句归属）。"""
+
+    speaker: str = ""
+    text: str = ""
+
+
 class ScriptShotIn(CamelModel):
     index: int = 1
     duration_sec: float = 3.0
     voiceover: str = ""
     visual_prompt: str = ""
+    #: 本镜主说话人（男声 / 女声 / 带编号标签），多说话人时由 dialogue 逐句给出
+    speaker: str = ""
+    dialogue: list[ScriptShotDialogueIn] = Field(default_factory=list)
 
 
 class ScriptReferenceSlotIn(CamelModel):

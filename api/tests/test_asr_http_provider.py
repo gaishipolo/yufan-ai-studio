@@ -77,6 +77,40 @@ def test_minimax_multipart上传与秒级句段映射(tmp_path: Path) -> None:
     assert result.model_version.startswith("http-demo-asr-1.0-")
 
 
+def test_minimax_verbose_json_maps_speaker_and_n_speakers(tmp_path: Path) -> None:
+    audio = _wav(tmp_path / "audio.wav", 1.0)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "text": "我的女人我来宠。佳怡你变啦。",
+                "n_speakers": 2,
+                "segments": [
+                    {"start": 0.0, "end": 1.2, "speaker": "S1", "text": "我的女人我来宠。"},
+                    {"start": 1.2, "end": 2.0, "speaker": "S2", "text": "佳怡你变啦。"},
+                ],
+            },
+        )
+
+    cfg = {
+        "model": "asr-1.0",
+        "url": "https://api.minimax.example/v1/speech_to_text",
+        "content_type": "multipart",
+        "form_fields": {"model": "{{model}}", "response_format": "verbose_json"},
+        "file_field": "file",
+        "text_path": "text",
+        "segments_path": "segments",
+    }
+    result = _run(cfg, audio, handler)
+    assert result.n_speakers == 2
+    assert [(s.speaker, s.text) for s in result.segments] == [
+        ("S1", "我的女人我来宠。"),
+        ("S2", "佳怡你变啦。"),
+    ]
+    assert result.segments[0].start == 0.0 and result.segments[1].end == 2.0
+
+
 def test_鉴权前缀不带空格也按Bearer加空格发送(tmp_path: Path) -> None:
     audio = _wav(tmp_path / "audio.wav", 0.5)
     seen: dict[str, str] = {}

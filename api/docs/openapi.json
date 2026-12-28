@@ -43413,6 +43413,23 @@
         "type": "object",
         "title": "ScriptReferenceSlotIn"
       },
+      "ScriptShotDialogueIn": {
+        "properties": {
+          "speaker": {
+            "type": "string",
+            "title": "Speaker",
+            "default": ""
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ScriptShotDialogueIn",
+        "description": "脚本分镜的一句台词及说话人标签（供下游提示词逐句归属）。"
+      },
       "ScriptShotIn": {
         "properties": {
           "index": {
@@ -43434,6 +43451,18 @@
             "type": "string",
             "title": "Visualprompt",
             "default": ""
+          },
+          "speaker": {
+            "type": "string",
+            "title": "Speaker",
+            "default": ""
+          },
+          "dialogue": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptShotDialogueIn"
+            },
+            "type": "array",
+            "title": "Dialogue"
           }
         },
         "type": "object",

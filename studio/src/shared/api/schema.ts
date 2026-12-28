@@ -3276,12 +3276,20 @@ export interface ScriptReferenceSlotIn {
   note?: string;
 }
 
+/** 脚本分镜的一句台词及说话人标签（供下游提示词逐句归属）。 */
+export interface ScriptShotDialogueIn {
+  speaker?: string;
+  text?: string;
+}
+
 /** ScriptShotIn */
 export interface ScriptShotIn {
   index?: number;
   durationSec?: number;
   voiceover?: string;
   visualPrompt?: string;
+  speaker?: string;
+  dialogue?: ScriptShotDialogueIn[];
 }
 
 /** SegmentTagIn */

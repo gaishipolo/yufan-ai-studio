@@ -32,7 +32,8 @@ from modules.teardown.audio_features import shot_silence_stats
 #:     本地 whisper 句级分段；复用门槛要求旧报告重新分析
 #: v7：中文逐镜台词改为按句子与镜头重叠时长归属（跨切点句子归重叠更长的一镜）
 #: v8：中文口播分段与逐镜台词改为「主 ASR 原文 + 本地 whisper 时间轴对齐」（消除 whisper 错字）
-EVIDENCE_VERSION = 8
+#: v9：ASR 说话人标签（speaker）与基频声线估计（voice / speakerLabel）写入逐句分段
+EVIDENCE_VERSION = 9
 #: 词间停顿阈值（秒）：相邻两词间隔不小于该值记一次停顿
 PAUSE_MIN_SEC = 0.4
 _SPEECH_PUNCT = frozenset(" \t\r\n\u3000，。！？、；：,.!?;:\"'“”‘’（）()【】[]…—~·-")
@@ -108,16 +109,25 @@ def build_evidence(
     audio：全片音频特征（见 audio_features.build_audio_features），按静音区间算逐镜头摘要。
     """
     duration = float(video.get("duration_sec") or 0.0)
-    segments = [
-        {
+    segments: list[dict[str, Any]] = []
+    for seg in raw_segments:
+        if not isinstance(seg, Mapping):
+            continue
+        row: dict[str, Any] = {
             "startSec": round(float(seg.get("start_sec") or 0.0), 2),
             "endSec": round(float(seg.get("end_sec") or 0.0), 2),
             "original": str(seg.get("original") or ""),
             "zh": str(seg.get("zh") or ""),
         }
-        for seg in raw_segments
-        if isinstance(seg, Mapping)
-    ]
+        for key, out_key in (
+            ("speaker", "speaker"),
+            ("voice", "voice"),
+            ("speaker_label", "speakerLabel"),
+        ):
+            value = str(seg.get(key) or "").strip()
+            if value:
+                row[out_key] = value
+        segments.append(row)
     words = _norm_words(raw_words)
     if words:
         timing_level = "word"

@@ -2095,6 +2095,8 @@ def test_script_draft_history_by_report(
                             "durationSec": 5,
                             "voiceover": "a",
                             "visualPrompt": "b",
+                            "speaker": "女声",
+                            "dialogue": [{"speaker": "女声", "text": "a"}],
                         }
                     ],
                     "videoPrompt": "【总体描述】修订后的详细提示词",
@@ -2109,6 +2111,10 @@ def test_script_draft_history_by_report(
         assert listed[0]["script"]["videoPrompt"] == "【总体描述】修订后的详细提示词"
         assert listed[0]["script"]["referenceSlots"] == [
             {"index": 1, "role": "产品正面图", "note": "锁定外观"}
+        ]
+        assert listed[0]["script"]["shots"][0]["speaker"] == "女声"
+        assert listed[0]["script"]["shots"][0]["dialogue"] == [
+            {"speaker": "女声", "text": "a"}
         ]
         assert listed[1]["script"]["title"] == "脚本2"
         assert client.get(api + "/teardown/reports/missing/scripts").status_code == 404

@@ -64,6 +64,7 @@ from modules.teardown.rules import (
     spec_analysis_guidance,
 )
 from modules.teardown.usage import build_usage_run
+from modules.teardown.voice_gender import annotate_segment_speakers, f0_frames_from_wav
 
 logger = get_logger(__name__)
 
@@ -1551,6 +1552,52 @@ def _join_transcript_words(words: list[str]) -> str:
     return " ".join(items) if has_latin else "".join(items)
 
 
+def _segment_label(seg: Mapping[str, Any]) -> str:
+    return str(
+        seg.get("speaker_label") or seg.get("voice") or seg.get("speaker") or ""
+    ).strip()
+
+
+def _transcript_line(seg: Mapping[str, Any]) -> dict[str, Any]:
+    line: dict[str, Any] = {
+        "start_sec": round(float(seg.get("start_sec") or 0.0), 2),
+        "end_sec": round(float(seg.get("end_sec") or 0.0), 2),
+        "original": str(seg.get("original") or "").strip(),
+        "zh": str(seg.get("zh") or "").strip(),
+    }
+    for key in ("speaker", "voice", "speaker_label"):
+        value = str(seg.get(key) or "").strip()
+        if value:
+            line[key] = value
+    return line
+
+
+def _store_shot_transcript_lines(
+    shot: dict[str, Any], segments: Sequence[Mapping[str, Any]]
+) -> None:
+    lines = [_transcript_line(seg) for seg in segments if _segment_label(seg)]
+    if lines:
+        shot["transcript_lines"] = lines
+    else:
+        shot.pop("transcript_lines", None)
+
+
+def _attach_transcript_lines(
+    shots: list[dict[str, Any]], raw_segments: list[dict[str, Any]]
+) -> None:
+    """按句中点归属给镜头挂逐句台词行（含说话人/声线标签）；无标签时不写。"""
+    for shot in shots:
+        start = float(shot.get("start_sec") or 0.0)
+        end = float(shot.get("end_sec") or 0.0)
+        own = [
+            seg
+            for seg in raw_segments
+            if start <= (float(seg.get("start_sec") or 0.0) + float(seg.get("end_sec") or 0.0)) / 2
+            <= end
+        ]
+        _store_shot_transcript_lines(shot, own)
+
+
 def _assign_transcripts_to_shots(
     shots: list[dict[str, Any]],
     raw_segments: list[dict[str, Any]],
@@ -1592,6 +1639,7 @@ def _assign_transcripts_to_shots(
                 )
             else:
                 shot["transcript_zh"] = ""
+        _attach_transcript_lines(shots, raw_segments)
         return
     for shot in shots:
         own_o = [
@@ -1606,6 +1654,7 @@ def _assign_transcripts_to_shots(
         ]
         shot["transcript_original"] = " ".join(x for x in own_o if x)
         shot["transcript_zh"] = " ".join(x for x in own_z if x)
+    _attach_transcript_lines(shots, raw_segments)
 
 
 def _assign_transcripts_by_overlap(
@@ -1621,7 +1670,7 @@ def _assign_transcripts_by_overlap(
     bounds = [
         (float(shot.get("start_sec") or 0.0), float(shot.get("end_sec") or 0.0)) for shot in shots
     ]
-    buckets: list[list[str]] = [[] for _ in shots]
+    buckets: list[list[Mapping[str, Any]]] = [[] for _ in shots]
     ordered = sorted(
         (
             seg
@@ -1633,7 +1682,6 @@ def _assign_transcripts_by_overlap(
     for seg in ordered:
         start = float(seg.get("start_sec") or 0.0)
         end = max(start, float(seg.get("end_sec") or start))
-        text = str(seg.get("original") or "").strip()
         index: int | None = None
         best = 0.0
         for i, (lo, hi) in enumerate(bounds):
@@ -1649,11 +1697,12 @@ def _assign_transcripts_by_overlap(
                     break
         if index is None:
             continue
-        buckets[index].append(text)
-    for shot, texts in zip(shots, buckets, strict=False):
-        line = " ".join(texts)
+        buckets[index].append(seg)
+    for shot, bucket in zip(shots, buckets, strict=False):
+        line = " ".join(str(seg.get("original") or "").strip() for seg in bucket)
         shot["transcript_original"] = line
         shot["transcript_zh"] = line
+        _store_shot_transcript_lines(shot, bucket)
 
 
 async def run_pipeline(
@@ -1713,6 +1762,7 @@ async def run_pipeline(
     asr_info: dict[str, Any] = _asr_info(status="")
     raw_segments: list[dict[str, Any]] = []
     raw_words: list[dict[str, Any]] = []
+    f0_frames: list[tuple[float, float]] = []
     #: 主 ASR 无词级时间时，本地 whisper 后台补的词级时间/句级分段（不改写主转写文本）
     timing_task: asyncio.Task[tuple[list[dict[str, Any]], list[dict[str, Any]]]] | None = None
     timing_words: list[dict[str, Any]] = []
@@ -1820,6 +1870,10 @@ async def run_pipeline(
                 return None
             if isinstance(item.get("zh"), str):
                 seg["zh"] = item["zh"]
+            for key in ("speaker", "voice", "speaker_label"):
+                value = item.get(key)
+                if isinstance(value, str) and value.strip():
+                    seg[key] = value.strip()
             out.append(seg)
         return out
 
@@ -1966,6 +2020,7 @@ async def run_pipeline(
                         "start_sec": round(float(s.start), 2),
                         "end_sec": round(float(s.end), 2),
                         "original": str(s.text).strip(),
+                        "speaker": str(getattr(s, "speaker", "") or "").strip(),
                     }
                     for s in getattr(transcript, "segments", ())
                     if str(s.text).strip() and not _is_non_speech(str(s.text))
@@ -1979,10 +2034,24 @@ async def run_pipeline(
                         seg["original"] = _to_simplified(seg["original"])
                 # 纯音乐/无口播时不保留误判的语种（例如把背景音乐识别成 en）
                 language = detected if raw_segments else ""
+                if raw_segments:
+                    try:
+                        f0_frames = await asyncio.to_thread(f0_frames_from_wav, audio_path)
+                    except Exception as f0_exc:  # noqa: BLE001 - 声线估计失败不阻断转写
+                        logger.warning("声线基频估计失败: %s", redact_text(f0_exc, 160))
             except Exception as exc:  # noqa: BLE001 - ASR 失败降级为「无口播文本」
                 transcript_error = "口播转写失败：" + redact_text(exc, 200)
                 asr_info = _asr_info(status="failed", error=transcript_error)
         asr_done = True
+    if not f0_frames and meta.has_audio and rule["asr"] and raw_segments:
+        # 检查点续跑（ASR 未重跑）时音频临时目录已清理：重新抽一次音频补基频帧
+        try:
+            with tempfile.TemporaryDirectory(prefix="teardown-voice-") as voice_dir:
+                voice_wav = Path(voice_dir) / "audio.wav"
+                await asyncio.to_thread(extract_audio, video_path, voice_wav, timeout=120.0)
+                f0_frames = await asyncio.to_thread(f0_frames_from_wav, voice_wav)
+        except Exception as exc:  # noqa: BLE001 - 声线估计失败不阻断拆解
+            logger.warning("续跑补声线基频失败: %s", redact_text(exc, 160))
     # 主转写有口播分段但没有词级时间（如 minimax 只给整段文本）：本地 whisper
     # 在后台补一份词级时间证据，与翻译 / 视觉分析并行，避免拖长总耗时；
     # 不改写主转写文本；纯音乐 / 无口播（raw_segments 为空）不补，避免幻听进证据。
@@ -2061,6 +2130,17 @@ async def run_pipeline(
             await report("transcribing", 15, 0, total, None)
             await flush()
 
+    # 主 ASR 的说话人标签 + 基频声线估计：给逐句台词打上说话人 / 男声 / 女声提示
+    if display_segments:
+        try:
+            annotate_segment_speakers(
+                display_segments,
+                frames=f0_frames,
+                provider_segments=raw_segments if display_segments is not raw_segments else None,
+            )
+        except Exception as exc:  # noqa: BLE001 - 标注失败不阻断拆解
+            logger.warning("逐句说话人标注失败: %s", redact_text(exc, 160))
+
     # 3. 外文翻译
     deadline = time.monotonic() + LLM_BUDGET_SEC
     await report("translating", 30, None, total, None)
@@ -2126,13 +2206,19 @@ async def run_pipeline(
 
     def transcript_for(span: ShotSpan) -> str:
         pieces = []
+        has_label = False
         for seg in display_segments:
             mid = (seg["start_sec"] + seg["end_sec"]) / 2
             if span.start_sec - 0.15 <= mid <= span.end_sec + 0.15:
                 text = seg.get("zh") or seg.get("original") or ""
                 if text:
-                    pieces.append(text)
-        return " ".join(pieces)
+                    label = _segment_label(seg)
+                    if label:
+                        pieces.append(f"[{label}] {text}")
+                        has_label = True
+                    else:
+                        pieces.append(text)
+        return "\n".join(pieces) if has_label else " ".join(pieces)
 
     valid_indices = {span.index for span in spans}
     shots_by_index = (
@@ -2360,6 +2446,11 @@ async def run_pipeline(
                 "end_sec": s["end_sec"],
                 "original": s.get("original", ""),
                 "zh": s.get("zh", ""),
+                **{
+                    key: str(s[key])
+                    for key in ("speaker", "voice", "speaker_label")
+                    if str(s.get(key) or "").strip()
+                },
             }
             for s in display_segments
         ],
