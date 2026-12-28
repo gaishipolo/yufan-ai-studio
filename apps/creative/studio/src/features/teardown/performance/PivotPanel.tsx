@@ -149,6 +149,7 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
   const [pinned, setPinned] = useState('');
   const [detail, setDetail] = useState<{ r: string; c: string } | null>(null);
   const [detailFilter, setDetailFilter] = useState<'all' | 'pass' | 'fail'>('all');
+  const [detailVisible, setDetailVisible] = useState(15);
   const [playingId, setPlayingId] = useState('');
   const [compareOpen, setCompareOpen] = useState(false);
   const [previewKey, setPreviewKey] = useState('');
@@ -241,6 +242,11 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
   }, [rowDim, colDim]);
 
   useEffect(() => {
+    setDetailVisible(15);
+    setPlayingId('');
+  }, [detail]);
+
+  useEffect(() => {
     if (!matrix) return;
     const first = matrix.cells?.[0];
     const hasChosen =
@@ -282,6 +288,10 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
   };
 
   const termChoices = whereDim >= 0 ? matrix?.dimTerms?.[whereDim] ?? terms[whereDim] ?? [] : [];
+  const detailHits = (cellQ.data?.items ?? []).filter(
+    (h) => detailFilter === 'all' || h.status === detailFilter,
+  );
+  const shownHits = detailHits.slice(0, detailVisible);
 
   return (
     <div className="flex flex-col gap-4">
@@ -821,7 +831,18 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
         title={detail ? detail.r + ' × ' + detail.c : '元素明细'}
         width={980}
       >
-        <div className="flex max-h-[76vh] flex-col gap-3 overflow-y-auto p-4.5">
+        <div
+          className="flex max-h-[76vh] flex-col gap-3 overflow-y-auto p-4.5"
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            if (
+              detailVisible < detailHits.length &&
+              el.scrollTop + el.clientHeight >= el.scrollHeight - 240
+            ) {
+              setDetailVisible((v) => Math.min(detailHits.length, v + 15));
+            }
+          }}
+        >
           {cellQ.isLoading ? (
             <Skeleton className="h-48 w-full" />
           ) : cellQ.isError ? (
@@ -851,6 +872,7 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                           variant={detailFilter === f ? 'primary' : 'secondary'}
                           onClick={() => {
                             setPlayingId('');
+                            setDetailVisible(15);
                             setDetailFilter(f);
                           }}
                         >
@@ -859,9 +881,7 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                       );
                     })}
                   </div>
-                {(cellQ.data.items ?? [])
-                  .filter((h) => detailFilter === 'all' || h.status === detailFilter)
-                  .map((hit) => (
+                {shownHits.map((hit) => (
                   <article
                     key={hit.itemId}
                     style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 180px' }}
@@ -960,8 +980,16 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                     </div>
                   </article>
                 ))}
-                {(cellQ.data.items ?? []).filter((h) => detailFilter === 'all' || h.status === detailFilter).length === 0 && (
-                  <EmptyState title="该筛选下没有命中素材" />
+                {detailHits.length === 0 && <EmptyState title="该筛选下没有命中素材" />}
+                {shownHits.length < detailHits.length && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="self-center"
+                    onClick={() => setDetailVisible((v) => Math.min(detailHits.length, v + 15))}
+                  >
+                    加载更多 · 已显示 {shownHits.length} / {detailHits.length}
+                  </Button>
                 )}
                 </>
               )}
