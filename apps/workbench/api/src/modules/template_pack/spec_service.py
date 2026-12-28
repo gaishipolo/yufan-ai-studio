@@ -270,6 +270,15 @@ async def _latest(session: AsyncSession, head: SpecRow) -> TemplateSpecVersion |
     )
 
 
+async def _sync_latest_demo(
+    session: AsyncSession, version: TemplateSpecVersion, demo_asset_id: str | None
+) -> None:
+    """展示案例不进发布指纹；重新发布时同步到最新版本，让模板库封面跟着换而不新增版本。"""
+    if version.demo_asset_id != demo_asset_id:
+        version.demo_asset_id = demo_asset_id
+        await session.flush()
+
+
 async def _slots(session: AsyncSession, version_id: str) -> list[TemplateSpecSlot]:
     """按 `position` 升序 —— 这个顺序就是编号顺序，别在别处再排一次。"""
     rows = await session.scalars(
@@ -559,6 +568,7 @@ async def publish(
         #
         # `published_at` 不动：它记的是**这个版本首次发布**的时间，
         # 这次没有新版本，改它会让「发布于何时」说谎。
+        await _sync_latest_demo(session, latest, payload.demo_asset_id)
         if head.status != target:
             # 条件里带上「我读到的状态」：并发下架先提交时，这里不能把它改回
             # 上线（两个请求都会 200，但模板仍在库里对外）。
@@ -609,6 +619,7 @@ async def publish(
             and latest_now.fingerprint == fingerprint
             and latest_now.prompt == snapshot.prompt
         ):
+            await _sync_latest_demo(session, latest_now, payload.demo_asset_id)
             out = await _spec_out_of(session, head)
             await session.commit()
             return SpecPublishOut(version=latest_now.version, spec=out)

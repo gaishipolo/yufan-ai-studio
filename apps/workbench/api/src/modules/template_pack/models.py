@@ -140,6 +140,8 @@ class TemplateSpecVersion(Base, UUIDMixin):
     永远看到它发布那一刻的原文（`tests/test_template_spec_api.py` 钉这条）。
     展示案例（`demo_asset_id`）**冻结在版本里**：模板库展示的是「这一版长什么样」，
     草稿里换案例但不发布，已发布库的封面不该跟着变。编辑页仍读 head 草稿。
+    重新发布时（内容指纹未变、只换展示图）同步更新最新版本的 `demo_asset_id`，
+    让模板库封面跟着换，但不冻结新版本。
     """
 
     __tablename__ = "template_spec_versions"

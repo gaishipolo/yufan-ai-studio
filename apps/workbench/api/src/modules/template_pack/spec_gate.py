@@ -159,7 +159,8 @@ def publish_fingerprint_of(payload: TemplateSpecIn) -> str:
 
     `name` / `description` / `demo_asset_id` 只影响卡片展示、**不进快照**；
     把它们算进去会让「只换展示图」也冻结一个新版本，稀释「第 N 版」的语义。
-    草稿指纹（`fingerprint_of`）仍包含它们，保存时才能感知到展示字段的修改。
+    草稿指纹（`fingerprint_of`）仍包含它们，保存时才能感知到展示字段的修改；
+    重新发布时由 `spec_service.publish` 把最新版本的 `demo_asset_id` 同步成草稿里的值。
     """
     data = payload.model_dump(
         mode="json",

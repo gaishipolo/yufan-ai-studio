@@ -521,10 +521,10 @@ def test_unparseable_placeholders_are_rejected_at_validate(
     assert "无法解析的占位符" in response.json()["message"]
 
 
-def test_demo_asset_freezes_on_publish_and_never_bumps_a_version(
+def test_demo_asset_change_takes_effect_on_republish_without_bumping_version(
     client: TestClient,
 ) -> None:
-    """发布快照冻结展示案例；改草稿案例不换版本，也不改已发布库的封面。"""
+    """改草稿案例不换版本；重新发布后已发布模板的展示案例要生效，但版本号不虚增。"""
     headers = _headers(client)
     video, first, second = _media(client, headers)
     draft = _draft(video, first, second)
@@ -545,11 +545,18 @@ def test_demo_asset_freezes_on_publish_and_never_bumps_a_version(
     latest = client.get(f"{API}/{draft['key']}", headers=headers).json()["data"]["latest"]
     assert latest["demoAssetId"] == first, "草稿换案例不该改已发布版本的封面"
 
-    # 只改展示字段后再发布：内容没变，不该冻结出「第 2 版」
-    client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    # 只改展示字段后再发布：内容没变，不该冻结出「第 2 版」；但展示案例要更新
+    republished = client.post(f"{API}/{draft['key']}/publish", headers=headers)
+    assert republished.status_code == 200, republished.text
     detail = client.get(f"{API}/{draft['key']}", headers=headers).json()["data"]
     assert detail["currentVersion"] == 1, "展示字段不该让发布版本虚增"
-    assert detail["latest"]["demoAssetId"] == first
+    assert detail["latest"]["demoAssetId"] == second, "重新发布后展示案例应更新为新图"
+
+    listing = client.get(
+        f"{API}/published", headers=headers, params={"pageSize": 100}
+    ).json()["data"]
+    item = next(row for row in listing["items"] if row["key"] == draft["key"])
+    assert item["latest"]["demoAssetId"] == second
 
 
 def test_user_filled_media_slot_must_declare_a_tag(
