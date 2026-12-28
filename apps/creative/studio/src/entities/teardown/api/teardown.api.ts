@@ -6,6 +6,7 @@ import type {
   TeardownMetricPullYytIn,
   TeardownMetricPullYytOut,
   TeardownPerformanceDataOut,
+  TeardownPerformanceGroupDetailOut,
   TeardownPerformanceMethodologyOut,
   TeardownPerformancePivotDetailOut,
   TeardownPerformancePivotOut,
@@ -381,7 +382,10 @@ export const teardownApi = {
       api.get<TeardownPerformancePivotOut>(p.performance.pivot, params),
     pivotCell: (params: Record<string, unknown>) =>
       api.get<TeardownPerformancePivotDetailOut>(p.performance.pivotCell, params),
-    reuse: () => api.get<TeardownPerformanceReuseListOut>(p.performance.reuse),
+    group: (params: Record<string, unknown>) =>
+      api.get<TeardownPerformanceGroupDetailOut>(p.performance.group, params),
+    reuse: (params?: Record<string, unknown>) =>
+      api.get<TeardownPerformanceReuseListOut>(p.performance.reuse, params),
     methodology: () =>
       api.get<TeardownPerformanceMethodologyOut>(p.performance.methodology),
     vocab: () => api.get<TeardownPerformanceVocabOut>(p.performance.vocab),

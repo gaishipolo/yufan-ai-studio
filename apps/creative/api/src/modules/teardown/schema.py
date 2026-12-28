@@ -1913,6 +1913,7 @@ class TeardownPerformanceItemOut(CamelModel):
     cost: float | None = None
     pay: float | None = None
     net: float | None = None
+    orders: float | None = None
     shows: float | None = None
     clicks: float | None = None
     roi: float | None = None
@@ -1949,6 +1950,14 @@ class TeardownPerformanceStatsOut(CamelModel):
 class TeardownPerformanceGroupOut(TeardownPerformanceStatsOut):
     key: str = ""
     frame: list[str] = Field(default_factory=list)
+    big_images: list[str] = Field(default_factory=list)
+
+
+class TeardownPerformanceGroupDetailOut(CamelModel):
+    key: str = ""
+    frame: list[str] = Field(default_factory=list)
+    stats: TeardownPerformanceStatsOut = Field(default_factory=TeardownPerformanceStatsOut)
+    items: list[TeardownPerformanceItemOut] = Field(default_factory=list)
 
 
 class TeardownPerformanceFacetsOut(CamelModel):
@@ -1959,6 +1968,7 @@ class TeardownPerformanceFacetsOut(CamelModel):
     mid_tags: list[str] = Field(default_factory=list)
     last_tags: list[str] = Field(default_factory=list)
     periods: list[str] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
 
 
 class TeardownPerformanceCurvePointOut(CamelModel):
@@ -2034,7 +2044,9 @@ class TeardownPerformancePivotOut(CamelModel):
     mode: str = "shot"
     metric: str = "qualified"
     threshold: float = 2.5
+    basis: str = "pay"
     period_range: str = "all"
+    dim_terms: list[list[str]] = Field(default_factory=list)
 
 
 class TeardownPerformancePivotHitOut(CamelModel):
@@ -2072,6 +2084,9 @@ class TeardownPerformanceReuseSideOut(CamelModel):
     title: str = ""
     vid: str = ""
     dur: float = 0.0
+    cost: float | None = None
+    pay: float | None = None
+    roi: float | None = None
     playback_url: str = ""
     cover: str = ""
 

@@ -203,6 +203,7 @@ async def _add_item(
     competitor_id: str | None = None,
     duration: float = 20.0,
     shots: list[dict[str, Any]] | None = None,
+    result: dict[str, Any] | None = None,
     metrics: dict[str, Any] | None = None,
     source: str = "yyt",
     storage_key: str = "",
@@ -236,7 +237,7 @@ async def _add_item(
                 status=status,
                 stage="done",
                 progress_pct=100,
-                result=_result(shots),
+                result=result if result is not None else _result(shots),
             )
         )
         if vid and metrics is not None:
@@ -973,3 +974,272 @@ def test_methodology_and_permissions(client: TestClient, api: str) -> None:
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["data"]["rev"] == 1
+
+# ---------------------------------------------------------------- 15 维透视 / 时间窗 / 分组明细
+def test_mid_demo_from_segment_speech_window_and_15_dims(
+    client: TestClient, api: str
+) -> None:
+    headers = admin_headers(client)
+    product_id = _add_named(TeardownProduct, "perf-test-实测产品")
+    shot = _shot(
+        1,
+        0.0,
+        6.0,
+        fields={
+            "visual": "女子在室内手持产品展示",
+            "scene": "室内",
+            "character": "单人",
+            "shot_size": "近景",
+            "camera_move": "固定",
+            "action": "真人讲述",
+        },
+        elements={
+            "主体": "成人出镜",
+            "场景": "室内展示",
+            "动作": "真人讲述",
+            "人物细分": "单人",
+        },
+        proven_selling_points="支撑聚拢 舒适贴合",
+        transcript_zh="赶紧点击下单",
+        on_screen_text=["无字幕"],
+        function_tags=[{"tag_id": "f1", "name": "开头演示"}],
+    )
+    result = _result([shot])
+    result["structure_segments"] = [
+        {
+            "index": 0,
+            "start_sec": 0.0,
+            "end_sec": 6.0,
+            "tag_id": "st1",
+            "label": "实测演示",
+            "stage": "middle",
+        }
+    ]
+    result["transcript_segments"] = [
+        {"start_sec": 0.0, "end_sec": 2.0, "zh": "为什么这么贵？"},
+        {"start_sec": 4.0, "end_sec": 6.0, "zh": "上身很舒适"},
+    ]
+    _item_id, _ = asyncio.run(
+        _add_item(
+            title="perf-test-段落实测",
+            vid="perfvid-d1",
+            product_id=product_id,
+            ownership="self",
+            duration=20.0,
+            metrics={"cost": 100.0, "pay": 300.0},
+            result=result,
+        )
+    )
+    data = client.get(
+        api + f"/teardown/performance/data?productId={product_id}", headers=headers
+    ).json()["data"]
+    item = data["items"][0]
+    # 结构段落标签为「实测演示」即可判定中段实测（报告没有同名功能标签）
+    assert item["frame"][1] == "含实测"
+    assert item["orders"] is None
+    filtered = client.get(
+        api + f"/teardown/performance/data?productId={product_id}&midTag=含实测",
+        headers=headers,
+    ).json()["data"]
+    assert filtered["total"] == 1
+
+    # 15 维：dim13 相似片段 / dim14 复用区间；旧数据未匹配
+    piv = client.get(
+        api + f"/teardown/performance/pivot?productId={product_id}&rowDim=13&colDim=9",
+        headers=headers,
+    ).json()["data"]
+    assert len(piv["dimensions"]) == 15
+    assert piv["dimensions"][-2:] == ["相似片段", "复用区间"]
+    assert len(piv["dimTerms"]) == 15
+    cell = next(c for c in piv["cells"] if c["r"] == "未匹配" and c["c"] == "实测演示")
+    assert cell["metrics"]["count"] == 1
+    # 行汇总格子也能打开命中明细
+    total = piv["rowTotals"][0]
+    resp = client.get(
+        api
+        + f"/teardown/performance/pivot/cell?productId={product_id}&rowDim=13&colDim=9"
+        + f"&row={total['r']}&col={total['c']}",
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    assert len(resp.json()["data"]["items"]) == 1
+
+    # 全片口播按整句匹配：行动引导
+    all_piv = client.get(
+        api + f"/teardown/performance/pivot?productId={product_id}&rowDim=4&colDim=0&range=all",
+        headers=headers,
+    ).json()["data"]
+    assert "行动引导" in all_piv["rows"]
+    # 前 3 秒只取 0–2s 台词：为什么这么贵 → 提问引入 / 价格对比
+    head = client.get(
+        api + f"/teardown/performance/pivot?productId={product_id}&rowDim=4&colDim=0&range=head3",
+        headers=headers,
+    ).json()["data"]
+    assert "提问引入" in head["rows"]
+    assert "价格对比" in head["rows"]
+    assert "行动引导" not in head["rows"]
+    # 自定 4–6 秒只取「上身很舒适」→ 体验描述
+    custom = client.get(
+        api
+        + f"/teardown/performance/pivot?productId={product_id}"
+        + "&rowDim=4&colDim=0&range=custom&fromSec=4&toSec=6",
+        headers=headers,
+    ).json()["data"]
+    assert "体验描述" in custom["rows"]
+    assert "行动引导" not in custom["rows"]
+
+    # 限定元素也支持 15 维（dim13 相似片段）
+    where = client.get(
+        api
+        + f"/teardown/performance/pivot?productId={product_id}"
+        + "&rowDim=0&colDim=4&whereDim=13&whereTerm=未匹配",
+        headers=headers,
+    )
+    assert where.status_code == 200, where.text
+    assert where.json()["data"]["seen"] == 1
+
+
+def test_reuse_dims_basis_filters_and_group_detail(client: TestClient, api: str) -> None:
+    headers = admin_headers(client)
+    product_id = _add_named(TeardownProduct, "perf-test-复用产品")
+    item_a, _ = asyncio.run(
+        _add_item(
+            title="perf-test-复用A",
+            vid="perfvid-r1",
+            product_id=product_id,
+            ownership="self",
+            duration=20.0,
+            metrics={"cost": 100.0, "pay": 300.0, "net": 150.0},
+        )
+    )
+    item_b, _ = asyncio.run(
+        _add_item(
+            title="perf-test-复用B",
+            vid="perfvid-r2",
+            product_id=product_id,
+            ownership="self",
+            duration=30.0,
+            metrics={"cost": 100.0, "pay": 150.0, "net": 400.0},
+        )
+    )
+
+    async def add_match() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownSimilarityMatch(
+                    item_a=item_a,
+                    item_b=item_b,
+                    shot_a=1,
+                    shot_b=1,
+                    start_a=0.0,
+                    end_a=2.0,
+                    start_b=0.0,
+                    end_b=2.0,
+                    score=0.91,
+                    scanner_version=similarity.CURRENT_SCANNER_VERSION,
+                    evidence={},
+                )
+            )
+            await session.commit()
+
+    asyncio.run(add_match())
+
+    # 透视 dim13/14：有相似片段 + 复用区间标签
+    piv = client.get(
+        api + f"/teardown/performance/pivot?productId={product_id}&rowDim=13&colDim=4&mode=shot",
+        headers=headers,
+    ).json()["data"]
+    assert "有相似片段" in piv["rows"]
+    assert any("↔" in term for term in piv["dimTerms"][14])
+    cell = next(c for c in piv["cells"] if c["r"] == "有相似片段" and c["c"] == "行动引导")
+    assert cell["metrics"]["count"] == 2
+    # 限定有相似片段后只统计区间相交的镜头（每片 1 镜）
+    where = client.get(
+        api
+        + f"/teardown/performance/pivot?productId={product_id}"
+        + "&rowDim=0&colDim=4&whereDim=13&whereTerm=有相似片段",
+        headers=headers,
+    ).json()["data"]
+    assert where["totalShots"] == 2
+
+    # 复用列表按 basis 计算 ROI，并跟随筛选
+    net_reuse = client.get(
+        api + f"/teardown/performance/reuse?productId={product_id}&basis=net", headers=headers
+    ).json()["data"]
+    assert net_reuse["total"] == 1
+    pair = net_reuse["items"][0]
+    assert pair["a"]["cost"] == 100.0 and pair["b"]["cost"] == 100.0
+    assert pair["a"]["roi"] == 1.5 and pair["b"]["roi"] == 4.0
+    pay_reuse = client.get(
+        api + f"/teardown/performance/reuse?productId={product_id}&basis=pay", headers=headers
+    ).json()["data"]
+    assert pay_reuse["items"][0]["a"]["roi"] == 3.0
+    # 只要一边被筛掉，这一对复用就不展示
+    mid_only = client.get(
+        api + f"/teardown/performance/reuse?productId={product_id}&duration=mid",
+        headers=headers,
+    ).json()["data"]
+    assert mid_only["total"] == 0
+
+    # 净成交口径下 A 1.5 未达标、B 4.0 达标
+    data = client.get(
+        api + f"/teardown/performance/data?productId={product_id}&basis=net&threshold=2.5",
+        headers=headers,
+    ).json()["data"]
+    by_vid = {it["vid"]: it for it in data["items"]}
+    assert by_vid["perfvid-r1"]["status"] == "fail"
+    assert by_vid["perfvid-r2"]["status"] == "pass"
+    assert math.isclose(by_vid["perfvid-r1"]["roi"], 1.5)
+    assert data["stats"]["hits"] == 1
+    assert math.isclose(data["stats"]["qualified"], 100.0)
+
+    # 分组明细：按当前口径筛选组内素材
+    group = client.get(
+        api
+        + f"/teardown/performance/group?productId={product_id}"
+        + "&by=start&key=开头演示&threshold=2.5&basis=net",
+        headers=headers,
+    )
+    assert group.status_code == 200, group.text
+    detail = group.json()["data"]
+    assert detail["key"] == "开头演示"
+    assert detail["stats"]["hits"] == 1
+    assert len(detail["items"]) == 2
+    assert {it["vid"]: it["status"] for it in detail["items"]} == {
+        "perfvid-r1": "fail",
+        "perfvid-r2": "pass",
+    }
+    assert detail["stats"]["bigId"] == item_b
+
+
+def test_net_basis_unavailable_returns_pending_without_zero(
+    client: TestClient, api: str
+) -> None:
+    headers = admin_headers(client)
+    asyncio.run(
+        _add_item(
+            title="perf-test-无净成交",
+            vid="perfvid-n1",
+            duration=20.0,
+            metrics={"cost": 100.0, "pay": 250.0},
+        )
+    )
+    data = client.get(api + "/teardown/performance/data", headers=headers).json()["data"]
+    assert data["stats"]["net"] is None
+    assert data["items"][0]["net"] is None
+    assert data["items"][0]["roi"] == 2.5
+
+    net = client.get(api + "/teardown/performance/data?basis=net", headers=headers).json()[
+        "data"
+    ]
+    assert net["stats"]["valid"] == 0
+    assert net["stats"]["net"] is None
+    assert net["stats"]["all"] is None
+    assert net["items"][0]["status"] == "pending"
+    assert net["items"][0]["roi"] is None
+
+    piv = client.get(api + "/teardown/performance/pivot?basis=net", headers=headers)
+    assert piv.status_code == 200, piv.text
+    bad = client.get(api + "/teardown/performance/data?basis=bogus", headers=headers)
+    assert bad.status_code == 422
+

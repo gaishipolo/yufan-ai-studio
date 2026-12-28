@@ -31,6 +31,7 @@ from modules.teardown.performance import (
 )
 from modules.teardown.schema import (
     TeardownPerformanceDataOut,
+    TeardownPerformanceGroupDetailOut,
     TeardownPerformanceMethodologyOut,
     TeardownPerformancePivotDetailOut,
     TeardownPerformancePivotOut,
@@ -83,14 +84,15 @@ _METRIC_PATTERN = "^(?:" + "|".join(PIVOT_METRICS) + ")$"
 
 
 def pivot_options(
-    row_dim: Annotated[int, Query(alias="rowDim", ge=0, le=12)] = 2,
-    col_dim: Annotated[int, Query(alias="colDim", ge=0, le=12)] = 0,
+    row_dim: Annotated[int, Query(alias="rowDim", ge=0, le=14)] = 2,
+    col_dim: Annotated[int, Query(alias="colDim", ge=0, le=14)] = 0,
     mode: Annotated[str, Query(pattern="^(shot|video)$")] = "shot",
     metric: Annotated[str, Query(pattern=_METRIC_PATTERN)] = "qualified",
     threshold: Annotated[float, Query(ge=0, le=999)] = 2.5,
+    basis: Annotated[str, Query(pattern="^(pay|net)$")] = "pay",
     min_count: Annotated[int, Query(alias="minCount", ge=1, le=1000)] = 1,
     reviewed_only: Annotated[bool, Query(alias="reviewedOnly")] = False,
-    where_dim: Annotated[int, Query(alias="whereDim", ge=-1, le=12)] = -1,
+    where_dim: Annotated[int, Query(alias="whereDim", ge=-1, le=14)] = -1,
     where_term: Annotated[str, Query(alias="whereTerm", max_length=40)] = "",
     period_range: Annotated[
         str,
@@ -105,6 +107,7 @@ def pivot_options(
         mode=mode,
         metric=metric,
         threshold=threshold,
+        basis=basis,
         min_count=min_count,
         reviewed_only=reviewed_only,
         where_dim=where_dim,
@@ -124,7 +127,7 @@ async def get_performance_data(
     actor: PerfReadDep,
     filters: FiltersDep,
     threshold: Annotated[float, Query(ge=0, le=999)] = 2.5,
-    basis: Annotated[str, Query(pattern="^pay$")] = "pay",
+    basis: Annotated[str, Query(pattern="^(pay|net)$")] = "pay",
     q: Annotated[str, Query(max_length=100)] = "",
     status: Annotated[str, Query(pattern="^(all|pass|fail|pending)$")] = "all",
     by: Annotated[str, Query(pattern="^(frame|start|mid|end)$")] = "frame",
@@ -142,6 +145,22 @@ async def get_performance_data(
         min_sample=min_sample,
         page=page,
         page_size=page_size,
+    )
+    return ApiResponse.ok(data)
+
+
+@router.get("/performance/group", summary="表现排行：某个分组的素材明细")
+async def get_performance_group(
+    service: PerfServiceDep,
+    actor: PerfReadDep,
+    filters: FiltersDep,
+    by: Annotated[str, Query(pattern="^(frame|start|mid|end)$")] = "frame",
+    key: Annotated[str, Query(min_length=1, max_length=200)] = "",
+    threshold: Annotated[float, Query(ge=0, le=999)] = 2.5,
+    basis: Annotated[str, Query(pattern="^(pay|net)$")] = "pay",
+) -> ApiResponse[TeardownPerformanceGroupDetailOut]:
+    data = await service.get_group_detail(
+        filters=filters, by=by, key=key, threshold=threshold, basis=basis
     )
     return ApiResponse.ok(data)
 
@@ -175,8 +194,10 @@ async def get_performance_pivot_cell(
 async def get_performance_reuse(
     service: PerfServiceDep,
     actor: PerfReadDep,
+    filters: FiltersDep,
+    basis: Annotated[str, Query(pattern="^(pay|net)$")] = "pay",
 ) -> ApiResponse[TeardownPerformanceReuseListOut]:
-    return ApiResponse.ok(await service.get_reuse())
+    return ApiResponse.ok(await service.get_reuse(filters=filters, basis=basis))
 
 
 @router.get("/performance/methodology", summary="表现分析口径与免责声明")

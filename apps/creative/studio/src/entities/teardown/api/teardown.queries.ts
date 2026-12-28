@@ -1041,7 +1041,10 @@ export const performanceKeys = {
     ['teardown', 'performance', 'pivot', params] as const,
   pivotCell: (params: Record<string, unknown>) =>
     ['teardown', 'performance', 'pivot-cell', params] as const,
-  reuse: ['teardown', 'performance', 'reuse'] as const,
+  group: (params: Record<string, unknown>) =>
+    ['teardown', 'performance', 'group', params] as const,
+  reuse: (params: Record<string, unknown>) =>
+    ['teardown', 'performance', 'reuse', params] as const,
   methodology: ['teardown', 'performance', 'methodology'] as const,
   vocab: ['teardown', 'performance', 'vocab'] as const,
   reviews: (reportId: string, shotIndex: number, version: string) =>
@@ -1075,10 +1078,24 @@ export function usePerformancePivotCell(
   });
 }
 
-export function usePerformanceReuse(enabled = true) {
+export function usePerformanceGroupDetail(
+  params: Record<string, unknown>,
+  enabled = true,
+) {
   return useQuery({
-    queryKey: performanceKeys.reuse,
-    queryFn: () => teardownApi.performance.reuse(),
+    queryKey: performanceKeys.group(params),
+    queryFn: () => teardownApi.performance.group(params),
+    enabled,
+  });
+}
+
+export function usePerformanceReuse(
+  params: Record<string, unknown> = {},
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: performanceKeys.reuse(params),
+    queryFn: () => teardownApi.performance.reuse(params),
     enabled,
   });
 }

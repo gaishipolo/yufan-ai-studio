@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -37,6 +38,7 @@ from modules.teardown.schema import (
     TeardownPerformanceCurvePointOut,
     TeardownPerformanceDataOut,
     TeardownPerformanceFacetsOut,
+    TeardownPerformanceGroupDetailOut,
     TeardownPerformanceGroupOut,
     TeardownPerformanceItemOut,
     TeardownPerformanceMethodologyOut,
@@ -80,6 +82,7 @@ PIVOT_METRICS = (
 _DERIVED_ORDER: dict[int, list[str]] = {
     9: ["开头", "中段", "结尾", "待分段"],
     11: ["首镜", "内部镜头", "末镜"],
+    13: ["有相似片段", "未匹配"],
 }
 
 
@@ -109,6 +112,7 @@ class PivotOptions:
     period_range: str = "all"
     from_sec: float = 0.0
     to_sec: float = 5.0
+    basis: str = "pay"
 
 
 def _iso_dt(value: datetime | None) -> str:
@@ -195,6 +199,8 @@ def _validate_pivot(opts: PivotOptions) -> None:
         raise BadRequest("透视维度不合法")
     if opts.mode not in ("shot", "video"):
         raise BadRequest("透视关系不合法")
+    if opts.basis not in ("pay", "net"):
+        raise BadRequest("ROI 口径不合法")
     if opts.metric not in PIVOT_METRICS:
         raise BadRequest("透视指标不合法")
     if opts.min_count < 1:
@@ -344,6 +350,7 @@ class TeardownPerformanceService:
             cost = pm._num(metric_map.get("cost"))
             pay = pm._num(metric_map.get("pay"))
             net = pm._num(metric_map.get("net"))
+            orders = pm._num(metric_map.get("orders"))
             shows = pm._num(metric_map.get("shows"))
             clicks = pm._num(metric_map.get("clicks"))
             source_label = {
@@ -369,6 +376,11 @@ class TeardownPerformanceService:
                 seen_file.add(file_key)
 
             segments = [s for s in (result.get("structure_segments") or []) if isinstance(s, dict)]
+            raw_segments = [
+                seg
+                for seg in (result.get("transcript_segments") or [])
+                if isinstance(seg, dict) and str(seg.get("zh") or seg.get("original") or "").strip()
+            ]
 
             shots: list[dict[str, Any]] = []
             for pos, raw in enumerate(raw_shots):
@@ -404,11 +416,26 @@ class TeardownPerformanceService:
                 keyframe_key = str(raw.get("keyframe_key") or "")
                 if keyframe_key:
                     keyframe_keys.append(keyframe_key)
+                shot_start = pm._num(raw.get("start_sec")) or 0.0
+                shot_end = pm._num(raw.get("end_sec")) or shot_start
+                speech_segments: list[dict[str, Any]] = []
+                for seg in raw_segments:
+                    seg_start = pm._num(seg.get("start_sec")) or 0.0
+                    seg_end = max(seg_start, pm._num(seg.get("end_sec")) or seg_start)
+                    mid = (seg_start + seg_end) / 2
+                    if shot_start <= mid <= shot_end:
+                        speech_segments.append(
+                            {
+                                "start_sec": seg_start,
+                                "end_sec": seg_end,
+                                "text": str(seg.get("zh") or seg.get("original") or "").strip(),
+                            }
+                        )
                 shots.append(
                     {
                         "index": shot_index,
-                        "start_sec": pm._num(raw.get("start_sec")) or 0.0,
-                        "end_sec": pm._num(raw.get("end_sec")) or 0.0,
+                        "start_sec": shot_start,
+                        "end_sec": shot_end,
                         "segment": seg_label,
                         "function_tags": names,
                         "selling_point": str(raw.get("proven_selling_points") or ""),
@@ -424,16 +451,24 @@ class TeardownPerformanceService:
                         "keyframe_url": "",
                         "_keyframe_key": keyframe_key,
                         "_stage": seg_stage,
+                        "_speech_segments": speech_segments,
                     }
+                )
+
+            def is_demo_shot(shot: dict[str, Any]) -> bool:
+                return "实测演示" in (shot["function_tags"] or []) or "实测演示" in str(
+                    shot.get("segment") or ""
                 )
 
             mid_indices = [
                 i
                 for i, shot in enumerate(shots)
-                if shot["_stage"] == "middle" or shot["segment"] == "中段"
+                if shot["_stage"] == "middle"
+                or shot["segment"] == "中段"
+                or "实测演示" in str(shot.get("segment") or "")
             ]
 
-            demo = ["实测演示" in (s["function_tags"] or []) for s in shots]
+            demo = [is_demo_shot(shot) for shot in shots]
             mid_index = next(
                 (i for i in mid_indices if demo[i]), mid_indices[0] if mid_indices else None
             )
@@ -473,6 +508,7 @@ class TeardownPerformanceService:
                 "cost": cost,
                 "pay": pay,
                 "net": net,
+                "orders": orders,
                 "shows": shows,
                 "clicks": clicks,
                 "roi": pm.roi_of({"cost": cost, "pay": pay}),
@@ -494,8 +530,11 @@ class TeardownPerformanceService:
         # 相似片段对：较晚入库的一方记为重复（D-7 第三类）
         matches = list(
             await self.session.scalars(
-                select(TeardownSimilarityMatch).where(
-                    TeardownSimilarityMatch.scanner_version == _scanner_version()
+                select(TeardownSimilarityMatch)
+                .where(TeardownSimilarityMatch.scanner_version == _scanner_version())
+                .order_by(
+                    TeardownSimilarityMatch.score.desc(),
+                    TeardownSimilarityMatch.scanned_at.desc(),
                 )
             )
         )
@@ -524,6 +563,24 @@ class TeardownPerformanceService:
                     images.append(shots[idx].get("keyframe_url") or "")
             entry["images"] = images
 
+        reuse_entries = [
+            {
+                "id": match.id,
+                "item_a": match.item_a,
+                "item_b": match.item_b,
+                "n_a": item_by_id[match.item_a]["n"],
+                "n_b": item_by_id[match.item_b]["n"],
+                "shot_a": match.shot_a,
+                "shot_b": match.shot_b,
+                "start_a": match.start_a,
+                "end_a": match.end_a,
+                "start_b": match.start_b,
+                "end_b": match.end_b,
+                "score": match.score,
+            }
+            for match in matches
+            if match.item_a in item_by_id and match.item_b in item_by_id
+        ]
         scan_info = _scan_info(scan_meta)
         return {
             "items": entries,
@@ -531,6 +588,7 @@ class TeardownPerformanceService:
             "vocab": vocab,
             "vocab_version": vocab_digest,
             "scan": scan_info,
+            "reuse": reuse_entries,
         }
 
     # ------------------------------------------------------------------ 数据集接口
@@ -552,6 +610,8 @@ class TeardownPerformanceService:
             raise BadRequest("排行分组方式不合法")
         if status not in ("all", "pass", "fail", "pending"):
             raise BadRequest("达标筛选不合法")
+        if basis not in ("pay", "net"):
+            raise BadRequest("ROI 口径不合法")
         if min_sample < 1:
             raise BadRequest("分组样本下限不能小于 1")
         dataset = await self._dataset()
@@ -572,7 +632,15 @@ class TeardownPerformanceService:
                 continue
             agg = pm.aggregate(rows, threshold=threshold, basis=basis)
             frame = key.split("|") if by == "frame" else [key]
-            groups.append({"key": key, "frame": frame, **agg})
+            big_item = next((x for x in rows if x["id"] == agg.get("big_id")), None)
+            groups.append(
+                {
+                    "key": key,
+                    "frame": frame,
+                    **agg,
+                    "big_images": list(big_item["images"]) if big_item is not None else [],
+                }
+            )
         groups.sort(
             key=lambda g: (
                 -(g["qualified"] if g["qualified"] is not None else -1.0),
@@ -699,6 +767,7 @@ class TeardownPerformanceService:
             row_name=pm.ALL_DIMENSIONS[opts.row_dim],
             col_name=pm.ALL_DIMENSIONS[opts.col_dim],
             threshold=opts.threshold,
+            basis=opts.basis,
             mode=opts.mode,
             metric=opts.metric,
             min_count=opts.min_count,
@@ -709,6 +778,7 @@ class TeardownPerformanceService:
             row_totals=[
                 TeardownPerformancePivotCellOut.model_validate(c) for c in result["row_totals"]
             ],
+            dim_terms=result["dim_terms"],
             total_shots=result["total_shots"],
             seen=result["seen"],
             review_count=result["review_count"],
@@ -731,6 +801,15 @@ class TeardownPerformanceService:
             None,
         )
         if cell is None:
+            cell = next(
+                (
+                    c
+                    for c in result["row_totals"]
+                    if c["r"] == row_value and c["c"] == col_value
+                ),
+                None,
+            )
+        if cell is None:
             raise NotFound("该组合当前没有样本")
         hits: list[TeardownPerformancePivotHitOut] = []
         for ref in cell["refs"].values():
@@ -752,8 +831,8 @@ class TeardownPerformanceService:
                     dur=item["dur"],
                     cost=item["cost"],
                     pay=item["pay"],
-                    roi=pm.roi_of(item),
-                    status=pm.status_of(item, opts.threshold),
+                    roi=pm.roi_of(item, opts.basis),
+                    status=pm.status_of(item, opts.threshold, opts.basis),
                     playback_url=item["playback_url"],
                     images=list(item["images"]),
                     shots=[TeardownPerformanceShotOut.model_validate(s) for s in matched_shots],
@@ -776,10 +855,21 @@ class TeardownPerformanceService:
         )
 
     # ------------------------------------------------------------------ 复用对照
-    async def get_reuse(self) -> TeardownPerformanceReuseListOut:
+    async def get_reuse(
+        self, *, filters: DataFilters | None = None, basis: str = "pay"
+    ) -> TeardownPerformanceReuseListOut:
+        if basis not in ("pay", "net"):
+            raise BadRequest("ROI 口径不合法")
         dataset = await self._dataset()
         scan = dataset["scan"]
         entries = {entry["id"]: entry for entry in dataset["items"]}
+        if filters is not None:
+            visible_ids = {entry["id"] for entry in _visible(dataset["items"], filters)}
+            entries = {
+                item_id: entry
+                for item_id, entry in entries.items()
+                if item_id in visible_ids
+            }
         rows = list(
             await self.session.scalars(
                 select(TeardownSimilarityMatch)
@@ -800,6 +890,9 @@ class TeardownPerformanceService:
                 title=entry["title"],
                 vid=entry["vid"],
                 dur=entry["dur"],
+                cost=entry["cost"],
+                pay=entry["pay"],
+                roi=pm.roi_of(entry, basis),
                 playback_url=entry["playback_url"],
                 cover=entry["images"][0] if entry["images"] else "",
             )
@@ -833,6 +926,42 @@ class TeardownPerformanceService:
             scanned_at=scan.get("scanned_at"),
             items=out,
             total=len(out),
+        )
+
+    async def get_group_detail(
+        self,
+        *,
+        filters: DataFilters,
+        by: str,
+        key: str,
+        threshold: float = DEFAULT_THRESHOLD,
+        basis: str = "pay",
+    ) -> TeardownPerformanceGroupDetailOut:
+        _validate_filters(filters)
+        if by not in ("frame", "start", "mid", "end"):
+            raise BadRequest("排行分组方式不合法")
+        if basis not in ("pay", "net"):
+            raise BadRequest("ROI 口径不合法")
+        dataset = await self._dataset()
+        visible = _visible(dataset["items"], filters)
+        for item in visible:
+            item["status"] = pm.status_of(item, threshold, basis)
+            item["roi"] = pm.roi_of(item, basis)
+        rows = [item for item in visible if key in pm.group_keys(item, by)]
+        rows.sort(
+            key=lambda x: (
+                0 if x["cost"] is not None else 1,
+                -(x["cost"] if x["cost"] is not None else 0.0),
+                x["n"],
+            )
+        )
+        agg = pm.aggregate(rows, threshold=threshold, basis=basis)
+        frame = key.split("|") if by == "frame" else [key]
+        return TeardownPerformanceGroupDetailOut(
+            key=key,
+            frame=frame,
+            stats=TeardownPerformanceStatsOut.model_validate(agg),
+            items=[TeardownPerformanceItemOut.model_validate(x) for x in rows[:200]],
         )
 
     # ------------------------------------------------------------------ 元素复核
@@ -1120,6 +1249,7 @@ def _facets(items: list[dict[str, Any]]) -> dict[str, Any]:
     mid: set[str] = set()
     last: set[str] = set()
     periods: set[str] = set()
+    sources: set[str] = set()
     for item in items:
         pid = item.get("product_id") or ""
         products[pid] = item.get("product") or "未关联产品"
@@ -1133,6 +1263,8 @@ def _facets(items: list[dict[str, Any]]) -> dict[str, Any]:
             last.add(str(frame[2]))
         if item.get("period"):
             periods.add(str(item["period"]))
+        if item.get("source") and item.get("source") != "待匹配":
+            sources.add(str(item["source"]))
     product_list = [
         {"id": pid, "name": name} for pid, name in sorted(products.items(), key=lambda kv: kv[1])
     ]
@@ -1144,10 +1276,18 @@ def _facets(items: list[dict[str, Any]]) -> dict[str, Any]:
         "mid_tags": sorted(mid),
         "last_tags": sorted(last),
         "periods": sorted(periods),
+        "sources": sorted(sources),
     }
 
 
-def _shot_values(shot: dict[str, Any], pos: int, total: int) -> list[list[str]]:
+def _shot_values(
+    shot: dict[str, Any],
+    pos: int,
+    total: int,
+    *,
+    vocab: Mapping[str, Any] | None = None,
+    window: tuple[float, float] | None = None,
+) -> list[list[str]]:
     raw_values = shot.get("values") or []
     dims: list[list[str]] = []
     for i in range(9):
@@ -1169,10 +1309,26 @@ def _shot_values(shot: dict[str, Any], pos: int, total: int) -> list[list[str]]:
     else:
         position = ["内部镜头"]
     line = str(shot.get("line") or "").strip()
+    start = float(shot.get("start_sec") or 0.0)
+    end = float(shot.get("end_sec") or start)
+    speaking = line
+    if window is not None and (window[0] > start + 0.001 or window[1] < end - 0.001):
+        pieces = [
+            str(seg.get("text") or "").strip()
+            for seg in (shot.get("_speech_segments") or [])
+            if isinstance(seg, Mapping)
+            and float(seg.get("end_sec") or 0.0) > window[0]
+            and float(seg.get("start_sec") or 0.0) < window[1]
+            and str(seg.get("text") or "").strip()
+        ]
+        if pieces:
+            speaking = " ".join(pieces)
+        if vocab is not None:
+            dims[4] = pm.match_speech(vocab, speaking)
     subject = dims[0][0] if dims[0] else ""
     action = dims[2][0] if dims[2] else ""
     text_dim = dims[7][0] if dims[7] else ""
-    if line:
+    if speaking:
         form = "真人出镜有口播" if subject == "成人出镜" and action == "真人讲述" else "画面配口播"
     else:
         form = "画面文字为主" if text_dim == "有画面文字" else "无口播记录"
@@ -1213,6 +1369,32 @@ def _build_pivot(
 ) -> dict[str, Any]:
     visible = _visible(dataset["items"], filters)
     item_by_id = {x["id"]: x for x in visible}
+    visible_ids = set(item_by_id)
+    reuse_all = [
+        row
+        for row in (dataset.get("reuse") or [])
+        if row.get("item_a") in visible_ids and row.get("item_b") in visible_ids
+    ]
+    pair_labels = {
+        idx: f"{idx + 1:02d} · {row['n_a']} ↔ {row['n_b']}"
+        for idx, row in enumerate(reuse_all)
+    }
+    timed_matches: dict[tuple[str, int], list[int]] = {}
+    for idx, row in enumerate(reuse_all):
+        for item_id, start_key, end_key in (
+            (row["item_a"], "start_a", "end_a"),
+            (row["item_b"], "start_b", "end_b"),
+        ):
+            item = item_by_id.get(item_id)
+            if item is None:
+                continue
+            m_start = float(row.get(start_key) or 0.0)
+            m_end = float(row.get(end_key) or 0.0)
+            for pos, shot in enumerate(item.get("shots") or []):
+                s_start = float(shot.get("start_sec") or 0.0)
+                s_end = float(shot.get("end_sec") or s_start)
+                if min(s_end, m_end) - max(s_start, m_start) >= 0.25:
+                    timed_matches.setdefault((item_id, pos), []).append(idx)
     cells: dict[tuple[str, str], dict[str, Any]] = {}
     selected_by_item: dict[str, list[tuple[int, dict[str, Any], list[list[str]]]]] = {}
     total_shots = 0
@@ -1240,7 +1422,12 @@ def _build_pivot(
                 continue
             if opts.reviewed_only and not shot.get("history"):
                 continue
-            values = _shot_values(shot, pos, total)
+            values = _shot_values(
+                shot, pos, total, vocab=dataset["vocab"], window=window
+            )
+            pairs = timed_matches.get((item["id"], pos), [])
+            values.append(["有相似片段"] if pairs else ["未匹配"])
+            values.append([pair_labels[idx] for idx in pairs])
             if not values[opts.row_dim] or not values[opts.col_dim]:
                 continue
             if (
@@ -1282,7 +1469,7 @@ def _build_pivot(
         if len(refs) < opts.min_count:
             continue
         items_rows = [ref["item"] for ref in refs.values()]
-        agg = pm.aggregate(items_rows, threshold=opts.threshold)
+        agg = pm.aggregate(items_rows, threshold=opts.threshold, basis=opts.basis)
         shot_records = [entry for ref in refs.values() for entry in ref["shots"].values()]
         finished[key] = {
             "r": cell["r"],
@@ -1338,7 +1525,9 @@ def _build_pivot(
         if not total_refs:
             continue
         agg = pm.aggregate(
-            [ref["item"] for ref in total_refs.values()], threshold=opts.threshold
+            [ref["item"] for ref in total_refs.values()],
+            threshold=opts.threshold,
+            basis=opts.basis,
         )
         shot_records = [entry for ref in total_refs.values() for entry in ref["shots"].values()]
         row_totals.append(
@@ -1353,11 +1542,24 @@ def _build_pivot(
             }
         )
 
+    dim_terms: list[list[str]] = [
+        list(dataset["terms"][i]) if i < len(dataset["terms"]) else []
+        for i in range(len(pm.ALL_DIMENSIONS))
+    ]
+    for selected in selected_by_item.values():
+        for _pos, _entry, values in selected:
+            for dim, vals in enumerate(values):
+                if dim >= len(dim_terms):
+                    continue
+                for val in vals:
+                    if val and val not in dim_terms[dim]:
+                        dim_terms[dim].append(val)
     return {
         "rows": rows,
         "cols": cols,
         "cells": ordered_cells,
         "row_totals": row_totals,
+        "dim_terms": dim_terms,
         "total_shots": total_shots,
         "seen": len(selected_by_item),
         "review_count": review_count,

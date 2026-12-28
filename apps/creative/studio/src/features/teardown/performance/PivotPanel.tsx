@@ -25,9 +25,9 @@ import {
   useScanSimilarity,
 } from '@app/entities/teardown/api/teardown.queries';
 import { DIMENSIONS, fmt, money, sec, verdict, cash } from './performanceFormat';
-import { ReviewEditorModal } from './ReviewEditorModal';
+import { ReviewEditorModal, type ReviewContext } from './ReviewEditorModal';
 
-const ALL_DIMENSIONS = [...DIMENSIONS, '段落', '功能标签', '镜头位置', '表达形式'];
+const ALL_DIMENSIONS = [...DIMENSIONS, '段落', '功能标签', '镜头位置', '表达形式', '相似片段', '复用区间'];
 const METRIC_OPTIONS = [
   { value: 'qualified', label: '达标消耗' },
   { value: 'hit', label: '单片达标率' },
@@ -45,6 +45,7 @@ const PRESETS: { label: string; row: number; col: number }[] = [
   { label: '卖点 × 动作', row: 3, col: 2 },
   { label: '讲法 × 画面', row: 4, col: 2 },
   { label: '动作 × 段落', row: 2, col: 9 },
+  { label: '复用 × 段落', row: 14, col: 9 },
   { label: '场景 × 主体', row: 1, col: 0 },
 ];
 const RANGE_OPTIONS = [
@@ -120,8 +121,11 @@ function facts(stats: TeardownPerformanceStatsOut | undefined, events?: number, 
 
 function shotValueText(values: unknown[] | undefined): string {
   return (values ?? [])
-    .slice(0, 9)
-    .map((v, i) => DIMENSIONS[i] + '：' + (Array.isArray(v) ? v.join('、') : String(v ?? '—')))
+    .map((v, i) => {
+      const label = ALL_DIMENSIONS[i] ?? '维度 ' + (i + 1);
+      const text = Array.isArray(v) ? v.join('、') : String(v ?? '—');
+      return label + '：' + (text || '—');
+    })
     .join(' · ');
 }
 
@@ -141,12 +145,15 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
   const [chosen, setChosen] = useState('');
   const [pinned, setPinned] = useState('');
   const [detail, setDetail] = useState<{ r: string; c: string } | null>(null);
+  const [detailFilter, setDetailFilter] = useState<'all' | 'pass' | 'fail'>('all');
+  const [compareOpen, setCompareOpen] = useState(false);
   const [reviewTarget, setReviewTarget] = useState<{
     reportId: string;
     shotIndex: number;
     version: string;
     values: unknown[];
     baseValues: unknown[];
+    context: ReviewContext;
   } | null>(null);
 
   const pivotParams = useMemo(() => {
@@ -173,11 +180,7 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
   }, [baseFilters, rowDim, colDim, mode, metric, threshold, minCount, periodRange, reviewedOnly, whereDim, whereTerm, fromSec, toSec]);
 
   const matrixQ = usePerformancePivot(pivotParams, tab === 'matrix');
-  const cellQ = usePerformancePivotCell(
-    detail ? { ...pivotParams, row: detail.r, col: detail.c } : {},
-    Boolean(detail),
-  );
-  const reuseQ = usePerformanceReuse(tab === 'reuse');
+  const reuseQ = usePerformanceReuse(baseFilters, tab === 'reuse');
   const scan = useScanSimilarity();
   const [reuseShiftOnly, setReuseShiftOnly] = useState(false);
   const [comparePair, setComparePair] = useState<TeardownPerformanceReuseOut | null>(null);
@@ -196,11 +199,27 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
     return map;
   }, [matrix]);
 
+  const selected =
+    (chosen ? matrix?.cells?.find((c) => cellKey(c.r, c.c) === chosen) : undefined) ??
+    (chosen ? matrix?.rowTotals?.find((c) => cellKey(c.r, c.c) === chosen) : undefined);
+  const pinnedCell =
+    (pinned ? matrix?.cells?.find((c) => cellKey(c.r, c.c) === pinned) : undefined) ??
+    (pinned ? matrix?.rowTotals?.find((c) => cellKey(c.r, c.c) === pinned) : undefined);
+  const focusedCell = detail ?? (selected ? { r: selected.r, c: selected.c } : null);
+  const cellQ = usePerformancePivotCell(
+    focusedCell ? { ...pivotParams, row: focusedCell.r, col: focusedCell.c } : {},
+    Boolean(focusedCell),
+  );
+
   useEffect(() => {
     if (!matrix) return;
     const first = matrix.cells?.[0];
-    if (first && !cellMap.has(chosen)) setChosen(cellKey(first.r, first.c));
-    if (pinned && !cellMap.has(pinned)) setPinned('');
+    const hasChosen =
+      cellMap.has(chosen) || (matrix.rowTotals ?? []).some((c) => cellKey(c.r, c.c) === chosen);
+    if (first && !hasChosen) setChosen(cellKey(first.r, first.c));
+    const hasPinned =
+      cellMap.has(pinned) || (matrix.rowTotals ?? []).some((c) => cellKey(c.r, c.c) === pinned);
+    if (pinned && !hasPinned) setPinned('');
   }, [matrix, cellMap, chosen, pinned]);
 
   useEffect(() => {
@@ -220,8 +239,6 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
     return () => window.clearInterval(timer);
   }, [polling, reuseQ]);
 
-  const selected = matrix?.cells?.find((c) => cellKey(c.r, c.c) === chosen);
-  const pinnedCell = matrix?.cells?.find((c) => cellKey(c.r, c.c) === pinned);
   const maxScore = Math.max(1e-9, ...(matrix?.cells ?? []).map((c) => cellScore(c, metric)).filter((v) => v >= 0));
 
   const startScan = () => {
@@ -235,7 +252,7 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
     });
   };
 
-  const termChoices = whereDim >= 0 ? terms[whereDim] ?? [] : [];
+  const termChoices = whereDim >= 0 ? matrix?.dimTerms?.[whereDim] ?? terms[whereDim] ?? [] : [];
 
   return (
     <div className="flex flex-col gap-4">
@@ -368,7 +385,7 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                   }}
                   options={[
                     { value: '-1', label: '全部' },
-                    ...DIMENSIONS.map((label, i) => ({ value: String(i), label })),
+                    ...ALL_DIMENSIONS.map((label, i) => ({ value: String(i), label })),
                   ]}
                 />
               </div>
@@ -538,18 +555,11 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                     {selected.r} × {selected.c}
                   </h3>
                   {pinnedCell && pinned !== chosen && (
-                    <div className="rounded-lg border border-gold bg-gold/5 p-2.5">
-                      <p className="mb-1 text-meta font-medium text-ink">A · {pinnedCell.r} × {pinnedCell.c}</p>
-                      <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-meta">
-                        {facts(pinnedCell.metrics, pinnedCell.events, pinnedCell.length)
-                          .slice(0, 6)
-                          .map(([label, value]) => (
-                            <div key={label} className="flex justify-between gap-2">
-                              <span className="text-ink-mute">{label}</span>
-                              <b className="font-mono tabular-nums text-ink">{value}</b>
-                            </div>
-                          ))}
-                      </div>
+                    <div className="flex flex-col gap-2 rounded-lg border border-gold bg-gold/5 p-2.5">
+                      <p className="text-meta font-medium text-ink">A · {pinnedCell.r} × {pinnedCell.c}</p>
+                      <Button size="sm" variant="secondary" onClick={() => setCompareOpen(true)}>
+                        并排对比 A / B
+                      </Button>
                     </div>
                   )}
                   <div className="grid grid-cols-2 gap-x-4 gap-y-2">
@@ -574,17 +584,54 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                         ? '消耗集中，建议对照未达标片。'
                         : ''}
                   </p>
+                  {(cellQ.data?.items ?? []).some((hit) =>
+                    (hit.shots ?? []).some((shot) => shot.keyframeUrl),
+                  ) && (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-meta text-ink-mute">命中关键帧</span>
+                      <div className="flex gap-1.5">
+                        {(cellQ.data?.items ?? [])
+                          .flatMap((hit) =>
+                            (hit.shots ?? [])
+                              .filter((shot) => shot.keyframeUrl)
+                              .map((shot) => ({ hit, shot })),
+                          )
+                          .slice(0, 3)
+                          .map(({ hit, shot }) => (
+                            <button
+                              key={hit.itemId + '-' + shot.index}
+                              type="button"
+                              title={'编号 ' + hit.n + ' · 镜头 ' + shot.index}
+                              onClick={() => {
+                                setDetailFilter('all');
+                                setDetail({ r: selected.r, c: selected.c });
+                              }}
+                              className="overflow-hidden rounded border border-line-soft hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                            >
+                              <img
+                                src={shot.keyframeUrl}
+                                alt={'编号 ' + hit.n + ' 镜头 ' + shot.index + ' 关键帧'}
+                                className="h-14 w-24 object-cover"
+                              />
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  )}
                   <Button
                     size="sm"
                     variant="primary"
                     icon={<Eye size={13} />}
-                    onClick={() => setDetail({ r: selected.r, c: selected.c })}
+                    onClick={() => {
+                      setDetailFilter('all');
+                      setDetail({ r: selected.r, c: selected.c });
+                    }}
                   >
                     逐镜查看 · {selected.metrics?.count ?? 0} 条片
                   </Button>
                   {pinnedCell && pinned !== chosen && (
                     <p className="text-meta text-ink-mute">
-                      B · {selected.r} × {selected.c} 已与 A 并排对照上述前 6 项指标。
+                      B · {selected.r} × {selected.c} 已与 A 固定对照。
                     </p>
                   )}
                 </>
@@ -654,18 +701,40 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
               {(reuseQ.data.items ?? [])
                 .filter((r) => !reuseShiftOnly || Math.abs((r.startA ?? 0) - (r.startB ?? 0)) > 1)
                 .map((pair) => (
-                  <article key={pair.id} className="flex flex-col gap-2 rounded-lg border border-line-soft bg-panel-soft/40 p-3">
+                  <article key={pair.id} className="flex flex-col gap-2.5 rounded-lg border border-line-soft bg-panel-soft/40 p-3">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <span className="text-xs font-medium text-ink">
                         编号 {pair.a.n} ↔ 编号 {pair.b.n}
                       </span>
-                      <span className="font-mono text-meta text-gold-deep">
-                        {sec(pair.startA)}–{sec(pair.endA)} ↔ {sec(pair.startB)}–{sec(pair.endB)} · 相似度 {fmt(pair.score, 2)}
-                      </span>
+                      <span className="font-mono text-meta text-gold-deep">相似度 {fmt(pair.score, 2)}</span>
                     </div>
-                    <p className="truncate text-meta text-ink-mute">
-                      {pair.a.title || '未命名'} ↔ {pair.b.title || '未命名'}
-                    </p>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {[
+                        { side: pair.a, start: pair.startA, end: pair.endA, tag: 'A' },
+                        { side: pair.b, start: pair.startB, end: pair.endB, tag: 'B' },
+                      ].map(({ side, start, end, tag }) => (
+                        <div key={tag} className="flex gap-2 rounded-md border border-line-soft bg-panel p-2">
+                          {side.cover ? (
+                            <img
+                              src={side.cover}
+                              alt={'编号 ' + side.n + ' 片段封面'}
+                              className="h-16 w-24 shrink-0 rounded object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-16 w-24 shrink-0 items-center justify-center rounded bg-panel-soft text-meta text-ink-mute">
+                              无封面
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1 text-meta">
+                            <div className="truncate font-medium text-ink">
+                              {tag} · 编号 {side.n} · {side.title || '未命名'}
+                            </div>
+                            <div className="mt-0.5 font-mono text-ink-mute">{sec(start)}–{sec(end)}</div>
+                            <div className="mt-0.5 text-ink-soft">消耗 {cash(side.cost)} · ROI {fmt(side.roi, 3)}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-meta text-ink-mute">镜头 {pair.shotA} ↔ {pair.shotB}</span>
                       <Button size="sm" icon={<Play size={12} />} onClick={() => setComparePair(pair)}>
@@ -703,7 +772,26 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
               {(cellQ.data.items ?? []).length === 0 ? (
                 <EmptyState title="该组合当前没有命中素材" />
               ) : (
-                (cellQ.data.items ?? []).map((hit) => (
+                <>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(['all', 'pass', 'fail'] as const).map((f) => {
+                      const all = cellQ.data?.items ?? [];
+                      const count = f === 'all' ? all.length : all.filter((h) => h.status === f).length;
+                      return (
+                        <Button
+                          key={f}
+                          size="sm"
+                          variant={detailFilter === f ? 'primary' : 'secondary'}
+                          onClick={() => setDetailFilter(f)}
+                        >
+                          {(f === 'all' ? '全部' : f === 'pass' ? '达标' : '未达标') + ' ' + count}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                {(cellQ.data.items ?? [])
+                  .filter((h) => detailFilter === 'all' || h.status === detailFilter)
+                  .map((hit) => (
                   <article key={hit.itemId} className="flex flex-col gap-2 rounded-lg border border-line-soft p-3">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <div className="min-w-0">
@@ -756,6 +844,14 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                                 version: shot.version ?? '',
                                 values: shot.values ?? [],
                                 baseValues: shot.base ?? [],
+                                context: {
+                                  imageUrl: shot.keyframeUrl,
+                                  title: '编号 ' + hit.n + ' · ' + (hit.title || '未命名'),
+                                  line: shot.line,
+                                  sellingPoint: shot.sellingPoint,
+                                  caption: shot.caption,
+                                  timeRange: sec(shot.startSec) + '–' + sec(shot.endSec),
+                                },
                               })
                             }
                           >
@@ -765,7 +861,11 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                       ))}
                     </div>
                   </article>
-                ))
+                ))}
+                {(cellQ.data.items ?? []).filter((h) => detailFilter === 'all' || h.status === detailFilter).length === 0 && (
+                  <EmptyState title="该筛选下没有命中素材" />
+                )}
+                </>
               )}
             </>
           ) : null}
@@ -785,11 +885,16 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
           dimensions={DIMENSIONS}
           canManage={canManage}
           title={'元素复核 · 镜头 ' + reviewTarget.shotIndex}
+          context={reviewTarget.context}
           onSaved={() => {
             void cellQ.refetch();
             void matrixQ.refetch();
           }}
         />
+      )}
+
+      {compareOpen && pinnedCell && selected && pinned !== chosen && (
+        <PivotCompareModal a={pinnedCell} b={selected} onClose={() => setCompareOpen(false)} />
       )}
 
       {comparePair && <ReuseCompareModal pair={comparePair} onClose={() => setComparePair(null)} />}
@@ -806,6 +911,12 @@ function ReuseCompareModal({
 }) {
   const refA = useRef<HTMLVideoElement>(null);
   const refB = useRef<HTMLVideoElement>(null);
+  const [syncing, setSyncing] = useState(false);
+  const pauseBoth = () => {
+    refA.current?.pause();
+    refB.current?.pause();
+    setSyncing(false);
+  };
   const syncPlay = () => {
     const a = refA.current;
     const b = refB.current;
@@ -817,13 +928,20 @@ function ReuseCompareModal({
       b.currentTime = pair.startB ?? 0;
       void b.play().catch(() => undefined);
     }
+    setSyncing(true);
   };
-  const pauseBoth = () => {
-    refA.current?.pause();
-    refB.current?.pause();
+  const stopAtEnd = () => {
+    if (!syncing) return;
+    const a = refA.current;
+    const b = refB.current;
+    const endA = pair.endA ?? 0;
+    const endB = pair.endB ?? 0;
+    const reachedA = Boolean(a && endA > 0 && a.currentTime >= endA - 0.03);
+    const reachedB = Boolean(b && endB > 0 && b.currentTime >= endB - 0.03);
+    if (reachedA || reachedB) pauseBoth();
   };
   return (
-    <Modal open onClose={onClose} title={'同步对照 · 编号 ' + pair.a.n + ' ↔ 编号 ' + pair.b.n} width={980}>
+    <Modal open onClose={() => { pauseBoth(); onClose(); }} title={'同步对照 · 编号 ' + pair.a.n + ' ↔ 编号 ' + pair.b.n} width={980}>
       <div className="flex flex-col gap-3 p-4.5">
         <p className="text-meta text-ink-mute">
           区间 {sec(pair.startA)}–{sec(pair.endA)} ↔ {sec(pair.startB)}–{sec(pair.endB)}；相似度 {fmt(pair.score, 2)}。两段原片独立播放，点「从起点同步播放」后各自跳到对应区间起点，可手动拖动核对。
@@ -834,7 +952,7 @@ function ReuseCompareModal({
               A · 编号 {pair.a.n} · {pair.a.title || '未命名'}（{sec(pair.startA)}–{sec(pair.endA)}）
             </div>
             {pair.a.playbackUrl ? (
-              <video ref={refA} controls muted playsInline preload="metadata" poster={pair.a.cover || undefined} src={pair.a.playbackUrl} className="w-full rounded-lg bg-black" />
+              <video ref={refA} controls muted playsInline preload="metadata" poster={pair.a.cover || undefined} src={pair.a.playbackUrl} onTimeUpdate={stopAtEnd} onEnded={pauseBoth} className="w-full rounded-lg bg-black" />
             ) : (
               <Notice tone="warning">A 原片地址未就绪，请稍后刷新。</Notice>
             )}
@@ -844,19 +962,82 @@ function ReuseCompareModal({
               B · 编号 {pair.b.n} · {pair.b.title || '未命名'}（{sec(pair.startB)}–{sec(pair.endB)}）
             </div>
             {pair.b.playbackUrl ? (
-              <video ref={refB} controls muted playsInline preload="metadata" poster={pair.b.cover || undefined} src={pair.b.playbackUrl} className="w-full rounded-lg bg-black" />
+              <video ref={refB} controls muted playsInline preload="metadata" poster={pair.b.cover || undefined} src={pair.b.playbackUrl} onTimeUpdate={stopAtEnd} onEnded={pauseBoth} className="w-full rounded-lg bg-black" />
             ) : (
               <Notice tone="warning">B 原片地址未就绪，请稍后刷新。</Notice>
             )}
           </div>
         </div>
-        <div className="flex flex-wrap justify-end gap-2 border-t border-line-soft pt-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-soft pt-3">
+          {syncing && <span className="mr-auto text-meta text-ink-mute">同步播放中</span>}
           <Button size="sm" icon={<Play size={13} />} onClick={syncPlay}>
             从起点同步播放
           </Button>
           <Button size="sm" onClick={pauseBoth}>
             暂停两段
           </Button>
+          <Button size="sm" variant="ghost" onClick={() => { pauseBoth(); onClose(); }}>
+            关闭
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function PivotCompareModal({
+  a,
+  b,
+  onClose,
+}: {
+  a: TeardownPerformancePivotCellOut;
+  b: TeardownPerformancePivotCellOut;
+  onClose: () => void;
+}) {
+  const setB = new Set(b.itemIds ?? []);
+  const common = (a.itemIds ?? []).filter((id) => setB.has(id));
+  const factsA = facts(a.metrics, a.events, a.length);
+  const factsB = facts(b.metrics, b.events, b.length);
+  return (
+    <Modal open onClose={onClose} title={'对照 · A ' + a.r + ' × ' + a.c + ' ＼ B ' + b.r + ' × ' + b.c} width={860}>
+      <div className="flex max-h-[76vh] flex-col gap-3 overflow-y-auto p-4.5">
+        <p className="text-meta text-ink-mute">
+          A 为固定对照；A 命中 {a.itemIds?.length ?? 0} 条、B 命中 {b.itemIds?.length ?? 0} 条，共用 {common.length} 条素材。格间可能重叠，勿相加。
+        </p>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          {[a, b].map((cell, i) => (
+            <div key={i} className="flex flex-col gap-1 rounded-lg border border-line-soft bg-panel-soft/40 p-3">
+              <span className="text-meta font-medium text-ink">
+                {i === 0 ? 'A' : 'B'} · {cell.r} × {cell.c}
+              </span>
+              <span className="text-meta text-ink-mute">{cell.metrics?.count ?? 0} 条 / {cell.events ?? 0} 镜</span>
+              <span className="text-meta text-ink-soft">
+                {cell.metrics?.bigId
+                  ? '代表片 编号 ' + (cell.metrics.bigN ?? '—') + ' · ' + (cell.metrics.bigTitle || '未命名')
+                  : '暂无达标代表片'}
+              </span>
+            </div>
+          ))}
+        </div>
+        <table className="w-full border-collapse text-left text-xs">
+          <thead>
+            <tr className="border-b border-line text-meta text-ink-mute">
+              <th className="py-2 pr-2 font-medium">指标</th>
+              <th className="px-2 py-2 font-medium">A · {a.r} × {a.c}</th>
+              <th className="px-2 py-2 font-medium">B · {b.r} × {b.c}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {factsA.map(([label, av], idx) => (
+              <tr key={label} className="border-b border-line-soft last:border-b-0">
+                <td className="py-2 pr-2 text-ink-mute">{label}</td>
+                <td className="px-2 py-2 font-mono tabular-nums text-ink">{av}</td>
+                <td className="px-2 py-2 font-mono tabular-nums text-ink">{factsB[idx]?.[1] ?? '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="flex justify-end border-t border-line-soft pt-3">
           <Button size="sm" variant="ghost" onClick={onClose}>
             关闭
           </Button>

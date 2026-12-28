@@ -26,6 +26,15 @@ function valuesText(values: unknown[] | undefined): string {
     .join(' / ');
 }
 
+export interface ReviewContext {
+  imageUrl?: string;
+  title?: string;
+  line?: string;
+  sellingPoint?: string;
+  caption?: string;
+  timeRange?: string;
+}
+
 export interface ReviewEditorModalProps {
   open: boolean;
   onClose: () => void;
@@ -38,6 +47,7 @@ export interface ReviewEditorModalProps {
   dimensions: string[];
   canManage: boolean;
   title?: string;
+  context?: ReviewContext;
   onSaved?: () => void;
 }
 
@@ -53,6 +63,7 @@ export function ReviewEditorModal({
   dimensions,
   canManage,
   title,
+  context,
   onSaved,
 }: ReviewEditorModalProps) {
   const count = dimensions.length || 9;
@@ -133,6 +144,24 @@ export function ReviewEditorModal({
         <p className="text-meta text-ink-mute">
           复核只改看板使用的元素值，不改报告正文；按镜头证据摘要 + 词表版本隔离，版本变化或词表变更后旧复核不再生效。
         </p>
+        {context && (
+          <div className="flex gap-3 rounded-lg border border-line-soft bg-panel-soft/40 p-2.5">
+            {context.imageUrl && (
+              <img
+                src={context.imageUrl}
+                alt={'镜头 ' + shotIndex + ' 复核上下文关键帧'}
+                className="h-16 w-28 shrink-0 rounded object-cover"
+              />
+            )}
+            <div className="flex min-w-0 flex-col gap-0.5 text-meta leading-relaxed text-ink-soft">
+              {context.title && <span className="font-medium text-ink">{context.title}</span>}
+              {context.timeRange && <span className="font-mono text-gold-deep">镜头 {shotIndex} · {context.timeRange}</span>}
+              {context.line && <span>口播：{context.line}</span>}
+              {context.sellingPoint && <span>卖点：{context.sellingPoint}</span>}
+              {context.caption && <span>画面文字：{context.caption}</span>}
+            </div>
+          </div>
+        )}
         {historyQ.isLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : historyQ.isError ? (

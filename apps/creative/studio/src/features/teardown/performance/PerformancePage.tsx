@@ -28,9 +28,13 @@ import type {
   TeardownPerformanceItemOut,
   TeardownPerformanceOutlookItemOut,
   TeardownPerformanceShotOut,
+  TeardownPerformanceStatsOut,
 } from '@/shared/api/schema';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
-import { usePerformanceData } from '@app/entities/teardown/api/teardown.queries';
+import {
+  usePerformanceData,
+  usePerformanceGroupDetail,
+} from '@app/entities/teardown/api/teardown.queries';
 import {
   DIMENSIONS,
   OWNER_LABELS,
@@ -42,7 +46,7 @@ import {
   verdict,
 } from './performanceFormat';
 import { PivotPanel } from './PivotPanel';
-import { ReviewEditorModal } from './ReviewEditorModal';
+import { ReviewEditorModal, type ReviewContext } from './ReviewEditorModal';
 import { MetricsImportModal } from './MetricsImportModal';
 import { VocabModal } from './VocabModal';
 import { MethodologyModal } from './MethodologyModal';
@@ -72,6 +76,7 @@ interface ReviewTarget {
   version: string;
   initialValues: unknown[];
   baseValues: unknown[];
+  context?: ReviewContext;
 }
 
 function normalizeCut(value: number): number {
@@ -89,6 +94,7 @@ export default function PerformancePage() {
   const navigate = useNavigate();
   const canManage = useCan('teardown:manage');
   const [tab, setTab] = useState<Tab>('analysis');
+  const [basis, setBasis] = useState<'pay' | 'net'>('pay');
   const [duration, setDuration] = useState('all');
   const [scope, setScope] = useState('normal');
   const [productId, setProductId] = useState('');
@@ -110,7 +116,7 @@ export default function PerformancePage() {
   const [selectedId, setSelectedId] = useState('');
   const [reviewTarget, setReviewTarget] = useState<ReviewTarget | null>(null);
   const [compareOpen, setCompareOpen] = useState(false);
-  const [groupDetail, setGroupDetail] = useState<TeardownPerformanceGroupOut | null>(null);
+  const [groupDetail, setGroupDetail] = useState<{ key: string; frame: string[] } | null>(null);
   const [metricsOpen, setMetricsOpen] = useState(false);
   const [vocabOpen, setVocabOpen] = useState(false);
   const [methodOpen, setMethodOpen] = useState(false);
@@ -126,10 +132,10 @@ export default function PerformancePage() {
   useEffect(() => {
     setPage(1);
     setPick([]);
-  }, [duration, scope, productId, owner, brand, firstTag, midTag, lastTag]);
+  }, [basis, duration, scope, productId, owner, brand, firstTag, midTag, lastTag]);
 
   const baseFilters = useMemo(() => {
-    const params: Record<string, unknown> = { duration, scope };
+    const params: Record<string, unknown> = { duration, scope, basis };
     if (productId) params.productId = productId;
     if (owner) params.owner = owner;
     if (brand) params.brand = brand;
@@ -137,7 +143,7 @@ export default function PerformancePage() {
     if (midTag) params.midTag = midTag;
     if (lastTag) params.lastTag = lastTag;
     return params;
-  }, [duration, scope, productId, owner, brand, firstTag, midTag, lastTag]);
+  }, [basis, duration, scope, productId, owner, brand, firstTag, midTag, lastTag]);
 
   const dataParams = useMemo(
     () => ({
@@ -159,6 +165,12 @@ export default function PerformancePage() {
   const pageItems = data?.items ?? [];
   const selectedItem = pageItems.find((item) => item.id === selectedId) ?? null;
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / 24));
+  const netAvailable =
+    stats?.net != null || pageItems.some((item) => item.net != null);
+  const basisLabel = basis === 'pay' ? '支付' : '净成交';
+  const presetAvailable =
+    (facets?.midTags ?? []).includes('含实测') &&
+    (facets?.lastTags ?? []).includes('引导直播间');
 
   const productOptions = useMemo(() => {
     const list = ((facets?.products ?? []) as { id?: string; name?: string }[]).map((p) => ({
@@ -213,6 +225,7 @@ export default function PerformancePage() {
   };
 
   const resetFilters = () => {
+    setBasis('pay');
     setDuration('all');
     setScope('normal');
     setProductId('');
@@ -242,7 +255,13 @@ export default function PerformancePage() {
         meta={
           <span>
             {data
-              ? '独立素材 ' + (stats?.count ?? 0) + ' 条 · 可算 ROI ' + (stats?.valid ?? 0) + ' 条 · 口径版本 ' + (data.version ?? '')
+              ? '独立素材 ' + (stats?.count ?? 0) + ' 条 · 可算 ROI ' + (stats?.valid ?? 0) + ' 条 · 口径版本 ' + (data.version ?? '') +
+                ((facets?.periods ?? []).length
+                  ? ' · 统计期 ' + ((facets?.periods ?? []).length > 2
+                      ? (facets?.periods ?? []).slice(0, 2).join('、') + ' 等 ' + (facets?.periods ?? []).length + ' 期'
+                      : (facets?.periods ?? []).join('、'))
+                  : '') +
+                ((facets?.sources ?? []).length ? ' · 来源 ' + (facets?.sources ?? []).join(' / ') : '')
               : '加载中…'}
           </span>
         }
@@ -270,9 +289,17 @@ export default function PerformancePage() {
             口径
             <Select
               aria-label="ROI 口径"
-              value="pay"
-              onChange={() => undefined}
-              options={[{ value: 'pay', label: '支付 ROI' }]}
+              value={basis}
+              title={netAvailable ? undefined : '暂无净成交金额，净成交 ROI 待核对'}
+              onChange={(e) => {
+                const next = e.target.value as 'pay' | 'net';
+                if (next === 'net' && !netAvailable) return;
+                setBasis(next);
+              }}
+              options={[
+                { value: 'pay', label: '支付 ROI' },
+                { value: 'net', label: netAvailable ? '净成交 ROI' : '净成交 ROI（待核对）' },
+              ]}
             />
           </div>
           <div className="flex flex-col gap-1 text-meta text-ink-mute">
@@ -345,6 +372,9 @@ export default function PerformancePage() {
           <Button size="sm" variant="ghost" icon={<RefreshCw size={13} />} onClick={resetFilters}>
             恢复初始设置
           </Button>
+          <Button size="sm" variant="ghost" onClick={() => navigate('/teardown/library')}>
+            去创意库归类 ›
+          </Button>
         </div>
         <div className="flex flex-wrap items-end gap-2 border-t border-line-soft pt-2.5">
           <span className="mb-2 flex items-center gap-1 text-meta text-ink-mute">
@@ -377,9 +407,26 @@ export default function PerformancePage() {
               options={[{ value: '', label: '不限' }, ...(facets?.lastTags ?? []).map((t) => ({ value: t, label: t }))]}
             />
           </div>
-          <Button size="sm" variant="ghost" onClick={() => setMidTag('含实测')}>
-            固定中段实测
-          </Button>
+          {presetAvailable ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setMidTag('含实测');
+                setLastTag('引导直播间');
+                setBy('start');
+                setMinSample(1);
+                setSort('qualified');
+                setDir(-1);
+              }}
+            >
+              固定实测和直播间，比较开头
+            </Button>
+          ) : (
+            <Button size="sm" variant="ghost" onClick={() => setMidTag('含实测')}>
+              固定中段实测
+            </Button>
+          )}
           <Button
             size="sm"
             variant="ghost"
@@ -391,9 +438,13 @@ export default function PerformancePage() {
           >
             清空结构条件
           </Button>
-          <span className="ml-auto mb-1.5 text-meta text-ink-mute">
+          <button
+            type="button"
+            onClick={() => setMethodOpen(true)}
+            className="ml-auto mb-1.5 text-meta text-ink-mute underline-offset-2 hover:text-ink hover:underline"
+          >
             {data ? '当前 ' + (stats?.count ?? 0) + ' 条素材 · ' + (stats?.valid ?? 0) + ' 条可算 ROI ›' : ''}
-          </span>
+          </button>
         </div>
       </Panel>
 
@@ -432,7 +483,7 @@ export default function PerformancePage() {
           <Panel className="flex flex-col gap-4">
             <div className="flex flex-wrap items-end gap-4">
               <div className="flex flex-col gap-1">
-                <span className="text-meta text-ink-mute">支付 ROI 底线</span>
+                <span className="text-meta text-ink-mute">{basisLabel} ROI 底线</span>
                 <div className="flex items-center gap-1.5">
                   <Button
                     size="sm"
@@ -479,7 +530,7 @@ export default function PerformancePage() {
                   </small>
                 </div>
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-meta text-ink-mute">达标组支付 ROI</span>
+                  <span className="text-meta text-ink-mute">达标组{basisLabel} ROI</span>
                   <strong className="font-mono text-lead font-medium tabular-nums text-ink">{fmt(stats?.weighted, 3)}</strong>
                   <small className="text-meta text-ink-mute">全部样本 {fmt(stats?.all, 3)}</small>
                 </div>
@@ -540,7 +591,7 @@ export default function PerformancePage() {
                     <button
                       type="button"
                       className="text-meta text-gold-deep hover:underline"
-                      onClick={() => setGroupDetail(leader)}
+                      onClick={() => setGroupDetail({ key: leader.key ?? '', frame: leader.frame ?? [] })}
                     >
                       查看组内 {leader.count} 条 ›
                     </button>
@@ -578,6 +629,25 @@ export default function PerformancePage() {
                       {(leader.hits ?? 0) === 1 ? '，仅此 1 条达标，建议补样。' : '，占本组达标消耗 ' + pct(leader.bigCost, leader.qualified) + '。'}
                       {(leader.ratio ?? 0) >= 0.5 ? '注意单片影响较大。' : ''}
                     </p>
+                    {(leader.bigImages ?? []).length > 0 && (
+                      <div className="flex gap-2">
+                        {(leader.bigImages ?? []).slice(0, 3).map((src, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            title={leader.bigTitle || '编号 ' + (leader.bigN ?? '—')}
+                            onClick={() => leader.bigId && openItem(leader.bigId ?? '')}
+                            className="overflow-hidden rounded-lg border border-line-soft hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                          >
+                            <img
+                              src={src}
+                              alt={'达标消耗最高素材关键帧 ' + (i + 1)}
+                              className="h-16 w-24 object-cover"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {leader.bigId && (
                       <Button size="sm" onClick={() => openItem(leader.bigId ?? '')}>
                         看原片 · 编号 {leader.bigN}
@@ -693,7 +763,7 @@ export default function PerformancePage() {
                             {g.ratio == null ? '—' : fmt(g.ratio * 100, 1) + '%'}
                           </td>
                           <td className="px-3 py-3">
-                            <button type="button" className="text-meta text-gold-deep hover:underline" onClick={() => setGroupDetail(g)}>
+                            <button type="button" className="text-meta text-gold-deep hover:underline" onClick={() => setGroupDetail({ key: g.key ?? '', frame: g.frame ?? [] })}>
                               明细 ›
                             </button>
                           </td>
@@ -748,6 +818,13 @@ export default function PerformancePage() {
                 <span className="text-meta text-ink-mute">底线提高至 {fmt(data?.outlook?.threshold ?? threshold + 0.1, 2)}</span>
                 <b className="mt-1 block font-mono text-lead font-medium tabular-nums text-ink">{money(data?.outlook?.qualified)}</b>
                 <small className="text-meta text-ink-mute">达标消耗将减少 {money(data?.outlook?.loss)}</small>
+                <button
+                  type="button"
+                  className="mt-1.5 block text-meta text-gold-deep underline-offset-2 hover:underline"
+                  onClick={() => setThreshold(normalizeCut(data?.outlook?.threshold ?? threshold + 0.1))}
+                >
+                  应用此底线 ›
+                </button>
               </div>
               <div className="rounded-lg border border-line-soft bg-panel-soft/40 p-3">
                 <span className="text-meta text-ink-mute">受影响素材</span>
@@ -914,9 +991,27 @@ export default function PerformancePage() {
         </div>
       )}
 
+      {(data?.notices ?? []).length > 0 && (
+        <Panel className="flex flex-col gap-1.5">
+          {(data?.notices ?? []).map((notice, i) => (
+            <p key={i} className="text-meta leading-relaxed text-ink-mute">
+              {notice}
+            </p>
+          ))}
+          <button
+            type="button"
+            className="self-start text-meta text-gold-deep underline-offset-2 hover:underline"
+            onClick={() => setMethodOpen(true)}
+          >
+            查看数据口径 ›
+          </button>
+        </Panel>
+      )}
+
       {selectedItem && (
         <ItemModal
           item={selectedItem}
+          basisLabel={basisLabel}
           canManage={canManage}
           onClose={() => setSelectedId('')}
           onReview={(target) => setReviewTarget(target)}
@@ -937,38 +1032,57 @@ export default function PerformancePage() {
           dimensions={DIMENSIONS}
           canManage={canManage}
           title={'元素复核 · 镜头 ' + reviewTarget.shotIndex}
+          context={reviewTarget.context}
           onSaved={() => void dataQ.refetch()}
         />
       )}
 
       {groupDetail && (
-        <Modal open onClose={() => setGroupDetail(null)} title="分组明细" width={560}>
-          <div className="flex flex-col gap-3 p-4.5">
-            <div className="flex flex-wrap gap-1.5">
-              {(groupDetail.frame ?? []).map((f, i) => (
-                <span key={i} className="rounded-xs border border-line bg-panel-soft px-2 py-1 text-meta text-ink-soft">
-                  {f}
-                </span>
-              ))}
-            </div>
-            <GroupStats grid group={groupDetail} />
-            <div className="flex justify-end gap-2 border-t border-line-soft pt-3">
-              {groupDetail.bigId && (
-                <Button size="sm" onClick={() => { openItem(groupDetail.bigId ?? ''); setGroupDetail(null); }}>
-                  看原片 · 编号 {groupDetail.bigN}
-                </Button>
-              )}
-              <Button size="sm" variant="ghost" onClick={() => setGroupDetail(null)}>
-                关闭
-              </Button>
-            </div>
-          </div>
-        </Modal>
+        <GroupDetailModal
+          group={groupDetail}
+          params={{ ...baseFilters, by, threshold, basis }}
+          basisLabel={basisLabel}
+          onClose={() => setGroupDetail(null)}
+          onOpenItem={(itemId) => {
+            setGroupDetail(null);
+            openItem(itemId);
+          }}
+        />
       )}
 
       {compareOpen && chosenGroups.length === 2 && (
-        <Modal open onClose={() => setCompareOpen(false)} title="两组对比" width={680}>
+        <Modal open onClose={() => setCompareOpen(false)} title="两组对比" width={720}>
           <div className="flex flex-col gap-3 p-4.5">
+            <div className="grid grid-cols-2 gap-3">
+              {chosenGroups.map((g, i) => (
+                <div key={g.key ?? i} className="flex gap-2.5 rounded-lg border border-line-soft bg-panel-soft/40 p-2.5">
+                  {g.bigImages?.[0] ? (
+                    <button
+                      type="button"
+                      disabled={!g.bigId}
+                      onClick={() => {
+                        if (g.bigId) {
+                          setCompareOpen(false);
+                          openItem(g.bigId);
+                        }
+                      }}
+                      className="shrink-0 overflow-hidden rounded border border-line-soft hover:border-primary disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                    >
+                      <img src={g.bigImages[0]} alt={(i === 0 ? 'A' : 'B') + ' 组代表片关键帧'} className="h-16 w-24 object-cover" />
+                    </button>
+                  ) : (
+                    <div className="flex h-16 w-24 shrink-0 items-center justify-center rounded bg-panel-soft text-meta text-ink-mute">
+                      暂无代表片
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1 text-meta">
+                    <div className="font-medium text-ink">{i === 0 ? 'A' : 'B'} · {g.frame?.join(' → ') || g.key}</div>
+                    <div className="mt-0.5 truncate text-ink-mute">{g.bigTitle || '编号 ' + (g.bigN ?? '—')}</div>
+                    <div className="mt-0.5 text-ink-soft">达标消耗 {money(g.qualified)} · ROI {fmt(g.all, 3)}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-line text-meta text-ink-mute">
@@ -1003,6 +1117,129 @@ export default function PerformancePage() {
   );
 }
 
+function GroupDetailModal({
+  group,
+  params,
+  basisLabel,
+  onClose,
+  onOpenItem,
+}: {
+  group: { key: string; frame: string[] };
+  params: Record<string, unknown>;
+  basisLabel: string;
+  onClose: () => void;
+  onOpenItem: (itemId: string) => void;
+}) {
+  const q = usePerformanceGroupDetail(params, true);
+  const [filter, setFilter] = useState<'all' | 'pass' | 'fail'>('all');
+  const stats = q.data?.stats;
+  const items = q.data?.items ?? [];
+  const shown = items.filter((item) => filter === 'all' || item.status === filter);
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={'分组明细 · ' + (group.frame.length ? group.frame.join(' → ') : group.key)}
+      width={760}
+    >
+      <div className="flex max-h-[78vh] flex-col gap-3 overflow-y-auto p-4.5">
+        <div className="flex flex-wrap gap-1.5">
+          {group.frame.map((f, i) => (
+            <span key={i} className="rounded-xs border border-line bg-panel-soft px-2 py-1 text-meta text-ink-soft">
+              {f}
+            </span>
+          ))}
+        </div>
+        {q.isLoading ? (
+          <Skeleton className="h-28 w-full" />
+        ) : q.isError ? (
+          <ErrorState title="分组明细加载失败" error={q.error} onRetry={() => void q.refetch()} />
+        ) : (
+          <>
+            <GroupStats grid stats={stats} />
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['all', 'pass', 'fail'] as const).map((f) => {
+                const count =
+                  f === 'all' ? items.length : items.filter((item) => item.status === f).length;
+                return (
+                  <Button
+                    key={f}
+                    size="sm"
+                    variant={filter === f ? 'primary' : 'secondary'}
+                    onClick={() => setFilter(f)}
+                  >
+                    {(f === 'all' ? '全部' : f === 'pass' ? '达标' : '未达标') + ' ' + count}
+                  </Button>
+                );
+              })}
+              <span className="ml-auto text-meta text-ink-mute">按消耗排序</span>
+            </div>
+            {shown.length === 0 ? (
+              <EmptyState title="该筛选下没有素材" description="切换全部 / 达标 / 未达标查看组内素材。" />
+            ) : (
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                {shown.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onOpenItem(item.id)}
+                    className="flex gap-2.5 rounded-lg border border-line-soft bg-panel p-2.5 text-left transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                  >
+                    {item.images?.[0] ? (
+                      <img
+                        src={item.images[0]}
+                        alt={'编号 ' + item.n + ' 关键帧'}
+                        className="h-16 w-24 shrink-0 rounded object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-16 w-24 shrink-0 items-center justify-center rounded bg-panel-soft text-ink-mute">
+                        <BarChart3 size={18} />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-semibold text-ink">
+                        {item.title || '未命名素材'}
+                      </div>
+                      <div className="mt-0.5 truncate text-meta text-ink-mute">
+                        编号 {item.n} · {item.product || '未关联产品'}
+                        {item.brand ? ' · ' + item.brand : ''}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-meta">
+                        <span className="text-ink-mute">
+                          消耗 <b className="font-mono tabular-nums text-ink">{cash(item.cost)}</b>
+                        </span>
+                        <span className="text-ink-mute">
+                          {basisLabel} ROI{' '}
+                          <b className={'font-mono tabular-nums ' + (item.status === 'pass' ? 'text-ok' : 'text-ink')}>
+                            {fmt(item.roi, 3)}
+                          </b>
+                        </span>
+                        <span className={item.status === 'pass' ? 'text-ok' : 'text-ink-mute'}>
+                          {verdict(item.status)}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="flex justify-end gap-2 border-t border-line-soft pt-3">
+              {stats?.bigId && (
+                <Button size="sm" onClick={() => onOpenItem(stats.bigId ?? '')}>
+                  看原片 · 编号 {stats.bigN}
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" onClick={onClose}>
+                关闭
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 function compareRows(a: TeardownPerformanceGroupOut, b: TeardownPerformanceGroupOut): [string, string, string][] {
   return [
     ['样本 / 有效', (a.count ?? 0) + ' / ' + (a.valid ?? 0), (b.count ?? 0) + ' / ' + (b.valid ?? 0)],
@@ -1018,19 +1255,20 @@ function compareRows(a: TeardownPerformanceGroupOut, b: TeardownPerformanceGroup
   ];
 }
 
-function GroupStats({ grid, group }: { grid?: boolean; group: TeardownPerformanceGroupOut }) {
+function GroupStats({ grid, stats }: { grid?: boolean; stats?: TeardownPerformanceStatsOut }) {
+  const g = stats ?? {};
   const rows: [string, string][] = [
-    ['样本 / 有效', (group.count ?? 0) + ' / ' + (group.valid ?? 0)],
-    ['达标 / 有效', (group.hits ?? 0) + ' / ' + (group.valid ?? 0)],
-    ['达标素材消耗', money(group.qualified)],
-    ['单片达标率', pct(group.hits, group.valid)],
-    ['整组 ROI', fmt(group.all, 3)],
-    ['达标组 ROI', fmt(group.weighted, 3)],
-    ['去头部 ROI', fmt(group.trim, 3)],
-    ['最大单片占比', group.ratio == null ? '—' : fmt(group.ratio * 100, 1) + '%'],
-    ['单片消耗中位数', money(group.median)],
-    ['整组点击率', group.ctr == null ? '—' : fmt(group.ctr * 100, 2) + '%'],
-    ['达标最大片', group.bigTitle || ('编号 ' + (group.bigN ?? '—'))],
+    ['样本 / 有效', (g.count ?? 0) + ' / ' + (g.valid ?? 0)],
+    ['达标 / 有效', (g.hits ?? 0) + ' / ' + (g.valid ?? 0)],
+    ['达标素材消耗', money(g.qualified)],
+    ['单片达标率', pct(g.hits, g.valid)],
+    ['整组 ROI', fmt(g.all, 3)],
+    ['达标组 ROI', fmt(g.weighted, 3)],
+    ['去头部 ROI', fmt(g.trim, 3)],
+    ['最大单片占比', g.ratio == null ? '—' : fmt(g.ratio * 100, 1) + '%'],
+    ['单片消耗中位数', money(g.median)],
+    ['整组点击率', g.ctr == null ? '—' : fmt(g.ctr * 100, 2) + '%'],
+    ['达标最大片', g.bigTitle || ('编号 ' + (g.bigN ?? '—'))],
   ];
   return (
     <div className={grid ? 'grid grid-cols-2 gap-x-4 gap-y-2' : 'flex flex-col gap-1'}>
@@ -1054,6 +1292,7 @@ function ThresholdCurve({
   onPick: (value: number) => void;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const [dragging, setDragging] = useState(false);
   const validPoints = points.filter((p) => typeof p.threshold === 'number' && typeof p.qualified === 'number') as { threshold: number; qualified: number }[];
   if (validPoints.length === 0) {
     return <p className="text-xs text-ink-mute">暂无曲线数据</p>;
@@ -1100,8 +1339,22 @@ function ThresholdCurve({
       aria-valuemin={minX}
       aria-valuemax={maxX}
       aria-valuenow={threshold}
-      className="h-auto w-full cursor-crosshair select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
-      onClick={(e) => pickAt(e.clientX)}
+      className="h-auto w-full cursor-crosshair touch-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDragging(true);
+        pickAt(e.clientX);
+      }}
+      onPointerMove={(e) => {
+        if (dragging) pickAt(e.clientX);
+      }}
+      onPointerUp={(e) => {
+        setDragging(false);
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      }}
+      onPointerCancel={() => setDragging(false)}
       onKeyDown={(e) => {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
           e.preventDefault();
@@ -1142,17 +1395,27 @@ function ThresholdCurve({
 
 function ItemModal({
   item,
+  basisLabel,
   canManage,
   onClose,
   onReview,
   onGoDetail,
 }: {
   item: TeardownPerformanceItemOut;
+  basisLabel: string;
   canManage: boolean;
   onClose: () => void;
   onReview: (target: ReviewTarget) => void;
   onGoDetail: () => void;
 }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [currentSec, setCurrentSec] = useState(0);
+  const seekShot = (shot: TeardownPerformanceShotOut) => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.currentTime = shot.startSec ?? 0;
+    void video.play().catch(() => undefined);
+  };
   return (
     <Modal open onClose={onClose} title={'原片复盘 · 编号 ' + item.n} width={980}>
       <div className="flex max-h-[78vh] flex-col gap-4 overflow-y-auto p-4.5">
@@ -1178,18 +1441,24 @@ function ItemModal({
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <ModalStat label="整体消耗" value={cash(item.cost)} />
-          <ModalStat label={'支付 ROI · ' + verdict(item.status)} value={fmt(item.roi, 4)} tone={item.status === 'pass' ? 'good' : undefined} />
+          <ModalStat label={basisLabel + ' ROI · ' + verdict(item.status)} value={fmt(item.roi, 4)} tone={item.status === 'pass' ? 'good' : undefined} />
           <ModalStat label="点击率" value={pct(item.clicks, item.shows, 2)} />
           <ModalStat label="成交金额" value={cash(item.pay)} />
+          <ModalStat label="净成交金额" value={cash(item.net)} />
+          <ModalStat label="成交订单" value={fmt(item.orders, 0)} />
+          <ModalStat label="展现" value={fmt(item.shows, 0)} />
+          <ModalStat label="点击" value={fmt(item.clicks, 0)} />
         </div>
         {item.playbackUrl ? (
           <video
+            ref={videoRef}
             controls
             muted
             playsInline
             preload="metadata"
             poster={item.images?.[0] || undefined}
             src={item.playbackUrl}
+            onTimeUpdate={(e) => setCurrentSec(e.currentTarget.currentTime)}
             className="max-h-[46vh] w-full rounded-lg bg-black object-contain"
           />
         ) : (
@@ -1202,27 +1471,45 @@ function ItemModal({
               {canManage ? '复核只改看板元素，不改报告正文' : '只读成员可查看复核历史'}
             </span>
           </div>
-          {(item.shots ?? []).map((shot: TeardownPerformanceShotOut) => (
-            <article key={shot.index} className="flex flex-col gap-2 rounded-lg border border-line-soft bg-panel-soft/30 p-3">
+          {(item.shots ?? []).map((shot: TeardownPerformanceShotOut) => {
+            const active =
+              Boolean(item.playbackUrl) &&
+              currentSec >= (shot.startSec ?? 0) &&
+              currentSec < (shot.endSec ?? Number.POSITIVE_INFINITY);
+            return (
+            <article
+              key={shot.index}
+              className={
+                'rounded-lg border p-3 transition-colors ' +
+                (active ? 'border-primary bg-primary/5' : 'border-line-soft bg-panel-soft/30')
+              }
+            >
               <div className="flex flex-wrap items-start gap-3">
-                {shot.keyframeUrl ? (
-                  <img src={shot.keyframeUrl} alt={'镜头 ' + shot.index + ' 关键帧'} className="h-16 w-28 shrink-0 rounded object-cover" />
-                ) : (
-                  <div className="flex h-16 w-28 shrink-0 items-center justify-center rounded bg-panel-soft text-ink-mute">
-                    <BarChart3 size={16} />
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="text-meta text-ink-soft">
-                    <span className="font-mono text-gold-deep">镜头 {shot.index}</span> · {sec(shot.startSec)}–{sec(shot.endSec)}
-                    {shot.segment ? ' · ' + shot.segment : ''}
-                    {(shot.functionTags ?? []).length ? ' · ' + (shot.functionTags ?? []).join(' / ') : ''}
-                    {shot.reviewed ? ' · 已复核' : ''}
-                  </p>
-                  <p className="mt-1 text-meta leading-relaxed text-ink-mute">{valueText(shot.values)}</p>
-                  {shot.sellingPoint && <p className="mt-0.5 text-meta text-ink-soft">卖点举证：{shot.sellingPoint}</p>}
-                  {shot.line && <p className="mt-0.5 text-meta text-ink-soft">口播：{shot.line}</p>}
-                </div>
+                <button
+                  type="button"
+                  disabled={!item.playbackUrl}
+                  onClick={() => seekShot(shot)}
+                  className="flex min-w-0 flex-1 items-start gap-3 text-left disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                >
+                  {shot.keyframeUrl ? (
+                    <img src={shot.keyframeUrl} alt={'镜头 ' + shot.index + ' 关键帧'} className="h-16 w-28 shrink-0 rounded object-cover" />
+                  ) : (
+                    <div className="flex h-16 w-28 shrink-0 items-center justify-center rounded bg-panel-soft text-ink-mute">
+                      <BarChart3 size={16} />
+                    </div>
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-meta text-ink-soft">
+                      <span className="font-mono text-gold-deep">镜头 {shot.index}</span> · {sec(shot.startSec)}–{sec(shot.endSec)}
+                      {shot.segment ? ' · ' + shot.segment : ''}
+                      {(shot.functionTags ?? []).length ? ' · ' + (shot.functionTags ?? []).join(' / ') : ''}
+                      {shot.reviewed ? ' · 已复核' : ''}
+                    </span>
+                    <span className="mt-1 block text-meta leading-relaxed text-ink-mute">{valueText(shot.values)}</span>
+                    {shot.sellingPoint && <span className="mt-0.5 block text-meta text-ink-soft">卖点举证：{shot.sellingPoint}</span>}
+                    {shot.line && <span className="mt-0.5 block text-meta text-ink-soft">口播：{shot.line}</span>}
+                  </span>
+                </button>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -1233,6 +1520,14 @@ function ItemModal({
                       version: shot.version ?? '',
                       initialValues: shot.values ?? [],
                       baseValues: shot.base ?? [],
+                      context: {
+                        imageUrl: shot.keyframeUrl,
+                        title: '编号 ' + item.n + ' · ' + (item.title || '未命名'),
+                        line: shot.line,
+                        sellingPoint: shot.sellingPoint,
+                        caption: shot.caption,
+                        timeRange: sec(shot.startSec) + '–' + sec(shot.endSec),
+                      },
                     })
                   }
                 >
@@ -1240,7 +1535,8 @@ function ItemModal({
                 </Button>
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
         {!canManage && <Notice tone="info">当前账号只读；复核需要管理权限。</Notice>}
       </div>

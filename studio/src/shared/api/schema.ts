@@ -4882,6 +4882,15 @@ export interface TeardownPerformanceFacetsOut {
   midTags?: string[];
   lastTags?: string[];
   periods?: string[];
+  sources?: string[];
+}
+
+/** TeardownPerformanceGroupDetailOut */
+export interface TeardownPerformanceGroupDetailOut {
+  key?: string;
+  frame?: string[];
+  stats?: TeardownPerformanceStatsOut;
+  items?: TeardownPerformanceItemOut[];
 }
 
 /** TeardownPerformanceGroupOut */
@@ -4907,6 +4916,7 @@ export interface TeardownPerformanceGroupOut {
   topId?: string;
   key?: string;
   frame?: string[];
+  bigImages?: string[];
 }
 
 /** TeardownPerformanceItemOut */
@@ -4927,6 +4937,7 @@ export interface TeardownPerformanceItemOut {
   cost?: number | null;
   pay?: number | null;
   net?: number | null;
+  orders?: number | null;
   shows?: number | null;
   clicks?: number | null;
   roi?: number | null;
@@ -5034,7 +5045,9 @@ export interface TeardownPerformancePivotOut {
   mode?: string;
   metric?: string;
   threshold?: number;
+  basis?: string;
   periodRange?: string;
+  dimTerms?: string[][];
 }
 
 /** TeardownPerformanceReuseListOut */
@@ -5071,6 +5084,9 @@ export interface TeardownPerformanceReuseSideOut {
   title?: string;
   vid?: string;
   dur?: number;
+  cost?: number | null;
+  pay?: number | null;
+  roi?: number | null;
   playbackUrl?: string;
   cover?: string;
 }
@@ -7350,6 +7366,8 @@ export interface EndpointData {
   "POST /api/v1/teardown/llm-debug/run": TeardownLlmDebugOut;
   /** 表现分析数据集（口径聚合、排行、素材明细） */
   "GET /api/v1/teardown/performance/data": TeardownPerformanceDataOut;
+  /** 表现排行：某个分组的素材明细 */
+  "GET /api/v1/teardown/performance/group": TeardownPerformanceGroupDetailOut;
   /** 表现分析口径与免责声明 */
   "GET /api/v1/teardown/performance/methodology": TeardownPerformanceMethodologyOut;
   /** 投放素材表现快照列表 */

@@ -29,7 +29,14 @@ DIMENSIONS: tuple[str, ...] = (
     "人物细分",
 )
 #: 透视额外派生维度（仅展示 / 交叉用，不参与复核）
-DERIVED_DIMENSIONS: tuple[str, ...] = ("段落", "功能标签", "镜头位置", "表达形式")
+DERIVED_DIMENSIONS: tuple[str, ...] = (
+    "段落",
+    "功能标签",
+    "镜头位置",
+    "表达形式",
+    "相似片段",
+    "复用区间",
+)
 ALL_DIMENSIONS: tuple[str, ...] = DIMENSIONS + DERIVED_DIMENSIONS
 
 UNKNOWN = "待确认"
@@ -251,6 +258,13 @@ def _clean_category(value: Any) -> str:
 def _matches(entries: Sequence[Mapping[str, str]], value: str, default: str) -> list[str]:
     found = [str(e["label"]) for e in entries if re.search(str(e["pattern"]), value)]
     return found or [default]
+
+
+def match_speech(vocab: Mapping[str, Any], text: str) -> list[str]:
+    """按词表关键词匹配口播讲法（供时间窗内台词重算复用）。"""
+
+    value = (text or "").strip()
+    return _matches(vocab["speech"], value, SPEECH_OTHER if value else SPEECH_NONE)
 
 
 _CAPTION_NONE_RE = re.compile(r"无$|无字幕|未识别|无明显|无文字")
