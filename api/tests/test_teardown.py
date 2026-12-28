@@ -1403,6 +1403,50 @@ def test_normalize_comparison_and_script_helpers() -> None:
     assert "insightNotes" in msgs[1].content and "开场三秒抛利益点" in msgs[1].content
 
 
+def test_remake_prompts_defer_product_color_to_reference_image() -> None:
+    """复刻提示词不写死产品颜色：产品配色以参考图1（产品正面图）为准（12-26 回归）。"""
+    from modules.teardown.script_gen import build_prompt_messages, build_script_messages
+
+    script_msgs = build_script_messages(
+        item_title="参考视频",
+        result=_report_result(),
+        product_name="产品",
+        points=["轻便"],
+        audience="人群",
+        extra="",
+        duration_sec=15,
+        shot_indices=[1],
+    )
+    prompt_msgs = build_prompt_messages(
+        item_title="参考视频",
+        result=_report_result(),
+        product_name="产品",
+        points=["轻便"],
+        audience="人群",
+        extra="",
+        duration_sec=15,
+        script={
+            "title": "脚本",
+            "summary": "",
+            "shots": [
+                {"index": 1, "duration_sec": 15, "voiceover": "口播", "visual_prompt": "画面"}
+            ],
+        },
+        shot_indices=[1],
+    )
+    script_user = script_msgs[1].content
+    system = prompt_msgs[0].content
+    prompt_user = prompt_msgs[1].content
+
+    assert "颜色等补充写在后面的句子里" not in prompt_user
+    assert "材质与颜色只写有依据或参考可见的事实" not in system
+    assert "产品外观与配色以产品参考图为准" in script_user
+    assert "不要在正文写产品的具体颜色/色名" in prompt_user
+    assert "产品配色一律以参考图1实际可见为准" in prompt_user
+    assert "产品自身的颜色/色名不要写进提示词" in system
+    assert "产品配色一律以参考图1（产品正面图）实际可见为准" in system
+
+
 def test_compare_and_script_basic_validation(client: TestClient, api: str) -> None:
     r = client.post(
         api + "/teardown/compare", json={"leftReportId": "missing-a", "rightReportId": "missing-b"}
