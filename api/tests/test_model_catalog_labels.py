@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import importlib
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,19 @@ import pytest
 from infra.ai import get_model_router, reset_model_router
 from modules.model_driver import registry
 from modules.model_driver.drivers import grsai
+
+
+@pytest.fixture(autouse=True)
+def _restore_model_router() -> Iterator[None]:
+    """本文件会 reset_model_router；测试结束必须把真实驱动重新装回单例。
+
+    否则同一 xdist worker 后续任务用例会拿到空模型目录，报「未知模型，可用模型: 无」
+    （2026-12-28 CI 红灯根因）。
+    """
+    yield
+    reset_model_router()
+    registry.ensure_drivers_registered()
+
 
 EXPECTED_GRSAI_IDS = frozenset(
     {
