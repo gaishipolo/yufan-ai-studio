@@ -185,7 +185,11 @@ describe('ASR 配置页', () => {
     const chain = screen.getByRole('region', { name: '默认供应商与降级顺序' });
     expect(chain).toHaveTextContent('当前降级顺序配置有误：ASR_CHAIN 含未知供应商');
     expect(chain).toHaveTextContent('ghost · 不可用（不存在）');
-    const ol = chain.querySelector('ol') as HTMLElement;
+    const ol = await waitFor(() => {
+      const el = chain.querySelector('ol');
+      if (!el) throw new Error('降级链列表尚未渲染');
+      return el as HTMLElement;
+    });
     expect(within(ol).getByText('ghost')).toBeInTheDocument();
     expect(within(chain).getByText('不可用：原因未知')).toBeInTheDocument();
     expect(within(chain).getByText('不可用：模型未安装')).toBeInTheDocument();
