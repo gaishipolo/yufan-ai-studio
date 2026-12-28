@@ -628,7 +628,9 @@ export default function PerformancePage() {
                 value={money(stats?.qualified)}
                 tone="ok"
                 small={
-                  stats?.qualified === stats?.cost ? '' : '占样本消耗 ' + pct(stats?.qualified, stats?.cost)
+                  pct(stats?.qualified, stats?.cost) === '100.0%'
+                    ? ''
+                    : '占样本消耗 ' + pct(stats?.qualified, stats?.cost)
                 }
               />
               <MetricCell
@@ -1110,7 +1112,7 @@ function MetricCell({
       <strong className={'font-mono text-2xl font-semibold tabular-nums ' + (tone === 'ok' ? 'text-ok' : 'text-ink')}>
         {value}
       </strong>
-      <small className="text-meta text-ink-mute">{small}</small>
+      {small && <small className="text-meta text-ink-mute">{small}</small>}
     </div>
   );
 }
