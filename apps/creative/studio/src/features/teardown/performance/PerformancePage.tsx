@@ -1136,7 +1136,7 @@ function GroupDetailModal({
   onClose: () => void;
   onOpenItem: (itemId: string) => void;
 }) {
-  const q = usePerformanceGroupDetail(params, true);
+  const q = usePerformanceGroupDetail({ ...params, key: group.key }, true);
   const [filter, setFilter] = useState<'all' | 'pass' | 'fail'>('all');
   const stats = q.data?.stats;
   const items = q.data?.items ?? [];
