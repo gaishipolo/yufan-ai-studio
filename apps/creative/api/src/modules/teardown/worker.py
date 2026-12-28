@@ -14,6 +14,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +22,10 @@ from sqlalchemy import delete, select, update
 
 from core.config import get_settings
 from core.logging import get_logger
+from core.scheduler import periodic
 from db.app_meta import get_json, set_json
 from db.base import utcnow
+from db.jobs import ACTIVE_JOB_STATUSES, QueuedJob
 from db.session import get_session_factory
 from infra import get_storage
 from infra.llm import ToolLoopLimitError
@@ -1368,71 +1371,151 @@ async def insight_agent_turn(job: Job) -> None:
         await session.commit()
 
 
-async def recover_interrupted() -> None:
-    """进程重启时把中断的报告判失败，避免永远「拆解中」。
+#: 持久队列下回收「没有在途 job 的 running 行」前的宽限期（秒）。
+#: 对比 / 洞察对话是「先以 running 落库、提交后再入队」：刚创建的行在队列里
+#: 暂时还没有 job，周期补扫（每 60 秒）或别的实例启动不能把它当成崩溃残留。
+#: 取得比一轮补扫间隔大得多，入队失败/入队慢都有足够时间落定。
+RECOVER_GRACE_SEC = 180.0
 
-    内存队列（`QUEUE_DRIVER=memory`）重启即丢任务，`queued` 行同样永远不会有人消费；
-    持久队列驱动下 `queued` 仍可能被正常消费，只处理停在进行中的 `running`。
+
+async def _active_teardown_job_keys(session: Any) -> set[str]:
+    """`queued_jobs` 里还在途（pending / running）的拆解类任务幂等键。"""
+    keys = await session.scalars(
+        select(QueuedJob.idempotency_key).where(
+            QueuedJob.status.in_(ACTIVE_JOB_STATUSES),
+            QueuedJob.idempotency_key.is_not(None),
+            QueuedJob.idempotency_key.like("teardown.%"),
+        )
+    )
+    return {str(key) for key in keys if key}
+
+
+def _has_active_job(active_keys: set[str], job_name: str, row_id: str) -> bool:
+    """这一行对应的队列任务是否还在途。
+
+    幂等键形如 `<job>:<row_id>` 或 `<job>:<row_id>:resume:<随机>`（续拆 / 补跑 /
+    重拆 / 脚本重试），统一按前缀匹配。
     """
-    statuses = ("running",) if get_settings().queue_driver != "memory" else ("queued", "running")
+    prefix = f"{job_name}:{row_id}"
+    return any(key == prefix or key.startswith(f"{prefix}:") for key in active_keys)
+
+
+async def _recover_orphaned_runs(session: Any, *, persistent: bool) -> None:
+    """把「确实没人再做」的中断任务判失败（2026-12-27 审查 P1-1）。
+
+    `persistent=True`（`QUEUE_DRIVER=db`，支持多实例）：只回收 `queued_jobs`
+    里已经没有活跃记录（pending / running）的 running 行 —— 别的实例正在跑的任务
+    不能因为本实例启动就被判死。还在途的交给队列引擎按租约接管 / 转死信；队列把
+    job 判死之后，由启动恢复或周期补扫 `teardown.recover` 收尾。
+    `persistent=False`（内存队列，单实例）：队列随进程消失，全部判失败（原行为）。
+
+    持久队列下还有 `RECOVER_GRACE_SEC` 宽限期：只回收 `updated_at` 早于宽限期的
+    行 —— 对比 / 洞察对话先以 running 落库、提交后再入队，刚创建的行队列里还
+    没有 job，不能被补扫误杀。
+    """
+    active: set[str] = (
+        await _active_teardown_job_keys(session) if persistent else set()
+    )
+    cutoff = utcnow() - timedelta(seconds=RECOVER_GRACE_SEC)
+
+    async def _fail_rows(
+        model: Any,
+        status_col: Any,
+        statuses: tuple[str, ...],
+        job_name: str,
+        values: dict[str, Any],
+    ) -> None:
+        conditions: list[Any] = [status_col.in_(statuses)]
+        if persistent:
+            stale_ids = [
+                row_id
+                for row_id in await session.scalars(
+                    select(model.id).where(
+                        status_col.in_(statuses),
+                        model.updated_at <= cutoff,
+                    )
+                )
+                if not _has_active_job(active, job_name, row_id)
+            ]
+            if not stale_ids:
+                return
+            conditions.append(model.id.in_(stale_ids))
+        await session.execute(
+            update(model)
+            .where(*conditions)
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+
+    await _fail_rows(
+        TeardownReport,
+        TeardownReport.status,
+        ("running",) if persistent else ("queued", "running"),
+        "teardown.analyze",
+        {
+            "status": "failed",
+            "stage": "done",
+            "progress_pct": 100,
+            "error_message": "拆解任务被中断，可点击继续拆解",
+            "finished_at": utcnow(),
+            "updated_at": utcnow(),
+        },
+    )
+    await _fail_rows(
+        TeardownComparison,
+        TeardownComparison.status,
+        ("running",),
+        "teardown.compare",
+        {
+            "status": "failed",
+            "error_message": "对比任务被中断，请重新生成",
+            "finished_at": utcnow(),
+            "updated_at": utcnow(),
+        },
+    )
+    await _fail_rows(
+        TeardownScript,
+        TeardownScript.status,
+        ("running",) if persistent else ("queued", "running"),
+        "teardown.script",
+        {
+            "status": "failed",
+            "error_message": "脚本生成任务被中断，请重新生成",
+            "finished_at": utcnow(),
+            "updated_at": utcnow(),
+        },
+    )
+    await _fail_rows(
+        TeardownItem,
+        TeardownItem.playback_status,
+        ("processing",) if persistent else ("pending", "processing"),
+        "teardown.transcode",
+        {"playback_status": "failed", "updated_at": utcnow()},
+    )
+    await _fail_rows(
+        TeardownAgentMessage,
+        TeardownAgentMessage.status,
+        ("running",),
+        "teardown.insight_agent",
+        {
+            "status": "failed",
+            "error_message": "回答被中断，请重新提问",
+            "finished_at": utcnow(),
+            "updated_at": utcnow(),
+        },
+    )
+
+
+async def recover_interrupted() -> None:
+    """进程启动时把「确实没人再做」的中断任务判失败，避免永远「拆解中」。
+
+    内存队列（`QUEUE_DRIVER=memory`）重启即丢任务，`queued` 行同样永远不会有人
+    消费；持久队列驱动（`QUEUE_DRIVER=db`）支持多实例，只回收队列里已经没有活跃
+    任务的行（见 `_recover_orphaned_runs`），不再误杀别的实例正在跑的任务。
+    """
+    persistent = get_settings().queue_driver != "memory"
     async with get_session_factory()() as session:
-        await session.execute(
-            update(TeardownReport)
-            .where(TeardownReport.status.in_(statuses))
-            .values(
-                status="failed",
-                stage="done",
-                progress_pct=100,
-                error_message="拆解任务被中断，可点击继续拆解",
-                finished_at=utcnow(),
-                updated_at=utcnow(),
-            )
-            .execution_options(synchronize_session=False)
-        )
-        await session.execute(
-            update(TeardownComparison)
-            .where(TeardownComparison.status == "running")
-            .values(
-                status="failed",
-                error_message="对比任务被中断，请重新生成",
-                finished_at=utcnow(),
-                updated_at=utcnow(),
-            )
-            .execution_options(synchronize_session=False)
-        )
-        await session.execute(
-            update(TeardownScript)
-            .where(TeardownScript.status.in_(statuses))
-            .values(
-                status="failed",
-                error_message="脚本生成任务被中断，请重新生成",
-                finished_at=utcnow(),
-                updated_at=utcnow(),
-            )
-            .execution_options(synchronize_session=False)
-        )
-        stuck_playback = (
-            ("pending", "processing")
-            if get_settings().queue_driver == "memory"
-            else ("processing",)
-        )
-        await session.execute(
-            update(TeardownItem)
-            .where(TeardownItem.playback_status.in_(stuck_playback))
-            .values(playback_status="failed", updated_at=utcnow())
-            .execution_options(synchronize_session=False)
-        )
-        await session.execute(
-            update(TeardownAgentMessage)
-            .where(TeardownAgentMessage.status == "running")
-            .values(
-                status="failed",
-                error_message="回答被中断，请重新提问",
-                finished_at=utcnow(),
-                updated_at=utcnow(),
-            )
-            .execution_options(synchronize_session=False)
-        )
+        await _recover_orphaned_runs(session, persistent=persistent)
         # Phase 2：回收过期的批次领取租约（重试次数用尽则判失败），并校验库内模板规则参数。
         now = time.time()
         expired = list(
@@ -1475,3 +1558,20 @@ async def recover_interrupted() -> None:
             await run_checks(session)
         except Exception as exc:  # noqa: BLE001 - 启动校验失败不阻断启动
             logger.warning("拆解启动校验执行失败：%s", type(exc).__name__)
+
+
+@periodic("teardown.recover", every=60, immediate=False)
+async def sweep_interrupted() -> None:
+    """周期补扫：队列把中断任务的 job 转死信后，把对应的 running 行收尾。
+
+    只在持久队列下运行；内存队列的任务生命周期绑在本进程，由启动恢复一次处理。
+    幂等：只更新没有在途 job 的 running 行，多实例同时扫结果一致。
+    """
+    if get_settings().queue_driver == "memory":
+        return
+    try:
+        async with get_session_factory()() as session:
+            await _recover_orphaned_runs(session, persistent=True)
+            await session.commit()
+    except Exception as exc:  # noqa: BLE001 - 补扫失败留待下一轮
+        logger.warning("拆解中断任务周期补扫失败：%s", exc)

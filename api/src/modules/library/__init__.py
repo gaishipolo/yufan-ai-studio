@@ -199,7 +199,7 @@ module = ModuleSpec(
     ),
     # 声明了就必须注册，`create_app()` 会核对：上面三条 import 就是注册动作。
     jobs=("library.download.build",),
-    periodic=("library.trash.gc", "library.download.gc"),
+    periodic=("library.trash.gc", "library.download.gc", "library.orphan.gc"),
     # 运维命令：回收站 GC、打包产物清理
     cli=register_cli,
     library_reference_sources=LIBRARY_REFERENCE_SOURCES,

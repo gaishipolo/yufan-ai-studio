@@ -122,5 +122,5 @@ module = ModuleSpec(
         "teardown.youyou.download",
         "teardown.yyt.download",
     ),
-    periodic=("teardown.gc", "teardown.upload_cleanup"),
+    periodic=("teardown.gc", "teardown.upload_cleanup", "teardown.recover"),
 )

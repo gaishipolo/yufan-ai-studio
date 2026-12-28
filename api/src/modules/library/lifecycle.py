@@ -3,7 +3,9 @@
 ## 两个「删除」不是一件事
 
 - **移入回收站**（`delete`）：可恢复，只改状态；
-- **彻底删除**（`purge`）：不可逆，删字节前必须过 `library-references`。
+- **彻底删除**（`purge`）：不可逆，删记录前必须过 `library-references`；物理字节
+  交给周期孤儿清理（`library.orphan.gc`）在保护期后回收——不再同步删对象，
+  避免与「并发上传同一份字节」撞车把新资产的原文件删掉（审查 P1-3）。
 
 把这两件事塞进同一个接口，前端就没法在按钮上写清「这一下还能不能后悔」。
 
@@ -19,11 +21,10 @@
 
 from __future__ import annotations
 
-import contextlib
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -379,29 +380,6 @@ class LifecycleService:
         if not await self._purge_row(row, actor):
             raise StateChanged("该资产已被恢复或删除，请刷新后重试")
 
-    async def _other_holders(
-        self, key: str, asset_id: str, *, column: Literal["storage", "cover"]
-    ) -> int:
-        """除了自己，还有几个行指着这个**对象**。
-
-        按 `storage_key` / `cover_key` 数，不按 `sha256`：内容寻址的 key 带扩展名
-        （`<digest><ext>`），同一份字节可以落到多个对象上，「字节相同」证明不了
-        「我这个对象还有别人在用」。反过来数错的方向是永久孤儿：行删了、字节还在。
-
-        不带 `deleted_at` 条件：回收站里的行恢复后仍要用这份字节（见 `_purge_row`）。
-        """
-        if not key:
-            return 0
-        field = LibraryAsset.storage_key if column == "storage" else LibraryAsset.cover_key
-        return int(
-            await self.session.scalar(
-                select(func.count())
-                .select_from(LibraryAsset)
-                .where(field == key, LibraryAsset.id != asset_id)
-            )
-            or 0
-        )
-
     async def purge_expired(self, asset_id: str) -> bool:
         """GC 专用：到期的回收站条目，被引用则跳过并返回 False。"""
         row = await self.session.get(LibraryAsset, asset_id)
@@ -415,7 +393,6 @@ class LifecycleService:
     async def _purge_row(
         self, row: LibraryAsset, actor: CurrentUser | None
     ) -> bool:
-        storage_key, cover_key = row.storage_key, row.cover_key
         affected_packs = set(
             await self.session.scalars(
                 select(LibraryPackItem.pack_id).where(
@@ -423,37 +400,13 @@ class LifecycleService:
                 )
             )
         )
-        # 内容寻址：同一份字节可能还被别人的行登记着，只有最后一个引用者
-        # 才删物理文件。判断放在删除本行之前，删除之后我们自己就查不到了。
-        #
-        # **引用要按对象数，不能按 sha256 数**。key 是 `<digest><扩展名>`，同一张图
-        # 以 `.jpg` / `.jpeg` 上传会落到两个**不同对象**、却共享同一个 `sha256`。
-        # 按 sha256 数出来的「还有人用」是假的：我们自己那个对象没有任何其他行
-        # 指着，却因为别人有同样字节而永远不删 —— 行删了、回收站清了、字节还在，
-        # 只有扫孤儿文件能发现。
-        #
-        # **不能带 `deleted_at IS NULL`**：回收站里的行 deleted_at 恰好非空，
-        # 它们恢复之后还要用这份字节。带上这个条件的后果是「两个用户的同内容
-        # 资产都在回收站时，先彻底删除的那个把文件删了，后恢复的那个 404」——
-        # 上游去重（`_find_duplicate`）要的是「未删除」，这里要的是「还有人引用」，
-        # 两个问题不同，条件也就不能抄。
-        payload_owners = await self._other_holders(storage_key, row.id, column="storage")
-        # 封面键可能**借的是别的行的原片对象**。只数 `cover_key` 一列会漏掉
-        # 「还有人在拿它当原片」，于是删这一行顺手把别人的原始文件删掉——
-        # 引用检查按 `asset_id` 拦不住，且不可逆。所以两列都要数。
-        preview_holders = 0
-        if cover_key and cover_key != storage_key:
-            preview_holders = await self._other_holders(
-                cover_key, row.id, column="cover"
-            ) + await self._other_holders(cover_key, row.id, column="storage")
-        # 真正会被删掉的对象：原始字节与缩略图是**两个独立对象**，要分开判。
-        # 缩略图按 digest 归一，通常被同一份字节的多个行共用；原始字节带扩展名，
-        # 通常只有一行指着。合成一个判断，必然是一边多删一边少删。
-        doomed = []
-        if storage_key and payload_owners == 0:
-            doomed.append(storage_key)
-        if cover_key and cover_key != storage_key and preview_holders == 0:
-            doomed.append(cover_key)
+        # 物理字节**不在这里同步删**（2026-12-27 审查 P1-3）：删行前数出来的
+        # 「没有其他引用」只是那一刻的快照。从计数到删对象之间，另一个用户上传
+        # 同一份字节会重写同一个内容寻址对象并落一条新 active 行，旧删除随后
+        # 仍按过期快照删对象 —— 新资产行在、字节 404，再传同一文件还会被自己的行
+        # 命中，永远不会自愈。改为只删记录，字节交给周期 `library.orphan.gc`：
+        # 按对象最近修改时间留 24 小时保护期，删前重新查全库引用（包括两列：
+        # 别人的 `cover_key` 可能借这个对象当原片/缩略图）。
 
         # **闸门必须是第一条语句，而且要看 rowcount。**
         # `WHERE state='trash'` 写在最后等于没写：子表已经删掉、commit 也照做，
@@ -522,22 +475,16 @@ class LifecycleService:
         await self._notify_projection(asset_id)
         await self.session.commit()
 
-        if doomed:
-            for key in doomed:
-                with contextlib.suppress(Exception):
-                    # 元数据已删，重试一次也没法把行找回来；留下日志由
-                    # `library.gc`（M3）扫孤儿文件，不在这里卡住用户操作。
-                    await self.storage.delete(key)
         await audit(
             "library.asset.purge",
             actor_id=actor.id if actor else None,
             target_type="library_asset",
             target_id=row.id,
-            # 只有真删了原始字节才算「释放了空间」：缩略图与原片是两个独立对象，
-            # 按 `size_bytes` 记会把没释放的量记成已释放。
+            # 物理字节改由孤儿清理延迟回收；彻底删除当下释放的字节数是 0，
+            # 不能把行上的 `size_bytes` 记成已释放。
             detail={
                 "ownerId": row.owner_id,
-                "bytesFreed": row.size_bytes if storage_key in doomed else 0,
+                "bytesFreed": 0,
             },
         )
         return True

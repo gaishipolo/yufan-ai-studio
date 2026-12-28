@@ -420,6 +420,13 @@ class Settings(BaseSettings):
     # 用户点开只会看到 409，所以默认开启；多实例仍靠 leader_only 收敛到一台。
     library_download_gc_enabled: bool = True
     library_download_gc_interval_sec: float = 3600.0
+    # 孤儿对象清理：彻底删除只删记录，留下的原片/缩略图字节由周期任务
+    # `library.orphan.gc` 在保护期后回收（也兜住历史遗留的无引用对象）。
+    # 只删「对象最近修改时间早于保护期 且 全库已无引用」的字节；多实例同样靠
+    # leader_only 收敛到一台。默认开启：删的是没有任何库内引用的对象。
+    library_blob_gc_enabled: bool = True
+    library_blob_gc_interval_sec: float = 3600.0
+    library_blob_gc_min_age_hours: int = 24
     # 周期任务的集群协调能力：local = 单实例直接跑；backend = 用归档存储的
     # 条件写抢租约，全集群只有一个实例执行「不可逆/非幂等」的任务。
     leader_elector: str = "local"

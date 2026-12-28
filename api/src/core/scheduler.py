@@ -295,6 +295,7 @@ class Scheduler:
                     logger.debug("周期任务 %s 未抢到集群租约，跳过本轮", job.name)
                     continue
             timed_out = False
+            cancelled = False
             try:
                 await asyncio.wait_for(job.handler(), timeout=timeout)
             except TimeoutError:
@@ -308,12 +309,19 @@ class Scheduler:
                     job.name,
                 )
                 continue
+            except asyncio.CancelledError:
+                # 停机宽限期到了会 cancel 正在跑的 serve()：取消不等于停止，卡在
+                # to_thread 里的旧活还会继续跑一会儿。与超时路径同一处理——保留
+                # 租约并进入冷却；若在 finally 里归还租约，别的实例会立刻接管
+                # 同一件不可逆的事，形成双执行。取消要原样继续抛出。
+                cancelled = True
+                raise
             except Exception:  # noqa: BLE001 - 一个任务炸掉不能拖垮调度器
                 logger.exception("周期任务失败：%s", job.name)
                 continue
             finally:
                 if acquired:
-                    if timed_out:
+                    if timed_out or cancelled:
                         # **不释放租约**：那个取消不掉的线程可能还在跑不可逆的活，
                         # 立刻释放等于邀请别的实例同时做同一件事（`lease_ttl` 的
                         # 余量就是为这个场景留的）。租约自然过期之前，本实例也

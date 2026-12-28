@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -36,10 +37,10 @@ from db.base import utcnow
 from db.session import get_session_factory
 from infra import get_storage
 from infra.media_probe import create_preview, frame_is_flat
-from infra.storage.base import ObjectStorage, StorageError
+from infra.storage.base import ObjectStorage, StorageError, StoredObject
 from modules.library.lifecycle import LifecycleService
 from modules.library.models import LibraryAsset, LibraryDownloadJob, LibraryTag
-from modules.library.service import preview_key
+from modules.library.service import clip_key, large_preview_key, preview_key
 
 logger = get_logger(__name__)
 
@@ -55,12 +56,15 @@ PREVIEW_REPAIR_BATCH = 200
 TAG_TREE_BATCH = 50
 
 __all__ = [
+    "ORPHAN_OBJECT_PREFIXES",
     "BlobPruneReport",
     "PreviewReport",
     "TAG_TREE_SEED",
     "TagTreeReport",
     "TrashGcReport",
+    "orphan_gc",
     "run_blob_prune",
+    "run_orphan_gc",
     "run_preview_repair",
     "run_tag_tree_init",
     "run_trash_gc",
@@ -198,19 +202,44 @@ async def _referenced_object_keys() -> set[str]:
     """
     async with get_session_factory()() as session:
         keys: set[str] = set()
-        for storage_key, cover_key in await session.execute(
-            select(LibraryAsset.storage_key, LibraryAsset.cover_key)
+        for storage_key, cover_key, digest, kind in await session.execute(
+            select(
+                LibraryAsset.storage_key,
+                LibraryAsset.cover_key,
+                LibraryAsset.sha256,
+                LibraryAsset.kind,
+            )
         ):
             if storage_key:
                 keys.add(storage_key)
             if cover_key:
                 keys.add(cover_key)
+            # 按摘要派生的缓存（悬浮大图 / 浏览器可播视频流）落在 previews 前缀下，
+            # 但不登记在任何列里；它们是这条资产记录的可再生派生对象，不删——
+            # 否则孤儿清理每小时都会把缓存清掉、下次访问再重建。
+            if digest and re.fullmatch(r"[0-9a-f]{64}", digest):
+                if kind in ("image", "video"):
+                    keys.add(large_preview_key(digest))
+                if kind == "video":
+                    keys.add(clip_key(digest))
         for storage_key in await session.scalars(
             select(LibraryDownloadJob.storage_key)
         ):
             if storage_key:
                 keys.add(storage_key)
         return keys
+
+
+async def _fresh_object(storage: ObjectStorage, key: str) -> StoredObject | None:
+    """删前复核单个对象（last_modified 等元数据）；不存在返回 None。
+
+    存储协议没有单对象 stat：按父目录前缀列一次（原片 / 缩略图都按摘要分桶，
+    目录里对象数量有限），再按 key 精确取回。列举本身失败按存储异常上抛，
+    调用方记进报告并跳过这个对象。
+    """
+    parent = f"{key.rsplit('/', 1)[0]}/" if "/" in key else ""
+    listing = await storage.list_objects(parent)
+    return next((obj for obj in listing if obj.key == key), None)
 
 
 async def run_blob_prune(
@@ -246,9 +275,26 @@ async def run_blob_prune(
     # 删除前再查一次引用：列举到删除之间可能刚好有新的行引用了同一个
     # 内容寻址 key。多这一条 SELECT 换的是「不误删刚被复用的字节」。
     referenced_now = await _referenced_object_keys()
+    skipped: set[str] = set()
     for item in selected:
         if item.key in referenced_now:
             report.remaining += 1
+            continue
+        # 删每个对象前再取一次元数据：上传方先 put_file 重写同一个内容寻址对象、
+        # 资产行还没提交时，引用复查看不见新行，对象的 last_modified 却已经是新的。
+        # 晚于保护期切点说明刚被重写过，跳过（2026-12-27 审查 P1-3 的残留窗口）。
+        try:
+            fresh = await _fresh_object(storage, item.key)
+        except StorageError as exc:
+            report.errors.append(f"{item.key}：{exc}")
+            skipped.add(item.key)
+            continue
+        if fresh is None:
+            skipped.add(item.key)
+            continue
+        if fresh.last_modified > cutoff:
+            report.young += 1
+            skipped.add(item.key)
             continue
         try:
             await storage.delete(item.key)
@@ -257,11 +303,11 @@ async def run_blob_prune(
             continue
         report.deleted += 1
         report.bytes_freed += item.size
-    # 删除后重算：被引用而跳过的项不该留在 orphans 里。
+    # 删除后重算：被引用 / 刚被重写 / 已经不存在的项不该留在 orphans 里。
     report.orphans = [
         (key, size)
         for key, size in report.orphans
-        if key not in referenced_now
+        if key not in referenced_now and key not in skipped
     ]
     logger.info(
         "孤儿字节巡检：扫描 %s，删除 %s（%s 字节），跳过 %s",
@@ -271,6 +317,64 @@ async def run_blob_prune(
         report.young,
     )
     return report
+
+
+#: 彻底删除留下的孤儿可能落在两个前缀下：原片在 blobs、缩略图在 previews。
+#: 下载 zip 归 `library.download.gc` 管，不在这里抢。
+ORPHAN_OBJECT_PREFIXES: tuple[str, ...] = ("library/blobs/", "library/previews/")
+
+
+async def run_orphan_gc(
+    *,
+    min_age_hours: int | None = None,
+    limit: int = 1000,
+) -> list[BlobPruneReport]:
+    """周期孤儿清理：每个前缀执行一次 `run_blob_prune(execute=True)`。
+
+    彻底删除只删记录、不再同步删对象（审查 P1-3）：删行前数出来的「无引用」
+    只是当时快照，并发上传同内容字节会在同一对象上重写并落新行。这里按
+    **对象最近修改时间**留保护期（默认 24 小时），并在删前重新查一次全库引用
+    （`_referenced_object_keys` 同时覆盖 `storage_key` 与 `cover_key`）。
+    """
+    age = (
+        settings.library_blob_gc_min_age_hours
+        if min_age_hours is None
+        else min_age_hours
+    )
+    reports: list[BlobPruneReport] = []
+    for prefix in ORPHAN_OBJECT_PREFIXES:
+        reports.append(
+            await run_blob_prune(
+                prefix=prefix,
+                min_age_hours=age,
+                limit=limit,
+                execute=True,
+            )
+        )
+    return reports
+
+
+@periodic(
+    "library.orphan.gc",
+    every=max(60.0, settings.library_blob_gc_interval_sec),
+    immediate=False,
+    # 删除不可逆：多实例下靠 leader_only 收敛到一台（LEADER_ELECTOR=backend 时）
+    leader_only=True,
+)
+async def orphan_gc() -> None:
+    if not settings.library_blob_gc_enabled:
+        logger.debug("孤儿对象清理未启用（LIBRARY_BLOB_GC_ENABLED=false），本轮跳过")
+        return
+    reports = await run_orphan_gc()
+    deleted = sum(report.deleted for report in reports)
+    failed = sum(len(report.errors) for report in reports)
+    if deleted or failed:
+        logger.info(
+            "孤儿对象清理：删除 %d 个（%d 字节），失败 %d 个",
+            deleted,
+            sum(report.bytes_freed for report in reports),
+            failed,
+        )
 
 
 @dataclass

@@ -334,9 +334,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if scheduler_task is not None:
             # **先给宽限期，再强杀。** `serve()` 只在两轮之间检查 stop，
             # 正在跑的那一轮是在 `asyncio.wait_for(job.handler())` 里等着的。
-            # 立刻 cancel 会把不可逆任务（回收站 GC / 备份）掐在半途，而
-            # `finally` 又会马上归还集群租约——别的实例随后接管同一件事，
-            # 留下「行删了、字节还在」这类需要人肉对账的现场。
+            # 立刻 cancel 会把不可逆任务（回收站 GC / 备份）掐在半途；调度器
+            # 在取消路径上也会保留租约并进入冷却，别让别的实例立刻接管同一件事。
             try:
                 await asyncio.wait_for(scheduler_task, timeout=_SCHEDULER_GRACE_SEC)
             except TimeoutError:

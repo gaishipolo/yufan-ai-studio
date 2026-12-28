@@ -450,3 +450,68 @@ async def test_the_cooldown_outlives_the_lease() -> None:
         scheduler.run_once(ttl + COOLDOWN_MARGIN_SEC + 60), timeout=5
     )
     assert calls == [1, 1], "冷却期结束后仍然没再跑"
+
+
+async def test_cancelled_leader_only_job_keeps_its_lease() -> None:
+    """停机强杀调度器时正在跑的不可逆任务也必须保留租约（2026-12-27 审查 P1-4）。
+
+    `app.py` 的停机收尾在宽限期后取消 `serve()`；`wait_for` 取消的是协程，
+    `to_thread` 里的旧任务可能还在跑。若 `finally` 因 `timed_out=False` 而
+    调用 `_release`，别的实例立刻就能接管同一件不可逆的事 —— 和超时路径同一个
+    风险，只是入口不同。
+    """
+    started = asyncio.Event()
+    calls: list[int] = []
+
+    async def hang() -> None:
+        calls.append(1)
+        started.set()
+        await asyncio.sleep(3600)
+
+    elector = _RecordingLease()
+    scheduler = Scheduler(
+        [
+            PeriodicJob(
+                "asset.gc", 60.0, hang, immediate=True, leader_only=True, timeout=30.0
+            )
+        ],
+        elector=elector,  # type: ignore[arg-type]
+    )
+    scheduler.start(now=0.0)
+
+    task = asyncio.create_task(scheduler.run_once(0.0))
+    await asyncio.wait_for(started.wait(), timeout=5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert elector.acquired == 1
+    assert elector.released == 0, (
+        "调度器被取消时把租约释放了：旧任务可能还在跑，别的实例会同时接管"
+    )
+
+    # 冷却期同样要生效：本实例不能在租约到期前再起一次
+    await asyncio.wait_for(scheduler.run_once(60.0), timeout=5)
+    assert calls == [1], "停机取消后被取消的任务在租约到期前被重新启动"
+
+
+async def test_completed_leader_only_job_releases_its_lease() -> None:
+    """正常跑完的不可逆任务仍然要释放租约，不能因为修复取消路径而一直占着。"""
+
+    async def done() -> None:
+        return None
+
+    elector = _RecordingLease()
+    scheduler = Scheduler(
+        [
+            PeriodicJob(
+                "asset.gc", 60.0, done, immediate=True, leader_only=True, timeout=30.0
+            )
+        ],
+        elector=elector,  # type: ignore[arg-type]
+    )
+    scheduler.start(now=0.0)
+
+    assert await scheduler.run_once(0.0) == ["asset.gc"]
+    assert elector.acquired == 1
+    assert elector.released == 1

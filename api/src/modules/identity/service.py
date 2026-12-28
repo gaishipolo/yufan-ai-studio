@@ -1515,6 +1515,7 @@ class IdentityService:
         )
         previous = list((await self.roles.permissions_for([role.id])).get(role.id, ()))
         await self.roles.set_permissions(role.id, permissions)
+        await self._guard_has_superuser()
         await self.session.commit()
         await self._audit_change(
             "identity.role.permissions",
@@ -1696,6 +1697,7 @@ class IdentityService:
         self._guard_layer_not_above(current, await self._actor_codes(actor), what="小组")
         # 成员与 grant 由 repository 在同一个事务里清掉；没有外键级联可依赖
         await self.layers.delete_group(group.id)
+        await self._guard_has_superuser()
         await self.session.commit()
         await self._audit_change(
             "identity.group.delete",
@@ -1739,6 +1741,7 @@ class IdentityService:
         # 入组/退组 = 授权/撤权（见上面的守卫），所以差集要留痕
         before = set((await self.layers.members_for([group.id])).get(group.id, []))
         await self.layers.set_members(group.id, wanted)
+        await self._guard_has_superuser()
         await self.session.commit()
         await self._audit_change(
             "identity.group.members",
@@ -1766,6 +1769,7 @@ class IdentityService:
             permissions, actor_codes, what=f"小组 {group.name}"
         )
         await self.layers.set_grants(SCOPE_GROUP, group.id, permissions)
+        await self._guard_has_superuser()
         await self.session.commit()
         await self._audit_change(
             "identity.group.permissions",
@@ -1839,6 +1843,7 @@ class IdentityService:
             permissions, actor_codes, what=f"用户 {user.username}"
         )
         await self.layers.set_grants(SCOPE_USER, user.id, permissions)
+        await self._guard_has_superuser()
         await self.session.commit()
         await self._audit_change(
             "identity.user.permissions",

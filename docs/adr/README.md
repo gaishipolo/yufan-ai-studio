@@ -4,7 +4,7 @@
 
 ## 怎么写
 
-1. 复制 `TEMPLATE.md` 为 `NNNN-kebab-case.md`，编号顺延（当前最大 0023）。
+1. 复制 `TEMPLATE.md` 为 `NNNN-kebab-case.md`，编号顺延（当前最大 0025）。
 2. 状态写 **提议 / 已接受 / 已被取代**（被取代时写清取代者）；实现后补实现状态与验证测试。
 3. 必须写「否决的替代方案」：哪怕只是「不做」也要写原因。
 4. 在本页索引表登记一行；`scripts/check_agents.py` 校验编号连续、索引齐全与模板章节。
@@ -37,3 +37,5 @@
 | [0021-libtv-failed-run-retry-rewind.md](0021-libtv-failed-run-retry-rewind.md) | LibTV 上游失败任务重试时复位档案并新建上游任务 | 已接受并实现 |
 | [0022-libtv-single-account-selection.md](0022-libtv-single-account-selection.md) | LibTV 双账号轮换每次提交只选号一次 | 已接受并实现 |
 | [0023-yyt-batch-teardown-and-snapshot.md](0023-yyt-batch-teardown-and-snapshot.md) | 柚柚兔素材明细批量拆解并同步投放快照 | 已接受并实现 |
+| [0024-teardown-recovery-queue-aware.md](0024-teardown-recovery-queue-aware.md) | 拆解中断恢复按队列在途记录与宽限期判断 | 已接受并实现 |
+| [0025-library-purge-deferred-object-gc.md](0025-library-purge-deferred-object-gc.md) | 彻底删除只删记录，物理对象交给周期孤儿清理 | 已接受并实现 |

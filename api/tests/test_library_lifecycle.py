@@ -208,9 +208,26 @@ def test_purge_frees_our_blob_even_when_someone_else_has_the_same_bytes(
     client.delete(f"{api}/library/assets/{mine['id']}", headers=first_h)
     purged = client.delete(f"{api}/library/trash/{mine['id']}", headers=first_h)
     assert purged.status_code == 200, purged.text
+    assert blob_exists(row_mine["storage_key"]), (
+        "彻底删除只删记录，物理字节等孤儿清理按保护期回收（P1-3）"
+    )
+
+    # 把自己那份对象改老到保护期之外，再跑一轮孤儿清理：必须按对象 key 数引用，
+    # 不能按 sha256 —— 否则「别人也有同样字节」会让我们这份永远成孤儿。
+    import os
+    import time
+
+    from infra import get_storage
+    from modules.library import maintenance
+
+    local = get_storage().local_path(row_mine["storage_key"])
+    assert local is not None
+    old = time.time() - 2 * 3600
+    os.utime(local, (old, old))
+    asyncio.run(maintenance.run_orphan_gc(min_age_hours=1))
 
     assert not blob_exists(row_mine["storage_key"]), (
-        "自己那份字节必须真删掉，否则是永久孤儿（sha256 相同不代表同一个对象）"
+        "保护期外、没人引用的对象必须被孤儿清理删掉（sha256 相同不代表同一个对象）"
     )
     assert blob_exists(row_theirs["storage_key"]), "别人那份对象一个字节都不能动"
     assert blob_exists(row_mine["cover_key"] or ""), "缩略图还被别人的行用着，不能跟着删"
@@ -756,3 +773,106 @@ def test_expired_frame_batch_does_not_block_purge(client: TestClient, api: str) 
 
     purged = client.delete(f"{api}/library/trash/{asset['id']}", headers=owner_h)
     assert purged.status_code == 200, purged.text
+
+
+def test_purge_keeps_blob_reuploaded_while_purging(
+    client: TestClient, api: str, tmp_path
+) -> None:
+    """彻底删除与并发同内容上传竞态（2026-12-27 审查 P1-3）。
+
+    旧顺序是「删行前数引用（=0）→ 删行提交 → 删对象」。另一个用户在这中间
+    上传同一份字节，会重写同一个内容寻址对象并落一条新 active 行；旧删除随后
+    仍按过期快照删掉对象，新资产行在、字节没了，而且再传同一文件会被自己的
+    active 行命中，永远不会自愈。
+
+    这里让并发上传在「写完对象、还没落库」处停住：修复前彻底删除直接删完
+    对象，放行上传后新行指向一个已不存在的字节；修复后删除方在 key 锁上等
+    上传提交，重新数引用时能看到新行，跳过删除。
+    """
+    from pathlib import Path
+
+    from core.context import CurrentUser
+    from db.session import get_session_factory
+    from infra import get_storage
+    from modules.library.lifecycle import LifecycleService
+    from modules.library.models import LibraryAsset
+    from modules.library.service import LibraryService
+
+    admin = admin_headers(client)
+    _, owner_h = make_user(client, admin, LIB_RW)
+    asset = upload_image(client, api, owner_h, color="olive", name="race-source.png")
+    row = fetch_asset(asset["id"])
+    assert row is not None
+    key = row["storage_key"]
+    storage = get_storage()
+    local = storage.local_path(key)
+    assert local is not None, "测试用本地存储"
+    upload_copy = tmp_path / "race-copy.png"
+    upload_copy.write_bytes(Path(local).read_bytes())
+
+    trashed = client.delete(f"{api}/library/assets/{asset['id']}", headers=owner_h)
+    assert trashed.status_code == 200, trashed.text
+
+    other, _ = make_user(client, admin, LIB_RW)
+
+    class _PauseAfterBlobPut:
+        """上传用的存储代理：原片对象一写完就停住，等测试放行再让上传落库。"""
+
+        def __init__(self, inner: object, put_done: asyncio.Event, resume: asyncio.Event) -> None:
+            self._inner = inner
+            self._target = key
+            self._put_done = put_done
+            self._resume = resume
+
+        def __getattr__(self, name: str):
+            return getattr(self._inner, name)
+
+        async def put_file(self, object_key, path, mime="application/octet-stream"):
+            await self._inner.put_file(object_key, path, mime)
+            if object_key == self._target:
+                self._put_done.set()
+                await self._resume.wait()
+
+    async def scenario() -> str:
+        factory = get_session_factory()
+        put_done = asyncio.Event()
+        resume = asyncio.Event()
+
+        async def upload_same_bytes() -> str:
+            async with factory() as uploader:
+                proxy = _PauseAfterBlobPut(storage, put_done, resume)
+                created = await LibraryService(uploader, proxy)._ingest(
+                    upload_copy,
+                    filename=upload_copy.name,
+                    extension=".png",
+                    mime="image/png",
+                    size=upload_copy.stat().st_size,
+                    kind="image",
+                    actor=CurrentUser(id=other["id"], name="other"),
+                    origin="upload",
+                    source_key=None,
+                )
+                return created.id
+
+        async def purge_old_row() -> bool:
+            async with factory() as session:
+                snapshot = await session.get(LibraryAsset, asset["id"])
+                assert snapshot is not None and snapshot.state == "trash"
+                return await LifecycleService(session, storage)._purge_row(snapshot, None)
+
+        upload_task = asyncio.create_task(upload_same_bytes())
+        await asyncio.wait_for(put_done.wait(), timeout=10)
+        purge_task = asyncio.create_task(purge_old_row())
+        # 修复后 purge 会卡在 key 锁上等上传提交；修复前它在这段时间内已经删完对象
+        await asyncio.wait({purge_task}, timeout=1.0)
+        resume.set()
+        purged = await asyncio.wait_for(purge_task, timeout=10)
+        assert purged is True
+        return await asyncio.wait_for(upload_task, timeout=10)
+
+    reuploaded_id = asyncio.run(scenario())
+
+    assert fetch_asset(asset["id"]) is None, "回收站旧行应已彻底删除"
+    reuploaded = fetch_asset(reuploaded_id)
+    assert reuploaded is not None and reuploaded["storage_key"] == key
+    assert blob_exists(key), "新资产行还在，原对象却被旧删除按过期快照删掉了"

@@ -255,16 +255,18 @@ state = active
   - `library_pack_items` 里收录了它——但**排除已在回收站的封装**（刚解散的封装不该继续挡住成员）；
     指向不存在封装的孤儿行仍然算引用（最后一道闸，查不清就当有人在用）；
   - `library_download_jobs`（queued/running/succeeded）里已打包过它。
-- 物理删除顺序（`_purge_row`）：
-  1. 统计同 sha256 的**其他行**（刻意不带 `deleted_at IS NULL`——问的是「还有谁引用这份字节」，
-     不是「有没有未删除的重复行」）；
-  2. 删标签关联、组行、`pack_items`（`asset_id` 与 `pack_id` 两个方向）、生成快照；
-  3. 删资产行，`WHERE state='trash'` 作为并发恢复的最后一道闸；
-  4. 只有 `others == 0` 才删物理字节；同时把借用该 `cover_key/storage_key` 的封装封面置空（避免裂图）；
-  5. 审计 `library.asset.purge`，记 `bytesFreed`。
+- 物理删除顺序（`_purge_row`，2026-12-27 审查 P1-3 起）：
+  1. 删标签关联、组行、`pack_items`（`asset_id` 与 `pack_id` 两个方向）、生成快照；
+  2. 删资产行，`WHERE state='trash'` 作为并发恢复的最后一道闸；
+  3. 审计 `library.asset.purge`，`bytesFreed` 记 0——物理字节不再同步删，交给孤儿清理延迟回收，
+     避免与「并发上传同一份字节」撞车（删行前数出来的无引用只是当时快照）。
+- GC：`library.orphan.gc` 小时级扫描 `library/blobs/` 与 `library/previews/`（`LIBRARY_BLOB_GC_ENABLED`，
+  默认开启），对象 `last_modified` 早于保护期（默认 24 小时）且全库无引用才删——引用口径含
+  `storage_key`/`cover_key` 两列，以及按摘要派生、不落库的悬浮大图与浏览器视频流缓存；
+  删每个对象前再查一次引用并复核对象元数据（刚被重写就跳过）。
 - GC：`library.trash.gc` 小时级扫描（默认 `LIBRARY_TRASH_GC_ENABLED=false`，需手动开），
   每批 200，只扫 `state=trash AND trash_expires_at <= now`；被引用则跳过并计入 `blocked`，不阻断整轮。
-- 代码：`lifecycle.purge / purge_expired / _purge_row`，`references.SqlLibraryReferences`，`maintenance.run_trash_gc`。
+- 代码：`lifecycle.purge / purge_expired / _purge_row`，`references.SqlLibraryReferences`，`maintenance.run_trash_gc / run_orphan_gc`。
 
 ### T11 批量写
 
