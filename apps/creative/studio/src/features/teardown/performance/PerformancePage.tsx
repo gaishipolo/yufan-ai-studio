@@ -168,9 +168,15 @@ export default function PerformancePage() {
   const netAvailable =
     stats?.net != null || pageItems.some((item) => item.net != null);
   const basisLabel = basis === 'pay' ? '支付' : '净成交';
+  const lastTagFacets = facets?.lastTags ?? [];
+  // tang 用「引导直播间」；本项目拆解词表对应末镜功能为「口播引导」，优先用真实存在的标签
+  const guideTag = lastTagFacets.includes('引导直播间')
+    ? '引导直播间'
+    : lastTagFacets.includes('口播引导')
+      ? '口播引导'
+      : '';
   const presetAvailable =
-    (facets?.midTags ?? []).includes('含实测') &&
-    (facets?.lastTags ?? []).includes('引导直播间');
+    (facets?.midTags ?? []).includes('含实测') && Boolean(guideTag);
 
   const productOptions = useMemo(() => {
     const list = ((facets?.products ?? []) as { id?: string; name?: string }[]).map((p) => ({
@@ -413,14 +419,14 @@ export default function PerformancePage() {
               variant="ghost"
               onClick={() => {
                 setMidTag('含实测');
-                setLastTag('引导直播间');
+                setLastTag(guideTag);
                 setBy('start');
                 setMinSample(1);
                 setSort('qualified');
                 setDir(-1);
               }}
             >
-              固定实测和直播间，比较开头
+              {guideTag === '引导直播间' ? '固定实测和直播间，比较开头' : '固定实测和口播引导，比较开头'}
             </Button>
           ) : (
             <Button size="sm" variant="ghost" onClick={() => setMidTag('含实测')}>
