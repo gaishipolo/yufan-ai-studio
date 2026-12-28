@@ -14,7 +14,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import select
 
 from api.authn import resolve_principal
-from api.deps import BEARER_SCHEME, SessionDep, get_actor
+from api.deps import BEARER_SCHEME, SessionDep, get_actor, mark_auth_required
 from core.context import CurrentUser
 from core.exceptions import Forbidden, Unauthorized
 from db.base import utcnow
@@ -62,7 +62,7 @@ def teardown_actor(permission: str):
             raise Forbidden(f"缺少权限: {permission}")
         return actor
 
-    return dependency
+    return mark_auth_required(dependency)
 
 
 TeardownManageActor = Annotated[CurrentUser, Depends(teardown_actor("teardown:manage"))]

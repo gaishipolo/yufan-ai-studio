@@ -28,11 +28,13 @@
 - 写探针（除缓存那个往返）会污染业务数据。
 
 唯一的写操作是缓存 `set → get → delete`：不写就读不出「配了远端缓存但连不上」
-这个故障，而它恰好是限流与热点的单点依赖。键固定、TTL 极短，不会积累。
+这个故障，而它恰好是限流与热点的单点依赖。每次探针用带随机后缀的独立键、
+TTL 极短：并发探针互不覆盖/删除，也不会在缓存里积累。
 """
 
 from __future__ import annotations
 
+import uuid
 from contextlib import suppress
 from dataclasses import dataclass, field
 
@@ -45,7 +47,7 @@ from infra.queue.base import StatsCapable
 
 logger = get_logger(__name__)
 
-_CACHE_PROBE_KEY = "health:ready"
+_CACHE_PROBE_PREFIX = "health:ready:"
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,10 +196,13 @@ async def _check_cache() -> RuntimeCheck:
 
     try:
         cache = get_cache()
-        await cache.set(_CACHE_PROBE_KEY, b"1", ttl=2)
-        value = await cache.get(_CACHE_PROBE_KEY)
+        # 每次探针一个独立 key：多副本并发探测时，不会出现 A 读完删掉、B 读不到
+        # （审查 P3-1）。
+        probe_key = f"{_CACHE_PROBE_PREFIX}{uuid.uuid4().hex}"
+        await cache.set(probe_key, b"1", ttl=2)
+        value = await cache.get(probe_key)
         with suppress(Exception):
-            await cache.delete(_CACHE_PROBE_KEY)
+            await cache.delete(probe_key)
     except Exception as exc:  # noqa: BLE001
         # 缓存挂了不影响正确性（限流降级放行、热点回源），但吞吐会掉，属于 degraded
         # 公开端点不外泄原始异常（见 `_check_database` 的说明）

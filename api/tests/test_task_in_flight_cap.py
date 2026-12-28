@@ -18,6 +18,7 @@ import asyncio
 from typing import Any
 
 from fastapi.testclient import TestClient
+from identity_support import bearer as _bearer
 
 TASK_MODEL = "libtv-wan3-replacement"
 
@@ -138,5 +139,33 @@ def test_重试同样受上限约束(client: TestClient, api: str, monkeypatch: 
 
     _cap(monkeypatch, _in_flight(author))
     response = client.post(f"{api}/tasks/{task_id}/retry")
+    assert response.status_code == 429, response.text
+    assert "上限" in response.json()["message"]
+
+
+def test_替他人重试时名额按任务作者计数(
+    client: TestClient, api: str, monkeypatch: Any
+) -> None:
+    """客服有 retry:any、自己名额空着，但不能把任务作者推过在途上限（审查 P3-3）。"""
+    _cap(monkeypatch, 0)
+    occupier = _create(client, api, "占用作者名额")
+    assert occupier.status_code == 201, occupier.text
+    failed_task = _create(client, api, "作者的失败任务")
+    assert failed_task.status_code == 201, failed_task.text
+    task_id = failed_task.json()["data"]["id"]
+    _set_status(task_id, "failed")
+    author = _author_of(task_id)
+    assert _author_of(occupier.json()["data"]["id"]) == author
+
+    _cap(monkeypatch, _in_flight(author))
+    operator = _bearer(
+        client,
+        "ops-retry-author-cap",
+        "客服代重试",
+        permissions=["task:read", "task:update", "task:retry:any"],
+    )
+    assert _in_flight("ops-retry-author-cap") == 0
+
+    response = client.post(f"{api}/tasks/{task_id}/retry", headers=operator)
     assert response.status_code == 429, response.text
     assert "上限" in response.json()["message"]

@@ -580,6 +580,18 @@ def _check_assembly() -> None:
             "\n  ".join(str(g) for g in gaps),
         )
 
+    # 鉴权契约（审查 P3-2）：public=False 的模块路由必须挂认证依赖，或按模块
+    # 显式登记在 PUBLIC_ROUTES；漏挂时不再"静默可匿名调用"，直接拒绝启动。
+    from api.route_auth_policy import route_auth_gaps
+
+    auth_gaps = route_auth_gaps(specs)
+    if auth_gaps:
+        raise RegistryError(
+            "以下路由没有任何认证依赖，而所属模块 public=False"
+            "（漏挂 require/ActorDep/设备认证，或未显式登记 PUBLIC_ROUTES）：\n  "
+            + "\n  ".join(auth_gaps)
+        )
+
 
 def _check_rate_limit_overrides() -> None:
     """启动自检：额度覆盖配置写错就起不来。

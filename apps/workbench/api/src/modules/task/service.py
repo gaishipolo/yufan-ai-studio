@@ -1157,7 +1157,9 @@ class TaskService:
         # 重试也会把一条记录推回 queued，同样是「往队列里加一条」。
         # 放在这里而不是更早：先让「不是失败任务」「没权限」这些明确的错误赢，
         # 否则用户看到的是一句与真实原因无关的「已在途太多」。
-        await self._assert_in_flight_room(actor)
+        # 替他人重试时名额要按任务作者算：重新排队后占的是作者的在途数，
+        # 按操作者算会让客服名额永远有余额、作者被推过上限（审查 P3-3）。
+        await self._assert_in_flight_room(actor, owner_id=task.author_id)
 
         # 「已提交到供应商」有两种证据：拿到任务号，或提交意图已落库但结果没回来
         # （`submit_attempts > 0` 且无 external_id）。后者的钱同样可能已经花了，

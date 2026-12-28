@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.authn import resolve_principal
 from api.ratelimit_policy import mark_rate_limited
+from api.route_auth_policy import mark_auth_required
 from core.config import settings
 from core.context import CurrentUser, set_current_user
 from core.exceptions import Forbidden, RateLimited, Unauthorized
@@ -116,6 +117,7 @@ async def get_actor(
     raise Unauthorized("请先登录")
 
 
+mark_auth_required(get_actor)
 ActorDep = Annotated[CurrentUser, Depends(get_actor)]
 
 
@@ -150,6 +152,7 @@ def require(
     # 权限码属于另一个产品的模块（如公共模型驱动里的接口用了工作台 task 模块的权限）：
     # 单产品装配时本产品没有声明它，_check_assembly 只告警；全量装配仍然必须有人声明。
     dependency.product_optional_permissions = product_optional  # type: ignore[attr-defined]
+    mark_auth_required(dependency)
     return dependency
 
 

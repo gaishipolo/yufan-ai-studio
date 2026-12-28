@@ -21,6 +21,7 @@ from api.authn import resolve_principal
 from api.deps import (
     BEARER_SCHEME,
     SessionDep,
+    mark_auth_required,
     rate_limit,
     rate_limit_by_ip,
     rate_limit_by_subject,
@@ -120,6 +121,8 @@ async def require_capture_device(
     return CaptureDeviceAuth(device=row, actor=actor)
 
 
+mark_auth_required(get_capture_device_any)
+mark_auth_required(require_capture_device)
 CaptureAnyDep = Annotated[TeardownCaptureDevice, Depends(get_capture_device_any)]
 CaptureAuthDep = Annotated[CaptureDeviceAuth, Depends(require_capture_device)]
 

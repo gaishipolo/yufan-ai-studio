@@ -149,8 +149,11 @@ class ModuleSpec:
     # 没有它的时候，建号、清审计、归档迁移这些命令全写在 `src/cli.py`，
     # 而那个文件反过来 import 业务模块——加命令要改框架，删模块会连累 `app backup`。
     cli: CLIRegistrar | None = None
-    # 公开模块：健康检查、探活等无需登录/权限的接口。
-    # 默认 False —— 新模块默认受权限保护，避免「忘了加权限点」变成裸奔。
+    # 公开模块：整个模块的接口无需登录/权限（健康检查等），装配期路由鉴权核对会跳过它。
+    # 默认 False —— 非 public 模块的每条路由都必须挂认证依赖（require / ActorDep /
+    # 标记了 auth_required 的混合认证），或按模块登记在 api/route_auth_policy.py 的
+    # PUBLIC_ROUTES，否则应用拒绝启动。注意：它不是"自动给路由补鉴权"的开关，
+    # 鉴权仍由各模块的路由声明；漏挂会被装配自检拦下（2026-12-27 审查 P3-2）。
     public: bool = False
     # 本模块把 `library_assets.id`（v2 资产）写进了哪些持久化位置。
     # 只有一套 id 空间了（v1 `assets` 表已于 2026-11-13 下线），所以这里
