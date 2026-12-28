@@ -2905,7 +2905,12 @@ def test_generate_script_two_stage_and_fallback(monkeypatch: pytest.MonkeyPatch)
         )
     )
     assert model == "fake/text" and len(calls) == 2
-    assert body["video_prompt"] == "【总体描述】测试"
+    # 模型漏写【负面提示词】时 normalize_video_prompt 会补齐模板库固定两行
+    assert body["video_prompt"] == (
+        "【总体描述】测试\n\n【负面提示词】\n"
+        "无字幕、无文字、无贴纸、无UI或水印；不出现平台文字或竞品品牌字样\n"
+        "不变脸、不换装、不改参考产品款色与结构、不增生样品、不畸变、不穿模、不截断对白或生硬收尾；"
+    )
     assert body["reference_slots"][0]["role"] == "产品正面图"
 
     async def second_fails(
@@ -3640,7 +3645,11 @@ def test_generate_script_uses_feature_settings(monkeypatch: pytest.MonkeyPatch) 
         )
     )
     assert model == "tdtest/text"
-    assert body["video_prompt"] == "【总体描述】测试"
+    assert body["video_prompt"] == (
+        "【总体描述】测试\n\n【负面提示词】\n"
+        "无字幕、无文字、无贴纸、无UI或水印；不出现平台文字或竞品品牌字样\n"
+        "不变脸、不换装、不改参考产品款色与结构、不增生样品、不畸变、不穿模、不截断对白或生硬收尾；"
+    )
     assert calls[0][0] == "tdtest/text" and calls[0][2] == 1111 and calls[0][3] == 0.3
     assert calls[0][1][0].content == "SCRIPT-SYS"
     assert calls[0][1][1].content == "SCRIPT-TPL 1;5"
