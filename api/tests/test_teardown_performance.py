@@ -518,6 +518,18 @@ def test_performance_data_filters_and_groups(client: TestClient, api: str) -> No
     by_vid = {it["vid"]: it for it in data["items"] if it["vid"]}
     assert by_vid[vid_a]["source"] == "柚柚兔日表"
     assert by_vid[vid_a]["frame"] == ["开头演示", "含实测", "行动引导"]
+
+    # 单素材复盘接口：返回完整镜头与当前口径状态
+    one = client.get(
+        api + f"/teardown/performance/item?itemId={_item_a}&threshold=2.5&basis=pay",
+        headers=headers,
+    )
+    assert one.status_code == 200, one.text
+    one_data = one.json()["data"]
+    assert one_data["id"] == _item_a
+    assert one_data["shots"] and one_data["status"] == "pass"
+    miss = client.get(api + "/teardown/performance/item?itemId=missing", headers=headers)
+    assert miss.status_code == 404
     assert by_vid[vid_a]["status"] in ("pass", "fail")
     assert by_vid[vid_a]["shots"][0]["version"]
     assert by_vid[vid_a]["shots"][0]["values"][0] == "成人出镜"
@@ -567,6 +579,10 @@ def test_performance_data_filters_and_groups(client: TestClient, api: str) -> No
     assert outlook_data["outlook"]["count"] == 2
     assert math.isclose(outlook_data["outlook"]["loss"], 200.0)
     assert len(outlook_data["outlook"]["items"]) == 2
+    lost_item = outlook_data["outlook"]["items"][0]
+    assert len(lost_item["frame"]) == 3
+    assert len(lost_item["images"]) == 3
+    assert lost_item["shotCount"] >= 1
 
     # 分组排行
     resp = client.get(api + "/teardown/performance/data?by=start&minSample=1", headers=headers)

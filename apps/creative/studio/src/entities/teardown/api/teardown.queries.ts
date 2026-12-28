@@ -1041,6 +1041,8 @@ export const performanceKeys = {
     ['teardown', 'performance', 'pivot', params] as const,
   pivotCell: (params: Record<string, unknown>) =>
     ['teardown', 'performance', 'pivot-cell', params] as const,
+  item: (params: Record<string, unknown>) =>
+    ['teardown', 'performance', 'item', params] as const,
   group: (params: Record<string, unknown>) =>
     ['teardown', 'performance', 'group', params] as const,
   reuse: (params: Record<string, unknown>) =>
@@ -1074,6 +1076,14 @@ export function usePerformancePivotCell(
   return useQuery({
     queryKey: performanceKeys.pivotCell(params),
     queryFn: () => teardownApi.performance.pivotCell(params),
+    enabled,
+  });
+}
+
+export function usePerformanceItem(params: Record<string, unknown>, enabled = true) {
+  return useQuery({
+    queryKey: performanceKeys.item(params),
+    queryFn: () => teardownApi.performance.item(params),
     enabled,
   });
 }

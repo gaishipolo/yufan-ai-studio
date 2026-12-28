@@ -5607,6 +5607,79 @@
         }
       }
     },
+    "/api/v1/teardown/performance/item": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·表现分析"
+        ],
+        "summary": "表现分析：单条素材的完整复盘数据",
+        "operationId": "get_performance_item_api_v1_teardown_performance_item_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Itemid"
+            }
+          },
+          {
+            "name": "threshold",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 999,
+              "minimum": 0,
+              "default": 2.5,
+              "title": "Threshold"
+            }
+          },
+          {
+            "name": "basis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(pay|net)$",
+              "default": "pay",
+              "title": "Basis"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TeardownPerformanceItemOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/performance/group": {
       "get": {
         "tags": [
@@ -28063,6 +28136,33 @@
         },
         "type": "object",
         "title": "ApiResponse[TeardownPerformanceGroupDetailOut]"
+      },
+      "ApiResponse_TeardownPerformanceItemOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeardownPerformanceItemOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[TeardownPerformanceItemOut]"
       },
       "ApiResponse_TeardownPerformanceMethodologyOut_": {
         "properties": {
@@ -51038,6 +51138,31 @@
             "title": "Title",
             "default": ""
           },
+          "vid": {
+            "type": "string",
+            "title": "Vid",
+            "default": ""
+          },
+          "product": {
+            "type": "string",
+            "title": "Product",
+            "default": ""
+          },
+          "owner": {
+            "type": "string",
+            "title": "Owner",
+            "default": "unknown"
+          },
+          "brand": {
+            "type": "string",
+            "title": "Brand",
+            "default": ""
+          },
+          "dur": {
+            "type": "number",
+            "title": "Dur",
+            "default": 0.0
+          },
           "cost": {
             "anyOf": [
               {
@@ -51060,6 +51185,39 @@
             ],
             "title": "Pay"
           },
+          "net": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net"
+          },
+          "shows": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shows"
+          },
+          "clicks": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clicks"
+          },
           "roi": {
             "anyOf": [
               {
@@ -51075,6 +51233,25 @@
             "type": "string",
             "title": "Status",
             "default": ""
+          },
+          "frame": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Frame"
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Images"
+          },
+          "shotCount": {
+            "type": "integer",
+            "title": "Shotcount",
+            "default": 0
           }
         },
         "type": "object",

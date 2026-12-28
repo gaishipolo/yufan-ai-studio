@@ -1981,10 +1981,21 @@ class TeardownPerformanceOutlookItemOut(CamelModel):
     report_id: str = ""
     n: int
     title: str = ""
+    vid: str = ""
+    product: str = ""
+    owner: str = "unknown"
+    brand: str = ""
+    dur: float = 0.0
     cost: float | None = None
     pay: float | None = None
+    net: float | None = None
+    shows: float | None = None
+    clicks: float | None = None
     roi: float | None = None
     status: str = ""
+    frame: list[str] = Field(default_factory=list)
+    images: list[str] = Field(default_factory=list)
+    shot_count: int = 0
 
 
 class TeardownPerformanceOutlookOut(CamelModel):

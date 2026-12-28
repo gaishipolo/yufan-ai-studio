@@ -32,6 +32,7 @@ from modules.teardown.performance import (
 from modules.teardown.schema import (
     TeardownPerformanceDataOut,
     TeardownPerformanceGroupDetailOut,
+    TeardownPerformanceItemOut,
     TeardownPerformanceMethodologyOut,
     TeardownPerformancePivotDetailOut,
     TeardownPerformancePivotOut,
@@ -146,6 +147,18 @@ async def get_performance_data(
         page=page,
         page_size=page_size,
     )
+    return ApiResponse.ok(data)
+
+
+@router.get("/performance/item", summary="表现分析：单条素材的完整复盘数据")
+async def get_performance_item(
+    service: PerfServiceDep,
+    actor: PerfReadDep,
+    item_id: Annotated[str, Query(alias="itemId", min_length=1, max_length=64)],
+    threshold: Annotated[float, Query(ge=0, le=999)] = 2.5,
+    basis: Annotated[str, Query(pattern="^(pay|net)$")] = "pay",
+) -> ApiResponse[TeardownPerformanceItemOut]:
+    data = await service.get_item(item_id=item_id, threshold=threshold, basis=basis)
     return ApiResponse.ok(data)
 
 

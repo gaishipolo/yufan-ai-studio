@@ -4972,10 +4972,21 @@ export interface TeardownPerformanceOutlookItemOut {
   reportId?: string;
   n: number;
   title?: string;
+  vid?: string;
+  product?: string;
+  owner?: string;
+  brand?: string;
+  dur?: number;
   cost?: number | null;
   pay?: number | null;
+  net?: number | null;
+  shows?: number | null;
+  clicks?: number | null;
   roi?: number | null;
   status?: string;
+  frame?: string[];
+  images?: string[];
+  shotCount?: number;
 }
 
 /** TeardownPerformanceOutlookOut */
@@ -7368,6 +7379,8 @@ export interface EndpointData {
   "GET /api/v1/teardown/performance/data": TeardownPerformanceDataOut;
   /** 表现排行：某个分组的素材明细 */
   "GET /api/v1/teardown/performance/group": TeardownPerformanceGroupDetailOut;
+  /** 表现分析：单条素材的完整复盘数据 */
+  "GET /api/v1/teardown/performance/item": TeardownPerformanceItemOut;
   /** 表现分析口径与免责声明 */
   "GET /api/v1/teardown/performance/methodology": TeardownPerformanceMethodologyOut;
   /** 投放素材表现快照列表 */

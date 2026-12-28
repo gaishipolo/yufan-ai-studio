@@ -123,6 +123,7 @@ export const teardownPaths = {
   },
   performance: {
     data: P + '/performance/data',
+    item: P + '/performance/item',
     group: P + '/performance/group',
     pivot: P + '/performance/pivot',
     pivotCell: P + '/performance/pivot/cell',

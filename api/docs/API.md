@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **430** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **431** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -362,7 +362,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 164 | 见下方 `4.8` |
+| 创意拆解 | 165 | 见下方 `4.8` |
 | 柚柚兔数据 | 10 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3492,7 +3492,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（164 个）
+### 4.8 创意拆解（165 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3584,6 +3584,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/llm-debug/run` | LLM 配置页：用样例运行一次创意拆解某项功能（不创建任务、不改生产配置） | 🔒 |
 | `GET` | `/api/v1/teardown/performance/data` | 表现分析数据集（口径聚合、排行、素材明细） | 🔒 |
 | `GET` | `/api/v1/teardown/performance/group` | 表现排行：某个分组的素材明细 | 🔒 |
+| `GET` | `/api/v1/teardown/performance/item` | 表现分析：单条素材的完整复盘数据 | 🔒 |
 | `GET` | `/api/v1/teardown/performance/methodology` | 表现分析口径与免责声明 | 🔒 |
 | `GET` | `/api/v1/teardown/performance/metrics` | 投放素材表现快照列表 | 🔒 |
 | `POST` | `/api/v1/teardown/performance/metrics/import-excel` | 导入柚柚兔报表 Excel（原始 xlsx 字节流） | 🔒 |
@@ -6062,6 +6063,47 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `frame` | `string[]` | 否 |  |
 | `stats` | `TeardownPerformanceStatsOut` | 否 |  |
 | `items` | `TeardownPerformanceItemOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/performance/item`
+
+**表现分析：单条素材的完整复盘数据**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `itemId` | query | `string` | 是 |  |
+| `threshold` | query | `number` | 否 |  |
+| `basis` | query | `string` | 否 |  |
+
+**响应** `ApiResponse<TeardownPerformanceItemOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `reportId` | `string` | 是 |  |
+| `n` | `number` | 是 |  |
+| `title` | `string` | 否 |  |
+| `vid` | `string` | 否 |  |
+| `productId` | `string` | 否 |  |
+| `product` | `string` | 否 |  |
+| `owner` | `string` | 否 |  |
+| `brand` | `string` | 否 |  |
+| `period` | `string` | 否 |  |
+| `source` | `string` | 否 |  |
+| `duplicate` | `boolean` | 否 |  |
+| `dur` | `number` | 否 |  |
+| `cost` | `number \| null` | 否 |  |
+| `pay` | `number \| null` | 否 |  |
+| `net` | `number \| null` | 否 |  |
+| `orders` | `number \| null` | 否 |  |
+| `shows` | `number \| null` | 否 |  |
+| `clicks` | `number \| null` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
+| `status` | `string` | 否 |  |
+| `frame` | `string[]` | 否 |  |
+| `images` | `string[]` | 否 |  |
+| `playbackUrl` | `string` | 否 |  |
+| `shots` | `TeardownPerformanceShotOut[]` | 否 |  |
+| `reportUpdatedAt` | `string \| null` | 否 |  |
 
 #### `GET /api/v1/teardown/performance/methodology`
 
@@ -16914,10 +16956,21 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `reportId` | `string` | 否 |  |
 | `n` | `number` | 是 |  |
 | `title` | `string` | 否 |  |
+| `vid` | `string` | 否 |  |
+| `product` | `string` | 否 |  |
+| `owner` | `string` | 否 |  |
+| `brand` | `string` | 否 |  |
+| `dur` | `number` | 否 |  |
 | `cost` | `number \| null` | 否 |  |
 | `pay` | `number \| null` | 否 |  |
+| `net` | `number \| null` | 否 |  |
+| `shows` | `number \| null` | 否 |  |
+| `clicks` | `number \| null` | 否 |  |
 | `roi` | `number \| null` | 否 |  |
 | `status` | `string` | 否 |  |
+| `frame` | `string[]` | 否 |  |
+| `images` | `string[]` | 否 |  |
+| `shotCount` | `number` | 否 |  |
 
 ### `TeardownPerformanceOutlookOut`
 

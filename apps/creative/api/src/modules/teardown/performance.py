@@ -726,10 +726,21 @@ class TeardownPerformanceService:
                     "report_id": x["report_id"],
                     "n": x["n"],
                     "title": x["title"],
+                    "vid": x["vid"],
+                    "product": x["product"],
+                    "owner": x["owner"],
+                    "brand": x["brand"],
+                    "dur": x["dur"],
                     "cost": x["cost"],
                     "pay": x["pay"],
+                    "net": x["net"],
+                    "shows": x["shows"],
+                    "clicks": x["clicks"],
                     "roi": x["roi"],
                     "status": x["status"],
+                    "frame": list(x["frame"]),
+                    "images": list(x["images"]),
+                    "shot_count": len(x["shots"]),
                 }
                 for x in lost[:100]
             ],
@@ -980,6 +991,24 @@ class TeardownPerformanceService:
             stats=TeardownPerformanceStatsOut.model_validate(agg),
             items=[TeardownPerformanceItemOut.model_validate(x) for x in rows[:200]],
         )
+
+    async def get_item(
+        self,
+        *,
+        item_id: str,
+        threshold: float = DEFAULT_THRESHOLD,
+        basis: str = "pay",
+    ) -> TeardownPerformanceItemOut:
+        if basis not in ("pay", "net"):
+            raise BadRequest("ROI 口径不合法")
+        dataset = await self._dataset()
+        item = next((x for x in dataset["items"] if x["id"] == item_id), None)
+        if item is None:
+            raise NotFound("素材不存在或拆解尚未完成")
+        row = dict(item)
+        row["status"] = pm.status_of(row, threshold, basis)
+        row["roi"] = pm.roi_of(row, basis)
+        return TeardownPerformanceItemOut.model_validate(row)
 
     # ------------------------------------------------------------------ 元素复核
     async def create_review(
