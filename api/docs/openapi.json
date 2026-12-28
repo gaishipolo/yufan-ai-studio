@@ -6093,6 +6093,18 @@
             }
           },
           {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 0,
+              "default": 0,
+              "title": "Limit"
+            }
+          },
+          {
             "name": "duration",
             "in": "query",
             "required": false,

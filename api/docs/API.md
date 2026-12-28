@@ -6265,6 +6265,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|---|
 | `row` | query | `string` | 是 |  |
 | `col` | query | `string` | 是 |  |
+| `limit` | query | `number` | 否 |  |
 | `duration` | query | `string` | 否 |  |
 | `scope` | query | `string` | 否 |  |
 | `productId` | query | `string` | 否 |  |

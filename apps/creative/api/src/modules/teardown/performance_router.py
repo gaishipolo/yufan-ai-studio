@@ -183,9 +183,14 @@ async def get_performance_pivot_cell(
     opts: PivotOptsDep,
     row_value: Annotated[str, Query(alias="row", min_length=1, max_length=60)],
     col_value: Annotated[str, Query(alias="col", min_length=1, max_length=60)],
+    limit: Annotated[int, Query(ge=0, le=200)] = 0,
 ) -> ApiResponse[TeardownPerformancePivotDetailOut]:
     data = await service.get_pivot_detail(
-        filters=filters, opts=opts, row_value=row_value, col_value=col_value
+        filters=filters,
+        opts=opts,
+        row_value=row_value,
+        col_value=col_value,
+        limit=limit,
     )
     return ApiResponse.ok(data)
 

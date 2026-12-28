@@ -655,6 +655,12 @@ def test_pivot_and_cell_detail(client: TestClient, api: str) -> None:
     assert len(detail["items"]) == 2
     assert detail["items"][0]["shots"][0]["values"][0] == "成人出镜"
 
+    # 预览模式只返回前 N 条命中（侧栏关键帧按需加载，避免自动拉全量）
+    limited = client.get(api + cell_url + "&limit=1", headers=headers)
+    assert limited.status_code == 200, limited.text
+    assert len(limited.json()["data"]["items"]) == 1
+    assert limited.json()["data"]["events"] == 2
+
     # 不存在的格子 → 404
     missing_url = (
         f"/teardown/performance/pivot/cell?productId={product_id}"

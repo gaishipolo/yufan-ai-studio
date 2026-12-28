@@ -147,6 +147,9 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
   const [detail, setDetail] = useState<{ r: string; c: string } | null>(null);
   const [detailFilter, setDetailFilter] = useState<'all' | 'pass' | 'fail'>('all');
   const [compareOpen, setCompareOpen] = useState(false);
+  const [previewKey, setPreviewKey] = useState('');
+  const [matrixRows, setMatrixRows] = useState(30);
+  const [matrixCols, setMatrixCols] = useState(20);
   const [reviewTarget, setReviewTarget] = useState<{
     reportId: string;
     shotIndex: number;
@@ -205,11 +208,26 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
   const pinnedCell =
     (pinned ? matrix?.cells?.find((c) => cellKey(c.r, c.c) === pinned) : undefined) ??
     (pinned ? matrix?.rowTotals?.find((c) => cellKey(c.r, c.c) === pinned) : undefined);
-  const focusedCell = detail ?? (selected ? { r: selected.r, c: selected.c } : null);
-  const cellQ = usePerformancePivotCell(
-    focusedCell ? { ...pivotParams, row: focusedCell.r, col: focusedCell.c } : {},
-    Boolean(focusedCell),
+  const previewQ = usePerformancePivotCell(
+    selected && previewKey === chosen
+      ? { ...pivotParams, row: selected.r, col: selected.c, limit: 3 }
+      : {},
+    Boolean(selected) && previewKey === chosen && !detail,
   );
+  const cellQ = usePerformancePivotCell(
+    detail ? { ...pivotParams, row: detail.r, col: detail.c } : {},
+    Boolean(detail),
+  );
+  const allRows = matrix?.rows ?? [];
+  const allCols = matrix?.cols ?? [];
+  const viewRows = allRows.slice(0, matrixRows);
+  const viewCols = allCols.slice(0, matrixCols);
+  const hasMoreMatrix = viewRows.length < allRows.length || viewCols.length < allCols.length;
+
+  useEffect(() => {
+    setMatrixRows(30);
+    setMatrixCols(20);
+  }, [rowDim, colDim]);
 
   useEffect(() => {
     if (!matrix) return;
@@ -454,29 +472,32 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
         ) : (
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_340px]">
             <Panel className="overflow-hidden p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[620px] border-collapse text-left">
+              <div className="max-h-[70vh] overflow-auto overscroll-contain">
+                <table className="w-full border-collapse text-left">
                   <thead>
-                    <tr className="border-b border-line bg-panel-soft/60 text-meta text-ink-mute">
-                      <th className="sticky left-0 z-media bg-panel-soft px-3 py-2.5 font-medium">
+                    <tr className="border-b border-line bg-panel-soft text-meta text-ink-mute">
+                      <th className="sticky left-0 top-0 z-[3] w-32 min-w-[120px] max-w-[150px] border-b border-line bg-panel-soft px-3 py-2.5 font-medium">
                         {matrix.rowName} ＼ {matrix.colName}
                       </th>
-                      {(matrix.cols ?? []).map((c) => (
-                        <th key={c} className="px-2 py-2.5 text-center font-medium">
-                          {c}
+                      {viewCols.map((c) => (
+                        <th key={c} className="sticky top-0 z-[2] min-w-[88px] border-b border-line bg-panel-soft px-2 py-2.5 text-center font-medium">
+                          <span className="block truncate" title={c}>
+                            {c}
+                          </span>
                         </th>
                       ))}
                     </tr>
                   </thead>
                   <tbody>
-                    {(matrix.rows ?? []).map((r) => {
+                    {viewRows.map((r) => {
                       const total = totalMap.get(r);
                       return (
                         <tr key={r} className="border-b border-line-soft last:border-b-0">
-                          <th className="sticky left-0 z-media bg-panel px-3 py-2 text-left align-middle">
+                          <th className="sticky left-0 z-[1] w-32 min-w-[120px] max-w-[150px] bg-panel px-3 py-2 text-left align-middle">
                             <button
                               type="button"
-                              className="text-xs font-medium text-ink hover:text-gold-deep"
+                              title={r}
+                              className="block w-full truncate text-left text-xs font-medium text-ink hover:text-gold-deep"
                               onClick={() => {
                                 if (total) {
                                   setChosen(cellKey(total.r, total.c));
@@ -487,7 +508,7 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                               {total ? ' › ' + showMetric(metric, total.metrics, total.events, total.length) : ''}
                             </button>
                           </th>
-                          {(matrix.cols ?? []).map((c) => {
+                          {viewCols.map((c) => {
                             const cell = cellMap.get(cellKey(r, c));
                             if (!cell) {
                               return (
@@ -533,6 +554,23 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                     })}
                   </tbody>
                 </table>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-3 py-2 text-meta text-ink-mute">
+                <span>
+                  显示 {viewRows.length} / {allRows.length} 行 · {viewCols.length} / {allCols.length} 列
+                </span>
+                {hasMoreMatrix && (
+                  <button
+                    type="button"
+                    className="text-gold-deep underline-offset-2 hover:underline"
+                    onClick={() => {
+                      setMatrixRows((v) => Math.min(allRows.length, v + 30));
+                      setMatrixCols((v) => Math.min(allCols.length, v + 20));
+                    }}
+                  >
+                    显示更多
+                  </button>
+                )}
               </div>
             </Panel>
             <Panel className="flex flex-col gap-3">
@@ -584,39 +622,50 @@ export function PivotPanel({ baseFilters, threshold, terms, canManage }: PivotPa
                         ? '消耗集中，建议对照未达标片。'
                         : ''}
                   </p>
-                  {(cellQ.data?.items ?? []).some((hit) =>
-                    (hit.shots ?? []).some((shot) => shot.keyframeUrl),
-                  ) && (
-                    <div className="flex flex-col gap-1.5">
-                      <span className="text-meta text-ink-mute">命中关键帧</span>
-                      <div className="flex gap-1.5">
-                        {(cellQ.data?.items ?? [])
-                          .flatMap((hit) =>
-                            (hit.shots ?? [])
-                              .filter((shot) => shot.keyframeUrl)
-                              .map((shot) => ({ hit, shot })),
-                          )
-                          .slice(0, 3)
-                          .map(({ hit, shot }) => (
-                            <button
-                              key={hit.itemId + '-' + shot.index}
-                              type="button"
-                              title={'编号 ' + hit.n + ' · 镜头 ' + shot.index}
-                              onClick={() => {
-                                setDetailFilter('all');
-                                setDetail({ r: selected.r, c: selected.c });
-                              }}
-                              className="overflow-hidden rounded border border-line-soft hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
-                            >
-                              <img
-                                src={shot.keyframeUrl}
-                                alt={'编号 ' + hit.n + ' 镜头 ' + shot.index + ' 关键帧'}
-                                className="h-14 w-24 object-cover"
-                              />
-                            </button>
-                          ))}
-                      </div>
-                    </div>
+                  {previewKey === chosen ? (
+                    previewQ.isLoading ? (
+                      <span className="text-meta text-ink-mute">关键帧加载中…</span>
+                    ) : (
+                      (previewQ.data?.items ?? []).some((hit) =>
+                        (hit.shots ?? []).some((shot) => shot.keyframeUrl),
+                      ) && (
+                        <div className="flex gap-1.5">
+                          {(previewQ.data?.items ?? [])
+                            .flatMap((hit) =>
+                              (hit.shots ?? [])
+                                .filter((shot) => shot.keyframeUrl)
+                                .map((shot) => ({ hit, shot })),
+                            )
+                            .slice(0, 3)
+                            .map(({ hit, shot }) => (
+                              <button
+                                key={hit.itemId + '-' + shot.index}
+                                type="button"
+                                title={'编号 ' + hit.n + ' · 镜头 ' + shot.index}
+                                onClick={() => {
+                                  setDetailFilter('all');
+                                  setDetail({ r: selected.r, c: selected.c });
+                                }}
+                                className="overflow-hidden rounded border border-line-soft hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                              >
+                                <img
+                                  src={shot.keyframeUrl}
+                                  alt={'编号 ' + hit.n + ' 镜头 ' + shot.index + ' 关键帧'}
+                                  className="h-14 w-24 object-cover"
+                                />
+                              </button>
+                            ))}
+                        </div>
+                      )
+                    )
+                  ) : (
+                    <button
+                      type="button"
+                      className="self-start text-meta text-gold-deep underline-offset-2 hover:underline"
+                      onClick={() => setPreviewKey(chosen)}
+                    >
+                      加载命中关键帧
+                    </button>
                   )}
                   <Button
                     size="sm"

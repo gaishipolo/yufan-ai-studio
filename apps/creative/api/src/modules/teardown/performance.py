@@ -791,6 +791,7 @@ class TeardownPerformanceService:
         opts: PivotOptions,
         row_value: str,
         col_value: str,
+        limit: int = 0,
     ) -> TeardownPerformancePivotDetailOut:
         _validate_filters(filters)
         _validate_pivot(opts)
@@ -845,6 +846,8 @@ class TeardownPerformanceService:
                 h.n,
             )
         )
+        if limit > 0:
+            hits = hits[:limit]
         return TeardownPerformancePivotDetailOut(
             r=row_value,
             c=col_value,
@@ -1397,6 +1400,7 @@ def _build_pivot(
                     timed_matches.setdefault((item_id, pos), []).append(idx)
     cells: dict[tuple[str, str], dict[str, Any]] = {}
     selected_by_item: dict[str, list[tuple[int, dict[str, Any], list[list[str]]]]] = {}
+    row_refs: dict[str, dict[str, dict[str, Any]]] = {}
     total_shots = 0
     review_count = 0
 
@@ -1442,9 +1446,15 @@ def _build_pivot(
             if shot.get("history"):
                 review_count += 1
             for r in values[opts.row_dim]:
-                row_map.setdefault(r, {})[pos] = entry
-            for c in values[opts.col_dim]:
-                col_map.setdefault(c, {})[pos] = entry
+                row_ref = row_refs.setdefault(r, {}).setdefault(
+                    item["id"], {"item": item, "shots": {}}
+                )
+                row_ref["shots"][pos] = entry
+                if opts.mode == "video":
+                    row_map.setdefault(r, {})[pos] = entry
+            if opts.mode == "video":
+                for c in values[opts.col_dim]:
+                    col_map.setdefault(c, {})[pos] = entry
             if opts.mode == "shot":
                 for r in values[opts.row_dim]:
                     for c in values[opts.col_dim]:
@@ -1514,14 +1524,7 @@ def _build_pivot(
 
     row_totals: list[dict[str, Any]] = []
     for r in rows:
-        total_refs: dict[str, dict[str, Any]] = {}
-        for item_id, selected in selected_by_item.items():
-            for pos, entry, values in selected:
-                if r in values[opts.row_dim]:
-                    ref = total_refs.setdefault(
-                        item_id, {"item": item_by_id[item_id], "shots": {}}
-                    )
-                    ref["shots"][pos] = entry
+        total_refs = row_refs.get(r) or {}
         if not total_refs:
             continue
         agg = pm.aggregate(
@@ -1546,13 +1549,15 @@ def _build_pivot(
         list(dataset["terms"][i]) if i < len(dataset["terms"]) else []
         for i in range(len(pm.ALL_DIMENSIONS))
     ]
+    dim_seen = [set(values) for values in dim_terms]
     for selected in selected_by_item.values():
         for _pos, _entry, values in selected:
             for dim, vals in enumerate(values):
                 if dim >= len(dim_terms):
                     continue
                 for val in vals:
-                    if val and val not in dim_terms[dim]:
+                    if val and val not in dim_seen[dim]:
+                        dim_seen[dim].add(val)
                         dim_terms[dim].append(val)
     return {
         "rows": rows,
