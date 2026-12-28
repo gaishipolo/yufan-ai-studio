@@ -72,6 +72,7 @@ export const specApi = {
     dateFrom?: string;
     dateTo?: string;
     mine?: boolean;
+    ownerKeyword?: string;
     page?: number;
     pageSize?: number;
   }) =>

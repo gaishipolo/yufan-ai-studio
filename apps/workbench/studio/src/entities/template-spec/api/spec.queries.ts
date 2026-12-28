@@ -229,6 +229,14 @@ export interface PublishedSpecsOptions {
   dateTo?: string;
   /** 只看当前用户自己封装的模板（服务端按 owner 过滤：一页只有 100 条，前端筛会漏）。 */
   mine?: boolean;
+  /** 按模板名称 / key 关键词筛（服务端过滤，翻页不会漏）。 */
+  keyword?: string;
+  /** 按封装人显示名或账号 id 筛（服务端过滤，翻页不会漏）。 */
+  ownerKeyword?: string;
+  /** 服务端分页页码（从 1 开始）；不传按第 1 页。 */
+  page?: number;
+  /** 每页条数（后端上限 100）；库内模板超过一页时靠它翻页。 */
+  pageSize?: number;
 }
 
 /** 模板库（填表）读的是**已发布 / 测试中**的规格，与「我的草稿」不是一个集合。 */
@@ -245,6 +253,10 @@ export function usePublishedSpecs(
   const rangeField: SpecDateField = options.dateField ?? 'updatedAt';
   const dateField = hasRange ? rangeField : '';
   const mine = options.mine ?? false;
+  const keyword = options.keyword?.trim() ?? '';
+  const ownerKeyword = options.ownerKeyword?.trim() ?? '';
+  const page = Math.max(1, options.page ?? 1);
+  const pageSize = options.pageSize ?? 100;
   return useQuery({
     queryKey: [
       ...specKeys.all(owner),
@@ -256,6 +268,10 @@ export function usePublishedSpecs(
       dateFrom,
       dateTo,
       mine,
+      keyword,
+      ownerKeyword,
+      page,
+      pageSize,
     ],
     queryFn: () =>
       specApi.published({
@@ -263,16 +279,21 @@ export function usePublishedSpecs(
         tagIds: tagIds.length ? tagIds : undefined,
         sort,
         mine: mine || undefined,
+        keyword: keyword || undefined,
+        ownerKeyword: ownerKeyword || undefined,
         ...(hasRange
           ? {dateField: rangeField, dateFrom: dateFrom || undefined, dateTo: dateTo || undefined}
           : {}),
-        pageSize: 100,
+        page,
+        pageSize,
       }),
-    /* 切标签只换筛选，保留上一份结果；切状态 / 切「只看自己的」是换集合，不能用上一份顶替。
-       没有它切标签会整页进入 isLoading 骨架屏，标签栏和卡片一起闪掉再重建。 */
+    /* 切标签 / 翻页只换筛选，保留上一份结果；切状态 / 切「只看自己的」/ 切关键词或封装人
+       是换集合，不能用上一份顶替。没有它切标签会整页进入 isLoading 骨架屏。 */
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[3] === status &&
-      previousQuery?.queryKey[previousQuery.queryKey.length - 1] === mine
+      previousQuery?.queryKey[9] === mine &&
+      previousQuery?.queryKey[10] === keyword &&
+      previousQuery?.queryKey[11] === ownerKeyword
         ? previous
         : undefined,
   });

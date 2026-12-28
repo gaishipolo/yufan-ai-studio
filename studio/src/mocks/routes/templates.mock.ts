@@ -211,6 +211,8 @@ interface SpecListFilters {
   dateTo?: string;
   /** 只看当前用户自己的模板（与真实接口的 mine=true 同口径） */
   mine?: boolean;
+  /** 按封装人显示名或账号 id 模糊筛（与真实接口的 ownerKeyword 同口径） */
+  ownerKeyword?: string;
 }
 
 function list(
@@ -224,8 +226,12 @@ function list(
   if (filters.mine) items = items.filter((spec) => spec.ownerId === MOCK_ME_ID);
   if (keyword) {
     const word = keyword.trim();
+    items = items.filter((spec) => [spec.name, spec.key].some((field) => field.includes(word)));
+  }
+  if (filters.ownerKeyword) {
+    const ownerWord = filters.ownerKeyword.trim().toLowerCase();
     items = items.filter((spec) =>
-      [spec.name, spec.key, spec.description].some((field) => field.includes(word)),
+      [spec.ownerName, spec.ownerId].some((field) => (field ?? '').toLowerCase().includes(ownerWord)),
     );
   }
 
@@ -508,8 +514,14 @@ export const routes: MockRoute[] = [
         dateFrom: ctx.params.dateFrom as string | undefined,
         dateTo: ctx.params.dateTo as string | undefined,
         mine,
+        ownerKeyword: ctx.params.ownerKeyword as string | undefined,
       });
-      return { items, total: items.length };
+      /* 与真实接口同口径：page/pageSize 只切页，total 是过滤后的全集；pageSize 上限 100。 */
+      const page = Math.max(1, Number(ctx.params.page ?? 1) || 1);
+      const rawSize = Number(ctx.params.pageSize ?? 20);
+      const pageSize = Number.isFinite(rawSize) && rawSize >= 1 ? Math.min(100, Math.floor(rawSize)) : 20;
+      const start = (page - 1) * pageSize;
+      return { items: items.slice(start, start + pageSize), total: items.length };
     },
   },
   {

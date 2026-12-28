@@ -404,6 +404,8 @@ export function SpecLibrary() {
   /* 分页：模板多时避免一次渲染全部卡片（每张卡都带案例封面与悬停取流）。 */
   const [pageSize, setPageSize] = useState(12);
   const [page, setPage] = useState(1);
+  const [keyword, setKeyword] = useState('');
+  const [ownerKeyword, setOwnerKeyword] = useState('');
   const dateRange = useMemo(
     () => localDateRangeToUtc(dateFrom, dateTo),
     [dateFrom, dateTo],
@@ -420,10 +422,15 @@ export function SpecLibrary() {
     () => tagRequestIds(tags, selectedTagIds),
     [tags, selectedTagIds],
   );
+  /* 筛选与分页都发后端：模板库不再只拉第 1 页 100 条。 */
   const published = usePublishedSpecs(effectiveTagIds, libraryStatus, {
     sort,
     ...dateParams,
     mine: onlyMine,
+    keyword,
+    ownerKeyword,
+    page,
+    pageSize,
   });
   /* 测试中的模板只有作者能填：别人的卡片看得见（知道自己有模板在测试），
      但选中它毫无意义 —— 后端对非所有者也不给详情，填表填不出东西。 */
@@ -440,8 +447,6 @@ export function SpecLibrary() {
   const videoModels = useModels('video');
   const imageModels = useModels('image');
 
-  const [keyword, setKeyword] = useState('');
-  const [ownerKeyword, setOwnerKeyword] = useState('');
   /* 窄屏：标签筛选收进弹层（见下面那个 Modal）。测试环境没有 matchMedia，
      这里传 fallback=false —— 按桌面布局算，用例里的标签行才还在 DOM 里。 */
   const isNarrow = useMediaQuery('(max-width: 639px)', false);
@@ -507,34 +512,19 @@ export function SpecLibrary() {
   /* 窄屏才渲染底栏：桌面右栏已经有同一个按钮，不能同时出现两份。 */
   const isDesktop = useMediaQuery('(min-width: 1280px)');
 
-  const items = useMemo(() => {
-    const all = published.data?.items ?? [];
-    const word = keyword.trim().toLowerCase();
-    const ownerWord = ownerKeyword.trim().toLowerCase();
-    return all.filter(item => {
-      if (word && !item.name.toLowerCase().includes(word)) return false;
-      if (
-        ownerWord &&
-        !(item.ownerName || item.ownerId || '未知').toLowerCase().includes(ownerWord)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [published.data, keyword, ownerKeyword]);
-  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  /* 服务端分页：items 已是当前页；关键词 / 封装人 / 标签 / 日期 / mine 全部由后端过滤，
+     前端不再对前 100 条做本地筛选或切片。 */
+  const items = useMemo(() => published.data?.items ?? [], [published.data]);
+  const total = published.data?.total ?? items.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(page, totalPages);
-  const pagedItems = useMemo(
-    () => items.slice((safePage - 1) * pageSize, safePage * pageSize),
-    [items, safePage, pageSize],
-  );
   /* 筛选/状态/排序变化回到第一页；总数变少时页码跟着回收。 */
   useEffect(() => {
     setPage(1);
   }, [keyword, ownerKeyword, onlyMine, selectedTagIds, dateFrom, dateTo, libraryStatus, dateField, sort]);
   useEffect(() => {
-    setPage(current => Math.min(current, Math.max(1, Math.ceil(items.length / pageSize))));
-  }, [items.length, pageSize]);
+    setPage(current => Math.min(current, totalPages));
+  }, [totalPages]);
   /* 词表 id → 全路径显示名。卡片只拿映射结果，不各自查词表。 */
   const tagLabelById = useMemo(
     () => new Map(tags.map(tag => [tag.id, templateTagLabel(tag)])),
@@ -561,19 +551,37 @@ export function SpecLibrary() {
      换成另一个模板（effect 依赖 focused），用户只是搜了一下就丢了填写。
      记住最后一次展示的 key，筛选暂时隐身时仍用它。
      自动选中只挑**能用**的：测试中且不是自己的卡片挑进去也填不了。 */
-  const allItems = published.data?.items ?? [];
+  const allItems = items;
   const lastShownKey = useRef<string | null>(null);
+  /* 服务端分页后选中的模板可能不在当前页、筛选也可能让当前页为空：记住最后一次展示的那一份，
+     翻页或筛选时右栏不跟着跳走（清空筛选后仍可回到它）。 */
+  const lastShownSpec = useRef<{
+    spec: TemplateSpecOut;
+    status: LibraryStatus;
+    mine: boolean;
+  } | null>(null);
+  const snapshot = lastShownSpec.current;
   const spec =
-    allItems.find(item => item.key === selectedKey && canUse(item)) ??
-    items.find(canUse) ??
-    allItems.find(
-      item => item.key === lastShownKey.current && canUse(item),
-    );
+    (selectedKey !== null
+      ? allItems.find(item => item.key === selectedKey && canUse(item))
+      : undefined) ??
+    allItems.find(canUse) ??
+    allItems.find(item => item.key === lastShownKey.current && canUse(item)) ??
+    (snapshot !== null &&
+    snapshot.spec.key === lastShownKey.current &&
+    snapshot.status === libraryStatus &&
+    snapshot.mine === onlyMine &&
+    canUse(snapshot.spec)
+      ? snapshot.spec
+      : undefined);
   const specHiddenByFilter =
-    spec !== undefined && !items.some(item => item.key === spec.key);
+    spec !== undefined && hasActiveFilter && !items.some(item => item.key === spec.key);
   useEffect(() => {
-    if (spec) lastShownKey.current = spec.key;
-  }, [spec]);
+    if (spec) {
+      lastShownKey.current = spec.key;
+      lastShownSpec.current = {spec, status: libraryStatus, mine: onlyMine};
+    }
+  }, [spec, libraryStatus, onlyMine]);
   const version = spec?.latest;
   const focused = spec?.key ?? null;
   /* 模板/版本作用域：只在**切换**时清空填写状态；首次挂载不清空（否则会把
@@ -1160,7 +1168,7 @@ export function SpecLibrary() {
             className="h-[30px] w-[136px]"
           />
           <span className="rounded-xs bg-panel-soft px-2 py-[2px] text-micro text-ink-soft ring-1 ring-inset ring-line-soft">
-            {items.length} 个模板
+            {total} 个模板
           </span>
           <label className="inline-flex cursor-pointer select-none items-center gap-1.5 text-meta text-ink-soft">
             <input
@@ -1248,7 +1256,7 @@ export function SpecLibrary() {
             />
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {pagedItems.map(item => {
+              {items.map(item => {
                 const disabled = !canUse(item);
                 return (
                   <TemplateCard

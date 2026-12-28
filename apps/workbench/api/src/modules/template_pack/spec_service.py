@@ -933,6 +933,7 @@ async def list_out(
     published_only: bool = False,
     library_status: str = "published",
     mine: bool = False,
+    owner_keyword: str = "",
     target: str = "all",
     trashed: bool = False,
     tag_ids: tuple[str, ...] = (),
@@ -1008,15 +1009,29 @@ async def list_out(
         stmt = stmt.where(condition)
         count_stmt = count_stmt.where(condition)
     order = _spec_order(sort, trashed=trashed)
-    if tag_ids:
+    owner_needle = owner_keyword.strip().lower()
+    if tag_ids or owner_needle:
         # 标签筛选在 Python 里做：tag_ids 是 JSON 列，跨维度 AND 用 SQL 表达
         # 要写方言相关的 JSON 查询（sqlite/pg 行为不一致），而模板数量本来就少。
+        # 封装人显示名来自组织目录（不在本表），同样要先取出候选再过滤。
         # 关键是 total 与 items 走**同一份**过滤后的列表，否则分页会错位。
-        from modules.template_pack.tags import all_tags, group_by_dimension, spec_matches_groups
-
         rows_all = list((await session.scalars(stmt.order_by(*order))).all())
-        groups = group_by_dimension(await all_tags(session), list(tag_ids))
-        matching = [row for row in rows_all if spec_matches_groups(row, groups)] if groups else []
+        matching = rows_all
+        if tag_ids:
+            from modules.template_pack.tags import all_tags, group_by_dimension, spec_matches_groups
+
+            groups = group_by_dimension(await all_tags(session), list(tag_ids))
+            matching = (
+                [row for row in matching if spec_matches_groups(row, groups)] if groups else []
+            )
+        if owner_needle:
+            names = await user_names(session, sorted({row.owner_id for row in matching}))
+            matching = [
+                row
+                for row in matching
+                if owner_needle in str(row.owner_id or "").lower()
+                or owner_needle in str(names.get(row.owner_id) or "").lower()
+            ]
         total = len(matching)
         rows = matching[(page - 1) * page_size : page * page_size]
     else:

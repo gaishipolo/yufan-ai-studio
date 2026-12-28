@@ -277,6 +277,12 @@ async def list_published_specs(
         default=False,
         description="只看当前用户自己封装的模板（模板库「只看自己的」）",
     ),
+    owner_keyword: str = Query(
+        default="",
+        max_length=80,
+        alias="ownerKeyword",
+        description="按封装人显示名或账号 id 模糊筛（模板库「按封装人筛选」）",
+    ),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100, alias="pageSize"),
 ) -> ApiResponse[TemplateSpecListOut]:
@@ -287,6 +293,7 @@ async def list_published_specs(
             published_only=True,
             library_status=status_filter,
             mine=mine,
+            owner_keyword=owner_keyword,
             keyword=keyword,
             tag_ids=tuple(tag_ids or ()),
             target=target,

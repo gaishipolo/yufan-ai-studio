@@ -100,12 +100,19 @@ describe('template spec api', () => {
       '',
       '',
       false,
+      '',
+      '',
+      1,
+      100,
     ]);
     await options.queryFn();
     const params = vi.mocked(api.get).mock.calls.at(-1)?.[1] as Record<string, unknown>;
     expect(params.status).toBe('published');
     expect(params.sort).toBe('-updatedAt');
     expect(params.pageSize).toBe(100);
+    expect(params.page).toBe(1);
+    expect(params.keyword).toBeUndefined();
+    expect(params.ownerKeyword).toBeUndefined();
     expect(params.mine).toBeUndefined();
     expect(params).not.toHaveProperty('dateField');
     expect(params).not.toHaveProperty('dateFrom');
@@ -131,6 +138,10 @@ describe('template spec api', () => {
       '2026-12-01T00:00:00.000Z',
       '2026-12-16T00:00:00.000Z',
       false,
+      '',
+      '',
+      1,
+      100,
     ]);
     expect(options.queryKey[3]).toBe('testing');
     await options.queryFn();
@@ -143,6 +154,7 @@ describe('template spec api', () => {
         dateField: 'firstPublishedAt',
         dateFrom: '2026-12-01T00:00:00.000Z',
         dateTo: '2026-12-16T00:00:00.000Z',
+        page: 1,
         pageSize: 100,
       },
       {paramsSerializer: REPEATED_ARRAY},
@@ -163,6 +175,10 @@ describe('template spec api', () => {
       '2026-12-01T00:00:00.000Z',
       '',
       false,
+      '',
+      '',
+      1,
+      100,
     ]);
     await options.queryFn();
     const params = vi.mocked(api.get).mock.calls.at(-1)?.[1] as Record<string, unknown>;
@@ -185,6 +201,10 @@ describe('template spec api', () => {
       '',
       '',
       false,
+      '',
+      '',
+      1,
+      100,
     ]);
     await options.queryFn();
     const params = vi.mocked(api.get).mock.calls.at(-1)?.[1] as Record<string, unknown>;
@@ -213,6 +233,10 @@ describe('template spec api', () => {
           '',
           '',
           false,
+          '',
+          '',
+          1,
+          100,
         ],
       }),
     ).toBe(previous);
@@ -229,6 +253,10 @@ describe('template spec api', () => {
           '',
           '',
           false,
+          '',
+          '',
+          1,
+          100,
         ],
       }),
     ).toBeUndefined();
@@ -246,6 +274,10 @@ describe('template spec api', () => {
           '',
           '',
           true,
+          '',
+          '',
+          1,
+          100,
         ],
       }),
     ).toBeUndefined();
@@ -265,11 +297,70 @@ describe('template spec api', () => {
       '',
       '',
       true,
+      '',
+      '',
+      1,
+      100,
     ]);
     await options.queryFn();
     const params = vi.mocked(api.get).mock.calls.at(-1)?.[1] as Record<string, unknown>;
     expect(params.status).toBe('testing');
     expect(params.mine).toBe(true);
+  });
+
+  it('usePublishedSpecs 把关键词、封装人与分页放进 queryKey 与请求', async () => {
+    usePublishedSpecs(['tag-a'], 'published', {
+      keyword: ' 分页 ',
+      ownerKeyword: ' 小明 ',
+      page: 2,
+      pageSize: 12,
+    });
+    const options = lastQuery();
+    expect(options.queryKey).toEqual([
+      'template-specs',
+      'u_owner',
+      'published',
+      'published',
+      ['tag-a'],
+      '-updatedAt',
+      '',
+      '',
+      '',
+      false,
+      '分页',
+      '小明',
+      2,
+      12,
+    ]);
+    await options.queryFn();
+    const params = vi.mocked(api.get).mock.calls.at(-1)?.[1] as Record<string, unknown>;
+    expect(params.keyword).toBe('分页');
+    expect(params.ownerKeyword).toBe('小明');
+    expect(params.page).toBe(2);
+    expect(params.pageSize).toBe(12);
+    expect(params.tagIds).toEqual(['tag-a']);
+  });
+
+  it('usePublishedSpecs 翻页保留上一份结果，切关键词/封装人则重取', () => {
+    usePublishedSpecs([], 'published', {page: 1});
+    const options = lastQuery();
+    const previous = {items: [], total: 0};
+    const baseKey = ['template-specs', 'u_owner', 'published', 'published', [], '-updatedAt', '', '', '', false];
+    expect(
+      options.placeholderData?.(previous, {
+        queryKey: [...baseKey, '', '', 2, 12],
+      }),
+    ).toBe(previous);
+    expect(
+      options.placeholderData?.(previous, {
+        queryKey: [...baseKey, '分页', '', 1, 12],
+      }),
+    ).toBeUndefined();
+    expect(
+      options.placeholderData?.(previous, {
+        queryKey: [...baseKey, '', '小明', 1, 12],
+      }),
+    ).toBeUndefined();
   });
 });
 

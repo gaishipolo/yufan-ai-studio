@@ -10727,6 +10727,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `dateFrom` | query | `string | null` | 否 | 起始时间（含），ISO 8601；本地自然日零点转 UTC |
 | `dateTo` | query | `string | null` | 否 | 结束时间（不含），ISO 8601；结束日次日零点转 UTC |
 | `mine` | query | `boolean` | 否 | 只看当前用户自己封装的模板（模板库「只看自己的」） |
+| `ownerKeyword` | query | `string` | 否 | 按封装人显示名或账号 id 模糊筛（模板库「按封装人筛选」） |
 | `page` | query | `number` | 否 |  |
 | `pageSize` | query | `number` | 否 |  |
 

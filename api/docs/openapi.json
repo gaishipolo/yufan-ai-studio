@@ -21593,6 +21593,19 @@
             "description": "只看当前用户自己封装的模板（模板库「只看自己的」）"
           },
           {
+            "name": "ownerKeyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "description": "按封装人显示名或账号 id 模糊筛（模板库「按封装人筛选」）",
+              "default": "",
+              "title": "Ownerkeyword"
+            },
+            "description": "按封装人显示名或账号 id 模糊筛（模板库「按封装人筛选」）"
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,

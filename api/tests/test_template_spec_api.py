@@ -344,6 +344,83 @@ def test_published_mine_filters_to_the_actor(client: TestClient) -> None:
     assert mine_testing["total"] == len(mine_testing["items"])
 
 
+def test_published_owner_keyword_filters_on_the_server(client: TestClient) -> None:
+    """模板库「按封装人筛选」：按显示名或账号 id 过滤都在服务端做，total 同口径。"""
+    author = _headers(client)
+    stranger = _headers(client)
+    video, first, second = _media(client, author)
+    draft = _draft(video, first, second)
+    _save(client, author, draft)
+    assert client.post(f"{API}/{draft['key']}/publish", headers=author).status_code == 200
+    other_video, other_first, other_second = _media(client, stranger)
+    other = _draft(other_video, other_first, other_second)
+    _save(client, stranger, other)
+    assert client.post(f"{API}/{other['key']}/publish", headers=stranger).status_code == 200
+
+    everything = client.get(
+        f"{API}/published", params={"pageSize": 100}, headers=author
+    ).json()["data"]
+    mine_item = next(i for i in everything["items"] if i["key"] == draft["key"])
+    other_item = next(i for i in everything["items"] if i["key"] == other["key"])
+
+    by_name = client.get(
+        f"{API}/published",
+        params={"pageSize": 100, "ownerKeyword": mine_item["ownerName"]},
+        headers=author,
+    ).json()["data"]
+    assert {i["key"] for i in by_name["items"]} == {draft["key"]}
+    assert by_name["total"] == 1
+
+    by_id = client.get(
+        f"{API}/published",
+        params={"pageSize": 100, "ownerKeyword": other_item["ownerId"]},
+        headers=author,
+    ).json()["data"]
+    assert {i["key"] for i in by_id["items"]} == {other["key"]}
+    assert by_id["total"] == 1
+
+    # 不存在的封装人：空集合，total=0（首屏不会退化成全部模板）
+    none = client.get(
+        f"{API}/published",
+        params={"pageSize": 100, "ownerKeyword": "查无此人-zzz"},
+        headers=author,
+    ).json()["data"]
+    assert none["items"] == [] and none["total"] == 0
+
+
+def test_published_pagination_uses_total_of_the_whole_set(client: TestClient) -> None:
+    """模板库服务端分页：page/pageSize 只切页，total 是过滤后的全集。"""
+    author = _headers(client)
+    video, first, second = _media(client, author)
+    for _ in range(2):
+        draft = _draft(video, first, second)
+        _save(client, author, draft)
+        assert client.post(f"{API}/{draft['key']}/publish", headers=author).status_code == 200
+
+    full = client.get(
+        f"{API}/published", params={"pageSize": 100, "mine": "true"}, headers=author
+    ).json()["data"]
+    assert full["total"] >= 2
+    page1 = client.get(
+        f"{API}/published", params={"page": 1, "pageSize": 1, "mine": "true"}, headers=author
+    ).json()["data"]
+    page2 = client.get(
+        f"{API}/published", params={"page": 2, "pageSize": 1, "mine": "true"}, headers=author
+    ).json()["data"]
+    assert page1["total"] == page2["total"] == full["total"]
+    assert len(page1["items"]) == 1 and len(page2["items"]) == 1
+    assert page1["items"][0]["key"] != page2["items"][0]["key"]
+
+    owner_name = page1["items"][0]["ownerName"]
+    combo = client.get(
+        f"{API}/published",
+        params={"page": 1, "pageSize": 1, "mine": "true", "ownerKeyword": owner_name},
+        headers=author,
+    ).json()["data"]
+    assert combo["total"] == full["total"]
+    assert len(combo["items"]) == 1
+
+
 def test_author_list_resolves_owner_name_for_unpublished_specs(
     client: TestClient,
 ) -> None:

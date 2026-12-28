@@ -40,7 +40,17 @@ const {compileMock, createTaskMock, generateImageMock, modelsMock, specState, pu
   publishedQueryCalls: [] as Array<{
     tagIds: string[];
     status: 'published' | 'testing';
-    options: {sort?: string; dateField?: string; dateFrom?: string; dateTo?: string; mine?: boolean};
+    options: {
+      sort?: string;
+      dateField?: string;
+      dateFrom?: string;
+      dateTo?: string;
+      mine?: boolean;
+      keyword?: string;
+      ownerKeyword?: string;
+      page?: number;
+      pageSize?: number;
+    };
   }>,
   /* 「测试中」集合：只有它非空时，切到测试中才有卡片。extra 用于多封装人筛选。 */
   testingState: {current: null as TemplateSpecOut | null, extra: [] as TemplateSpecOut[]},
@@ -78,7 +88,17 @@ vi.mock('@app/entities/template-spec/api/spec.queries', () => ({
   usePublishedSpecs: (
     tagIds: string[] = [],
     status: 'published' | 'testing' = 'published',
-    options: {sort?: string; dateField?: string; dateFrom?: string; dateTo?: string; mine?: boolean} = {},
+    options: {
+      sort?: string;
+      dateField?: string;
+      dateFrom?: string;
+      dateTo?: string;
+      mine?: boolean;
+      keyword?: string;
+      ownerKeyword?: string;
+      page?: number;
+      pageSize?: number;
+    } = {},
   ) => {
     publishedTagCalls.push(tagIds);
     publishedStatusCalls.push(status);
@@ -100,8 +120,25 @@ vi.mock('@app/entities/template-spec/api/spec.queries', () => ({
           item => item.ownerId === useSessionStore.getState().subject.id,
         )
       : items;
+    /* 关键词与封装人是服务端筛选 —— 这里按同一口径在假数据上过滤，再模拟 page/pageSize 切页。 */
+    const kw = (options.keyword ?? '').trim().toLowerCase();
+    const ow = (options.ownerKeyword ?? '').trim().toLowerCase();
+    const matched = (visible as TemplateSpecOut[]).filter(item => {
+      if (kw && !item.name.toLowerCase().includes(kw) && !item.key.toLowerCase().includes(kw)) {
+        return false;
+      }
+      if (ow && !`${item.ownerName ?? ''} ${item.ownerId ?? ''}`.toLowerCase().includes(ow)) {
+        return false;
+      }
+      return true;
+    });
+    const page = Math.max(1, options.page ?? 1);
+    const pageSize = options.pageSize ?? 100;
+    const start = (page - 1) * pageSize;
     return {
-      data: publishedState.isError ? undefined : {items: visible, total: visible.length},
+      data: publishedState.isError
+        ? undefined
+        : {items: matched.slice(start, start + pageSize), total: matched.length},
       isLoading: publishedState.loading,
       isError: publishedState.isError,
       error: publishedState.error,
@@ -897,10 +934,15 @@ describe('模板库：分页与每页条数', () => {
     expect(await screen.findByText('分页模板11')).toBeInTheDocument();
     expect(screen.queryByText('分页模板12')).not.toBeInTheDocument();
     expect(screen.getByText('第 1 / 2 页')).toBeInTheDocument();
+    /* 分页在服务端：第 1 页要 12 条，计数用后端 total（14），不是当前页条数。 */
+    expect(screen.getByText('14 个模板')).toBeInTheDocument();
+    expect(publishedQueryCalls.at(-1)?.options.page).toBe(1);
+    expect(publishedQueryCalls.at(-1)?.options.pageSize).toBe(12);
 
     await user.click(screen.getByRole('button', {name: '下一页'}));
     expect(await screen.findByText('分页模板13')).toBeInTheDocument();
     expect(screen.queryByText('分页模板1')).not.toBeInTheDocument();
+    expect(publishedQueryCalls.at(-1)?.options.page).toBe(2);
 
     await user.selectOptions(screen.getByLabelText('每页条数'), '24');
     expect(await screen.findByText('分页模板1')).toBeInTheDocument();
