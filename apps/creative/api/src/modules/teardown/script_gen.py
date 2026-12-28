@@ -449,8 +449,20 @@ def _normalize_reference_slots(value: Any) -> list[dict[str, Any]]:
     return slots
 
 
+#: videoPrompt 漏掉【负面提示词】时补上的模板库固定两行（与 _PROMPT_USER_TEMPLATE 一致）
+_NEGATIVE_FALLBACK_LINES = (
+    "无字幕、无文字、无贴纸、无UI或水印；不出现平台文字或竞品品牌字样",
+    "不变脸、不换装、不改参考产品款色与结构、不增生样品、不畸变、不穿模、不截断对白或生硬收尾；",
+)
+
+
 def normalize_video_prompt(parsed: dict[str, Any]) -> dict[str, Any]:
     video_prompt = _as_text(parsed.get("videoPrompt") or parsed.get("video_prompt"))[:8000]
+    # 模型偶尔把换行写成字面 \\n（双反斜杠转义），统一还原为真实换行，保证时间块/模块可被识别
+    video_prompt = video_prompt.replace("\\n", "\n").replace("\r\n", "\n")
+    if video_prompt.strip() and "负面提示词" not in video_prompt:
+        tail = "\n".join(_NEGATIVE_FALLBACK_LINES)
+        video_prompt = video_prompt.rstrip() + "\n\n【负面提示词】\n" + tail
     reference_slots = _normalize_reference_slots(
         parsed.get("referenceSlots") or parsed.get("reference_slots")
     )
@@ -575,8 +587,9 @@ async def generate_script(
             max_tokens=prompt_cfg.max_tokens,
             deadline=deadline,
             retry_hint=(
-                "请只输出一个 JSON 对象，不要代码围栏或解释；把 videoPrompt 压缩到 1500 字以内，"
-                "referenceSlots 的 note 用短句，确保 JSON 完整结束。"
+                "请只输出一个 JSON 对象，不要代码围栏或解释；确保 JSON 完整闭合，videoPrompt 仍须"
+                "按模块写足 1550–2050 字（硬上限 2200 字，不超过 5 秒的单镜可 1100 字起），"
+                "不得省略【负面提示词】或任何模块；referenceSlots 的 note 用短句。"
             ),
             temperature=prompt_cfg.temperature,
             fallback_models=prompt_cfg.fallbacks,
