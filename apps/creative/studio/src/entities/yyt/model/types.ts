@@ -241,6 +241,18 @@ export interface YytAnalyticsDetail {
   items: YytAnalyticsDetailRow[];
 }
 
+export interface YytAnalyticsTrendPoint {
+  statDate: string;
+  metrics: YytMetricValues;
+}
+
+export interface YytAnalyticsVideoTrend {
+  videoId: string;
+  startDate: string;
+  endDate: string;
+  points: YytAnalyticsTrendPoint[];
+}
+
 export interface YytAnalyticsFacets {
   teams: YytAnalyticsAxis[];
   groups: YytAnalyticsAxis[];

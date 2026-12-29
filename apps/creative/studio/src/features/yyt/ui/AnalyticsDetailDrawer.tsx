@@ -5,7 +5,13 @@ import { Button, Chip } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import { yytApi } from '@app/entities/yyt/api/yyt.api';
 import { formatYytNumber } from '@app/entities/yyt/model/format';
-import type { YytAnalyticsDetailRow, YytMetricValues } from '@app/entities/yyt/model/types';
+import type {
+  YytAnalyticsDetailRow,
+  YytAnalyticsTrendPoint,
+  YytMetricValues,
+} from '@app/entities/yyt/model/types';
+import { AnalyticsTrendChart } from './AnalyticsTrendChart';
+import { TREND_METRICS } from './trendMetrics';
 
 type MetricKind = 'money' | 'count' | 'percent' | 'ratio';
 
@@ -307,12 +313,100 @@ function VideoPanel({ item }: { item: YytAnalyticsDetailRow }) {
   );
 }
 
+/** 单个成片的逐日趋势：只做一个图表，用指标标签切换不同数据。 */
+function TrendSection({
+  videoId,
+  startDate,
+  endDate,
+}: {
+  videoId: string;
+  startDate: string;
+  endDate: string;
+}) {
+  const [metricKey, setMetricKey] = useState('stat_cost');
+  const [points, setPoints] = useState<YytAnalyticsTrendPoint[]>([]);
+  const [phase, setPhase] = useState<'loading' | 'loaded' | 'error'>('loading');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPhase('loading');
+    yytApi
+      .analyticsVideoTrend(videoId, { startDate, endDate })
+      .then((data) => {
+        if (cancelled) return;
+        setPoints(Array.isArray(data?.points) ? data.points : []);
+        setPhase('loaded');
+      })
+      .catch(() => {
+        if (!cancelled) setPhase('error');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [videoId, startDate, endDate, reloadKey]);
+
+  const active = TREND_METRICS.find((metric) => metric.key === metricKey) ?? TREND_METRICS[0];
+
+  return (
+    <section className="mt-5 flex flex-col gap-2.5">
+      <h3 className="text-meta font-medium text-ink-mute">趋势</h3>
+      <div role="group" aria-label="趋势指标" className="flex flex-wrap gap-1.5">
+        {TREND_METRICS.map((metric) => {
+          const on = metric.key === active.key;
+          return (
+            <button
+              key={metric.key}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setMetricKey(metric.key)}
+              className={cn(
+                'inline-flex h-7 items-center rounded-pill border px-2.5 text-meta transition-colors',
+                on
+                  ? 'border-primary bg-primary text-white'
+                  : 'border-line bg-panel-soft text-ink-soft hover:border-primary/50 hover:text-ink',
+              )}
+            >
+              {metric.label}
+            </button>
+          );
+        })}
+      </div>
+      {phase === 'loading' ? (
+        <div className="flex h-[180px] items-center justify-center rounded-lg border border-line-soft bg-panel-soft text-meta text-ink-mute">
+          加载趋势…
+        </div>
+      ) : null}
+      {phase === 'error' ? (
+        <div className="flex h-[180px] flex-col items-center justify-center gap-2 rounded-lg border border-line-soft bg-panel-soft text-meta text-ink-mute">
+          <span>趋势加载失败</span>
+          <Button size="sm" variant="secondary" onClick={() => setReloadKey((n) => n + 1)}>
+            重试
+          </Button>
+        </div>
+      ) : null}
+      {phase === 'loaded' ? (
+        <AnalyticsTrendChart
+          points={points}
+          metricKey={active.key}
+          kind={active.kind}
+          label={active.label}
+        />
+      ) : null}
+    </section>
+  );
+}
+
 /** 明细侧栏：与表现分析的抽屉同款右侧滑层（遮罩 + aside + ESC/点遮罩关闭）。 */
 export function AnalyticsDetailDrawer({
   item,
+  startDate,
+  endDate,
   onClose,
 }: {
   item: YytAnalyticsDetailRow;
+  startDate: string;
+  endDate: string;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -425,6 +519,7 @@ export function AnalyticsDetailDrawer({
               ) : null}
             </div>
           </div>
+          <TrendSection videoId={item.videoId} startDate={startDate} endDate={endDate} />
           <div className="mt-5 flex flex-col gap-4">
             {DETAIL_GROUPS.map((group) => (
               <section key={group.title} className="flex flex-col gap-2">

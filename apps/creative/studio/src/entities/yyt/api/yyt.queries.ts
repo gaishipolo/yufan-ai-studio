@@ -23,6 +23,8 @@ export const yytKeys = {
   analyticsPivot: (params: YytAnalyticsPivotParams) => ['yyt', 'analytics-pivot', params] as const,
   analyticsDetail: (params: YytAnalyticsDetailParams) =>
     ['yyt', 'analytics-detail', params] as const,
+  analyticsVideoTrend: (videoId: string, params: { startDate: string; endDate: string }) =>
+    ['yyt', 'analytics-video-trend', videoId, params] as const,
   syncStatus: ['yyt', 'sync-status'] as const,
 };
 
@@ -139,6 +141,19 @@ export function useYytAnalyticsDetail(params: YytAnalyticsDetailParams, enabled 
     enabled: enabled && !!params.startDate && !!params.endDate,
     staleTime: 30_000,
     placeholderData: keepPreviousData,
+  });
+}
+
+export function useYytAnalyticsVideoTrend(
+  videoId: string,
+  params: { startDate: string; endDate: string },
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: yytKeys.analyticsVideoTrend(videoId, params),
+    queryFn: () => yytApi.analyticsVideoTrend(videoId, params),
+    enabled: enabled && !!videoId && !!params.startDate && !!params.endDate,
+    staleTime: 30_000,
   });
 }
 

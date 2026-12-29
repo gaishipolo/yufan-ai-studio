@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **438** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **439** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -364,7 +364,7 @@ Authorization: Bearer <accessToken>
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
 | 创意拆解 | 165 | 见下方 `4.8` |
-| 柚柚兔数据 | 17 | 见下方 `4.9` |
+| 柚柚兔数据 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
 | 资产库 | 49 | 见下方 `4.12` |
@@ -8019,7 +8019,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `excludedTotal` | `number` | 否 |  |
 | `events` | `TeardownBatchEventOut[]` | 否 |  |
 
-### 4.9 柚柚兔数据（17 个）
+### 4.9 柚柚兔数据（18 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -8030,6 +8030,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/yyt/analytics/sync` | 手动补采投放日明细（最多 31 天，入队后台任务） | 🔒 |
 | `GET` | `/api/v1/yyt/analytics/sync-status` | 投放日明细同步状态（数据范围与最近运行） | 🔒 |
 | `GET` | `/api/v1/yyt/analytics/videos/{video_id}/cover` | 成片封面（首次拉取后缓存到对象存储） | 🔒 |
+| `GET` | `/api/v1/yyt/analytics/videos/{video_id}/trend` | 单个成片逐日趋势（时间序列指标） | 🔒 |
 | `GET` | `/api/v1/yyt/analytics/videos/{video_id}/video` | 成片视频内容（首次拉取后缓存到对象存储，后续直接读缓存） | 🔒 |
 | `GET` | `/api/v1/yyt/materials` | 按团队 / 小组 / 成员查看每个素材的投放表现（分页） | 🔒 |
 | `GET` | `/api/v1/yyt/materials/cover` | 素材封面图片（服务端代理，需登录） | 🔒 |
@@ -8202,6 +8203,25 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `video_id` | path | `string` | 是 |  |
 
 **响应** `ApiResponse<unknown>`（前端取 `res.data`）
+
+#### `GET /api/v1/yyt/analytics/videos/{video_id}/trend`
+
+**单个成片逐日趋势（时间序列指标）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `video_id` | path | `string` | 是 |  |
+| `startDate` | query | `string` | 是 | 统计开始日期 YYYY-MM-DD |
+| `endDate` | query | `string` | 是 | 统计结束日期 YYYY-MM-DD |
+
+**响应** `ApiResponse<AnalyticsVideoTrendOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoId` | `string` | 是 |  |
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `points` | `AnalyticsTrendPointOut[]` | 否 |  |
 
 #### `GET /api/v1/yyt/analytics/videos/{video_id}/video`
 
@@ -11949,6 +11969,22 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `name` | `string` | 是 |  |
 | `groupId` | `string` | 否 |  |
 | `groupName` | `string` | 否 |  |
+
+### `AnalyticsTrendPointOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `statDate` | `string` | 是 |  |
+| `metrics` | `Record<string, number \| null>` | 否 |  |
+
+### `AnalyticsVideoTrendOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `videoId` | `string` | 是 |  |
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `points` | `AnalyticsTrendPointOut[]` | 否 |  |
 
 ### `AspectRatio`（枚举）
 

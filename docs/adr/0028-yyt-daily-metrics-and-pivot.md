@@ -30,6 +30,8 @@
 
 8. **与拆解报告关联**：拆解侧 `teardown_items.yyt_video_id` 已存柚柚兔素材/视频 ID；通过新注入口 `core.ports.teardown_reports`（拆解模块 `yyt_links.py` 注册，按 video_id 找最新条目优先取最近一次 succeeded 报告，未装配返回空映射）在复盘明细出参附带 `teardownItemId/teardownReportId/teardownReportStatus`，前端侧栏给出「查看拆解报告 / 查看拆解素材」链接跳 `/teardown/items/{itemId}?report={reportId}`。
 
+9. **单成片逐日趋势图**：`GET /yyt/analytics/videos/{videoId}/trend?startDate=&endDate=` 读 `yyt_video_daily` 返回该成片区间内逐日指标（与明细同口径）；复盘明细抽屉只放一张 SVG 折线趋势图（时间 x 轴、指标 y 轴），用指标标签切换 16 个透视指标（默认消耗），区间取页面当前统计日期；缺失指标不补零、折线断开。
+
 ## 否决的替代方案
 
 - **继续查看时实时调 yyt-cli 加长缓存**：每次透视需要按单日多次调用，慢且受登录态/冷却影响，无法做长区间透视。
@@ -44,4 +46,4 @@
 - 新增迁移 `e9a3c5d7f2b1`、`f2b7d4a9c1e3`（新 head）；部署需执行 `alembic upgrade head`。
 - 每日采集约 2–12 次接口调用（约 10–40 秒/天）；30 天回补约 20–30 分钟，由后台作业执行，超时 7200 秒。
 - 上游接口字段变更由 `raw` JSON 兜底；`getProduceVideo` 未返回的字段不推断补值。
-- 验证：`api/tests/test_yyt_analytics.py`（12 用例：解析、翻页/不完整拦截、切片替换、失败记录、回补/滚动计划、手动补采校验、透视比率重算、筛选、明细字段与排序、facets/sync 状态、路由）；`api/tests/test_yyt_assets.py`（4 用例：首次拉取落存储与档案、命中缓存不重复下载、源路径变化重拉、Range/封面路由）；前端 `AnalyticsPage.test.tsx`、`AnalyticsDetailDrawer.test.tsx`（透视渲染、下钻替换与返回、侧栏打开、按需拉取视频后显示封面再播放、失败重试、ESC 关闭）。
+- 验证：`api/tests/test_yyt_analytics.py`（13 用例：解析、翻页/不完整拦截、切片替换、失败记录、回补/滚动计划、手动补采校验、透视比率重算、筛选、明细字段与排序、facets/sync 状态、路由）；`api/tests/test_yyt_assets.py`（4 用例：首次拉取落存储与档案、命中缓存不重复下载、源路径变化重拉、Range/封面路由）；前端 `AnalyticsPage.test.tsx`、`AnalyticsDetailDrawer.test.tsx`（透视渲染、下钻替换与返回、侧栏打开、按需拉取视频后显示封面再播放、失败重试、ESC 关闭）。

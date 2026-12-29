@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { YytAnalyticsDetailRow } from '@app/entities/yyt/model/types';
 import { AnalyticsDetailDrawer } from './AnalyticsDetailDrawer';
@@ -6,14 +6,32 @@ import { AnalyticsDetailDrawer } from './AnalyticsDetailDrawer';
 const apiSpies = vi.hoisted(() => ({
   analyticsVideo: vi.fn(),
   analyticsCover: vi.fn(),
+  analyticsVideoTrend: vi.fn(),
 }));
 
 vi.mock('@app/entities/yyt/api/yyt.api', () => ({
   yytApi: {
     analyticsVideo: apiSpies.analyticsVideo,
     analyticsCover: apiSpies.analyticsCover,
+    analyticsVideoTrend: apiSpies.analyticsVideoTrend,
   },
 }));
+
+const TREND = {
+  videoId: '1001',
+  startDate: '2026-12-19',
+  endDate: '2026-12-20',
+  points: [
+    {
+      statDate: '2026-12-19',
+      metrics: { stat_cost: 100, pay_order_amount: 500, pay_order_count: 5, roi: 5 },
+    },
+    {
+      statDate: '2026-12-20',
+      metrics: { stat_cost: 200, pay_order_amount: 400, pay_order_count: 4, roi: 2 },
+    },
+  ],
+};
 
 const ITEM: YytAnalyticsDetailRow = {
   statDate: '2026-12-20',
@@ -48,6 +66,8 @@ describe('AnalyticsDetailDrawer', () => {
   beforeEach(() => {
     apiSpies.analyticsVideo.mockReset();
     apiSpies.analyticsCover.mockReset();
+    apiSpies.analyticsVideoTrend.mockReset();
+    apiSpies.analyticsVideoTrend.mockResolvedValue(TREND);
     let seq = 0;
     Object.assign(URL, {
       createObjectURL: vi.fn(() => 'blob:url-' + String(++seq)),
@@ -63,7 +83,14 @@ describe('AnalyticsDetailDrawer', () => {
     const onClose = vi.fn();
     apiSpies.analyticsVideo.mockResolvedValue(new Blob(['video'], { type: 'video/mp4' }));
     apiSpies.analyticsCover.mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
-    render(<AnalyticsDetailDrawer item={ITEM} onClose={onClose} />);
+    render(
+      <AnalyticsDetailDrawer
+        item={ITEM}
+        startDate="2026-12-19"
+        endDate="2026-12-20"
+        onClose={onClose}
+      />,
+    );
 
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(screen.getByText('A视频')).toBeTruthy();
@@ -106,6 +133,8 @@ describe('AnalyticsDetailDrawer', () => {
     render(
       <AnalyticsDetailDrawer
         item={{ ...ITEM, videoCached: true, coverCached: true }}
+        startDate="2026-12-19"
+        endDate="2026-12-20"
         onClose={onClose}
       />,
     );
@@ -129,6 +158,8 @@ describe('AnalyticsDetailDrawer', () => {
     const { unmount } = render(
       <AnalyticsDetailDrawer
         item={{ ...ITEM, teardownItemId: 'it-1', teardownReportId: 'r-1', teardownReportStatus: 'succeeded' }}
+        startDate="2026-12-19"
+        endDate="2026-12-20"
         onClose={vi.fn()}
       />,
     );
@@ -139,6 +170,8 @@ describe('AnalyticsDetailDrawer', () => {
     render(
       <AnalyticsDetailDrawer
         item={{ ...ITEM, teardownItemId: 'it-2', teardownReportId: 'r-2', teardownReportStatus: 'running' }}
+        startDate="2026-12-19"
+        endDate="2026-12-20"
         onClose={vi.fn()}
       />,
     );
@@ -148,11 +181,51 @@ describe('AnalyticsDetailDrawer', () => {
     expect(screen.getByText('拆解中')).toBeTruthy();
   });
 
+  it('shows one trend chart with metric tabs for the selected range', async () => {
+    render(
+      <AnalyticsDetailDrawer
+        item={ITEM}
+        startDate="2026-12-19"
+        endDate="2026-12-20"
+        onClose={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(apiSpies.analyticsVideoTrend).toHaveBeenCalledWith('1001', {
+        startDate: '2026-12-19',
+        endDate: '2026-12-20',
+      }),
+    );
+    const group = screen.getByRole('group', { name: '趋势指标' });
+    expect(within(group).getByRole('button', { name: '消耗' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const chart = await screen.findByRole('img', { name: '趋势图：消耗' });
+    expect(chart.tagName.toLowerCase()).toBe('svg');
+    expect(screen.getAllByRole('img', { name: /趋势图：/ })).toHaveLength(1);
+
+    fireEvent.click(within(group).getByRole('button', { name: '成交金额' }));
+    expect(within(group).getByRole('button', { name: '成交金额' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('img', { name: '趋势图：成交金额' })).toBeTruthy();
+    expect(screen.getAllByRole('img', { name: /趋势图：/ })).toHaveLength(1);
+  });
+
   it('closes on Escape and shows a retry state when video fetch fails', async () => {
     const onClose = vi.fn();
     apiSpies.analyticsVideo.mockRejectedValue(new Error('boom'));
     apiSpies.analyticsCover.mockResolvedValue(new Blob(['jpeg']));
-    render(<AnalyticsDetailDrawer item={ITEM} onClose={onClose} />);
+    render(
+      <AnalyticsDetailDrawer
+        item={ITEM}
+        startDate="2026-12-19"
+        endDate="2026-12-20"
+        onClose={onClose}
+      />,
+    );
     fireEvent.click(screen.getByRole('button', { name: '拉取视频' }));
     expect(await screen.findByText('视频拉取失败')).toBeTruthy();
     expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();

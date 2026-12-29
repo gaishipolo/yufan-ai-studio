@@ -4,6 +4,7 @@ import type {
   YytAnalyticsDetail,
   YytAnalyticsFacets,
   YytAnalyticsPivot,
+  YytAnalyticsVideoTrend,
   YytInvestmentOverview,
   YytMaterialsPage,
   YytOrgOptions,
@@ -155,6 +156,12 @@ export const yytApi = {
       `/yyt/analytics/videos/${encodeURIComponent(videoId)}/cover`,
       undefined,
       { responseType: 'blob', timeout: 60_000 },
+    ),
+  /** 单个成片逐日趋势（时间序列指标），供素材详情抽屉趋势图。 */
+  analyticsVideoTrend: (videoId: string, params: { startDate: string; endDate: string }) =>
+    api.get<YytAnalyticsVideoTrend>(
+      `/yyt/analytics/videos/${encodeURIComponent(videoId)}/trend`,
+      params,
     ),
   materials: (params: YytMaterialsParams) =>
     api.get<YytMaterialsPage>('/yyt/materials', {

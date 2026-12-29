@@ -253,6 +253,18 @@ class AnalyticsDetailOut(CamelModel):
     items: list[AnalyticsDetailRowOut] = Field(default_factory=list)
 
 
+class AnalyticsTrendPointOut(CamelModel):
+    stat_date: str
+    metrics: dict[str, float | int | None] = Field(default_factory=dict)
+
+
+class AnalyticsVideoTrendOut(CamelModel):
+    video_id: str
+    start_date: str
+    end_date: str
+    points: list[AnalyticsTrendPointOut] = Field(default_factory=list)
+
+
 class AnalyticsFacetsOut(CamelModel):
     teams: list[AnalyticsAxisOut] = Field(default_factory=list)
     groups: list[AnalyticsAxisOut] = Field(default_factory=list)

@@ -13767,6 +13767,75 @@
         }
       }
     },
+    "/api/v1/yyt/analytics/videos/{video_id}/trend": {
+      "get": {
+        "tags": [
+          "柚柚兔数据"
+        ],
+        "summary": "单个成片逐日趋势（时间序列指标）",
+        "operationId": "analytics_video_trend_api_v1_yyt_analytics_videos__video_id__trend_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Video Id"
+            }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计开始日期 YYYY-MM-DD",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计结束日期 YYYY-MM-DD",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AnalyticsVideoTrendOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/yyt/analytics/facets": {
       "get": {
         "tags": [
@@ -25242,6 +25311,66 @@
         ],
         "title": "AnalyticsTagOut"
       },
+      "AnalyticsTrendPointOut": {
+        "properties": {
+          "statDate": {
+            "type": "string",
+            "title": "Statdate"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Metrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "statDate"
+        ],
+        "title": "AnalyticsTrendPointOut"
+      },
+      "AnalyticsVideoTrendOut": {
+        "properties": {
+          "videoId": {
+            "type": "string",
+            "title": "Videoid"
+          },
+          "startDate": {
+            "type": "string",
+            "title": "Startdate"
+          },
+          "endDate": {
+            "type": "string",
+            "title": "Enddate"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsTrendPointOut"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "videoId",
+          "startDate",
+          "endDate"
+        ],
+        "title": "AnalyticsVideoTrendOut"
+      },
       "ApiResponse_AccountsOut_": {
         "properties": {
           "code": {
@@ -25349,6 +25478,33 @@
         },
         "type": "object",
         "title": "ApiResponse[AnalyticsPivotOut]"
+      },
+      "ApiResponse_AnalyticsVideoTrendOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsVideoTrendOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[AnalyticsVideoTrendOut]"
       },
       "ApiResponse_AsrProviderOut_": {
         "properties": {

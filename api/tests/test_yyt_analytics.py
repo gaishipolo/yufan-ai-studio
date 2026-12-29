@@ -646,6 +646,42 @@ def test_detail_drill_filters_and_returns_full_fields() -> None:
     assert paged.total == 3 and len(paged.items) == 1
 
 
+def test_video_trend_returns_daily_series_for_one_video() -> None:
+    _seed_pivot_fixture()
+
+    async def run_trend(video_id: str, start: str, end: str) -> schema.AnalyticsVideoTrendOut:
+        async with get_session_factory()() as session:
+            return await analytics.get_video_trend(
+                session, video_id=video_id, start_date=start, end_date=end
+            )
+
+    out = asyncio.run(run_trend("1001", "2026-12-19", "2026-12-20"))
+    assert out.video_id == "1001"
+    assert out.start_date == "2026-12-19" and out.end_date == "2026-12-20"
+    assert [point.stat_date for point in out.points] == ["2026-12-19", "2026-12-20"]
+    assert out.points[0].metrics["stat_cost"] == 100
+    assert out.points[1].metrics["stat_cost"] == 200
+    assert out.points[0].metrics["roi"] == 5.0
+    assert out.points[1].metrics["roi"] == 2.0
+
+    # 只返回指定成片与区间内的日期；不存在的成片返回空序列
+    other = asyncio.run(run_trend("1002", "2026-12-19", "2026-12-20"))
+    assert [point.stat_date for point in other.points] == ["2026-12-20"]
+    narrowed = asyncio.run(run_trend("1001", "2026-12-20", "2026-12-20"))
+    assert [point.stat_date for point in narrowed.points] == ["2026-12-20"]
+    empty = asyncio.run(run_trend("missing", "2026-12-19", "2026-12-20"))
+    assert empty.points == []
+
+    async def bad_range() -> None:
+        async with get_session_factory()() as session:
+            await analytics.get_video_trend(
+                session, video_id="1001", start_date="2026-12-20", end_date="2026-12-19"
+            )
+
+    with pytest.raises(BadRequest):
+        asyncio.run(bad_range())
+
+
 def test_facets_and_sync_status() -> None:
     _seed_pivot_fixture()
 
@@ -692,6 +728,18 @@ def test_analytics_routes_and_manual_sync(
     )
     assert detail.status_code == 200, detail.text
     assert detail.json()["data"]["total"] == 3
+    trend = client.get(
+        api + "/yyt/analytics/videos/1001/trend",
+        params={"startDate": "2026-12-19", "endDate": "2026-12-20"},
+    )
+    assert trend.status_code == 200, trend.text
+    trend_data = trend.json()["data"]
+    assert trend_data["videoId"] == "1001"
+    assert [point["statDate"] for point in trend_data["points"]] == [
+        "2026-12-19",
+        "2026-12-20",
+    ]
+    assert trend_data["points"][1]["metrics"]["stat_cost"] == 200
     facets = client.get(api + "/yyt/analytics/facets")
     assert facets.status_code == 200 and facets.json()["data"]["teams"]
     status = client.get(api + "/yyt/analytics/sync-status")

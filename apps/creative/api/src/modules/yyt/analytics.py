@@ -593,6 +593,39 @@ async def get_detail(
     )
 
 
+async def get_video_trend(
+    session: AsyncSession,
+    *,
+    video_id: str,
+    start_date: str,
+    end_date: str,
+) -> s.AnalyticsVideoTrendOut:
+    """单个成片在日期区间内的逐日趋势（时间×指标），供素材详情抽屉趋势图。"""
+    _validate_range(start_date, end_date)
+    vid = video_id.strip()
+    if not vid:
+        raise BadRequest("缺少成片 ID")
+    d = m.YytVideoDaily
+    rows = (
+        (
+            await session.execute(
+                select(d)
+                .where(d.video_id == vid, d.stat_date >= start_date, d.stat_date <= end_date)
+                .order_by(d.stat_date.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    points = [
+        s.AnalyticsTrendPointOut(stat_date=row.stat_date, metrics=_detail_metrics(row))
+        for row in rows
+    ]
+    return s.AnalyticsVideoTrendOut(
+        video_id=vid, start_date=start_date, end_date=end_date, points=points
+    )
+
+
 async def get_facets(session: AsyncSession) -> s.AnalyticsFacetsOut:
     """筛选项：团队/小组/成员/分类/投放状态/公共标签（来自成片档案）与数据日期范围。"""
     dim = m.YytVideoDim

@@ -806,7 +806,12 @@ export default function AnalyticsPage() {
       ) : null}
 
       {drawerItem ? (
-        <AnalyticsDetailDrawer item={drawerItem} onClose={() => setDrawerItem(null)} />
+        <AnalyticsDetailDrawer
+          item={drawerItem}
+          startDate={startDate}
+          endDate={endDate}
+          onClose={() => setDrawerItem(null)}
+        />
       ) : null}
     </div>
   );

@@ -8,6 +8,10 @@ import type {
 } from '@app/entities/yyt/model/types';
 import AnalyticsPage from './AnalyticsPage';
 
+const apiSpies = vi.hoisted(() => ({
+  analyticsVideoTrend: vi.fn(),
+}));
+
 const spies = vi.hoisted(() => ({
   facets: { current: null as YytAnalyticsFacets | null },
   pivot: { current: null as YytAnalyticsPivot | null },
@@ -16,6 +20,14 @@ const spies = vi.hoisted(() => ({
   pivotParams: { current: null as Record<string, unknown> | null },
   detailParams: { current: null as Record<string, unknown> | null },
   detailEnabled: { current: false },
+}));
+
+vi.mock('@app/entities/yyt/api/yyt.api', () => ({
+  yytApi: {
+    analyticsVideoTrend: apiSpies.analyticsVideoTrend,
+    analyticsVideo: vi.fn(),
+    analyticsCover: vi.fn(),
+  },
 }));
 
 vi.mock('@app/entities/yyt/api/yyt.queries', () => ({
@@ -172,6 +184,13 @@ const SYNC: YytSyncStatus = {
 
 describe('AnalyticsPage', () => {
   beforeEach(() => {
+    apiSpies.analyticsVideoTrend.mockReset();
+    apiSpies.analyticsVideoTrend.mockResolvedValue({
+      videoId: '1001',
+      startDate: '2026-12-19',
+      endDate: '2026-12-20',
+      points: [],
+    });
     spies.facets.current = FACETS;
     spies.pivot.current = PIVOT;
     spies.detail.current = DETAIL;

@@ -17,6 +17,7 @@ from modules.yyt.schema import (
     AnalyticsDetailOut,
     AnalyticsFacetsOut,
     AnalyticsPivotOut,
+    AnalyticsVideoTrendOut,
     InvestmentOverviewOut,
     MaterialsOut,
     OrgOptionsOut,
@@ -278,6 +279,21 @@ async def analytics_cover(
 ) -> Response:
     asset = await assets.ensure_cover_asset(session, video_id)
     return await assets.build_cover_response(asset)
+
+
+@router.get("/analytics/videos/{video_id}/trend", summary="单个成片逐日趋势（时间序列指标）")
+async def analytics_video_trend(
+    video_id: str,
+    _: YytReadDep,
+    session: SessionDep,
+    start_date: Annotated[str, Query(alias="startDate", description="统计开始日期 YYYY-MM-DD")],
+    end_date: Annotated[str, Query(alias="endDate", description="统计结束日期 YYYY-MM-DD")],
+) -> ApiResponse[AnalyticsVideoTrendOut]:
+    return ApiResponse.ok(
+        await analytics.get_video_trend(
+            session, video_id=video_id, start_date=start_date, end_date=end_date
+        )
+    )
 
 
 @router.get("/analytics/facets", summary="复盘分析筛选项与数据日期范围")

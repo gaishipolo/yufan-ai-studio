@@ -228,6 +228,20 @@ export interface AnalyticsTagOut {
   groupName?: string;
 }
 
+/** AnalyticsTrendPointOut */
+export interface AnalyticsTrendPointOut {
+  statDate: string;
+  metrics?: Record<string, number | null>;
+}
+
+/** AnalyticsVideoTrendOut */
+export interface AnalyticsVideoTrendOut {
+  videoId: string;
+  startDate: string;
+  endDate: string;
+  points?: AnalyticsTrendPointOut[];
+}
+
 /** AsrChainIn */
 export interface AsrChainIn {
   providers?: string[];
@@ -7767,6 +7781,8 @@ export interface EndpointData {
   "GET /api/v1/yyt/analytics/sync-status": YytSyncStatusOut;
   /** 成片封面（首次拉取后缓存到对象存储） */
   "GET /api/v1/yyt/analytics/videos/{video_id}/cover": unknown;
+  /** 单个成片逐日趋势（时间序列指标） */
+  "GET /api/v1/yyt/analytics/videos/{video_id}/trend": AnalyticsVideoTrendOut;
   /** 成片视频内容（首次拉取后缓存到对象存储，后续直接读缓存） */
   "GET /api/v1/yyt/analytics/videos/{video_id}/video": unknown;
   /** 按团队 / 小组 / 成员查看每个素材的投放表现（分页） */
