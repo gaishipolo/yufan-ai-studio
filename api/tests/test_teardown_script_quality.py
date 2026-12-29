@@ -169,6 +169,31 @@ def test_video_prompt_violations_passes_valid_prompt_and_flags_breaks() -> None:
     )
 
 
+def test_video_prompt_violations_flags_dangling_reference_video() -> None:
+    script = {"shots": [{"index": 1, "duration_sec": 3.0, "voiceover": GOOD_VO}]}
+    scene_ref = _valid_prompt(
+        scene_extra="严格复刻参考视频中的欧式复古风格室内场景，类似图书馆或古堡的一角。"
+    )
+    issues = script_gen.video_prompt_violations(scene_ref, script, SLOTS, 3.0)
+    assert any("参考视频" in item for item in issues)
+    char_ref = _valid_prompt().replace(
+        "成年女性，长发，面带微笑。", "沿用参考视频人物形象，成年女性。"
+    )
+    assert any(
+        "参考视频" in item
+        for item in script_gen.video_prompt_violations(char_ref, script, SLOTS, 3.0)
+    )
+    # 对白引号内的台词不算提示词指代（不误报这类来源提示）
+    quoted = _valid_prompt().replace(
+        f"人物A｜画内，语气亲切：“{GOOD_VO}”",
+        "人物A｜画内，语气亲切：“原片直出”",
+    )
+    assert not any(
+        "看不到的内容来源" in item
+        for item in script_gen.video_prompt_violations(quoted, script, SLOTS, 3.0)
+    )
+
+
 def test_generate_script_retries_when_voiceover_too_fast(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -212,16 +237,21 @@ def test_generate_script_retries_prompt_violations(
     )
     pad = "画面细节丰富，镜头稳定。" * 70
     bad_prompt = {
-        "videoPrompt": _valid_prompt(pad=pad, scene_extra="很有高级感。"),
+        "videoPrompt": _valid_prompt(
+            pad=pad, scene_extra="很有高级感。严格复刻参考视频中的欧式复古风格室内场景。"
+        ),
         "referenceSlots": SLOTS,
     }
     good_prompt = {"videoPrompt": _valid_prompt(pad=pad), "referenceSlots": SLOTS}
     responses = [_script_payload(GOOD_VO), bad_prompt, good_prompt]
     calls = 0
+    hints: list[str] = []
 
     async def fake_call(model: str, messages: Any, **kwargs: Any):
         nonlocal calls
         calls += 1
+        if len(messages) > 2:
+            hints.append(str(messages[-1].content))
         return responses.pop(0), 1
 
     monkeypatch.setattr(script_gen, "_call_json_retry", fake_call)
@@ -238,5 +268,8 @@ def test_generate_script_retries_prompt_violations(
         )
     )
     assert calls == 3
+    assert any("高级感" in hint for hint in hints)
+    assert any("参考视频" in hint for hint in hints)
     assert "高级感" not in body["video_prompt"]
+    assert "参考视频" not in body["video_prompt"]
     assert body["video_prompt"].startswith("【总体描述】")

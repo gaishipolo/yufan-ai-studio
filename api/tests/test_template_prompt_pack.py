@@ -95,6 +95,16 @@ def test_duplicate_roles_get_unique_keys() -> None:
     assert payload["prompt"] == "{{slot:product_image}}和{{slot:product_image_2}}"
 
 
+def test_prompt_referencing_reference_video_is_rejected() -> None:
+    prompt = BASE_PROMPT.replace(
+        "【镜头】", "【场景】\n严格复刻参考视频中的欧式复古风格室内场景。\n\n【镜头】"
+    )
+    with pytest.raises(ValueError) as err:
+        _build(prompt=prompt)
+    assert "参考视频" in str(err.value)
+    assert "只有参考图槽位" in str(err.value)
+
+
 def test_unreferenced_reference_slot_is_rejected() -> None:
     refs = [{"index": 1, "role": "产品正面图"}, {"index": 2, "role": "人物服装参考图"}]
     with pytest.raises(ValueError) as err:

@@ -28,6 +28,11 @@ _SLOT_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _SPEC_KEY_RE = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 #: 正文里任意「参考图N」的残留检查（替换完成后不应再有数字指代）。
 _REF_ANY = re.compile(r"参考图\s*(\d+)")
+#: 本转换只生成参考图槽位，生成模型看不到参考视频/拆解报告；正文出现这些指代即无法执行。
+_DANGLING_VIDEO_REF_RE = re.compile(
+    r"参考视频|原视频|原片|参考片|源视频|原始视频|视频原片|参考素材|原素材|参考报告|拆解报告"
+    r"|沿用参考(?:视频|原视频|原片|视频原片|素材)?(?!图)"
+)
 
 #: 每条参考槽位的角色 → 槽位 key 的词表（顺序即优先级：服装先于人物）。
 _ROLE_KEY_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
@@ -93,6 +98,14 @@ def build_prompt_template_payload(
         raise ValueError("还没有提示词，不能封装为模板")
     if not (model or "").strip():
         raise ValueError("必须选择模型")
+    plain = re.sub(r"“[^”]*”", "“”", body)
+    dangling = list(dict.fromkeys(m.group(0) for m in _DANGLING_VIDEO_REF_RE.finditer(plain)))
+    if dangling:
+        raise ValueError(
+            "提示词正文引用了视频生成模型看不到的内容（"
+            + "、".join(dangling[:6])
+            + "），但模板只有参考图槽位；请改写成具体的场景、人物、服装描述后再封装"
+        )
 
     tags_by_index: dict[str, list[str]] = {}
     for raw_index, raw_tags in (slot_tag_ids or {}).items():

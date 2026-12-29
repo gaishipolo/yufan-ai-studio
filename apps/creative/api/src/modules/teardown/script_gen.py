@@ -910,6 +910,11 @@ _META_LEAK_HINTS = (
     "此处指代", "此处", "若参考图", "同款深色", "末块结束", "连续无缝",
     "一镜到底或硬切", "无需描述全身服装",
 )
+#: 成片提示词直接交给视频模型，模型看不到参考视频/报告；出现这类指代即自相矛盾。
+_DANGLING_VIDEO_REF_RE = re.compile(
+    r"参考视频|原视频|原片|参考片|源视频|原始视频|视频原片|参考素材|原素材|参考报告|拆解报告"
+    r"|沿用参考(?:视频|原视频|原片|视频原片|素材)?(?!图)"
+)
 
 
 def _product_color_mentions(lines: Sequence[str]) -> list[str]:
@@ -976,6 +981,13 @@ def video_prompt_violations(
     banned = [word for word in _BANNED_PROMPT_WORDS if word in plain]
     if banned:
         issues.append("出现禁用空词：" + "、".join(banned))
+    dangling = list(dict.fromkeys(m.group(0) for m in _DANGLING_VIDEO_REF_RE.finditer(plain)))
+    if dangling:
+        issues.append(
+            "提示词引用了视频模型看不到的内容来源（"
+            + "、".join(dangling[:6])
+            + "）；模板只有参考图槽位，请改写成具体画面描述"
+        )
     color_hits = _product_color_mentions(lines)
     if color_hits:
         issues.append(

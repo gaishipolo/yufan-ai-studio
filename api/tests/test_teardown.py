@@ -1371,9 +1371,11 @@ def test_normalize_comparison_and_script_helpers() -> None:
     assert "videoPrompt" in prompt_user and "referenceSlots" in prompt_user
     assert "【总体描述】" in prompt_user and "产品适配" in prompt_user
     assert "参考图1（产品正面图）" in prompt_user
-    assert "忠实复刻参考视频" in prompt_msgs[0].content
-    assert "严格复刻参考视频的实际场景" in prompt_user
-    assert "沿用参考视频的场景" in script_msgs[0].content
+    assert "videoPrompt 必须自包含" in prompt_msgs[0].content
+    assert "严格复刻参考视频" not in prompt_user
+    assert "按参考报告的实际场景直接写出具体环境" in prompt_user
+    assert "成片模型只看到这段提示词与参考图" in prompt_user
+    assert "沿用拆解报告里的场景" in script_msgs[0].content
     # 对齐模板库固定模块式骨架 + 可一键封装的写法约束
     assert "无人出镜" in prompt_user and "单人出镜" in prompt_user and "双人出镜" in prompt_user
     assert "Wan 3.0，图文参考模式" in prompt_user
