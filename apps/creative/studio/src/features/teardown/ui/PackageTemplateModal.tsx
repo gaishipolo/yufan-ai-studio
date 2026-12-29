@@ -86,6 +86,7 @@ export function PackageTemplateModal({
 
   const referenceSlots = useMemo(() => script.referenceSlots ?? [], [script.referenceSlots]);
   const prompt = (script.videoPrompt ?? '').trim();
+  const qualityIssues = script.qualityIssues ?? [];
 
   const [name, setName] = useState(() => script.title.trim() || task.itemTitle.trim() || '复刻模板');
   const [key, setKey] = useState(() => task.templateKey || defaultKeyFor(task.id));
@@ -188,6 +189,17 @@ export function PackageTemplateModal({
           {task.itemTitle || '参考视频'} · 提示词 {prompt.length} 字 · 参考槽位{' '}
           {referenceSlots.length} 个
         </p>
+
+        {qualityIssues.length > 0 && (
+          <Notice tone="error">
+            <p>还有 {qualityIssues.length} 项未通过硬性校验，可以先修再封装：</p>
+            <ul className="mt-1 flex flex-col gap-0.5">
+              {qualityIssues.map((issue, i) => (
+                <li key={i}>{issue}</li>
+              ))}
+            </ul>
+          </Notice>
+        )}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField label="模板名称" htmlFor="package-name" required>
