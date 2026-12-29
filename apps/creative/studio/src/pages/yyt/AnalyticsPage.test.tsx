@@ -120,8 +120,8 @@ const DETAIL: YytAnalyticsDetail = {
       statDate: '2026-12-20',
       videoId: '1001',
       videoName: 'A视频',
-      coverPath: '',
-      videoPath: '',
+      coverPath: 'public/c.jpg',
+      videoPath: 'public/v.mp4',
       linkUrl: 'https://yufan.douyoyo.com/videoDetails?key=1001',
       teamName: '内容团队',
       groupName: 'F 女子组',
@@ -210,10 +210,15 @@ describe('AnalyticsPage', () => {
     // 下钻后原地把透视表换成明细表，不再在下方多出一张表
     expect(screen.queryByText('交叉透视')).toBeNull();
     expect(screen.getByText('A视频')).toBeTruthy();
+    // 明细行不再原地展开，改为打开与表现分析同款的右侧抽屉
     fireEvent.click(screen.getByRole('button', { name: /A视频/ }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
     expect(screen.getByText('1h 退款金额')).toBeTruthy();
     expect(screen.getByText('17.62%')).toBeTruthy();
     expect(screen.getByText('14,017')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '拉取视频' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
 
     // 返回上一级：回到透视表
     fireEvent.click(screen.getByRole('button', { name: /返回/ }));

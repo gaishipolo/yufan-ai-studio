@@ -143,6 +143,8 @@ export const yytApi = {
   /** 素材视频字节（带登录态；<video src> 发不出 Authorization 头，所以取回 blob 再播）。 */
   materialVideo: (path: string) =>
     api.get<Blob>('/yyt/materials/video', { path }, { responseType: 'blob', timeout: 120_000 }),
+  materialCover: (path: string) =>
+    api.get<Blob>('/yyt/materials/cover', { path }, { responseType: 'blob', timeout: 60_000 }),
   materials: (params: YytMaterialsParams) =>
     api.get<YytMaterialsPage>('/yyt/materials', {
       authorType: params.authorType,

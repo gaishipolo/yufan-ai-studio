@@ -1,0 +1,113 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { YytAnalyticsDetailRow } from '@app/entities/yyt/model/types';
+import { AnalyticsDetailDrawer } from './AnalyticsDetailDrawer';
+
+const apiSpies = vi.hoisted(() => ({
+  materialVideo: vi.fn(),
+  materialCover: vi.fn(),
+}));
+
+vi.mock('@app/entities/yyt/api/yyt.api', () => ({
+  yytApi: {
+    materialVideo: apiSpies.materialVideo,
+    materialCover: apiSpies.materialCover,
+  },
+}));
+
+const ITEM: YytAnalyticsDetailRow = {
+  statDate: '2026-12-20',
+  videoId: '1001',
+  videoName: 'A视频',
+  coverPath: 'public/2026/12/12/a.jpg',
+  videoPath: 'public/2026/12/12/a.mp4',
+  linkUrl: 'https://yufan.douyoyo.com/videoDetails?key=1001',
+  teamName: '内容团队',
+  groupName: 'F 女子组',
+  authorName: '温诗咛',
+  cate1: '成片',
+  cate2: '官方号',
+  cate3: '新品',
+  tags: [{ id: '2142', name: '新品', groupId: '1496', groupName: '展款' }],
+  launchStatusText: '投放中',
+  materialIds: ['7718442352977559590'],
+  metrics: {
+    stat_cost: 200,
+    pay_order_count: 4,
+    pay_order_amount: 400,
+    roi: 2,
+    ctr: 5,
+    play_duration_3s_rate: 57,
+    total_refund_order_gmv_for_roi2_1h_all: 1210,
+    total_refund_order_gmv_for_roi2_1h_rate: 17.62,
+    add_delivery_show_cnt_for_roi2_assist: 14017,
+  },
+};
+
+describe('AnalyticsDetailDrawer', () => {
+  beforeEach(() => {
+    apiSpies.materialVideo.mockReset();
+    apiSpies.materialCover.mockReset();
+    let seq = 0;
+    Object.assign(URL, {
+      createObjectURL: vi.fn(() => 'blob:url-' + String(++seq)),
+      revokeObjectURL: vi.fn(),
+    });
+    Object.defineProperty(window.HTMLMediaElement.prototype, 'play', {
+      configurable: true,
+      value: vi.fn().mockResolvedValue(undefined),
+    });
+  });
+
+  it('opens as a side drawer without fetching video until asked, then shows cover and plays', async () => {
+    const onClose = vi.fn();
+    apiSpies.materialVideo.mockResolvedValue(new Blob(['video'], { type: 'video/mp4' }));
+    apiSpies.materialCover.mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
+    render(<AnalyticsDetailDrawer item={ITEM} onClose={onClose} />);
+
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByText('A视频')).toBeTruthy();
+    expect(screen.getByText('内容团队 / F 女子组 / 温诗咛')).toBeTruthy();
+    expect(screen.getByText('1h 退款金额')).toBeTruthy();
+    expect(screen.getByText('17.62%')).toBeTruthy();
+    expect(screen.getByText('14,017')).toBeTruthy();
+    // 默认不拉取视频和封面
+    expect(apiSpies.materialVideo).not.toHaveBeenCalled();
+    expect(apiSpies.materialCover).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('成片视频')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '拉取视频' }));
+    await waitFor(() => {
+      expect(apiSpies.materialVideo).toHaveBeenCalledWith('public/2026/12/12/a.mp4');
+      expect(apiSpies.materialCover).toHaveBeenCalledWith('public/2026/12/12/a.jpg');
+    });
+    const cover = await screen.findByRole('img', { name: 'A视频 封面' });
+    expect(cover.getAttribute('src')).toBe('blob:url-2');
+    // 已拉取只显示封面 + 播放按钮，还没开始播放
+    expect(screen.queryByLabelText('成片视频')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '播放视频' }));
+    const video = await screen.findByLabelText('成片视频');
+    expect(video.getAttribute('src')).toBe('blob:url-1');
+    expect(video.getAttribute('poster')).toBe('blob:url-2');
+    await waitFor(() =>
+      expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalled(),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes on Escape and shows a retry state when video fetch fails', async () => {
+    const onClose = vi.fn();
+    apiSpies.materialVideo.mockRejectedValue(new Error('boom'));
+    apiSpies.materialCover.mockResolvedValue(new Blob(['jpeg']));
+    render(<AnalyticsDetailDrawer item={ITEM} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: '拉取视频' }));
+    expect(await screen.findByText('视频拉取失败')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+  });
+});

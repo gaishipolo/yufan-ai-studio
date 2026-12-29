@@ -27,6 +27,7 @@ import type {
   YytAnalyticsPivotRow,
   YytMetricValues,
 } from '@app/entities/yyt/model/types';
+import { AnalyticsDetailDrawer } from '@app/features/yyt/ui/AnalyticsDetailDrawer';
 
 const DATE_INPUT_CLASS =
   'h-8 rounded-lg border border-line bg-panel px-2 text-xs text-ink-soft transition-colors duration-150 hover:border-gold-line hover:text-ink focus:border-gold focus:outline-none focus:ring-2 focus:ring-primary/70';
@@ -82,71 +83,6 @@ const METRIC_KIND: Record<string, MetricKind> = Object.fromEntries(
   METRIC_META.map((item) => [item.key, item.kind]),
 );
 
-const DETAIL_GROUPS: {
-  title: string;
-  keys: [string, string, MetricKind][];
-}[] = [
-  {
-    title: '投放与成交',
-    keys: [
-      ['stat_cost', '消耗', 'money'],
-      ['pay_order_count', '成交订单数', 'count'],
-      ['pay_order_amount', '成交金额', 'money'],
-      ['roi', 'ROI', 'ratio'],
-      ['show_cnt', '展示', 'count'],
-      ['click_cnt', '点击', 'count'],
-      ['ctr', '点击率', 'percent'],
-      ['convert_cnt', '转化数', 'count'],
-      ['cvr', '转化率', 'percent'],
-      ['convert_cost', '转化成本', 'money'],
-      ['pay_order_coupon_amount', '优惠券金额', 'money'],
-      ['create_order_count', '创建订单数', 'count'],
-    ],
-  },
-  {
-    title: '结算与退款',
-    keys: [
-      ['real_pay_order_amount_for_roi2', '实际成交金额', 'money'],
-      ['total_pay_order_gmv_for_roi2', 'ROI2 成交 GMV', 'money'],
-      ['total_order_settle_amount_for_roi2_1h', '1h 结算金额', 'money'],
-      ['total_order_settle_count_for_roi2_1h', '1h 结算订单', 'count'],
-      ['total_order_settle_count_for_roi2_14d', '14d 结算订单', 'count'],
-      ['total_order_settle_count_for_roi2_14d_rate', '14d 结算率', 'percent'],
-      ['total_order_settle_amount_for_roi2_14d', '14d 结算金额', 'money'],
-      ['total_order_settle_amount_roi', '结算 ROI', 'ratio'],
-      ['total_refund_order_gmv_for_roi2_1h_all', '1h 退款金额', 'money'],
-      ['total_refund_order_gmv_for_roi2_1h_rate', '1h 退款率', 'percent'],
-      ['total_refund_order_count_for_roi2_1h', '1h 退款订单', 'count'],
-      ['total_ecpm_for_roi2', '千次展现成本', 'money'],
-    ],
-  },
-  {
-    title: '播放与互动',
-    keys: [
-      ['total_play', '播放量', 'count'],
-      ['play_over', '完播数', 'count'],
-      ['play_over_rate', '完播率', 'percent'],
-      ['play_duration_2s_rate', '2s 播放率', 'percent'],
-      ['play_duration_3s_rate', '3s 播放率', 'percent'],
-      ['play_duration_5s_rate', '5s 播放率', 'percent'],
-      ['play_duration_10s_rate', '10s 播放率', 'percent'],
-      ['dy_like', '点赞', 'count'],
-      ['dy_comment', '评论', 'count'],
-      ['video_follow_count_for_roi2', '新增关注', 'count'],
-    ],
-  },
-  {
-    title: '全域协助',
-    keys: [
-      ['add_delivery_show_cnt_for_roi2_assist', '协助展示', 'count'],
-      ['add_delivery_click_cnt_for_roi2_assist', '协助点击', 'count'],
-      ['add_delivery_total_pay_order_count_for_roi2_assist', '协助成交订单', 'count'],
-      ['add_delivery_total_pay_order_gmv_for_roi2_assist', '协助成交 GMV', 'money'],
-      ['add_delivery_total_ecom_platform_subsidy_amount_for_roi2_assist', '平台补贴', 'money'],
-    ],
-  },
-];
-
 function isoDate(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -184,28 +120,6 @@ function formatTime(iso: string | null | undefined): string {
 const TRIGGER_LABEL: Record<string, string> = { schedule: '定时', manual: '手动', backfill: '回补' };
 const STATUS_LABEL: Record<string, string> = { succeeded: '成功', failed: '失败', running: '运行中' };
 
-function DetailDrawerBody({ metrics }: { metrics: YytMetricValues }) {
-  return (
-    <div className="grid gap-3 md:grid-cols-3">
-      {DETAIL_GROUPS.map((group) => (
-        <div key={group.title} className="flex flex-col gap-1.5">
-          <p className="text-meta text-ink-mute">{group.title}</p>
-          <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
-            {group.keys.map(([key, label, kind]) => (
-              <div key={key} className="flex flex-col">
-                <dt className="text-micro text-ink-mute">{label}</dt>
-                <dd className="font-mono text-xs tabular-nums text-ink">
-                  {formatMetric(metricValue(metrics, key), kind)}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export default function AnalyticsPage() {
   const initial = useMemo(defaultRange, []);
   const [startDate, setStartDate] = useState(initial.start);
@@ -230,7 +144,7 @@ export default function AnalyticsPage() {
   const [page, setPage] = useState(1);
   const [drillStack, setDrillStack] = useState<DrillTarget[]>([]);
   const drill = drillStack.length > 0 ? drillStack[drillStack.length - 1] : null;
-  const [expanded, setExpanded] = useState('');
+  const [drawerItem, setDrawerItem] = useState<YytAnalyticsDetailRow | null>(null);
 
   const facetsQ = useYytAnalyticsFacets();
   const syncQ = useYytSyncStatus();
@@ -266,7 +180,7 @@ export default function AnalyticsPage() {
 
   useEffect(() => {
     setDrillStack([]);
-    setExpanded('');
+    setDrawerItem(null);
   }, [startDate, endDate, teamId, groupId, authorId, cate1, status, tagId, q, rowDim, colDim]);
 
   const pivotParams = useMemo(
@@ -324,13 +238,13 @@ export default function AnalyticsPage() {
   const pushDrill = (target: DrillTarget) => {
     setDrillStack((prev) => [...prev, target]);
     setPage(1);
-    setExpanded('');
+    setDrawerItem(null);
   };
   /** 返回上一级：弹出一层下钻条件；栈空即回到透视表。 */
   const drillBack = () => {
     setDrillStack((prev) => prev.slice(0, -1));
     setPage(1);
-    setExpanded('');
+    setDrawerItem(null);
   };
 
   const openCell = (row: YytAnalyticsPivotRow, colKey: string, colLabel: string) => {
@@ -758,18 +672,13 @@ export default function AnalyticsPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {detail.items.map((item: YytAnalyticsDetailRow) => {
-                      const key = item.statDate + '-' + item.videoId;
-                      const open = expanded === key;
-                      return (
-                        <FragmentRow
-                          key={key}
-                          item={item}
-                          open={open}
-                          onToggle={() => setExpanded(open ? '' : key)}
-                        />
-                      );
-                    })}
+                    {detail.items.map((item: YytAnalyticsDetailRow) => (
+                      <FragmentRow
+                        key={item.statDate + '-' + item.videoId}
+                        item={item}
+                        onOpen={() => setDrawerItem(item)}
+                      />
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -779,12 +688,16 @@ export default function AnalyticsPage() {
                 busy={detailQ.isFetching}
                 onChange={(next) => {
                   setPage(next);
-                  setExpanded('');
+                  setDrawerItem(null);
                 }}
               />
             </>
           )}
         </Panel>
+      ) : null}
+
+      {drawerItem ? (
+        <AnalyticsDetailDrawer item={drawerItem} onClose={() => setDrawerItem(null)} />
       ) : null}
     </div>
   );
@@ -792,76 +705,56 @@ export default function AnalyticsPage() {
 
 function FragmentRow({
   item,
-  open,
-  onToggle,
+  onOpen,
 }: {
   item: YytAnalyticsDetailRow;
-  open: boolean;
-  onToggle: () => void;
+  onOpen: () => void;
 }) {
-  const category = [item.cate1, item.cate2, item.cate3].filter(Boolean).join(' / ');
-  const tagsText = item.tags.map((tag) => tag.name).filter(Boolean).join('、');
   return (
-    <>
-      <tr className="border-b border-line/60">
-        <td className="py-2 pr-3 font-mono tabular-nums text-ink-soft">{item.statDate}</td>
-        <td className="max-w-[280px] py-2 pr-3">
-          <button
-            type="button"
-            onClick={onToggle}
-            className="flex max-w-full items-center gap-1 text-left text-ink underline-offset-2 hover:underline"
-            title={item.videoName}
+    <tr className="border-b border-line/60">
+      <td className="py-2 pr-3 font-mono tabular-nums text-ink-soft">{item.statDate}</td>
+      <td className="max-w-[280px] py-2 pr-3">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="flex max-w-full items-center gap-1 text-left text-ink underline-offset-2 hover:underline"
+          title={item.videoName}
+        >
+          <span className="truncate">{item.videoName}</span>
+          <span className="shrink-0 text-micro text-ink-mute">详情</span>
+        </button>
+        {item.linkUrl ? (
+          <a
+            href={item.linkUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-0.5 inline-flex items-center gap-1 text-micro text-ink-mute hover:text-ink"
           >
-            <span className="truncate">{item.videoName}</span>
-            <span className="shrink-0 text-micro text-ink-mute">{open ? '收起' : '详情'}</span>
-          </button>
-          {item.linkUrl ? (
-            <a
-              href={item.linkUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-0.5 inline-flex items-center gap-1 text-micro text-ink-mute hover:text-ink"
-            >
-              <ExternalLink size={11} /> 柚柚兔详情
-            </a>
-          ) : null}
-        </td>
-        <td className="py-2 pr-3 text-ink-soft">
-          {[item.teamName, item.authorName].filter(Boolean).join(' / ') || '—'}
-        </td>
-        <td className="py-2 pr-3 text-right font-mono tabular-nums text-ink">
-          {formatMetric(metricValue(item.metrics, 'stat_cost'), 'money')}
-        </td>
-        <td className="py-2 pr-3 text-right font-mono tabular-nums text-ink">
-          {formatMetric(metricValue(item.metrics, 'pay_order_count'), 'count')}
-        </td>
-        <td className="py-2 pr-3 text-right font-mono tabular-nums text-ink">
-          {formatMetric(metricValue(item.metrics, 'pay_order_amount'), 'money')}
-        </td>
-        <td className="py-2 pr-3 text-right font-mono tabular-nums text-ink">
-          {formatMetric(metricValue(item.metrics, 'roi'), 'ratio')}
-        </td>
-        <td className="py-2 pr-3 text-right font-mono tabular-nums text-ink">
-          {formatMetric(metricValue(item.metrics, 'ctr'), 'percent')}
-        </td>
-        <td className="py-2 pr-3 text-right font-mono tabular-nums text-ink">
-          {formatMetric(metricValue(item.metrics, 'play_duration_3s_rate'), 'percent')}
-        </td>
-      </tr>
-      {open ? (
-        <tr className="border-b border-line/60 bg-panel/60">
-          <td colSpan={9} className="px-1 py-3">
-            <p className="mb-2 text-meta text-ink-soft">
-              {[
-                category || '未分类',
-                tagsText || '无标签',
-                item.launchStatusText || '未知状态',
-              ].join(' · ')}
-            </p>
-            <DetailDrawerBody metrics={item.metrics} />
-          </td>
-        </tr>
-      ) : null}
-    </>
+            <ExternalLink size={11} /> 柚柚兔详情
+          </a>
+        ) : null}
+      </td>
+      <td className="py-2 pr-3 text-ink-soft">
+        {[item.teamName, item.authorName].filter(Boolean).join(' / ') || '—'}
+      </td>
+      <td className="py-2 pr-3 text-right font-mono tabular-nums text-ink">
+        {formatMetric(metricValue(item.metrics, 'stat_cost'), 'money')}
+      </td>
+      <td className="py-2 pr-3 text-right font-mono tabular-nums text-ink">
+        {formatMetric(metricValue(item.metrics, 'pay_order_count'), 'count')}
+      </td>
+      <td className="py-2 pr-3 text-right font-mono tabular-nums text-ink">
+        {formatMetric(metricValue(item.metrics, 'pay_order_amount'), 'money')}
+      </td>
+      <td className="py-2 pr-3 text-right font-mono tabular-nums text-ink">
+        {formatMetric(metricValue(item.metrics, 'roi'), 'ratio')}
+      </td>
+      <td className="py-2 pr-3 text-right font-mono tabular-nums text-ink">
+        {formatMetric(metricValue(item.metrics, 'ctr'), 'percent')}
+      </td>
+      <td className="py-2 pr-3 text-right font-mono tabular-nums text-ink">
+        {formatMetric(metricValue(item.metrics, 'play_duration_3s_rate'), 'percent')}
+      </td>
+    </tr>
   );
 }

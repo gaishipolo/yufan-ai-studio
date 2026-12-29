@@ -1,0 +1,356 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { ExternalLink, Film, Loader2, Play, X } from 'lucide-react';
+import { Button, Chip } from '@/shared/ui';
+import { cn } from '@/shared/lib/cn';
+import { yytApi } from '@app/entities/yyt/api/yyt.api';
+import { formatYytNumber } from '@app/entities/yyt/model/format';
+import type { YytAnalyticsDetailRow, YytMetricValues } from '@app/entities/yyt/model/types';
+
+type MetricKind = 'money' | 'count' | 'percent' | 'ratio';
+
+const DETAIL_GROUPS: {
+  title: string;
+  keys: [string, string, MetricKind][];
+}[] = [
+  {
+    title: '投放与成交',
+    keys: [
+      ['stat_cost', '消耗', 'money'],
+      ['pay_order_count', '成交订单数', 'count'],
+      ['pay_order_amount', '成交金额', 'money'],
+      ['roi', 'ROI', 'ratio'],
+      ['show_cnt', '展示', 'count'],
+      ['click_cnt', '点击', 'count'],
+      ['ctr', '点击率', 'percent'],
+      ['convert_cnt', '转化数', 'count'],
+      ['cvr', '转化率', 'percent'],
+      ['convert_cost', '转化成本', 'money'],
+      ['pay_order_coupon_amount', '优惠券金额', 'money'],
+      ['create_order_count', '创建订单数', 'count'],
+    ],
+  },
+  {
+    title: '结算与退款',
+    keys: [
+      ['real_pay_order_amount_for_roi2', '实际成交金额', 'money'],
+      ['total_pay_order_gmv_for_roi2', 'ROI2 成交 GMV', 'money'],
+      ['total_order_settle_amount_for_roi2_1h', '1h 结算金额', 'money'],
+      ['total_order_settle_count_for_roi2_1h', '1h 结算订单', 'count'],
+      ['total_order_settle_count_for_roi2_14d', '14d 结算订单', 'count'],
+      ['total_order_settle_count_for_roi2_14d_rate', '14d 结算率', 'percent'],
+      ['total_order_settle_amount_for_roi2_14d', '14d 结算金额', 'money'],
+      ['total_order_settle_amount_roi', '结算 ROI', 'ratio'],
+      ['total_refund_order_gmv_for_roi2_1h_all', '1h 退款金额', 'money'],
+      ['total_refund_order_gmv_for_roi2_1h_rate', '1h 退款率', 'percent'],
+      ['total_refund_order_count_for_roi2_1h', '1h 退款订单', 'count'],
+      ['total_ecpm_for_roi2', '千次展现成本', 'money'],
+    ],
+  },
+  {
+    title: '播放与互动',
+    keys: [
+      ['total_play', '播放量', 'count'],
+      ['play_over', '完播数', 'count'],
+      ['play_over_rate', '完播率', 'percent'],
+      ['play_duration_2s_rate', '2s 播放率', 'percent'],
+      ['play_duration_3s_rate', '3s 播放率', 'percent'],
+      ['play_duration_5s_rate', '5s 播放率', 'percent'],
+      ['play_duration_10s_rate', '10s 播放率', 'percent'],
+      ['dy_like', '点赞', 'count'],
+      ['dy_comment', '评论', 'count'],
+      ['video_follow_count_for_roi2', '新增关注', 'count'],
+    ],
+  },
+  {
+    title: '全域协助',
+    keys: [
+      ['add_delivery_show_cnt_for_roi2_assist', '协助展示', 'count'],
+      ['add_delivery_click_cnt_for_roi2_assist', '协助点击', 'count'],
+      ['add_delivery_total_pay_order_count_for_roi2_assist', '协助成交订单', 'count'],
+      ['add_delivery_total_pay_order_gmv_for_roi2_assist', '协助成交 GMV', 'money'],
+      ['add_delivery_total_ecom_platform_subsidy_amount_for_roi2_assist', '平台补贴', 'money'],
+    ],
+  },
+];
+
+function formatMetric(value: number | null | undefined, kind: MetricKind | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return '—';
+  if (kind === 'percent') return formatYytNumber(value) + '%';
+  return formatYytNumber(value);
+}
+
+function metricValue(metrics: YytMetricValues | undefined, key: string): number | null {
+  if (!metrics) return null;
+  const value = metrics[key];
+  return value === undefined ? null : value;
+}
+
+function Field({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={cn('flex min-w-0 flex-col gap-0.5', className)}>
+      <span className="text-micro text-ink-mute">{label}</span>
+      <span className="break-words text-meta text-ink">{children}</span>
+    </div>
+  );
+}
+
+type PlayerPhase = 'idle' | 'loading' | 'loaded' | 'error';
+
+/** 成片播放器：默认不拉取视频，点「拉取视频」后才取字节；已拉取显示封面，点播放按钮才播放。 */
+function VideoPanel({ item }: { item: YytAnalyticsDetailRow }) {
+  const [phase, setPhase] = useState<PlayerPhase>('idle');
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const mountedRef = useRef(true);
+  const blobUrlsRef = useRef<string[]>([]);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      for (const url of blobUrlsRef.current) URL.revokeObjectURL(url);
+      blobUrlsRef.current = [];
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!playing || !videoUrl) return;
+    const el = videoRef.current;
+    if (!el) return;
+    const played = el.play();
+    if (played) played.catch(() => undefined);
+  }, [playing, videoUrl]);
+
+  const fetchVideo = () => {
+    if (phase === 'loading') return;
+    if (!item.videoPath) {
+      setPhase('error');
+      return;
+    }
+    setPhase('loading');
+    void Promise.all([
+      yytApi.materialVideo(item.videoPath),
+      item.coverPath
+        ? yytApi.materialCover(item.coverPath).catch(() => null)
+        : Promise.resolve(null),
+    ])
+      .then(([videoBlob, coverBlob]) => {
+        const nextVideo = URL.createObjectURL(videoBlob);
+        if (!mountedRef.current) {
+          URL.revokeObjectURL(nextVideo);
+          return;
+        }
+        blobUrlsRef.current.push(nextVideo);
+        setVideoUrl(nextVideo);
+        if (coverBlob) {
+          const nextCover = URL.createObjectURL(coverBlob);
+          blobUrlsRef.current.push(nextCover);
+          setCoverUrl(nextCover);
+        }
+        setPhase('loaded');
+      })
+      .catch(() => {
+        if (mountedRef.current) setPhase('error');
+      });
+  };
+
+  return (
+    <div className="relative aspect-[9/16] w-56 shrink-0 self-start overflow-hidden rounded-lg bg-black/85">
+      {phase === 'idle' ? (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-4 text-center text-white">
+          <Film size={28} className="opacity-60" aria-hidden="true" />
+          {item.videoPath ? (
+            <Button size="sm" variant="secondary" onClick={fetchVideo}>
+              拉取视频
+            </Button>
+          ) : (
+            <span className="text-meta opacity-70">无可用视频</span>
+          )}
+        </div>
+      ) : null}
+      {phase === 'loading' ? (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-white">
+          <Loader2 size={24} className="animate-spin" aria-hidden="true" />
+          <span className="text-meta opacity-80">拉取中…</span>
+        </div>
+      ) : null}
+      {phase === 'error' ? (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-4 text-center text-white">
+          <span className="text-meta">视频拉取失败</span>
+          {item.videoPath ? (
+            <Button size="sm" variant="secondary" onClick={fetchVideo}>
+              重试
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {phase === 'loaded' && !playing ? (
+        <>
+          {coverUrl ? (
+            <img
+              src={coverUrl}
+              alt={item.videoName + ' 封面'}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-white/50">
+              <Film size={28} aria-hidden="true" />
+            </div>
+          )}
+          <button
+            type="button"
+            aria-label="播放视频"
+            onClick={() => setPlaying(true)}
+            className="absolute inset-0 grid place-items-center bg-black/25 transition-colors hover:bg-black/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+          >
+            <span className="grid h-14 w-14 place-items-center rounded-full bg-black/60 text-white">
+              <Play size={24} className="translate-x-px" fill="currentColor" aria-hidden="true" />
+            </span>
+          </button>
+        </>
+      ) : null}
+      {phase === 'loaded' && playing && videoUrl ? (
+        <video
+          ref={videoRef}
+          controls
+          src={videoUrl}
+          poster={coverUrl ?? undefined}
+          aria-label="成片视频"
+          className="h-full w-full bg-black object-contain"
+        >
+          {/* 成片没有字幕轨，空轨道只为满足 jsx-a11y/media-has-caption */}
+          <track kind="captions" />
+        </video>
+      ) : null}
+    </div>
+  );
+}
+
+/** 明细侧栏：与表现分析的抽屉同款右侧滑层（遮罩 + aside + ESC/点遮罩关闭）。 */
+export function AnalyticsDetailDrawer({
+  item,
+  onClose,
+}: {
+  item: YytAnalyticsDetailRow;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+
+  const owner = [item.teamName, item.groupName, item.authorName].filter(Boolean).join(' / ');
+  const category = [item.cate1, item.cate2, item.cate3].filter(Boolean).join(' / ');
+
+  return createPortal(
+    <div className="fixed inset-0 z-[200] flex justify-end bg-black/45 backdrop-blur-[2px]">
+      <button
+        type="button"
+        aria-label="关闭抽屉"
+        tabIndex={-1}
+        onClick={onClose}
+        className="absolute inset-0 h-full w-full cursor-default"
+      />
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label={item.videoName}
+        className="relative flex h-full w-[min(680px,100vw)] flex-col border-l border-line bg-panel shadow-2xl"
+      >
+        <div className="flex items-center gap-2 border-b border-line px-5 py-3.5">
+          <h2
+            className="min-w-0 flex-1 truncate text-base font-semibold text-ink"
+            title={item.videoName}
+          >
+            {item.videoName}
+          </h2>
+          <button
+            type="button"
+            aria-label="关闭"
+            onClick={onClose}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-soft transition-colors hover:bg-panel-soft hover:text-ink"
+          >
+            <X size={17} />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5">
+          <div className="flex flex-col gap-5 sm:flex-row">
+            <VideoPanel item={item} />
+            <div className="grid min-w-0 flex-1 grid-cols-2 content-start gap-x-4 gap-y-3">
+              <Field label="统计日期">
+                <span className="font-mono tabular-nums">{item.statDate}</span>
+              </Field>
+              <Field label="投放状态">{item.launchStatusText || '—'}</Field>
+              <Field label="归属" className="col-span-2">
+                {owner || '—'}
+              </Field>
+              <Field label="分类" className="col-span-2">
+                {category || '—'}
+              </Field>
+              <Field label="标签" className="col-span-2">
+                {item.tags.length > 0 ? (
+                  <span className="flex flex-wrap gap-1">
+                    {item.tags.map((tag) => (
+                      <Chip key={tag.id}>{tag.name}</Chip>
+                    ))}
+                  </span>
+                ) : (
+                  '—'
+                )}
+              </Field>
+              {item.linkUrl ? (
+                <Field label="柚柚兔" className="col-span-2">
+                  <a
+                    href={item.linkUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline"
+                  >
+                    在柚柚兔查看 <ExternalLink size={12} />
+                  </a>
+                </Field>
+              ) : null}
+            </div>
+          </div>
+          <div className="mt-5 flex flex-col gap-4">
+            {DETAIL_GROUPS.map((group) => (
+              <section key={group.title} className="flex flex-col gap-2">
+                <h3 className="text-meta font-medium text-ink-mute">{group.title}</h3>
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-3">
+                  {group.keys.map(([key, label, kind]) => (
+                    <div key={key} className="flex min-w-0 flex-col gap-0.5">
+                      <dt className="text-micro text-ink-mute">{label}</dt>
+                      <dd className="font-mono text-xs tabular-nums text-ink">
+                        {formatMetric(metricValue(item.metrics, key), kind)}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
+          </div>
+        </div>
+      </aside>
+    </div>,
+    document.body,
+  );
+}
