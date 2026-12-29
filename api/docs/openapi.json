@@ -24929,6 +24929,16 @@
             "type": "array",
             "title": "Materialids"
           },
+          "videoCached": {
+            "type": "boolean",
+            "title": "Videocached",
+            "default": false
+          },
+          "coverCached": {
+            "type": "boolean",
+            "title": "Covercached",
+            "default": false
+          },
           "metrics": {
             "additionalProperties": {
               "anyOf": [

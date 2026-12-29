@@ -454,7 +454,9 @@ def _detail_metrics(row: m.YytVideoDaily) -> dict[str, float | int | None]:
     return metrics
 
 
-def _detail_row(row: m.YytVideoDaily) -> s.AnalyticsDetailRowOut:
+def _detail_row(
+    row: m.YytVideoDaily, *, video_cached: bool = False, cover_cached: bool = False
+) -> s.AnalyticsDetailRowOut:
     tags = [
         s.AnalyticsTagOut(
             id=str(tag.get("id") or ""),
@@ -482,6 +484,8 @@ def _detail_row(row: m.YytVideoDaily) -> s.AnalyticsDetailRowOut:
         tags=tags,
         launch_status_text=row.launch_status_text,
         material_ids=material_ids,
+        video_cached=video_cached,
+        cover_cached=cover_cached,
         metrics=_detail_metrics(row),
     )
 
@@ -533,13 +537,40 @@ async def get_detail(
         .offset((page - 1) * page_size)
     )
     rows = (await session.execute(stmt)).scalars().all()
+    asset_map: dict[str, m.YytVideoAsset] = {}
+    video_ids = list({row.video_id for row in rows})
+    if video_ids:
+        asset_rows = (
+            await session.execute(
+                select(m.YytVideoAsset).where(m.YytVideoAsset.video_id.in_(video_ids))
+            )
+        ).scalars().all()
+        asset_map = {asset.video_id: asset for asset in asset_rows}
+    items: list[s.AnalyticsDetailRowOut] = []
+    for row in rows:
+        asset = asset_map.get(row.video_id)
+        video_cached = bool(
+            asset
+            and asset.video_key
+            and row.video_path
+            and asset.video_source_path == row.video_path
+        )
+        cover_cached = bool(
+            asset
+            and asset.cover_key
+            and row.cover_path
+            and asset.cover_source_path == row.cover_path
+        )
+        items.append(
+            _detail_row(row, video_cached=video_cached, cover_cached=cover_cached)
+        )
     return s.AnalyticsDetailOut(
         start_date=start_date,
         end_date=end_date,
         page=page,
         page_size=page_size,
         total=total,
-        items=[_detail_row(row) for row in rows],
+        items=items,
     )
 
 

@@ -99,6 +99,32 @@ describe('AnalyticsDetailDrawer', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('shows cover immediately for cached videos and plays from cache without the pull button', async () => {
+    const onClose = vi.fn();
+    apiSpies.analyticsCover.mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
+    apiSpies.analyticsVideo.mockResolvedValue(new Blob(['video'], { type: 'video/mp4' }));
+    render(
+      <AnalyticsDetailDrawer
+        item={{ ...ITEM, videoCached: true, coverCached: true }}
+        onClose={onClose}
+      />,
+    );
+
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '拉取视频' })).toBeNull();
+    const cover = await screen.findByRole('img', { name: 'A视频 封面' });
+    expect(cover.getAttribute('src')).toBe('blob:url-1');
+    expect(apiSpies.analyticsCover).toHaveBeenCalledWith('1001');
+    // 只取封面，视频字节等点播放再取
+    expect(apiSpies.analyticsVideo).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '播放视频' }));
+    await waitFor(() => expect(apiSpies.analyticsVideo).toHaveBeenCalledWith('1001'));
+    const video = await screen.findByLabelText('成片视频');
+    expect(video.getAttribute('src')).toBe('blob:url-2');
+    await waitFor(() => expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalled());
+  });
+
   it('closes on Escape and shows a retry state when video fetch fails', async () => {
     const onClose = vi.fn();
     apiSpies.analyticsVideo.mockRejectedValue(new Error('boom'));

@@ -105,12 +105,24 @@ function Field({
 
 type PlayerPhase = 'idle' | 'loading' | 'loaded' | 'error';
 
-/** 成片播放器：默认不拉取视频，点「拉取视频」后才取字节；已拉取显示封面，点播放按钮才播放。 */
+function trackBlob(blob: Blob, bucket: string[]): string {
+  const url = URL.createObjectURL(blob);
+  bucket.push(url);
+  return url;
+}
+
+/** 成片播放器：默认不拉取视频；已缓存的成片打开直接显示封面，未缓存的才显示「拉取视频」。
+ *  - 已缓存（videoCached）：打开抽屉即从缓存接口取封面；点播放按钮时再从缓存取视频并播放；
+ *  - 未缓存：点「拉取视频」后才下载视频与封面（后端同时落对象存储缓存）。
+ */
 function VideoPanel({ item }: { item: YytAnalyticsDetailRow }) {
-  const [phase, setPhase] = useState<PlayerPhase>('idle');
+  const cached = Boolean(item.videoCached && item.videoPath);
+  const [phase, setPhase] = useState<PlayerPhase>(cached ? 'loaded' : 'idle');
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [loadingVideo, setLoadingVideo] = useState(false);
+  const [playerError, setPlayerError] = useState('');
   const mountedRef = useRef(true);
   const blobUrlsRef = useRef<string[]>([]);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -123,6 +135,22 @@ function VideoPanel({ item }: { item: YytAnalyticsDetailRow }) {
       blobUrlsRef.current = [];
     };
   }, []);
+
+  // 已缓存的成片：打开抽屉直接取封面（对象存储命中，不走上游）
+  useEffect(() => {
+    if (!cached || !item.coverPath) return undefined;
+    let cancelled = false;
+    yytApi
+      .analyticsCover(item.videoId)
+      .then((blob) => {
+        if (cancelled || !mountedRef.current) return;
+        setCoverUrl(trackBlob(blob, blobUrlsRef.current));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [cached, item.videoId, item.coverPath]);
 
   useEffect(() => {
     if (!playing || !videoUrl) return;
@@ -139,9 +167,12 @@ function VideoPanel({ item }: { item: YytAnalyticsDetailRow }) {
       return;
     }
     setPhase('loading');
+    setPlayerError('');
     void Promise.all([
       yytApi.analyticsVideo(item.videoId),
-      item.coverPath ? yytApi.analyticsCover(item.videoId).catch(() => null) : Promise.resolve(null),
+      item.coverPath
+        ? yytApi.analyticsCover(item.videoId).catch(() => null)
+        : Promise.resolve(null),
     ])
       .then(([videoBlob, coverBlob]) => {
         const nextVideo = URL.createObjectURL(videoBlob);
@@ -151,15 +182,35 @@ function VideoPanel({ item }: { item: YytAnalyticsDetailRow }) {
         }
         blobUrlsRef.current.push(nextVideo);
         setVideoUrl(nextVideo);
-        if (coverBlob) {
-          const nextCover = URL.createObjectURL(coverBlob);
-          blobUrlsRef.current.push(nextCover);
-          setCoverUrl(nextCover);
-        }
+        if (coverBlob) setCoverUrl(trackBlob(coverBlob, blobUrlsRef.current));
         setPhase('loaded');
       })
       .catch(() => {
         if (mountedRef.current) setPhase('error');
+      });
+  };
+
+  const startPlay = () => {
+    if (loadingVideo || !item.videoPath) return;
+    if (videoUrl) {
+      setPlaying(true);
+      return;
+    }
+    // 已缓存但尚未取回视频字节：点播放时从缓存接口取回再播放
+    setLoadingVideo(true);
+    setPlayerError('');
+    void yytApi
+      .analyticsVideo(item.videoId)
+      .then((blob) => {
+        if (!mountedRef.current) return;
+        setVideoUrl(trackBlob(blob, blobUrlsRef.current));
+        setPlaying(true);
+      })
+      .catch(() => {
+        if (mountedRef.current) setPlayerError('视频加载失败，请重试');
+      })
+      .finally(() => {
+        if (mountedRef.current) setLoadingVideo(false);
       });
   };
 
@@ -209,13 +260,28 @@ function VideoPanel({ item }: { item: YytAnalyticsDetailRow }) {
           <button
             type="button"
             aria-label="播放视频"
-            onClick={() => setPlaying(true)}
-            className="absolute inset-0 grid place-items-center bg-black/25 transition-colors hover:bg-black/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+            onClick={startPlay}
+            disabled={loadingVideo}
+            className="absolute inset-0 grid place-items-center bg-black/25 transition-colors hover:bg-black/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 disabled:cursor-progress"
           >
             <span className="grid h-14 w-14 place-items-center rounded-full bg-black/60 text-white">
-              <Play size={24} className="translate-x-px" fill="currentColor" aria-hidden="true" />
+              {loadingVideo ? (
+                <Loader2 size={24} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Play
+                  size={24}
+                  className="translate-x-px"
+                  fill="currentColor"
+                  aria-hidden="true"
+                />
+              )}
             </span>
           </button>
+          {playerError ? (
+            <span className="pointer-events-none absolute inset-x-2 bottom-2 rounded bg-black/70 px-2 py-1 text-center text-micro text-white">
+              {playerError}
+            </span>
+          ) : null}
         </>
       ) : null}
       {phase === 'loaded' && playing && videoUrl ? (

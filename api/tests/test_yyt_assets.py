@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete
 
 from core.exceptions import NotFound
+from db.base import utcnow
 from db.session import get_session_factory
 from modules.yyt import assets, models
 from modules.yyt import service as yyt_service
@@ -83,6 +84,7 @@ def _wipe() -> None:
     async def run() -> None:
         async with get_session_factory()() as session:
             await session.execute(delete(models.YytVideoAsset))
+            await session.execute(delete(models.YytVideoDaily))
             await session.execute(delete(models.YytVideoDim))
             await session.commit()
 
@@ -241,3 +243,62 @@ def test_media_routes_serve_cached_bytes_and_range(
 
     missing = client.get(api + "/yyt/analytics/videos/not-exist/video")
     assert missing.status_code == 404
+
+
+def test_detail_exposes_cached_flags_and_invalidates_on_path_change(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_dim()
+    storage = FakeStorage()
+    _patch_upstream(monkeypatch, storage)
+
+    async def seed_daily() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                models.YytVideoDaily(
+                    stat_date="2026-12-20",
+                    video_id=VIDEO_ID,
+                    video_name="A视频",
+                    video_path=VIDEO_PATH,
+                    cover_path=COVER_PATH,
+                    fetched_at=utcnow(),
+                )
+            )
+            await session.commit()
+
+    asyncio.run(seed_daily())
+    params = {
+        "startDate": "2026-12-20",
+        "endDate": "2026-12-20",
+        "rowDim": "video",
+        "rowValue": VIDEO_ID,
+    }
+
+    def read_item() -> dict[str, object]:
+        resp = client.get(api + "/yyt/analytics/detail", params=params)
+        assert resp.status_code == 200, resp.text
+        items = resp.json()["data"]["items"]
+        assert len(items) == 1
+        return dict(items[0])
+
+    before = read_item()
+    assert before["videoCached"] is False and before["coverCached"] is False
+
+    assert client.get(api + "/yyt/analytics/videos/" + VIDEO_ID + "/video").status_code == 200
+    assert client.get(api + "/yyt/analytics/videos/" + VIDEO_ID + "/cover").status_code == 200
+    after = read_item()
+    assert after["videoCached"] is True and after["coverCached"] is True
+
+    # 源路径变化（成片换文件）后缓存标记失效，需要重新拉取
+    async def change_source() -> None:
+        async with get_session_factory()() as session:
+            dim = await session.get(models.YytVideoDim, VIDEO_ID)
+            row = await session.get(models.YytVideoDaily, ("2026-12-20", VIDEO_ID))
+            assert dim is not None and row is not None
+            dim.video_path = "public/2026/12/13/b.mp4"
+            row.video_path = "public/2026/12/13/b.mp4"
+            await session.commit()
+
+    asyncio.run(change_source())
+    changed = read_item()
+    assert changed["videoCached"] is False and changed["coverCached"] is True

@@ -11888,6 +11888,8 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `tags` | `AnalyticsTagOut[]` | 否 |  |
 | `launchStatusText` | `string` | 否 |  |
 | `materialIds` | `string[]` | 否 |  |
+| `videoCached` | `boolean` | 否 |  |
+| `coverCached` | `boolean` | 否 |  |
 | `metrics` | `Record<string, number \| null>` | 否 |  |
 
 ### `AnalyticsFacetsOut`

@@ -170,6 +170,8 @@ export interface AnalyticsDetailRowOut {
   tags?: AnalyticsTagOut[];
   launchStatusText?: string;
   materialIds?: string[];
+  videoCached?: boolean;
+  coverCached?: boolean;
   metrics?: Record<string, number | null>;
 }
 

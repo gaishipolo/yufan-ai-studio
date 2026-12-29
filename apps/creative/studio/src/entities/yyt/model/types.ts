@@ -224,6 +224,8 @@ export interface YytAnalyticsDetailRow {
   tags: YytAnalyticsTag[];
   launchStatusText: string;
   materialIds: string[];
+  videoCached?: boolean;
+  coverCached?: boolean;
   metrics: YytMetricValues;
 }
 

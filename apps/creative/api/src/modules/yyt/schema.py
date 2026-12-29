@@ -234,6 +234,9 @@ class AnalyticsDetailRowOut(CamelModel):
     tags: list[AnalyticsTagOut] = Field(default_factory=list)
     launch_status_text: str = ""
     material_ids: list[str] = Field(default_factory=list)
+    #: 成片视频/封面是否已缓存到本系统对象存储（源路径与缓存一致才算命中）
+    video_cached: bool = False
+    cover_cached: bool = False
     metrics: dict[str, float | int | None] = Field(default_factory=dict)
 
 
