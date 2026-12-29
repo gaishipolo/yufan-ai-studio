@@ -286,6 +286,7 @@ def test_generate_script_retries_prompt_violations(
     assert calls == 3
     assert any("高级感" in hint for hint in hints)
     assert any("参考视频" in hint for hint in hints)
+    assert any("各自另起一行" in hint for hint in hints)
     assert "高级感" not in body["video_prompt"]
     assert "参考视频" not in body["video_prompt"]
     assert body["video_prompt"].startswith("【总体描述】")
@@ -406,3 +407,29 @@ def test_parse_json_object_ignores_reasoning_block() -> None:
     # 推理段里带花括号时，旧的「取最外层花括号」兜底会截到推理文本上
     tricky = '<think>边界 {0.0,4.9} 与 {4.9,10.0}</think>{"a":1}'
     assert parse_json_object(tricky) == {"a": 1}
+
+
+
+def test_video_prompt_violations_allows_forbidding_exposure_in_negative_prompt() -> None:
+    """负面提示词禁止「内衣外露/走光」是合理禁令，不能判成与正文矛盾（12-29 放宽）。"""
+    script = {"shots": [{"index": 1, "duration_sec": 3.0, "voiceover": GOOD_VO}]}
+    tail = (
+        "不变脸、不换装、不改参考产品款色与结构、不增生样品、不畸变、不穿模、"
+        "不截断对白或生硬收尾；"
+    )
+    legit = _valid_prompt().replace(
+        tail,
+        "不变脸、不换装、不改参考产品款色与结构；禁止出现内衣外露、走光、低俗暗示或夸张变形。",
+    )
+    assert not any(
+        "负面提示词" in item
+        for item in script_gen.video_prompt_violations(legit, script, SLOTS, 3.0)
+    )
+    bad = _valid_prompt().replace(
+        tail,
+        "不变脸、不换装、不改参考产品款色与结构；禁止出现内衣、文胸、胸型等词汇。",
+    )
+    assert any(
+        "负面提示词" in item
+        for item in script_gen.video_prompt_violations(bad, script, SLOTS, 3.0)
+    )

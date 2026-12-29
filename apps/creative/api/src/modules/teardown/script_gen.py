@@ -849,6 +849,18 @@ _DIALOGUE_PIPE_RE = re.compile(r"｜(画内|画外)，")
 _SPEECH_PUNCT_RE = re.compile(r"[\s，。！？、；：,.!?;:…\"'“”‘’（）()【】\[\]—\-–·]+")
 _DIALOGUE_NORM_RE = re.compile(r"[\s，。！？、；：,.!?;:…\"'“”‘’]+")
 
+#: 负面提示词里品类词后跟这些词时是「禁止外露/走光」的合理禁令，不是把产品本身列为禁词。
+#: 负面提示词里品类词后跟这些词时是「禁止外露/走光」的合理禁令，不是把产品本身列为禁词。
+_NEGATIVE_LEGIT_SUFFIX_RE = re.compile(
+    r"^(?:外露|走光|裸露|露出|低俗|透明|变形|穿模|勒痕|痕迹|印痕)"
+)
+#: 品类词前是这些词时说的是「改变/涉及产品结构」，同样不是把产品列为禁词。
+_NEGATIVE_LEGIT_PREFIX_RE = re.compile(r"(?:改变|修改|不符合|涉及|相关|与)$")
+#: 负面提示词把品类词本身列为禁止出现：品类词必须是禁止的直接对象（与正文要展示该产品矛盾）。
+_NEGATIVE_CATEGORY_RE = re.compile(
+    r"(?:禁止|不得)出现[^。\n]{0,8}?(内衣|文胸|胸型|罩杯|聚拢|副乳)"
+)
+
 
 def spoken_char_count(text: str) -> int:
     """口播字数口径：去掉空白与标点后的字符数。"""
@@ -1039,8 +1051,16 @@ def video_prompt_violations(
     if offscreen_hits:
         issues.append("画外声线的对白行标成了「画内」：" + "；".join(offscreen_hits[:3]))
     negative_text = "\n".join(sections.get("负面提示词", []))
-    if re.search(r"(?:禁止|不得)出现[^。\n]*(?:内衣|文胸|胸型|罩杯|聚拢|副乳)", negative_text):
+    for hit in _NEGATIVE_CATEGORY_RE.finditer(negative_text):
+        word = hit.group(1)
+        head = negative_text[hit.start() : hit.end() - len(word)]
+        # 「禁止出现内衣外露」「禁止改变内衣结构」是合理禁令，只有把品类词本身列为禁词才矛盾
+        if _NEGATIVE_LEGIT_SUFFIX_RE.match(negative_text[hit.end() :]):
+            continue
+        if _NEGATIVE_LEGIT_PREFIX_RE.search(head):
+            continue
         issues.append("【负面提示词】把产品/品类词列为禁止出现（与正文矛盾）")
+        break
     refs = {int(n) for n in _REF_INDEX_RE.findall(prompt)}
     slot_indexes: set[int] = set()
     for idx, slot in enumerate(reference_slots or [], start=1):
@@ -1382,7 +1402,8 @@ async def generate_script(
                 + "；".join(prompt_issues[:6])
                 + "。请重出完整 JSON，逐项修正：对白引号内只用该时间块 script.shots 的 voiceover "
                 "或 dialogue 原文（没有口播的时间块不写对白行，不添加、不重复台词）；不写空词；"
-                "【产品】不写颜色/色名（含面料、肩带、扣件、包装）；模块齐全且顺序固定、时间块与 "
+                "【产品】不写颜色/色名（含面料、肩带、扣件、包装）；每个时间块标题独占一行，正文、"
+                "对白行与「声音：…」各自另起一行，不得写在同一行；模块齐全且顺序固定、时间块与 "
                 "payload.script.shots 对齐、参考图与 referenceSlots 一致；总长不超过 2200 字。"
                 "只输出一个 JSON 对象。"
             )
