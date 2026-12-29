@@ -146,13 +146,13 @@ export const yytApi = {
   /** 成片视频：首次拉取后后端缓存到对象存储，后续直接读缓存。 */
   analyticsVideo: (videoId: string) =>
     api.get<Blob>(
-      '/yyt/analytics/videos/' + encodeURIComponent(videoId) + '/video',
+      `/yyt/analytics/videos/${encodeURIComponent(videoId)}/video`,
       undefined,
       { responseType: 'blob', timeout: 300_000 },
     ),
   analyticsCover: (videoId: string) =>
     api.get<Blob>(
-      '/yyt/analytics/videos/' + encodeURIComponent(videoId) + '/cover',
+      `/yyt/analytics/videos/${encodeURIComponent(videoId)}/cover`,
       undefined,
       { responseType: 'blob', timeout: 60_000 },
     ),
