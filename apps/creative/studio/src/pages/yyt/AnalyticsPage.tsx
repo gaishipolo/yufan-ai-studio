@@ -39,6 +39,7 @@ type DrillTarget = {
   colDim: string;
   colKey: string;
   colLabel: string;
+  sortMetric: string;
 };
 
 const DIM_OPTIONS = [
@@ -294,7 +295,7 @@ export default function AnalyticsPage() {
         colValue: drill.colDim ? drill.colKey : undefined,
         page,
         pageSize: 10,
-        sortMetric: 'stat_cost',
+        sortMetric: drill.sortMetric || 'stat_cost',
         sortOrder: 'desc' as const,
       }
     : null;
@@ -327,11 +328,12 @@ export default function AnalyticsPage() {
       colDim: colKey === '' ? '' : colDim,
       colKey,
       colLabel: colKey === '' ? '' : colLabel,
+      sortMetric: primaryMetric,
     });
     setPage(1);
     setExpanded('');
   };
-  const openRowTotal = (row: YytAnalyticsPivotRow) => {
+  const openRowTotal = (row: YytAnalyticsPivotRow, sortMetric = primaryMetric) => {
     setDrill({
       rowDim,
       rowKey: row.key,
@@ -339,6 +341,7 @@ export default function AnalyticsPage() {
       colDim: '',
       colKey: '',
       colLabel: '',
+      sortMetric,
     });
     setPage(1);
     setExpanded('');
@@ -351,6 +354,7 @@ export default function AnalyticsPage() {
       colDim,
       colKey,
       colLabel,
+      sortMetric: primaryMetric,
     });
     setPage(1);
     setExpanded('');
@@ -599,7 +603,13 @@ export default function AnalyticsPage() {
                 {pivot.rows.map((row) => (
                   <tr key={row.key || '(empty)'} className="border-b border-line/60">
                     <td className="max-w-[260px] truncate py-2 pr-3 text-ink" title={row.label}>
-                      {row.label}
+                      <button
+                        type="button"
+                        onClick={() => openRowTotal(row)}
+                        className="max-w-full truncate text-left underline-offset-2 hover:underline"
+                      >
+                        {row.label}
+                      </button>
                     </td>
                     {colDim ? (
                       <>
@@ -643,7 +653,13 @@ export default function AnalyticsPage() {
                           key={key}
                           className="py-2 pr-3 text-right font-mono tabular-nums text-ink"
                         >
-                          {formatMetric(metricValue(row.metrics, key), METRIC_KIND[key])}
+                          <button
+                            type="button"
+                            onClick={() => openRowTotal(row, key)}
+                            className="underline-offset-2 hover:underline"
+                          >
+                            {formatMetric(metricValue(row.metrics, key), METRIC_KIND[key])}
+                          </button>
                         </td>
                       ))
                     )}

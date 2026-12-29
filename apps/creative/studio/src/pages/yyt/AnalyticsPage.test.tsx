@@ -215,6 +215,42 @@ describe('AnalyticsPage', () => {
     expect(screen.getByText('14,017')).toBeTruthy();
   });
 
+  it('drills down from flat table rows and metric values', () => {
+    spies.pivot.current = {
+      startDate: '2026-12-27',
+      endDate: '2026-12-27',
+      rowDim: 'date',
+      colDim: '',
+      metrics: ['stat_cost', 'pay_order_count'],
+      columns: [{ key: '', label: '' }],
+      rows: [
+        {
+          key: '2026-12-27',
+          label: '2026-12-27',
+          metrics: { stat_cost: 1000, pay_order_count: 20 },
+          cells: [{ columnKey: '', metrics: { stat_cost: 1000, pay_order_count: 20 } }],
+        },
+      ],
+      grandTotal: { stat_cost: 1000, pay_order_count: 20 },
+      columnTotals: [{ columnKey: '', metrics: { stat_cost: 1000, pay_order_count: 20 } }],
+      hasData: true,
+    };
+    render(<AnalyticsPage />);
+    fireEvent.click(screen.getByRole('button', { name: '20' }));
+    expect(spies.detailEnabled.current).toBe(true);
+    expect(spies.detailParams.current).toMatchObject({
+      rowDim: 'date',
+      rowValue: '2026-12-27',
+      sortMetric: 'pay_order_count',
+    });
+    fireEvent.click(screen.getByRole('button', { name: '2026-12-27' }));
+    expect(spies.detailParams.current).toMatchObject({
+      rowDim: 'date',
+      rowValue: '2026-12-27',
+      sortMetric: 'stat_cost',
+    });
+  });
+
   it('shows empty state when there is no daily data', () => {
     spies.pivot.current = {
       ...PIVOT,
