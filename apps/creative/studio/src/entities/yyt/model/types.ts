@@ -168,3 +168,114 @@ export interface YytMaterialsPage {
   rows: YytMaterialRow[];
   hasData: boolean;
 }
+
+export interface YytAnalyticsAxis {
+  key: string;
+  label: string;
+}
+
+export interface YytAnalyticsTag {
+  id: string;
+  name: string;
+  groupId: string;
+  groupName: string;
+}
+
+export type YytMetricValues = Record<string, number | null>;
+
+export interface YytAnalyticsPivotCell {
+  columnKey: string;
+  metrics: YytMetricValues;
+}
+
+export interface YytAnalyticsPivotRow {
+  key: string;
+  label: string;
+  metrics: YytMetricValues;
+  cells: YytAnalyticsPivotCell[];
+}
+
+export interface YytAnalyticsPivot {
+  startDate: string;
+  endDate: string;
+  rowDim: string;
+  colDim: string;
+  metrics: string[];
+  columns: YytAnalyticsAxis[];
+  rows: YytAnalyticsPivotRow[];
+  grandTotal: YytMetricValues;
+  columnTotals: YytAnalyticsPivotCell[];
+  hasData: boolean;
+}
+
+export interface YytAnalyticsDetailRow {
+  statDate: string;
+  videoId: string;
+  videoName: string;
+  coverPath: string;
+  videoPath: string;
+  linkUrl: string;
+  teamName: string;
+  groupName: string;
+  authorName: string;
+  cate1: string;
+  cate2: string;
+  cate3: string;
+  tags: YytAnalyticsTag[];
+  launchStatusText: string;
+  materialIds: string[];
+  metrics: YytMetricValues;
+}
+
+export interface YytAnalyticsDetail {
+  startDate: string;
+  endDate: string;
+  page: number;
+  pageSize: number;
+  total: number;
+  items: YytAnalyticsDetailRow[];
+}
+
+export interface YytAnalyticsFacets {
+  teams: YytAnalyticsAxis[];
+  groups: YytAnalyticsAxis[];
+  authors: YytAnalyticsAxis[];
+  cate1: string[];
+  cate2: string[];
+  cate3: string[];
+  statuses: string[];
+  tags: YytAnalyticsTag[];
+  dataStartDate: string | null;
+  dataEndDate: string | null;
+}
+
+export interface YytSyncRun {
+  id: string;
+  statDate: string;
+  trigger: string;
+  status: string;
+  rows: number;
+  pages: number;
+  error: string;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface YytSyncStatus {
+  dataStartDate: string | null;
+  dataEndDate: string | null;
+  dayCount: number;
+  videoCount: number;
+  lastRun: YytSyncRun | null;
+  recentRuns: YytSyncRun[];
+  scheduleHour: number;
+  scheduleMinute: number;
+  rerollDays: number;
+  bootstrapDays: number;
+}
+
+export interface YytSyncTriggerResult {
+  queued: boolean;
+  days: number;
+  message: string;
+}

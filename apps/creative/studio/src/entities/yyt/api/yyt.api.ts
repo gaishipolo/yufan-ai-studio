@@ -1,10 +1,15 @@
 import { api } from '@/shared/api/http';
 import type {
   YytAccountPage,
+  YytAnalyticsDetail,
+  YytAnalyticsFacets,
+  YytAnalyticsPivot,
   YytInvestmentOverview,
   YytMaterialsPage,
   YytOrgOptions,
   YytPlatform,
+  YytSyncStatus,
+  YytSyncTriggerResult,
   YytTagGroup,
   YytTaskReport,
   YytTaskStates,
@@ -51,6 +56,51 @@ export interface YytMaterialsParams {
   page?: number;
   pageSize?: number;
   refresh?: boolean;
+}
+
+export interface YytAnalyticsFilterParams {
+  teamId?: string;
+  groupId?: string;
+  authorId?: string;
+  cate1?: string;
+  cate2?: string;
+  cate3?: string;
+  status?: string;
+  tagId?: string;
+  q?: string;
+}
+
+export interface YytAnalyticsPivotParams extends YytAnalyticsFilterParams {
+  startDate: string;
+  endDate: string;
+  rowDim: string;
+  colDim?: string;
+  metrics?: string;
+  sortMetric?: string;
+  sortOrder?: 'asc' | 'desc';
+}
+
+export interface YytAnalyticsDetailParams extends YytAnalyticsFilterParams {
+  startDate: string;
+  endDate: string;
+  rowDim?: string;
+  rowValue?: string;
+  colDim?: string;
+  colValue?: string;
+  page?: number;
+  pageSize?: number;
+  sortMetric?: string;
+  sortOrder?: 'asc' | 'desc';
+}
+
+/** 去掉空字符串，避免把未选筛选条件当空参数发给后端。 */
+function compactParams(params: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '') continue;
+    out[key] = value;
+  }
+  return out;
 }
 
 export const yytApi = {
@@ -105,4 +155,18 @@ export const yytApi = {
       pageSize: params.pageSize ?? 20,
       refresh: params.refresh ?? false,
     }),
+  analyticsFacets: () => api.get<YytAnalyticsFacets>('/yyt/analytics/facets'),
+  analyticsPivot: (params: YytAnalyticsPivotParams) =>
+    api.get<YytAnalyticsPivot>(
+      '/yyt/analytics/pivot',
+      compactParams({ ...params, sortOrder: params.sortOrder ?? 'desc' }),
+    ),
+  analyticsDetail: (params: YytAnalyticsDetailParams) =>
+    api.get<YytAnalyticsDetail>(
+      '/yyt/analytics/detail',
+      compactParams({ ...params, sortOrder: params.sortOrder ?? 'desc' }),
+    ),
+  analyticsSyncStatus: () => api.get<YytSyncStatus>('/yyt/analytics/sync-status'),
+  analyticsSync: (body: { startDate: string; endDate: string }) =>
+    api.post<YytSyncTriggerResult>('/yyt/analytics/sync', body),
 };

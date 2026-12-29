@@ -1,7 +1,9 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import {
   yytApi,
   type YytAccountsParams,
+  type YytAnalyticsDetailParams,
+  type YytAnalyticsPivotParams,
   type YytInvestmentParams,
   type YytMaterialsParams,
   type YytTaskReportParams,
@@ -17,6 +19,11 @@ export const yytKeys = {
   orgOptions: ['yyt', 'org-options'] as const,
   tags: ['yyt', 'tags'] as const,
   materials: (params: YytMaterialsParams) => ['yyt', 'materials', params] as const,
+  analyticsFacets: ['yyt', 'analytics-facets'] as const,
+  analyticsPivot: (params: YytAnalyticsPivotParams) => ['yyt', 'analytics-pivot', params] as const,
+  analyticsDetail: (params: YytAnalyticsDetailParams) =>
+    ['yyt', 'analytics-detail', params] as const,
+  syncStatus: ['yyt', 'sync-status'] as const,
 };
 
 export function useYytPlatforms() {
@@ -93,5 +100,50 @@ export function useYytMaterials(params: YytMaterialsParams, enabled = true) {
     enabled: enabled && !!params.authorId && !!params.startDate && !!params.endDate,
     staleTime: 60_000,
     placeholderData: keepPreviousData,
+  });
+}
+
+export function useYytAnalyticsFacets(enabled = true) {
+  return useQuery({
+    queryKey: yytKeys.analyticsFacets,
+    queryFn: () => yytApi.analyticsFacets(),
+    enabled,
+    staleTime: 300_000,
+  });
+}
+
+export function useYytSyncStatus(enabled = true) {
+  return useQuery({
+    queryKey: yytKeys.syncStatus,
+    queryFn: () => yytApi.analyticsSyncStatus(),
+    enabled,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  });
+}
+
+export function useYytAnalyticsPivot(params: YytAnalyticsPivotParams, enabled = true) {
+  return useQuery({
+    queryKey: yytKeys.analyticsPivot(params),
+    queryFn: () => yytApi.analyticsPivot(params),
+    enabled: enabled && !!params.startDate && !!params.endDate,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useYytAnalyticsDetail(params: YytAnalyticsDetailParams, enabled = true) {
+  return useQuery({
+    queryKey: yytKeys.analyticsDetail(params),
+    queryFn: () => yytApi.analyticsDetail(params),
+    enabled: enabled && !!params.startDate && !!params.endDate,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useYytAnalyticsSync() {
+  return useMutation({
+    mutationFn: (body: { startDate: string; endDate: string }) => yytApi.analyticsSync(body),
   });
 }

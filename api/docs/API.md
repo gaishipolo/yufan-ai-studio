@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **431** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **436** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -126,7 +126,7 @@ Authorization: Bearer <accessToken>
 
 | 权限码 | 名称 | 说明 |
 |---|---|---|
-| `yyt:read` | 查看柚柚兔投放报表与任务进度 |  |
+| `yyt:read` | 查看柚柚兔投放报表、任务进度与透视分析 |  |
 
 **混剪**
 
@@ -232,6 +232,7 @@ Authorization: Bearer <accessToken>
 | `page:templates` | 模板库 | 关联接口：template_pack:read |
 | `page:usage` | 用量看板 | 按区间查看生成次数、已产出时长 / 张数、趋势与构成 |
 | `page:user-access` | 用户与权限 | 关联接口：identity:create, identity:delete, identity:group:create, identity:group:delete, identity:group:member:manage, identity:group:permission:manage, identity:group:read, identity:group:update, identity:read, identity:role:manage, identity:team:manage, identity:update, identity:user:permission:manage |
+| `page:yyt-analytics` | 透视分析 | 成片×日投放明细透视与下钻（读本地落库数据） |
 | `page:yyt-reports` | 投放报表 | 柚柚兔投放报表只读视图（平台/账户筛选 + 大盘与趋势） |
 | `page:yyt-tasks` | 任务与审核 | 柚柚兔任务与审核进度只读视图 |
 
@@ -363,7 +364,7 @@ Authorization: Bearer <accessToken>
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
 | 创意拆解 | 165 | 见下方 `4.8` |
-| 柚柚兔数据 | 10 | 见下方 `4.9` |
+| 柚柚兔数据 | 15 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
 | 资产库 | 49 | 见下方 `4.12` |
@@ -8018,11 +8019,16 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `excludedTotal` | `number` | 否 |  |
 | `events` | `TeardownBatchEventOut[]` | 否 |  |
 
-### 4.9 柚柚兔数据（10 个）
+### 4.9 柚柚兔数据（15 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
 | `GET` | `/api/v1/yyt/accounts` | 平台下已授权账户（支持关键词搜索） | 🔒 |
+| `GET` | `/api/v1/yyt/analytics/detail` | 投放日明细下钻（成片×日，分页） | 🔒 |
+| `GET` | `/api/v1/yyt/analytics/facets` | 透视分析筛选项与数据日期范围 | 🔒 |
+| `GET` | `/api/v1/yyt/analytics/pivot` | 投放日明细透视（行列维度交叉聚合） | 🔒 |
+| `POST` | `/api/v1/yyt/analytics/sync` | 手动补采投放日明细（最多 31 天，入队后台任务） | 🔒 |
+| `GET` | `/api/v1/yyt/analytics/sync-status` | 投放日明细同步状态（数据范围与最近运行） | 🔒 |
 | `GET` | `/api/v1/yyt/materials` | 按团队 / 小组 / 成员查看每个素材的投放表现（分页） | 🔒 |
 | `GET` | `/api/v1/yyt/materials/cover` | 素材封面图片（服务端代理，需登录） | 🔒 |
 | `GET` | `/api/v1/yyt/materials/video` | 素材视频播放（服务端代理，支持 Range，需登录） | 🔒 |
@@ -8052,6 +8058,138 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `total` | `number` | 否 |  |
 | `page` | `number` | 否 |  |
 | `pageSize` | `number` | 否 |  |
+
+#### `GET /api/v1/yyt/analytics/detail`
+
+**投放日明细下钻（成片×日，分页）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `startDate` | query | `string` | 是 | 统计开始日期 YYYY-MM-DD |
+| `endDate` | query | `string` | 是 | 统计结束日期 YYYY-MM-DD |
+| `rowDim` | query | `string` | 否 |  |
+| `rowValue` | query | `string` | 否 |  |
+| `colDim` | query | `string` | 否 |  |
+| `colValue` | query | `string` | 否 |  |
+| `page` | query | `number` | 否 |  |
+| `pageSize` | query | `number` | 否 |  |
+| `sortMetric` | query | `string` | 否 |  |
+| `sortOrder` | query | `string` | 否 |  |
+| `teamId` | query | `string` | 否 |  |
+| `groupId` | query | `string` | 否 |  |
+| `authorId` | query | `string` | 否 |  |
+| `cate1` | query | `string` | 否 |  |
+| `cate2` | query | `string` | 否 |  |
+| `cate3` | query | `string` | 否 |  |
+| `status` | query | `string` | 否 |  |
+| `tagId` | query | `string` | 否 |  |
+| `q` | query | `string` | 否 |  |
+
+**响应** `ApiResponse<AnalyticsDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `total` | `number` | 否 |  |
+| `items` | `AnalyticsDetailRowOut[]` | 否 |  |
+
+#### `GET /api/v1/yyt/analytics/facets`
+
+**透视分析筛选项与数据日期范围**
+
+**响应** `ApiResponse<AnalyticsFacetsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `teams` | `AnalyticsAxisOut[]` | 否 |  |
+| `groups` | `AnalyticsAxisOut[]` | 否 |  |
+| `authors` | `AnalyticsAxisOut[]` | 否 |  |
+| `cate1` | `string[]` | 否 |  |
+| `cate2` | `string[]` | 否 |  |
+| `cate3` | `string[]` | 否 |  |
+| `statuses` | `string[]` | 否 |  |
+| `tags` | `AnalyticsTagOut[]` | 否 |  |
+| `dataStartDate` | `string \| null` | 否 |  |
+| `dataEndDate` | `string \| null` | 否 |  |
+
+#### `GET /api/v1/yyt/analytics/pivot`
+
+**投放日明细透视（行列维度交叉聚合）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `startDate` | query | `string` | 是 | 统计开始日期 YYYY-MM-DD |
+| `endDate` | query | `string` | 是 | 统计结束日期 YYYY-MM-DD |
+| `rowDim` | query | `string` | 否 |  |
+| `colDim` | query | `string` | 否 |  |
+| `metrics` | query | `string` | 否 | 指标键，英文逗号分隔 |
+| `sortMetric` | query | `string` | 否 |  |
+| `sortOrder` | query | `string` | 否 |  |
+| `teamId` | query | `string` | 否 |  |
+| `groupId` | query | `string` | 否 |  |
+| `authorId` | query | `string` | 否 |  |
+| `cate1` | query | `string` | 否 |  |
+| `cate2` | query | `string` | 否 |  |
+| `cate3` | query | `string` | 否 |  |
+| `status` | query | `string` | 否 |  |
+| `tagId` | query | `string` | 否 |  |
+| `q` | query | `string` | 否 |  |
+
+**响应** `ApiResponse<AnalyticsPivotOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `rowDim` | `string` | 是 |  |
+| `colDim` | `string` | 否 |  |
+| `metrics` | `string[]` | 否 |  |
+| `columns` | `AnalyticsAxisOut[]` | 否 |  |
+| `rows` | `AnalyticsPivotRowOut[]` | 否 |  |
+| `grandTotal` | `Record<string, number \| null>` | 否 |  |
+| `columnTotals` | `AnalyticsPivotCellOut[]` | 否 |  |
+| `hasData` | `boolean` | 否 |  |
+
+#### `POST /api/v1/yyt/analytics/sync`
+
+**手动补采投放日明细（最多 31 天，入队后台任务）**
+
+**请求体** `YytSyncTriggerIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+
+**响应** `ApiResponse<YytSyncTriggerOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `queued` | `boolean` | 否 |  |
+| `days` | `number` | 否 |  |
+| `message` | `string` | 否 |  |
+
+#### `GET /api/v1/yyt/analytics/sync-status`
+
+**投放日明细同步状态（数据范围与最近运行）**
+
+**响应** `ApiResponse<YytSyncStatusOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `dataStartDate` | `string \| null` | 否 |  |
+| `dataEndDate` | `string \| null` | 否 |  |
+| `dayCount` | `number` | 否 |  |
+| `videoCount` | `number` | 否 |  |
+| `lastRun` | `YytSyncRunOut \| null` | 否 |  |
+| `recentRuns` | `YytSyncRunOut[]` | 否 |  |
+| `scheduleHour` | `number` | 否 |  |
+| `scheduleMinute` | `number` | 否 |  |
+| `rerollDays` | `number` | 否 |  |
+| `bootstrapDays` | `number` | 否 |  |
 
 #### `GET /api/v1/yyt/materials`
 
@@ -11690,6 +11828,100 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `total` | `number` | 否 |  |
 | `page` | `number` | 否 |  |
 | `pageSize` | `number` | 否 |  |
+
+### `AnalyticsAxisOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `label` | `string` | 是 |  |
+
+### `AnalyticsDetailOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `total` | `number` | 否 |  |
+| `items` | `AnalyticsDetailRowOut[]` | 否 |  |
+
+### `AnalyticsDetailRowOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `statDate` | `string` | 是 |  |
+| `videoId` | `string` | 是 |  |
+| `videoName` | `string` | 是 |  |
+| `coverPath` | `string` | 否 |  |
+| `videoPath` | `string` | 否 |  |
+| `linkUrl` | `string` | 否 |  |
+| `teamName` | `string` | 否 |  |
+| `groupName` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `cate1` | `string` | 否 |  |
+| `cate2` | `string` | 否 |  |
+| `cate3` | `string` | 否 |  |
+| `tags` | `AnalyticsTagOut[]` | 否 |  |
+| `launchStatusText` | `string` | 否 |  |
+| `materialIds` | `string[]` | 否 |  |
+| `metrics` | `Record<string, number \| null>` | 否 |  |
+
+### `AnalyticsFacetsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `teams` | `AnalyticsAxisOut[]` | 否 |  |
+| `groups` | `AnalyticsAxisOut[]` | 否 |  |
+| `authors` | `AnalyticsAxisOut[]` | 否 |  |
+| `cate1` | `string[]` | 否 |  |
+| `cate2` | `string[]` | 否 |  |
+| `cate3` | `string[]` | 否 |  |
+| `statuses` | `string[]` | 否 |  |
+| `tags` | `AnalyticsTagOut[]` | 否 |  |
+| `dataStartDate` | `string \| null` | 否 |  |
+| `dataEndDate` | `string \| null` | 否 |  |
+
+### `AnalyticsPivotCellOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `columnKey` | `string` | 是 |  |
+| `metrics` | `Record<string, number \| null>` | 否 |  |
+
+### `AnalyticsPivotOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `rowDim` | `string` | 是 |  |
+| `colDim` | `string` | 否 |  |
+| `metrics` | `string[]` | 否 |  |
+| `columns` | `AnalyticsAxisOut[]` | 否 |  |
+| `rows` | `AnalyticsPivotRowOut[]` | 否 |  |
+| `grandTotal` | `Record<string, number \| null>` | 否 |  |
+| `columnTotals` | `AnalyticsPivotCellOut[]` | 否 |  |
+| `hasData` | `boolean` | 否 |  |
+
+### `AnalyticsPivotRowOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `label` | `string` | 是 |  |
+| `metrics` | `Record<string, number \| null>` | 否 |  |
+| `cells` | `AnalyticsPivotCellOut[]` | 否 |  |
+
+### `AnalyticsTagOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `groupId` | `string` | 否 |  |
+| `groupName` | `string` | 否 |  |
 
 ### `AspectRatio`（枚举）
 
@@ -18629,6 +18861,50 @@ null 不是 0。
 |---|---|---|---|
 | `groupId` | `string` | 是 |  |
 | `tagIds` | `string[]` | 否 |  |
+
+### `YytSyncRunOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `statDate` | `string` | 是 |  |
+| `trigger` | `string` | 是 |  |
+| `status` | `string` | 是 |  |
+| `rows` | `number` | 否 |  |
+| `pages` | `number` | 否 |  |
+| `error` | `string` | 否 |  |
+| `startedAt` | `string` | 是 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+
+### `YytSyncStatusOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `dataStartDate` | `string \| null` | 否 |  |
+| `dataEndDate` | `string \| null` | 否 |  |
+| `dayCount` | `number` | 否 |  |
+| `videoCount` | `number` | 否 |  |
+| `lastRun` | `YytSyncRunOut \| null` | 否 |  |
+| `recentRuns` | `YytSyncRunOut[]` | 否 |  |
+| `scheduleHour` | `number` | 否 |  |
+| `scheduleMinute` | `number` | 否 |  |
+| `rerollDays` | `number` | 否 |  |
+| `bootstrapDays` | `number` | 否 |  |
+
+### `YytSyncTriggerIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+
+### `YytSyncTriggerOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `queued` | `boolean` | 否 |  |
+| `days` | `number` | 否 |  |
+| `message` | `string` | 否 |  |
 
 ### `core__response__ApiResponse_ModelListOut___1`
 

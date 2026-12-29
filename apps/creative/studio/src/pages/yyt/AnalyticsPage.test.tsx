@@ -1,0 +1,229 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  YytAnalyticsDetail,
+  YytAnalyticsFacets,
+  YytAnalyticsPivot,
+  YytSyncStatus,
+} from '@app/entities/yyt/model/types';
+import AnalyticsPage from './AnalyticsPage';
+
+const spies = vi.hoisted(() => ({
+  facets: { current: null as YytAnalyticsFacets | null },
+  pivot: { current: null as YytAnalyticsPivot | null },
+  detail: { current: null as YytAnalyticsDetail | null },
+  sync: { current: null as YytSyncStatus | null },
+  pivotParams: { current: null as Record<string, unknown> | null },
+  detailParams: { current: null as Record<string, unknown> | null },
+  detailEnabled: { current: false },
+}));
+
+vi.mock('@app/entities/yyt/api/yyt.queries', () => ({
+  useYytAnalyticsFacets: () => ({
+    data: spies.facets.current,
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useYytSyncStatus: () => ({
+    data: spies.sync.current,
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useYytAnalyticsPivot: (params: Record<string, unknown>, enabled: boolean) => {
+    spies.pivotParams.current = { ...params, enabled };
+    return {
+      data: spies.pivot.current,
+      isPending: false,
+      isError: false,
+      error: null,
+      isFetching: false,
+      refetch: vi.fn(),
+    };
+  },
+  useYytAnalyticsDetail: (params: Record<string, unknown>, enabled: boolean) => {
+    spies.detailParams.current = params;
+    spies.detailEnabled.current = enabled;
+    return {
+      data: enabled ? spies.detail.current : null,
+      isPending: false,
+      isError: false,
+      error: null,
+      isFetching: false,
+      refetch: vi.fn(),
+    };
+  },
+}));
+
+const FACETS: YytAnalyticsFacets = {
+  teams: [
+    { key: '63', label: '内容团队' },
+    { key: '64', label: '运营组' },
+  ],
+  groups: [{ key: '159', label: 'F 女子组' }],
+  authors: [{ key: '31741', label: '温诗咛' }],
+  cate1: ['成片'],
+  cate2: ['官方号'],
+  cate3: ['新品'],
+  statuses: ['投放中'],
+  tags: [{ id: '2142', name: '新品', groupId: '1496', groupName: '展款' }],
+  dataStartDate: '2026-11-29',
+  dataEndDate: '2026-12-28',
+};
+
+const PIVOT: YytAnalyticsPivot = {
+  startDate: '2026-12-19',
+  endDate: '2026-12-20',
+  rowDim: 'team',
+  colDim: 'date',
+  metrics: ['stat_cost', 'roi'],
+  columns: [
+    { key: '2026-12-19', label: '2026-12-19' },
+    { key: '2026-12-20', label: '2026-12-20' },
+  ],
+  rows: [
+    {
+      key: '63',
+      label: '内容团队',
+      metrics: { stat_cost: 300, roi: 3 },
+      cells: [
+        { columnKey: '2026-12-19', metrics: { stat_cost: 100, roi: 5 } },
+        { columnKey: '2026-12-20', metrics: { stat_cost: 200, roi: 2 } },
+      ],
+    },
+    {
+      key: '64',
+      label: '运营组',
+      metrics: { stat_cost: 400, roi: 3 },
+      cells: [{ columnKey: '2026-12-20', metrics: { stat_cost: 400, roi: 3 } }],
+    },
+  ],
+  grandTotal: { stat_cost: 700, roi: 3 },
+  columnTotals: [
+    { columnKey: '2026-12-19', metrics: { stat_cost: 100, roi: 5 } },
+    { columnKey: '2026-12-20', metrics: { stat_cost: 600, roi: 2.67 } },
+  ],
+  hasData: true,
+};
+
+const DETAIL: YytAnalyticsDetail = {
+  startDate: '2026-12-19',
+  endDate: '2026-12-20',
+  page: 1,
+  pageSize: 10,
+  total: 1,
+  items: [
+    {
+      statDate: '2026-12-20',
+      videoId: '1001',
+      videoName: 'A视频',
+      coverPath: '',
+      videoPath: '',
+      linkUrl: 'https://yufan.douyoyo.com/videoDetails?key=1001',
+      teamName: '内容团队',
+      groupName: 'F 女子组',
+      authorName: '温诗咛',
+      cate1: '成片',
+      cate2: '官方号',
+      cate3: '新品',
+      tags: [{ id: '2142', name: '新品', groupId: '1496', groupName: '展款' }],
+      launchStatusText: '投放中',
+      materialIds: ['7718442352977559590'],
+      metrics: {
+        stat_cost: 200,
+        pay_order_count: 4,
+        pay_order_amount: 400,
+        roi: 2,
+        ctr: 5,
+        play_duration_3s_rate: 57,
+        total_refund_order_gmv_for_roi2_1h_all: 1210,
+        total_refund_order_gmv_for_roi2_1h_rate: 17.62,
+        add_delivery_show_cnt_for_roi2_assist: 14017,
+      },
+    },
+  ],
+};
+
+const SYNC: YytSyncStatus = {
+  dataStartDate: '2026-11-29',
+  dataEndDate: '2026-12-28',
+  dayCount: 30,
+  videoCount: 5000,
+  lastRun: {
+    id: 'run-1',
+    statDate: '2026-12-28',
+    trigger: 'schedule',
+    status: 'succeeded',
+    rows: 900,
+    pages: 9,
+    error: '',
+    startedAt: '2026-12-29T00:30:00Z',
+    finishedAt: '2026-12-29T00:32:00Z',
+  },
+  recentRuns: [],
+  scheduleHour: 7,
+  scheduleMinute: 30,
+  rerollDays: 7,
+  bootstrapDays: 30,
+};
+
+describe('AnalyticsPage', () => {
+  beforeEach(() => {
+    spies.facets.current = FACETS;
+    spies.pivot.current = PIVOT;
+    spies.detail.current = DETAIL;
+    spies.sync.current = SYNC;
+    spies.pivotParams.current = null;
+    spies.detailParams.current = null;
+    spies.detailEnabled.current = false;
+  });
+
+  it('renders the pivot, drills into a cell and expands row details', () => {
+    render(<AnalyticsPage />);
+    fireEvent.change(screen.getByLabelText('行维度'), { target: { value: 'team' } });
+    fireEvent.change(screen.getByLabelText('列维度'), { target: { value: 'date' } });
+    expect(screen.getAllByText('内容团队').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('运营组').length).toBeGreaterThan(0);
+    expect(screen.getByText('700')).toBeTruthy();
+    expect(
+      screen.getByText(/数据 2026-11-29 ~ 2026-12-28 · 最近同步/),
+    ).toBeTruthy();
+
+    // 切「透视数值指标」后，单元格/合计显示的指标随之切换（默认消耗 → ROI）
+    expect(screen.getAllByRole('button', { name: '100' }).length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('透视数值指标'), { target: { value: 'roi' } });
+    expect(screen.queryByRole('button', { name: '100' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: '5' }).length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('透视数值指标'), { target: { value: 'stat_cost' } });
+
+    fireEvent.click(screen.getByRole('button', { name: '200' }));
+    expect(spies.detailEnabled.current).toBe(true);
+    expect(spies.detailParams.current).toMatchObject({
+      rowDim: 'team',
+      rowValue: '63',
+      colDim: 'date',
+      colValue: '2026-12-20',
+    });
+
+    expect(screen.getByText('A视频')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /A视频/ }));
+    expect(screen.getByText('1h 退款金额')).toBeTruthy();
+    expect(screen.getByText('17.62%')).toBeTruthy();
+    expect(screen.getByText('14,017')).toBeTruthy();
+  });
+
+  it('shows empty state when there is no daily data', () => {
+    spies.pivot.current = {
+      ...PIVOT,
+      rows: [],
+      columns: [],
+      columnTotals: [],
+      hasData: false,
+    };
+    render(<AnalyticsPage />);
+    expect(screen.getByText('暂无日明细数据')).toBeTruthy();
+  });
+});

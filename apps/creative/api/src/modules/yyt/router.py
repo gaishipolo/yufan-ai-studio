@@ -8,12 +8,15 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
-from api.deps import require
+from api.deps import SessionDep, rate_limit, require
 from core.context import CurrentUser
 from core.response import ApiResponse
-from modules.yyt import service
+from modules.yyt import analytics, collector, service
 from modules.yyt.schema import (
     AccountsOut,
+    AnalyticsDetailOut,
+    AnalyticsFacetsOut,
+    AnalyticsPivotOut,
     InvestmentOverviewOut,
     MaterialsOut,
     OrgOptionsOut,
@@ -21,6 +24,9 @@ from modules.yyt.schema import (
     TagGroupOut,
     TaskReportOut,
     TaskStatesOut,
+    YytSyncStatusOut,
+    YytSyncTriggerIn,
+    YytSyncTriggerOut,
 )
 
 router = APIRouter(prefix="/yyt", tags=["柚柚兔数据"])
@@ -216,4 +222,127 @@ async def material_video(
         status_code=upstream.status_code,
         media_type=upstream.headers.get("content-type") or "video/mp4",
         headers=headers,
+    )
+
+
+# ---- 投放日明细透视（读本地落库数据，不调 yyt-cli） ----
+
+
+def analytics_filters(
+    team_id: Annotated[str, Query(alias="teamId", max_length=32)] = "",
+    group_id: Annotated[str, Query(alias="groupId", max_length=32)] = "",
+    author_id: Annotated[str, Query(alias="authorId", max_length=32)] = "",
+    cate1: Annotated[str, Query(max_length=80)] = "",
+    cate2: Annotated[str, Query(max_length=80)] = "",
+    cate3: Annotated[str, Query(max_length=80)] = "",
+    status: Annotated[str, Query(max_length=32)] = "",
+    tag_id: Annotated[str, Query(alias="tagId", max_length=32)] = "",
+    q: Annotated[str, Query(max_length=100)] = "",
+) -> analytics.AnalyticsFilters:
+    return analytics.AnalyticsFilters(
+        team_id=team_id,
+        group_id=group_id,
+        author_id=author_id,
+        cate1=cate1,
+        cate2=cate2,
+        cate3=cate3,
+        status=status,
+        tag_id=tag_id,
+        q=q,
+    )
+
+
+AnalyticsFiltersDep = Annotated[analytics.AnalyticsFilters, Depends(analytics_filters)]
+
+
+@router.get("/analytics/facets", summary="透视分析筛选项与数据日期范围")
+async def analytics_facets(
+    _: YytReadDep,
+    session: SessionDep,
+) -> ApiResponse[AnalyticsFacetsOut]:
+    return ApiResponse.ok(await analytics.get_facets(session))
+
+
+@router.get("/analytics/pivot", summary="投放日明细透视（行列维度交叉聚合）")
+async def analytics_pivot(
+    _: YytReadDep,
+    session: SessionDep,
+    filters: AnalyticsFiltersDep,
+    start_date: Annotated[str, Query(alias="startDate", description="统计开始日期 YYYY-MM-DD")],
+    end_date: Annotated[str, Query(alias="endDate", description="统计结束日期 YYYY-MM-DD")],
+    row_dim: Annotated[str, Query(alias="rowDim", max_length=16)] = "team",
+    col_dim: Annotated[str, Query(alias="colDim", max_length=16)] = "",
+    metrics: Annotated[str, Query(description="指标键，英文逗号分隔")] = "",
+    sort_metric: Annotated[str, Query(alias="sortMetric", max_length=32)] = "",
+    sort_order: Annotated[str, Query(alias="sortOrder", pattern="^(asc|desc)$")] = "desc",
+) -> ApiResponse[AnalyticsPivotOut]:
+    return ApiResponse.ok(
+        await analytics.get_pivot(
+            session,
+            start_date=start_date,
+            end_date=end_date,
+            row_dim=row_dim,
+            col_dim=col_dim,
+            metrics=metrics,
+            filters=filters,
+            sort_metric=sort_metric,
+            sort_order=sort_order,
+        )
+    )
+
+
+@router.get("/analytics/detail", summary="投放日明细下钻（成片×日，分页）")
+async def analytics_detail(
+    _: YytReadDep,
+    session: SessionDep,
+    filters: AnalyticsFiltersDep,
+    start_date: Annotated[str, Query(alias="startDate", description="统计开始日期 YYYY-MM-DD")],
+    end_date: Annotated[str, Query(alias="endDate", description="统计结束日期 YYYY-MM-DD")],
+    row_dim: Annotated[str, Query(alias="rowDim", max_length=16)] = "",
+    row_value: Annotated[str, Query(alias="rowValue", max_length=120)] = "",
+    col_dim: Annotated[str, Query(alias="colDim", max_length=16)] = "",
+    col_value: Annotated[str, Query(alias="colValue", max_length=120)] = "",
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(alias="pageSize", ge=1, le=100)] = 20,
+    sort_metric: Annotated[str, Query(alias="sortMetric", max_length=32)] = "stat_cost",
+    sort_order: Annotated[str, Query(alias="sortOrder", pattern="^(asc|desc)$")] = "desc",
+) -> ApiResponse[AnalyticsDetailOut]:
+    return ApiResponse.ok(
+        await analytics.get_detail(
+            session,
+            start_date=start_date,
+            end_date=end_date,
+            filters=filters,
+            row_dim=row_dim,
+            row_value=row_value,
+            col_dim=col_dim,
+            col_value=col_value,
+            page=page,
+            page_size=page_size,
+            sort_metric=sort_metric,
+            sort_order=sort_order,
+        )
+    )
+
+
+@router.get("/analytics/sync-status", summary="投放日明细同步状态（数据范围与最近运行）")
+async def analytics_sync_status(
+    _: YytReadDep,
+    session: SessionDep,
+) -> ApiResponse[YytSyncStatusOut]:
+    return ApiResponse.ok(await collector.get_sync_status(session))
+
+
+@router.post(
+    "/analytics/sync",
+    summary="手动补采投放日明细（最多 31 天，入队后台任务）",
+    dependencies=[Depends(rate_limit("yyt.analytics.sync", limit=6))],
+)
+async def analytics_sync(
+    _: YytReadDep,
+    payload: YytSyncTriggerIn,
+) -> ApiResponse[YytSyncTriggerOut]:
+    days = await collector.enqueue_manual_sync(payload.start_date, payload.end_date)
+    return ApiResponse.ok(
+        YytSyncTriggerOut(queued=True, days=days, message="已加入后台队列，完成后刷新查看")
     )

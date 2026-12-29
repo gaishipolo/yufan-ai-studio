@@ -13682,6 +13682,567 @@
         }
       }
     },
+    "/api/v1/yyt/analytics/facets": {
+      "get": {
+        "tags": [
+          "柚柚兔数据"
+        ],
+        "summary": "透视分析筛选项与数据日期范围",
+        "operationId": "analytics_facets_api_v1_yyt_analytics_facets_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AnalyticsFacetsOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/yyt/analytics/pivot": {
+      "get": {
+        "tags": [
+          "柚柚兔数据"
+        ],
+        "summary": "投放日明细透视（行列维度交叉聚合）",
+        "operationId": "analytics_pivot_api_v1_yyt_analytics_pivot_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计开始日期 YYYY-MM-DD",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计结束日期 YYYY-MM-DD",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD"
+          },
+          {
+            "name": "rowDim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16,
+              "default": "team",
+              "title": "Rowdim"
+            }
+          },
+          {
+            "name": "colDim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16,
+              "default": "",
+              "title": "Coldim"
+            }
+          },
+          {
+            "name": "metrics",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "指标键，英文逗号分隔",
+              "default": "",
+              "title": "Metrics"
+            },
+            "description": "指标键，英文逗号分隔"
+          },
+          {
+            "name": "sortMetric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Sortmetric"
+            }
+          },
+          {
+            "name": "sortOrder",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(asc|desc)$",
+              "default": "desc",
+              "title": "Sortorder"
+            }
+          },
+          {
+            "name": "teamId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Teamid"
+            }
+          },
+          {
+            "name": "groupId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Groupid"
+            }
+          },
+          {
+            "name": "authorId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Authorid"
+            }
+          },
+          {
+            "name": "cate1",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "default": "",
+              "title": "Cate1"
+            }
+          },
+          {
+            "name": "cate2",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "default": "",
+              "title": "Cate2"
+            }
+          },
+          {
+            "name": "cate3",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "default": "",
+              "title": "Cate3"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Status"
+            }
+          },
+          {
+            "name": "tagId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Tagid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": "",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AnalyticsPivotOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/yyt/analytics/detail": {
+      "get": {
+        "tags": [
+          "柚柚兔数据"
+        ],
+        "summary": "投放日明细下钻（成片×日，分页）",
+        "operationId": "analytics_detail_api_v1_yyt_analytics_detail_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计开始日期 YYYY-MM-DD",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计结束日期 YYYY-MM-DD",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD"
+          },
+          {
+            "name": "rowDim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16,
+              "default": "",
+              "title": "Rowdim"
+            }
+          },
+          {
+            "name": "rowValue",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120,
+              "default": "",
+              "title": "Rowvalue"
+            }
+          },
+          {
+            "name": "colDim",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 16,
+              "default": "",
+              "title": "Coldim"
+            }
+          },
+          {
+            "name": "colValue",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120,
+              "default": "",
+              "title": "Colvalue"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Pagesize"
+            }
+          },
+          {
+            "name": "sortMetric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "stat_cost",
+              "title": "Sortmetric"
+            }
+          },
+          {
+            "name": "sortOrder",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(asc|desc)$",
+              "default": "desc",
+              "title": "Sortorder"
+            }
+          },
+          {
+            "name": "teamId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Teamid"
+            }
+          },
+          {
+            "name": "groupId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Groupid"
+            }
+          },
+          {
+            "name": "authorId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Authorid"
+            }
+          },
+          {
+            "name": "cate1",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "default": "",
+              "title": "Cate1"
+            }
+          },
+          {
+            "name": "cate2",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "default": "",
+              "title": "Cate2"
+            }
+          },
+          {
+            "name": "cate3",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "default": "",
+              "title": "Cate3"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Status"
+            }
+          },
+          {
+            "name": "tagId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Tagid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": "",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AnalyticsDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/yyt/analytics/sync-status": {
+      "get": {
+        "tags": [
+          "柚柚兔数据"
+        ],
+        "summary": "投放日明细同步状态（数据范围与最近运行）",
+        "operationId": "analytics_sync_status_api_v1_yyt_analytics_sync_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_YytSyncStatusOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/yyt/analytics/sync": {
+      "post": {
+        "tags": [
+          "柚柚兔数据"
+        ],
+        "summary": "手动补采投放日明细（最多 31 天，入队后台任务）",
+        "operationId": "analytics_sync_api_v1_yyt_analytics_sync_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/YytSyncTriggerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_YytSyncTriggerOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/asr-config/providers": {
       "get": {
         "tags": [
@@ -24147,6 +24708,430 @@
         "type": "object",
         "title": "AccountsOut"
       },
+      "AnalyticsAxisOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "AnalyticsAxisOut"
+      },
+      "AnalyticsDetailOut": {
+        "properties": {
+          "startDate": {
+            "type": "string",
+            "title": "Startdate"
+          },
+          "endDate": {
+            "type": "string",
+            "title": "Enddate"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 20
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsDetailRowOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "startDate",
+          "endDate"
+        ],
+        "title": "AnalyticsDetailOut"
+      },
+      "AnalyticsDetailRowOut": {
+        "properties": {
+          "statDate": {
+            "type": "string",
+            "title": "Statdate"
+          },
+          "videoId": {
+            "type": "string",
+            "title": "Videoid"
+          },
+          "videoName": {
+            "type": "string",
+            "title": "Videoname"
+          },
+          "coverPath": {
+            "type": "string",
+            "title": "Coverpath",
+            "default": ""
+          },
+          "videoPath": {
+            "type": "string",
+            "title": "Videopath",
+            "default": ""
+          },
+          "linkUrl": {
+            "type": "string",
+            "title": "Linkurl",
+            "default": ""
+          },
+          "teamName": {
+            "type": "string",
+            "title": "Teamname",
+            "default": ""
+          },
+          "groupName": {
+            "type": "string",
+            "title": "Groupname",
+            "default": ""
+          },
+          "authorName": {
+            "type": "string",
+            "title": "Authorname",
+            "default": ""
+          },
+          "cate1": {
+            "type": "string",
+            "title": "Cate1",
+            "default": ""
+          },
+          "cate2": {
+            "type": "string",
+            "title": "Cate2",
+            "default": ""
+          },
+          "cate3": {
+            "type": "string",
+            "title": "Cate3",
+            "default": ""
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsTagOut"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "launchStatusText": {
+            "type": "string",
+            "title": "Launchstatustext",
+            "default": ""
+          },
+          "materialIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Materialids"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Metrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "statDate",
+          "videoId",
+          "videoName"
+        ],
+        "title": "AnalyticsDetailRowOut"
+      },
+      "AnalyticsFacetsOut": {
+        "properties": {
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsAxisOut"
+            },
+            "type": "array",
+            "title": "Teams"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsAxisOut"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "authors": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsAxisOut"
+            },
+            "type": "array",
+            "title": "Authors"
+          },
+          "cate1": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cate1"
+          },
+          "cate2": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cate2"
+          },
+          "cate3": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cate3"
+          },
+          "statuses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Statuses"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsTagOut"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "dataStartDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datastartdate"
+          },
+          "dataEndDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataenddate"
+          }
+        },
+        "type": "object",
+        "title": "AnalyticsFacetsOut"
+      },
+      "AnalyticsPivotCellOut": {
+        "properties": {
+          "columnKey": {
+            "type": "string",
+            "title": "Columnkey"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Metrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "columnKey"
+        ],
+        "title": "AnalyticsPivotCellOut"
+      },
+      "AnalyticsPivotOut": {
+        "properties": {
+          "startDate": {
+            "type": "string",
+            "title": "Startdate"
+          },
+          "endDate": {
+            "type": "string",
+            "title": "Enddate"
+          },
+          "rowDim": {
+            "type": "string",
+            "title": "Rowdim"
+          },
+          "colDim": {
+            "type": "string",
+            "title": "Coldim",
+            "default": ""
+          },
+          "metrics": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Metrics"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsAxisOut"
+            },
+            "type": "array",
+            "title": "Columns"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsPivotRowOut"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "grandTotal": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Grandtotal"
+          },
+          "columnTotals": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsPivotCellOut"
+            },
+            "type": "array",
+            "title": "Columntotals"
+          },
+          "hasData": {
+            "type": "boolean",
+            "title": "Hasdata",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "startDate",
+          "endDate",
+          "rowDim"
+        ],
+        "title": "AnalyticsPivotOut"
+      },
+      "AnalyticsPivotRowOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Metrics"
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsPivotCellOut"
+            },
+            "type": "array",
+            "title": "Cells"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "AnalyticsPivotRowOut"
+      },
+      "AnalyticsTagOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "groupId": {
+            "type": "string",
+            "title": "Groupid",
+            "default": ""
+          },
+          "groupName": {
+            "type": "string",
+            "title": "Groupname",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AnalyticsTagOut"
+      },
       "ApiResponse_AccountsOut_": {
         "properties": {
           "code": {
@@ -24173,6 +25158,87 @@
         },
         "type": "object",
         "title": "ApiResponse[AccountsOut]"
+      },
+      "ApiResponse_AnalyticsDetailOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[AnalyticsDetailOut]"
+      },
+      "ApiResponse_AnalyticsFacetsOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsFacetsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[AnalyticsFacetsOut]"
+      },
+      "ApiResponse_AnalyticsPivotOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsPivotOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[AnalyticsPivotOut]"
       },
       "ApiResponse_AsrProviderOut_": {
         "properties": {
@@ -29459,6 +30525,60 @@
         },
         "type": "object",
         "title": "ApiResponse[UserOut]"
+      },
+      "ApiResponse_YytSyncStatusOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/YytSyncStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[YytSyncStatusOut]"
+      },
+      "ApiResponse_YytSyncTriggerOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/YytSyncTriggerOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[YytSyncTriggerOut]"
       },
       "ApiResponse_dict_str__list_str___": {
         "properties": {
@@ -58149,6 +59269,181 @@
           "groupId"
         ],
         "title": "VideoTagSelectionIn"
+      },
+      "YytSyncRunOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "statDate": {
+            "type": "string",
+            "title": "Statdate"
+          },
+          "trigger": {
+            "type": "string",
+            "title": "Trigger"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "rows": {
+            "type": "integer",
+            "title": "Rows",
+            "default": 0
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages",
+            "default": 0
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Startedat"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "statDate",
+          "trigger",
+          "status",
+          "startedAt"
+        ],
+        "title": "YytSyncRunOut"
+      },
+      "YytSyncStatusOut": {
+        "properties": {
+          "dataStartDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datastartdate"
+          },
+          "dataEndDate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataenddate"
+          },
+          "dayCount": {
+            "type": "integer",
+            "title": "Daycount",
+            "default": 0
+          },
+          "videoCount": {
+            "type": "integer",
+            "title": "Videocount",
+            "default": 0
+          },
+          "lastRun": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/YytSyncRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recentRuns": {
+            "items": {
+              "$ref": "#/components/schemas/YytSyncRunOut"
+            },
+            "type": "array",
+            "title": "Recentruns"
+          },
+          "scheduleHour": {
+            "type": "integer",
+            "title": "Schedulehour",
+            "default": 0
+          },
+          "scheduleMinute": {
+            "type": "integer",
+            "title": "Scheduleminute",
+            "default": 0
+          },
+          "rerollDays": {
+            "type": "integer",
+            "title": "Rerolldays",
+            "default": 0
+          },
+          "bootstrapDays": {
+            "type": "integer",
+            "title": "Bootstrapdays",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "YytSyncStatusOut"
+      },
+      "YytSyncTriggerIn": {
+        "properties": {
+          "startDate": {
+            "type": "string",
+            "title": "Startdate"
+          },
+          "endDate": {
+            "type": "string",
+            "title": "Enddate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "startDate",
+          "endDate"
+        ],
+        "title": "YytSyncTriggerIn"
+      },
+      "YytSyncTriggerOut": {
+        "properties": {
+          "queued": {
+            "type": "boolean",
+            "title": "Queued",
+            "default": true
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "YytSyncTriggerOut"
       },
       "core__response__ApiResponse_ModelListOut___1": {
         "properties": {

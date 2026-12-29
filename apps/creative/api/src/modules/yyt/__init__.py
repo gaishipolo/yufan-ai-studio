@@ -1,4 +1,4 @@
-"""柚柚兔数据：只读接入柚柚兔投放报表与任务进度（经本机 yyt-cli）。"""
+"""柚柚兔数据：只读接入柚柚兔投放报表与任务进度（经本机 yyt-cli），并把成片日明细每日落库。"""
 
 from collections.abc import AsyncIterator
 
@@ -6,6 +6,8 @@ from api.module import ModuleSpec
 from core.pages import PageSpec
 from core.permissions import PermissionSpec, register_role_permissions
 from core.ports.yyt_materials import YytMaterialsPage, register_yyt_materials_source
+
+from modules.yyt import collector as _collector  # noqa: E402,F401  isort: skip
 from modules.yyt import service as yyt_service
 from modules.yyt.router import router
 
@@ -58,26 +60,28 @@ register_role_permissions(
     "yyt:read",
     "page:yyt-reports",
     "page:yyt-tasks",
+    "page:yyt-analytics",
 )
 register_role_permissions(
     "viewer",
     "yyt:read",
     "page:yyt-reports",
     "page:yyt-tasks",
+    "page:yyt-analytics",
 )
 
 module = ModuleSpec(
     name="yyt",
     router=router,
     tags=["柚柚兔数据"],
-    description="柚柚兔只读数据：投放报表与任务进度（经 yyt-cli）",
+    description="柚柚兔只读数据：投放报表、任务进度与投放日明细透视",
     order=47,
     permissions=(
         PermissionSpec(
             "yyt:read",
-            "查看柚柚兔投放报表与任务进度",
+            "查看柚柚兔投放报表、任务进度与透视分析",
             group="柚柚兔数据",
-            pages=("page:yyt-reports", "page:yyt-tasks"),
+            pages=("page:yyt-reports", "page:yyt-tasks", "page:yyt-analytics"),
         ),
     ),
     pages=(
@@ -93,5 +97,13 @@ module = ModuleSpec(
             route="/yyt/tasks",
             description="柚柚兔任务与审核进度只读视图",
         ),
+        PageSpec(
+            code="page:yyt-analytics",
+            name="透视分析",
+            route="/yyt/analytics",
+            description="成片×日投放明细透视与下钻（读本地落库数据）",
+        ),
     ),
+    jobs=("yyt.sync",),
+    periodic=("yyt.daily.sync",),
 )

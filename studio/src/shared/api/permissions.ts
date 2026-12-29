@@ -73,7 +73,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
   {
     group: '柚柚兔数据',
     items: [
-      { code: 'yyt:read', name: '查看柚柚兔投放报表与任务进度', description: '' },
+      { code: 'yyt:read', name: '查看柚柚兔投放报表、任务进度与透视分析', description: '' },
     ],
   },
   {
@@ -179,6 +179,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { code: 'page:templates', name: '模板库', description: '关联接口：template_pack:read', requires: ['template_pack:read'], route: '/templates/library' },
       { code: 'page:usage', name: '用量看板', description: '按区间查看生成次数、已产出时长 / 张数、趋势与构成', requires: ['usage:read', 'usage:read:all'], route: '/usage' },
       { code: 'page:user-access', name: '用户与权限', description: '关联接口：identity:create, identity:delete, identity:group:create, identity:group:delete, identity:group:member:manage, identity:group:permission:manage, identity:group:read, identity:group:update, identity:read, identity:role:manage, identity:team:manage, identity:update, identity:user:permission:manage', requires: ['identity:create', 'identity:delete', 'identity:group:create', 'identity:group:delete', 'identity:group:member:manage', 'identity:group:permission:manage', 'identity:group:read', 'identity:group:update', 'identity:read', 'identity:role:manage', 'identity:team:manage', 'identity:update', 'identity:user:permission:manage'], route: '/system/user-access' },
+      { code: 'page:yyt-analytics', name: '透视分析', description: '成片×日投放明细透视与下钻（读本地落库数据）', requires: ['yyt:read'], route: '/yyt/analytics' },
       { code: 'page:yyt-reports', name: '投放报表', description: '柚柚兔投放报表只读视图（平台/账户筛选 + 大盘与趋势）', requires: ['yyt:read'], route: '/yyt/reports' },
       { code: 'page:yyt-tasks', name: '任务与审核', description: '柚柚兔任务与审核进度只读视图', requires: ['yyt:read'], route: '/yyt/tasks' },
     ],
@@ -276,6 +277,7 @@ export const PERMISSION_CODES = [
   'page:templates',
   'page:usage',
   'page:user-access',
+  'page:yyt-analytics',
   'page:yyt-reports',
   'page:yyt-tasks',
   'storyboard:read',

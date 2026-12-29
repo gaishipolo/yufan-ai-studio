@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from core.schema import CamelModel
+from core.schema import CamelModel, UtcDateTime
 
 
 class PlatformOut(CamelModel):
@@ -176,3 +176,120 @@ class MaterialsOut(CamelModel):
     total_pages: int = 0
     rows: list[MaterialRowOut] = Field(default_factory=list)
     has_data: bool = False
+
+
+# ---- 柚柚兔投放日明细（落库后透视分析） ----
+
+
+class AnalyticsAxisOut(CamelModel):
+    key: str
+    label: str
+
+
+class AnalyticsTagOut(CamelModel):
+    id: str
+    name: str
+    group_id: str = ""
+    group_name: str = ""
+
+
+class AnalyticsPivotCellOut(CamelModel):
+    column_key: str
+    metrics: dict[str, float | int | None] = Field(default_factory=dict)
+
+
+class AnalyticsPivotRowOut(CamelModel):
+    key: str
+    label: str
+    metrics: dict[str, float | int | None] = Field(default_factory=dict)
+    cells: list[AnalyticsPivotCellOut] = Field(default_factory=list)
+
+
+class AnalyticsPivotOut(CamelModel):
+    start_date: str
+    end_date: str
+    row_dim: str
+    col_dim: str = ""
+    metrics: list[str] = Field(default_factory=list)
+    columns: list[AnalyticsAxisOut] = Field(default_factory=list)
+    rows: list[AnalyticsPivotRowOut] = Field(default_factory=list)
+    grand_total: dict[str, float | int | None] = Field(default_factory=dict)
+    column_totals: list[AnalyticsPivotCellOut] = Field(default_factory=list)
+    has_data: bool = False
+
+
+class AnalyticsDetailRowOut(CamelModel):
+    stat_date: str
+    video_id: str
+    video_name: str
+    cover_path: str = ""
+    video_path: str = ""
+    link_url: str = ""
+    team_name: str = ""
+    group_name: str = ""
+    author_name: str = ""
+    cate1: str = ""
+    cate2: str = ""
+    cate3: str = ""
+    tags: list[AnalyticsTagOut] = Field(default_factory=list)
+    launch_status_text: str = ""
+    material_ids: list[str] = Field(default_factory=list)
+    metrics: dict[str, float | int | None] = Field(default_factory=dict)
+
+
+class AnalyticsDetailOut(CamelModel):
+    start_date: str
+    end_date: str
+    page: int = 1
+    page_size: int = 20
+    total: int = 0
+    items: list[AnalyticsDetailRowOut] = Field(default_factory=list)
+
+
+class AnalyticsFacetsOut(CamelModel):
+    teams: list[AnalyticsAxisOut] = Field(default_factory=list)
+    groups: list[AnalyticsAxisOut] = Field(default_factory=list)
+    authors: list[AnalyticsAxisOut] = Field(default_factory=list)
+    cate1: list[str] = Field(default_factory=list)
+    cate2: list[str] = Field(default_factory=list)
+    cate3: list[str] = Field(default_factory=list)
+    statuses: list[str] = Field(default_factory=list)
+    tags: list[AnalyticsTagOut] = Field(default_factory=list)
+    data_start_date: str | None = None
+    data_end_date: str | None = None
+
+
+class YytSyncRunOut(CamelModel):
+    id: str
+    stat_date: str
+    trigger: str
+    status: str
+    rows: int = 0
+    pages: int = 0
+    error: str = ""
+    started_at: UtcDateTime
+    finished_at: UtcDateTime | None = None
+
+
+class YytSyncStatusOut(CamelModel):
+    data_start_date: str | None = None
+    data_end_date: str | None = None
+    day_count: int = 0
+    video_count: int = 0
+    last_run: YytSyncRunOut | None = None
+    recent_runs: list[YytSyncRunOut] = Field(default_factory=list)
+    schedule_hour: int = 0
+    schedule_minute: int = 0
+    reroll_days: int = 0
+    bootstrap_days: int = 0
+
+
+class YytSyncTriggerIn(CamelModel):
+    start_date: str
+    end_date: str
+
+
+class YytSyncTriggerOut(CamelModel):
+    queued: bool = True
+    days: int = 0
+    message: str = ""

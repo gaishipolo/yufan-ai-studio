@@ -137,6 +137,92 @@ export interface AccountsOut {
   pageSize?: number;
 }
 
+/** AnalyticsAxisOut */
+export interface AnalyticsAxisOut {
+  key: string;
+  label: string;
+}
+
+/** AnalyticsDetailOut */
+export interface AnalyticsDetailOut {
+  startDate: string;
+  endDate: string;
+  page?: number;
+  pageSize?: number;
+  total?: number;
+  items?: AnalyticsDetailRowOut[];
+}
+
+/** AnalyticsDetailRowOut */
+export interface AnalyticsDetailRowOut {
+  statDate: string;
+  videoId: string;
+  videoName: string;
+  coverPath?: string;
+  videoPath?: string;
+  linkUrl?: string;
+  teamName?: string;
+  groupName?: string;
+  authorName?: string;
+  cate1?: string;
+  cate2?: string;
+  cate3?: string;
+  tags?: AnalyticsTagOut[];
+  launchStatusText?: string;
+  materialIds?: string[];
+  metrics?: Record<string, number | null>;
+}
+
+/** AnalyticsFacetsOut */
+export interface AnalyticsFacetsOut {
+  teams?: AnalyticsAxisOut[];
+  groups?: AnalyticsAxisOut[];
+  authors?: AnalyticsAxisOut[];
+  cate1?: string[];
+  cate2?: string[];
+  cate3?: string[];
+  statuses?: string[];
+  tags?: AnalyticsTagOut[];
+  dataStartDate?: string | null;
+  dataEndDate?: string | null;
+}
+
+/** AnalyticsPivotCellOut */
+export interface AnalyticsPivotCellOut {
+  columnKey: string;
+  metrics?: Record<string, number | null>;
+}
+
+/** AnalyticsPivotOut */
+export interface AnalyticsPivotOut {
+  startDate: string;
+  endDate: string;
+  rowDim: string;
+  colDim?: string;
+  metrics?: string[];
+  columns?: AnalyticsAxisOut[];
+  rows?: AnalyticsPivotRowOut[];
+  grandTotal?: Record<string, number | null>;
+  columnTotals?: AnalyticsPivotCellOut[];
+  hasData?: boolean;
+}
+
+/** AnalyticsPivotRowOut */
+export interface AnalyticsPivotRowOut {
+  key: string;
+  label: string;
+  metrics?: Record<string, number | null>;
+  cells?: AnalyticsPivotCellOut[];
+}
+
+/** AnalyticsTagOut */
+export interface AnalyticsTagOut {
+  id: string;
+  name: string;
+  groupId?: string;
+  groupName?: string;
+}
+
 /** AsrChainIn */
 export interface AsrChainIn {
   providers?: string[];
@@ -6595,6 +6681,46 @@ export interface VideoTagSelectionIn {
   tagIds?: string[];
 }
 
+/** YytSyncRunOut */
+export interface YytSyncRunOut {
+  id: string;
+  statDate: string;
+  trigger: string;
+  status: string;
+  rows?: number;
+  pages?: number;
+  error?: string;
+  startedAt: string;
+  finishedAt?: string | null;
+}
+
+/** YytSyncStatusOut */
+export interface YytSyncStatusOut {
+  dataStartDate?: string | null;
+  dataEndDate?: string | null;
+  dayCount?: number;
+  videoCount?: number;
+  lastRun?: YytSyncRunOut | null;
+  recentRuns?: YytSyncRunOut[];
+  scheduleHour?: number;
+  scheduleMinute?: number;
+  rerollDays?: number;
+  bootstrapDays?: number;
+}
+
+/** YytSyncTriggerIn */
+export interface YytSyncTriggerIn {
+  startDate: string;
+  endDate: string;
+}
+
+/** YytSyncTriggerOut */
+export interface YytSyncTriggerOut {
+  queued?: boolean;
+  days?: number;
+  message?: string;
+}
+
 /** ApiResponse[ModelListOut] */
 export interface core__response__ApiResponse_ModelListOut___1 {
   /** 0 表示成功，其余为业务错误码 */
@@ -7624,6 +7750,16 @@ export interface EndpointData {
   "GET /api/v1/usage/template-authors": UsageTemplateAuthorsOut;
   /** 平台下已授权账户（支持关键词搜索） */
   "GET /api/v1/yyt/accounts": AccountsOut;
+  /** 投放日明细下钻（成片×日，分页） */
+  "GET /api/v1/yyt/analytics/detail": AnalyticsDetailOut;
+  /** 透视分析筛选项与数据日期范围 */
+  "GET /api/v1/yyt/analytics/facets": AnalyticsFacetsOut;
+  /** 投放日明细透视（行列维度交叉聚合） */
+  "GET /api/v1/yyt/analytics/pivot": AnalyticsPivotOut;
+  /** 手动补采投放日明细（最多 31 天，入队后台任务） */
+  "POST /api/v1/yyt/analytics/sync": YytSyncTriggerOut;
+  /** 投放日明细同步状态（数据范围与最近运行） */
+  "GET /api/v1/yyt/analytics/sync-status": YytSyncStatusOut;
   /** 按团队 / 小组 / 成员查看每个素材的投放表现（分页） */
   "GET /api/v1/yyt/materials": MaterialsOut;
   /** 素材封面图片（服务端代理，需登录） */
