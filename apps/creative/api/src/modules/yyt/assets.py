@@ -8,9 +8,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
-from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -93,25 +93,48 @@ async def _teardown_video_keys(video_id: str) -> list[str]:
     return keys
 
 
-async def _read_stored_video(storage: ObjectStorage, keys: Sequence[str]) -> tuple[bytes, str]:
-    """从已入库对象里取视频字节：返回 (bytes, 命中的 key)；都没有则 (b"", "")。"""
-    for candidate in keys:
-        try:
-            if not await storage.exists(candidate):
-                continue
-            blob = await storage.get(candidate)
-        except StorageError:
-            continue
-        if blob and len(blob) <= MAX_VIDEO_BYTES:
-            return blob, candidate
-    return b"", ""
+async def _teardown_cover_key(video_id: str) -> str:
+    """拆解库该成片已入库的封面 key（没有拆解或未登记封面时为空串）。"""
+    refs = await lookup_teardown_reports([video_id])
+    ref = refs.get(video_id)
+    return ref.cover_key if ref is not None else ""
+
+
+def _stat_size(path: Path) -> int | None:
+    try:
+        return path.stat().st_size if path.is_file() else None
+    except OSError:
+        return None
+
+
+async def _stored_object_size(storage: ObjectStorage, key: str) -> int | None:
+    """探测对象存储里已有对象的大小；不存在或探测失败返回 None（不加载整份字节）。
+
+    拆解库已入库的素材直接复用原对象，不再复制一份到本系统缓存；流式转发需要
+    知道长度，所以只做一次元数据探测（本地盘 stat / S3 HEAD）。
+    """
+    try:
+        local = storage.local_path(key)
+    except StorageError:
+        local = None
+    if local is not None:
+        return await asyncio.to_thread(_stat_size, local)
+    size_fn = getattr(storage, "size", None)
+    if not callable(size_fn):
+        return None
+    try:
+        size = await size_fn(key)
+    except StorageError:
+        return None
+    return int(size) if isinstance(size, int) else None
 
 
 async def ensure_video_asset(session: AsyncSession, video_id: str) -> CachedAsset:
-    """返回该成片视频的缓存对象。
+    """返回该成片视频对应的对象（优先复用，不重复存两份）。
 
-    顺序：本系统缓存命中 → 拆解库已存的原片/播放副本 → 都没有才从柚柚兔下载，
-    拿到字节后统一写入本系统对象存储并记 \`yyt_video_assets\`。
+    顺序：本系统缓存命中 → 拆解库已入库的原片/播放副本（直接返回拆解库对象 key，
+    不复制到本系统缓存、不写 `yyt_video_assets`）→ 都没有才从柚柚兔下载，
+    拿到字节后写入本系统对象存储并记 `yyt_video_assets`。
     """
     dim = await session.get(m.YytVideoDim, video_id)
     source = dim.video_path if dim is not None else ""
@@ -132,27 +155,34 @@ async def ensure_video_asset(session: AsyncSession, video_id: str) -> CachedAsse
         raise NotFound("该成片没有可用视频")
 
     storage = get_storage()
-    data, from_key = await _read_stored_video(storage, teardown_keys)
-    if not data:
-        if not source:
-            raise NotFound("该成片没有可用视频")
-        client, resp = await service.open_material_video(source, None)
+    for teardown_key in teardown_keys:
+        size = await _stored_object_size(storage, teardown_key)
+        if size is not None and 0 < size <= MAX_VIDEO_BYTES:
+            return CachedAsset(
+                key=teardown_key,
+                size=size,
+                mime=_mime(teardown_key, _VIDEO_MIME, "video/mp4"),
+            )
+
+    if not source:
+        raise NotFound("该成片没有可用视频")
+    client, resp = await service.open_material_video(source, None)
+    try:
         try:
-            try:
-                data = await resp.aread()
-            except httpx.HTTPError as exc:
-                raise YytQueryFailed("视频加载失败") from exc
-        finally:
-            await resp.aclose()
-            await client.aclose()
+            data = await resp.aread()
+        except httpx.HTTPError as exc:
+            raise YytQueryFailed("视频加载失败") from exc
+    finally:
+        await resp.aclose()
+        await client.aclose()
     if not data:
         raise YytQueryFailed("视频加载失败")
     if len(data) > MAX_VIDEO_BYTES:
         raise YytQueryFailed("视频文件过大，暂不支持缓存")
 
-    mime = _mime(from_key or source, _VIDEO_MIME, "video/mp4")
-    suffix = _suffix(from_key or source, _VIDEO_MIME, ".mp4")
-    key = _cache_key("video", video_id, source or f"teardown:{from_key}", suffix)
+    mime = _mime(source, _VIDEO_MIME, "video/mp4")
+    suffix = _suffix(source, _VIDEO_MIME, ".mp4")
+    key = _cache_key("video", video_id, source, suffix)
     await storage.put(key, data, content_type=mime)
     asset = await _load_or_create(session, video_id)
     asset.video_source_path = source
@@ -164,16 +194,26 @@ async def ensure_video_asset(session: AsyncSession, video_id: str) -> CachedAsse
 
 
 async def ensure_cover_asset(session: AsyncSession, video_id: str) -> CachedAsset:
-    """返回该成片封面的缓存对象；未缓存或源路径变化时拉取一次并落对象存储。"""
+    """返回该成片封面对象；优先复用拆解库已有封面，否则拉取一次并落对象存储。"""
     dim = await session.get(m.YytVideoDim, video_id)
-    if dim is None or not dim.cover_path:
-        raise NotFound("该成片没有可用封面")
-    source = dim.cover_path
+    source = dim.cover_path if dim is not None else ""
     asset = await session.get(m.YytVideoAsset, video_id)
     mime = _mime(source, _COVER_MIME, "image/jpeg")
-    if asset is not None and asset.cover_key and asset.cover_source_path == source:
+    if asset is not None and asset.cover_key and source and asset.cover_source_path == source:
         return CachedAsset(key=asset.cover_key, size=asset.cover_size, mime=mime)
 
+    teardown_cover = await _teardown_cover_key(video_id)
+    if teardown_cover:
+        size = await _stored_object_size(get_storage(), teardown_cover)
+        if size is not None and size > 0:
+            return CachedAsset(
+                key=teardown_cover,
+                size=size,
+                mime=_mime(teardown_cover, _COVER_MIME, "image/jpeg"),
+            )
+
+    if dim is None or not source:
+        raise NotFound("该成片没有可用封面")
     data, media_type = await service.fetch_material_cover(source)
     if not data:
         raise YytQueryFailed("封面加载失败")

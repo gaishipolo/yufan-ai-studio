@@ -41,6 +41,9 @@ class FakeStorage:
     async def exists(self, key: str) -> bool:
         return key in self.objects
 
+    async def size(self, key: str) -> int | None:
+        return len(self.objects[key][0]) if key in self.objects else None
+
     def local_path(self, key: str) -> None:
         del key
         return None
@@ -420,11 +423,91 @@ def test_video_reuses_teardown_storage_and_detail_marks_cached(
             return await assets.ensure_video_asset(session, VIDEO_ID)
 
     first = asyncio.run(cache())
-    # playback_key 对象不存在时退回 storage_key，完全不走上游
+    # playback_key 对象不存在时退回 storage_key；直接复用拆解库对象，不复制到本系统缓存
+    assert first.key == "teardown/items/it-1/orig.mp4"
+    assert first.size == len(b"TEARDOWN-ORIG")
     assert storage.objects[first.key][0] == b"TEARDOWN-ORIG"
     assert calls["video"] == 0
-    assert len(storage.puts) == 1
+    assert storage.puts == []
     again = asyncio.run(cache())
     assert again.key == first.key
-    assert len(storage.puts) == 1
+    assert storage.puts == []
     assert calls["video"] == 0
+
+    async def asset_row() -> models.YytVideoAsset | None:
+        async with get_session_factory()() as session:
+            return await session.get(models.YytVideoAsset, VIDEO_ID)
+
+    assert asyncio.run(asset_row()) is None
+
+
+def test_video_prefers_teardown_playback_key_without_copy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _seed_dim()
+    storage = FakeStorage()
+    calls = _patch_upstream(monkeypatch, storage)
+    storage.objects["teardown/items/it-2/playback.mp4"] = (b"PLAYBACK", "video/mp4")
+    storage.objects["teardown/items/it-2/orig.mp4"] = (b"ORIGINAL", "video/mp4")
+
+    async def seed() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownItem(
+                    id="it-2",
+                    title="A视频拆解",
+                    yyt_video_id=VIDEO_ID,
+                    storage_key="teardown/items/it-2/orig.mp4",
+                    playback_key="teardown/items/it-2/playback.mp4",
+                    import_status="ready",
+                )
+            )
+            await session.commit()
+
+    asyncio.run(seed())
+
+    async def cache() -> assets.CachedAsset:
+        async with get_session_factory()() as session:
+            return await assets.ensure_video_asset(session, VIDEO_ID)
+
+    asset = asyncio.run(cache())
+    assert asset.key == "teardown/items/it-2/playback.mp4"
+    assert asset.size == len(b"PLAYBACK")
+    assert storage.puts == []
+    assert calls["video"] == 0
+
+
+def test_cover_reuses_teardown_cover_without_copy(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_dim()
+    storage = FakeStorage()
+    calls = _patch_upstream(monkeypatch, storage)
+    storage.objects["teardown/covers/it-cover-1.jpg"] = (b"TDCOVER", "image/jpeg")
+
+    async def seed() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownItem(
+                    id="it-cover-1",
+                    title="A视频拆解",
+                    yyt_video_id=VIDEO_ID,
+                    storage_key="teardown/items/it-cover-1/orig.mp4",
+                    import_status="ready",
+                )
+            )
+            await session.commit()
+
+    asyncio.run(seed())
+    resp = client.get(api + "/yyt/analytics/videos/" + VIDEO_ID + "/cover")
+    assert resp.status_code == 200, resp.text
+    assert resp.content == b"TDCOVER"
+    assert resp.headers["content-type"].startswith("image/jpeg")
+    assert calls["cover"] == 0
+    assert storage.puts == []
+
+    async def asset_row() -> models.YytVideoAsset | None:
+        async with get_session_factory()() as session:
+            return await session.get(models.YytVideoAsset, VIDEO_ID)
+
+    assert asyncio.run(asset_row()) is None

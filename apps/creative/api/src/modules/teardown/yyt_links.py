@@ -34,14 +34,17 @@ class _TeardownReportsSource:
             ).all()
             if not items:
                 return {}
-            item_info: dict[str, tuple[str, str, str, str]] = {}
+            item_info: dict[str, tuple[str, str, str, str, str]] = {}
             for item_id, title, video_id, storage_key, playback_key in items:
                 # 同一视频若有多条条目，后建的覆盖先建的
-                item_info[str(item_id)] = (
+                item_id_text = str(item_id)
+                storage_text = str(storage_key or "")
+                item_info[item_id_text] = (
                     str(video_id or ""),
                     str(title or ""),
-                    str(storage_key or ""),
+                    storage_text,
                     str(playback_key or ""),
+                    f"teardown/covers/{item_id_text}.jpg" if storage_text else "",
                 )
             reports = (
                 await session.execute(
@@ -64,7 +67,7 @@ class _TeardownReportsSource:
             if state == "succeeded":
                 latest_ok[key] = (str(report_id), state)
         result: dict[str, TeardownReportRef] = {}
-        for item_id, (video_id, title, storage_key, playback_key) in item_info.items():
+        for item_id, (video_id, title, storage_key, playback_key, cover_key) in item_info.items():
             if not video_id:
                 continue
             report_id, status = latest_ok.get(item_id) or latest_any.get(item_id) or ("", "")
@@ -76,6 +79,7 @@ class _TeardownReportsSource:
                 status=status,
                 storage_key=storage_key,
                 playback_key=playback_key,
+                cover_key=cover_key,
             )
         return result
 
