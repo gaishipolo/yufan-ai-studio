@@ -187,13 +187,32 @@ def builtin_template_spec() -> dict[str, Any]:
                 "key": "scene",
                 "label": "场景",
                 "type": "text",
-                "instruction": "拍摄场景、环境、服化道",
+                "instruction": "拍摄场景与环境陈设（墙面、家具、道具位置与空间关系），不含人物穿搭",
+            },
+            {
+                "key": "lighting",
+                "label": "光线",
+                "type": "text",
+                "instruction": (
+                    "光源方向、软硬、色温与阴影（如左侧窗户自然光、顶部柔光、暖色台灯）；"
+                    "看不清写「无法判断」"
+                ),
             },
             {
                 "key": "character",
                 "label": "人物",
                 "type": "text",
-                "instruction": "出镜人物/模特特征、穿搭",
+                "instruction": (
+                    "出镜人物/模特特征（年龄感、脸型、发型、体态），不含穿搭；看不清写「无法判断」"
+                ),
+            },
+            {
+                "key": "wardrobe",
+                "label": "服装",
+                "type": "text",
+                "instruction": (
+                    "出镜人物的服装、配饰与穿着状态（颜色、版型、材质）；没有人物或看不清留空"
+                ),
             },
         ],
         "video_fields": [
@@ -307,6 +326,6 @@ TEMPLATES: tuple[dict[str, Any], ...] = (
         "description": "拆镜头、结构、标签与整条打法",
         "spec": builtin_template_spec(),
         "built_in": True,
-        "revision": 4,
+        "revision": 5,
     },
 )

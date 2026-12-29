@@ -981,6 +981,8 @@ class ScriptBodyIn(CamelModel):
     shots: list[ScriptShotIn] = Field(default_factory=list)
     video_prompt: str = ""
     reference_slots: list[ScriptReferenceSlotIn] = Field(default_factory=list)
+    #: 生成或保存后仍未通过的硬性校验项（空 = 全部通过）；服务端重算，前端只读展示
+    quality_issues: list[str] = Field(default_factory=list)
 
 
 class TeardownScriptPackageIn(CamelModel):

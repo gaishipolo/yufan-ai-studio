@@ -20,6 +20,7 @@ export function ScriptEditorPanel({
   const prompt = script.videoPrompt?.trim() || fallbackPrompt;
   const tooLong = prompt.length > STUDIO_PROMPT_LIMIT;
   const referenceSlots = script.referenceSlots ?? [];
+  const qualityIssues = script.qualityIssues ?? [];
 
   return (
     <section className="rounded-lg border border-line bg-panel-soft/40 p-3">
@@ -88,6 +89,16 @@ export function ScriptEditorPanel({
             className={inputCls}
           />
         </FormField>
+        {qualityIssues.length > 0 && (
+          <ul className="mt-2 flex flex-col gap-1">
+            {qualityIssues.map((issue, i) => (
+              <li key={i} className="flex items-start gap-1 text-meta text-danger">
+                <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+                <span className="min-w-0 break-words">{issue}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {referenceSlots.length > 0 && (
           <div className="mt-2 flex flex-col gap-1.5">
             <span className="text-meta text-ink-mute">参考图清单</span>

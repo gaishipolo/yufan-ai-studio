@@ -15072,6 +15072,7 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `shots` | `ScriptShotIn[]` | 否 |  |
 | `videoPrompt` | `string` | 否 |  |
 | `referenceSlots` | `ScriptReferenceSlotIn[]` | 否 |  |
+| `qualityIssues` | `string[]` | 否 |  |
 
 ### `ScriptBriefIn`
 

@@ -215,6 +215,7 @@ from modules.teardown.schema import (
 )
 from modules.teardown.script_gen import (
     MAX_REMAKE_DURATION_SEC,
+    script_quality_issues,
     script_selection_state,
     split_points,
     validate_shot_selection,
@@ -3573,12 +3574,18 @@ class TeardownService:
                 continue
             index = len(slots) + 1
             slots.append({"index": index, "role": role or f"参考图{index}", "note": note})
+        video_prompt = body.video_prompt.strip()[:8000]
         row.script = {
             "title": title,
             "summary": body.summary.strip(),
             "shots": shots,
-            "video_prompt": body.video_prompt.strip()[:8000],
+            "video_prompt": video_prompt,
             "reference_slots": slots,
+            # 人工改过之后旧的问题清单就过期了：按新内容重算，审核人看到的永远是当前状态
+            "quality_issues": script_quality_issues(
+                {"shots": shots, "video_prompt": video_prompt, "reference_slots": slots},
+                float((row.brief or {}).get("duration_sec") or 0.0),
+            ),
         }
         await self.session.commit()
         await self.session.refresh(row)

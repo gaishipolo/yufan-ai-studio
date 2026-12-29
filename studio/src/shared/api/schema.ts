@@ -3277,6 +3277,7 @@ export interface ScriptBodyIn {
   shots?: ScriptShotIn[];
   videoPrompt?: string;
   referenceSlots?: ScriptReferenceSlotIn[];
+  qualityIssues?: string[];
 }
 
 /** ScriptBriefIn */

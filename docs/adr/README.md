@@ -40,3 +40,4 @@
 | [0024-teardown-recovery-queue-aware.md](0024-teardown-recovery-queue-aware.md) | 拆解中断恢复按队列在途记录与宽限期判断 | 已接受并实现 |
 | [0025-library-purge-deferred-object-gc.md](0025-library-purge-deferred-object-gc.md) | 彻底删除只删记录，物理对象交给周期孤儿清理 | 已接受并实现 |
 | [0026-teardown-remake-prompt-single-source.md](0026-teardown-remake-prompt-single-source.md) | 复刻成片提示词改为单一来源规则集，取消总字数下限 | 已接受并实现 |
+| [0027-teardown-template-lighting-wardrobe-and-quality-issues.md](0027-teardown-template-lighting-wardrobe-and-quality-issues.md) | 拆解模板补光线与服装字段，复刻结果回显未通过校验项 | 已接受并实现 |

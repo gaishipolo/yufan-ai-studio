@@ -662,8 +662,13 @@ def _is_non_speech(text: str) -> bool:
     return not cleaned or cleaned in _NON_SPEECH_MARKERS
 
 
+#: 推理模型会在 JSON 前吐 <think>…</think> 推理段；它不属于输出，解析前先剥掉。
+#: 推理段里常有花括号，不剥会让下面的「取最外层花括号」兜底截到推理文本上。
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.S)
+
+
 def parse_json_object(text: str) -> dict[str, Any]:
-    raw = strip_json_fence(text)
+    raw = strip_json_fence(_THINK_BLOCK_RE.sub("", text or ""))
     try:
         parsed = json.loads(raw)
     except ValueError:

@@ -1138,6 +1138,26 @@ def normalize_video_prompt(parsed: dict[str, Any]) -> dict[str, Any]:
     return {"video_prompt": video_prompt, "reference_slots": reference_slots}
 
 
+def script_quality_issues(script: Mapping[str, Any], duration_sec: float) -> list[str]:
+    """生成或保存后仍未通过的硬性校验项：落库并回显给审核人。
+
+    口径与生成期一致（口播语速 + 成片提示词硬性规则），空列表 = 全部通过。
+    """
+    issues = ["口播语速：" + item for item in script_speech_violations(script)]
+    prompt = str(script.get("video_prompt") or "").strip()
+    if not prompt:
+        issues.append("成片提示词未生成")
+        return issues
+    if len(prompt) >= 400:
+        issues += [
+            "成片提示词：" + item
+            for item in video_prompt_violations(
+                prompt, script, script.get("reference_slots") or [], duration_sec
+            )
+        ]
+    return issues
+
+
 def normalize_script(
     parsed: dict[str, Any], *, fallback_title: str, duration_sec: float
 ) -> dict[str, Any]:
@@ -1396,4 +1416,5 @@ async def generate_script(
                 logger.warning("同款提示词硬性校验重试失败，沿用首版：%s", exc)
     except Exception as exc:  # noqa: BLE001 - 详细提示词是增强项，任何失败都保留脚本并回退
         logger.warning("同款脚本详细提示词生成失败: %s", exc)
+    body["quality_issues"] = script_quality_issues(body, duration_sec)
     return body, script_cfg.model

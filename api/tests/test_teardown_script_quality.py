@@ -242,6 +242,7 @@ def test_generate_script_retries_when_voiceover_too_fast(
     assert body["shots"][0]["voiceover"] == GOOD_VO
     assert any("超出正常语速" in hint for hint in hints)
     assert body["video_prompt"].startswith("【总体描述】")
+    assert body["quality_issues"] == []
 
 
 def test_generate_script_retries_prompt_violations(
@@ -361,3 +362,47 @@ def test_prompt_template_is_single_source_and_within_budget() -> None:
         assert gone not in blob
     assert "2200" in blob
     assert spec.default_user_prompt_template.splitlines()[1] == "{{payload_json}}"
+
+
+def test_script_quality_issues_lists_speech_and_prompt_problems() -> None:
+    """生成或保存后仍未通过的校验项要落成清单，审核人才能看到「这条没过校验」。"""
+    script = {
+        "shots": [{"index": 1, "duration_sec": 3.0, "voiceover": GOOD_VO}],
+        "video_prompt": _valid_prompt(),
+        "reference_slots": SLOTS,
+    }
+    assert script_gen.script_quality_issues(script, 3.0) == []
+
+    fast = dict(script)
+    fast["shots"] = [
+        {
+            "index": 1,
+            "duration_sec": 3.0,
+            "voiceover": "稳稳定定托举提拉显小显瘦的同时还能把胸型衬托得圆润",
+        }
+    ]
+    fast_issues = script_gen.script_quality_issues(fast, 3.0)
+    assert any(item.startswith("口播语速：") for item in fast_issues)
+
+    broken = dict(script)
+    broken["video_prompt"] = _valid_prompt(scene_extra="严格复刻参考视频中的欧式复古风格室内场景。")
+    issues = script_gen.script_quality_issues(broken, 3.0)
+    assert any(item.startswith("成片提示词：") and "参考视频" in item for item in issues)
+
+    missing = {"shots": script["shots"], "video_prompt": ""}
+    assert script_gen.script_quality_issues(missing, 3.0) == ["成片提示词未生成"]
+
+
+def test_parse_json_object_ignores_reasoning_block() -> None:
+    """推理模型会在 JSON 前吐 <think>…</think>，解析前要剥掉（12-29 回归）。"""
+    from modules.teardown.pipeline import parse_json_object
+
+    raw = (
+        '<think>先算时长：10 秒，末块结束 10。</think>\n\n'
+        '{"videoPrompt":"【总体描述】","referenceSlots":[]}'
+    )
+    assert parse_json_object(raw) == {"videoPrompt": "【总体描述】", "referenceSlots": []}
+
+    # 推理段里带花括号时，旧的「取最外层花括号」兜底会截到推理文本上
+    tricky = '<think>边界 {0.0,4.9} 与 {4.9,10.0}</think>{"a":1}'
+    assert parse_json_object(tricky) == {"a": 1}

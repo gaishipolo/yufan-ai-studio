@@ -984,6 +984,8 @@ export interface ScriptBody {
   shots: ScriptShot[];
   videoPrompt?: string;
   referenceSlots?: ScriptReferenceSlot[];
+  /** 生成或保存后仍未通过的硬性校验项（服务端重算，只读展示） */
+  qualityIssues?: string[];
 }
 
 export type ScriptStatus = 'queued' | 'running' | 'succeeded' | 'failed';

@@ -4873,10 +4873,10 @@ def test_extract_shot_strip_builds_three_frame_jpeg(tmp_path: Any) -> None:
         assert 480 <= image.height <= 660
 
 
-def test_builtin_template_v4_has_strip_fields_and_upgrades(
+def test_builtin_template_v5_has_lighting_and_wardrobe_fields_and_upgrades(
     client: TestClient, api: str
 ) -> None:
-    """内置模板 v3 带逐镜字段与新增整条字段；旧 revision 的库内行会被 ensure_builtin 升级。"""
+    """内置模板 v5 补光线与服装逐镜字段；旧 revision 的库内行会被 ensure_builtin 升级。"""
     from modules.teardown import builtin as builtin_module
     from modules.teardown.models import TeardownTemplate
     from modules.teardown.seed import ensure_builtin
@@ -4889,9 +4889,11 @@ def test_builtin_template_v4_has_strip_fields_and_upgrades(
         "action",
         "props",
         "scene",
+        "lighting",
         "character",
+        "wardrobe",
     ]
-    assert builtin_module.TEMPLATES[0]["revision"] == 4
+    assert builtin_module.TEMPLATES[0]["revision"] == 5
 
     async def downgrade_then_upgrade() -> Any:
         async with get_session_factory()() as session:
@@ -4911,13 +4913,14 @@ def test_builtin_template_v4_has_strip_fields_and_upgrades(
             ]
 
     revision, upgraded_keys = asyncio.run(downgrade_then_upgrade())
-    assert revision == 4
+    assert revision == 5
     assert "camera_move" in upgraded_keys and "action" in upgraded_keys
+    assert "lighting" in upgraded_keys and "wardrobe" in upgraded_keys
 
     listed = client.get(api + "/teardown/templates")
     assert listed.status_code == 200, listed.text
     builtin = next(t for t in listed.json()["data"] if t["id"] == "builtin")
-    assert builtin["revision"] == 4
+    assert builtin["revision"] == 5
     assert "景别" in [f["label"] for f in builtin["spec"]["shotFields"]]
     video_keys = [f["key"] for f in builtin["spec"]["videoFields"]]
     for key in (

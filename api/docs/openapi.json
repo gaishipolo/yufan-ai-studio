@@ -43935,6 +43935,13 @@
             },
             "type": "array",
             "title": "Referenceslots"
+          },
+          "qualityIssues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Qualityissues"
           }
         },
         "type": "object",
