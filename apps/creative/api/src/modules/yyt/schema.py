@@ -237,6 +237,10 @@ class AnalyticsDetailRowOut(CamelModel):
     #: 成片视频/封面是否已缓存到本系统对象存储（源路径与缓存一致才算命中）
     video_cached: bool = False
     cover_cached: bool = False
+    #: 拆解侧按 yyt_video_id 关联到的拆解条目与最新报告（空 = 未拆解）
+    teardown_item_id: str = ""
+    teardown_report_id: str = ""
+    teardown_report_status: str = ""
     metrics: dict[str, float | int | None] = Field(default_factory=dict)
 
 

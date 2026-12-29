@@ -226,6 +226,9 @@ export interface YytAnalyticsDetailRow {
   materialIds: string[];
   videoCached?: boolean;
   coverCached?: boolean;
+  teardownItemId?: string;
+  teardownReportId?: string;
+  teardownReportStatus?: string;
   metrics: YytMetricValues;
 }
 

@@ -74,6 +74,12 @@ const DETAIL_GROUPS: {
   },
 ];
 
+const TEARDOWN_STATUS_LABEL: Record<string, string> = {
+  queued: '排队中',
+  running: '拆解中',
+  failed: '拆解失败',
+};
+
 function formatMetric(value: number | null | undefined, kind: MetricKind | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '—';
   if (kind === 'percent') return formatYytNumber(value) + '%';
@@ -324,6 +330,14 @@ export function AnalyticsDetailDrawer({
 
   const owner = [item.teamName, item.groupName, item.authorName].filter(Boolean).join(' / ');
   const category = [item.cate1, item.cate2, item.cate3].filter(Boolean).join(' / ');
+  const teardownHref = item.teardownItemId
+    ? '/teardown/items/' +
+      encodeURIComponent(item.teardownItemId) +
+      (item.teardownReportId ? '?report=' + encodeURIComponent(item.teardownReportId) : '')
+    : '';
+  const teardownStatus = item.teardownReportStatus
+    ? TEARDOWN_STATUS_LABEL[item.teardownReportStatus] ?? ''
+    : '';
 
   return createPortal(
     <div className="fixed inset-0 z-[200] flex justify-end bg-black/45 backdrop-blur-[2px]">
@@ -391,6 +405,22 @@ export function AnalyticsDetailDrawer({
                   >
                     在柚柚兔查看 <ExternalLink size={12} />
                   </a>
+                </Field>
+              ) : null}
+              {item.teardownItemId && teardownHref ? (
+                <Field label="拆解" className="col-span-2">
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    <a
+                      href={teardownHref}
+                      className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline"
+                    >
+                      {item.teardownReportId ? '查看拆解报告' : '查看拆解素材'}{' '}
+                      <ExternalLink size={12} />
+                    </a>
+                    {teardownStatus ? (
+                      <span className="text-micro text-ink-mute">{teardownStatus}</span>
+                    ) : null}
+                  </span>
                 </Field>
               ) : null}
             </div>

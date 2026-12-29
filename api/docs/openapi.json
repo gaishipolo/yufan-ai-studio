@@ -24939,6 +24939,21 @@
             "title": "Covercached",
             "default": false
           },
+          "teardownItemId": {
+            "type": "string",
+            "title": "Teardownitemid",
+            "default": ""
+          },
+          "teardownReportId": {
+            "type": "string",
+            "title": "Teardownreportid",
+            "default": ""
+          },
+          "teardownReportStatus": {
+            "type": "string",
+            "title": "Teardownreportstatus",
+            "default": ""
+          },
           "metrics": {
             "additionalProperties": {
               "anyOf": [

@@ -172,6 +172,9 @@ export interface AnalyticsDetailRowOut {
   materialIds?: string[];
   videoCached?: boolean;
   coverCached?: boolean;
+  teardownItemId?: string;
+  teardownReportId?: string;
+  teardownReportStatus?: string;
   metrics?: Record<string, number | null>;
 }
 

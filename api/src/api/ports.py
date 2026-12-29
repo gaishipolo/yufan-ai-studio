@@ -86,6 +86,7 @@ from core.ports.permission_directory import has_permission_directory
 from core.ports.reviewer_directory import has_reviewer_directory
 from core.ports.submission_ledger import has_submission_ledger
 from core.ports.task_external_ids import has_task_external_id_lookup
+from core.ports.teardown_reports import has_teardown_reports_source
 from core.ports.template_catalog import has_template_catalog
 from core.ports.template_directory import has_template_directory
 from core.ports.template_usage import has_template_usage
@@ -352,6 +353,14 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         when_unregistered="fail-closed：抛 503。拆解侧拉取柚柚兔素材表现没有「空结果」这个"
         "安全的中性值——返回 0 条会让用户以为柚柚兔真的没有数据",
         is_registered=has_yyt_materials_source,
+    ),
+    PortSpec(
+        name="teardown-reports",
+        module="core.ports.teardown_reports",
+        protocol="TeardownReportsSource",
+        implementer="modules/teardown（`yyt_links`，import 期注册）",
+        when_unregistered="返回空映射（无关联拆解报告）——复盘分析不因未装配拆解模块而报错",
+        is_registered=has_teardown_reports_source,
     ),
 )
 

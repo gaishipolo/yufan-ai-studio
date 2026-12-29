@@ -16,7 +16,7 @@ from modules.teardown.selfcheck import doctor_check as health_check
 from modules.teardown.worker import recover_interrupted
 
 # 副作用导入：注册 teardown.analyze handler 与周期 gc；漏了会启动期核对失败。
-from modules.teardown import maintenance, worker  # noqa: E402,F401  isort: skip
+from modules.teardown import maintenance, worker, yyt_links  # noqa: E402,F401  isort: skip
 
 # 创意拆解专属权限进内置角色（编辑可上传/拆解/归类/维护词表与模板；只读成员只读）。
 # 公共 identity 不认识本产品：只有本模块被加载时这些默认权限才存在。

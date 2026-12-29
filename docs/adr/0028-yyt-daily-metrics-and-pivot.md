@@ -28,6 +28,8 @@
 6. **前端**：独立页面 `/yyt/analytics`（`pages/yyt/AnalyticsPage.tsx`），行列维度/指标多选/筛选集合；下钻原地把当前表格换成明细表并带「返回」回到上一级；明细行打开与表现分析同款的右侧抽屉（`AnalyticsDetailDrawer.tsx`），按投放与成交/结算与退款/播放与互动/全域协助分组展示并跳转柚柚兔详情；现有投放大盘与素材明细保持原样。
 7. **成片视频/封面按需缓存**（迁移 `f2b7d4a9c1e3`，表 `yyt_video_assets`）：抽屉播放器默认不请求视频，点「拉取视频」才调用 `GET /yyt/analytics/videos/{videoId}/video|cover`；后端首次从柚柚兔下载后把字节写入本系统对象存储（S3/MinIO 或本地盘）并记 key/大小/源路径，后续请求直接读缓存（源路径变化视为未命中重拉）；本地盘用 `FileResponse` 支持 Range，对象存储按 Range 流式转发或整段返回。
 
+8. **与拆解报告关联**：拆解侧 `teardown_items.yyt_video_id` 已存柚柚兔素材/视频 ID；通过新注入口 `core.ports.teardown_reports`（拆解模块 `yyt_links.py` 注册，按 video_id 找最新条目优先取最近一次 succeeded 报告，未装配返回空映射）在复盘明细出参附带 `teardownItemId/teardownReportId/teardownReportStatus`，前端侧栏给出「查看拆解报告 / 查看拆解素材」链接跳 `/teardown/items/{itemId}?report={reportId}`。
+
 ## 否决的替代方案
 
 - **继续查看时实时调 yyt-cli 加长缓存**：每次透视需要按单日多次调用，慢且受登录态/冷却影响，无法做长区间透视。

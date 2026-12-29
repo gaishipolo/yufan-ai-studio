@@ -12,6 +12,7 @@ from sqlalchemy import delete
 from core.exceptions import NotFound
 from db.base import utcnow
 from db.session import get_session_factory
+from modules.teardown.models import TeardownItem, TeardownReport
 from modules.yyt import assets, models
 from modules.yyt import service as yyt_service
 
@@ -83,6 +84,8 @@ class FakeClient:
 def _wipe() -> None:
     async def run() -> None:
         async with get_session_factory()() as session:
+            await session.execute(delete(TeardownReport))
+            await session.execute(delete(TeardownItem))
             await session.execute(delete(models.YytVideoAsset))
             await session.execute(delete(models.YytVideoDaily))
             await session.execute(delete(models.YytVideoDim))
@@ -302,3 +305,63 @@ def test_detail_exposes_cached_flags_and_invalidates_on_path_change(
     asyncio.run(change_source())
     changed = read_item()
     assert changed["videoCached"] is False and changed["coverCached"] is True
+
+
+def test_detail_links_latest_succeeded_teardown_report(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_dim()
+    storage = FakeStorage()
+    _patch_upstream(monkeypatch, storage)
+
+    async def seed() -> tuple[str, str]:
+        async with get_session_factory()() as session:
+            session.add(
+                models.YytVideoDaily(
+                    stat_date="2026-12-20",
+                    video_id=VIDEO_ID,
+                    video_name="A视频",
+                    video_path=VIDEO_PATH,
+                    cover_path=COVER_PATH,
+                    fetched_at=utcnow(),
+                )
+            )
+            item = TeardownItem(
+                title="A视频拆解",
+                yyt_video_id=VIDEO_ID,
+                origin="youyou",
+                match_status="manual",
+            )
+            session.add(item)
+            await session.flush()
+            ok_report = TeardownReport(
+                item_id=item.id, template_id="tpl-1", template_snapshot={}, status="succeeded"
+            )
+            session.add(ok_report)
+            await session.flush()
+            failed_report = TeardownReport(
+                item_id=item.id,
+                template_id="tpl-1",
+                template_snapshot={},
+                status="failed",
+                created_at=utcnow(),
+            )
+            session.add(failed_report)
+            await session.commit()
+            return item.id, ok_report.id
+
+    item_id, report_id = asyncio.run(seed())
+    resp = client.get(
+        api + "/yyt/analytics/detail",
+        params={
+            "startDate": "2026-12-20",
+            "endDate": "2026-12-20",
+            "rowDim": "video",
+            "rowValue": VIDEO_ID,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    row = resp.json()["data"]["items"][0]
+    assert row["teardownItemId"] == item_id
+    assert row["teardownReportId"] == report_id
+    assert row["teardownReportStatus"] == "succeeded"

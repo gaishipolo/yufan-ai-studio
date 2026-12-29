@@ -19,6 +19,7 @@ from sqlalchemy import Numeric, Select, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.exceptions import BadRequest
+from core.ports.teardown_reports import TeardownReportRef, lookup_teardown_reports
 from modules.yyt import models as m
 from modules.yyt import schema as s
 
@@ -455,7 +456,11 @@ def _detail_metrics(row: m.YytVideoDaily) -> dict[str, float | int | None]:
 
 
 def _detail_row(
-    row: m.YytVideoDaily, *, video_cached: bool = False, cover_cached: bool = False
+    row: m.YytVideoDaily,
+    *,
+    video_cached: bool = False,
+    cover_cached: bool = False,
+    teardown: TeardownReportRef | None = None,
 ) -> s.AnalyticsDetailRowOut:
     tags = [
         s.AnalyticsTagOut(
@@ -486,6 +491,9 @@ def _detail_row(
         material_ids=material_ids,
         video_cached=video_cached,
         cover_cached=cover_cached,
+        teardown_item_id=teardown.item_id if teardown else "",
+        teardown_report_id=teardown.report_id if teardown else "",
+        teardown_report_status=teardown.status if teardown else "",
         metrics=_detail_metrics(row),
     )
 
@@ -546,6 +554,7 @@ async def get_detail(
             )
         ).scalars().all()
         asset_map = {asset.video_id: asset for asset in asset_rows}
+    teardown_links = await lookup_teardown_reports(video_ids)
     items: list[s.AnalyticsDetailRowOut] = []
     for row in rows:
         asset = asset_map.get(row.video_id)
@@ -562,7 +571,12 @@ async def get_detail(
             and asset.cover_source_path == row.cover_path
         )
         items.append(
-            _detail_row(row, video_cached=video_cached, cover_cached=cover_cached)
+            _detail_row(
+                row,
+                video_cached=video_cached,
+                cover_cached=cover_cached,
+                teardown=teardown_links.get(row.video_id),
+            )
         )
     return s.AnalyticsDetailOut(
         start_date=start_date,

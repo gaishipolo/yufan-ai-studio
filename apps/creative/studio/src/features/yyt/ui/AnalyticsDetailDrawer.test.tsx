@@ -125,6 +125,29 @@ describe('AnalyticsDetailDrawer', () => {
     await waitFor(() => expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalled());
   });
 
+  it('links to the matched teardown report or item', () => {
+    const { unmount } = render(
+      <AnalyticsDetailDrawer
+        item={{ ...ITEM, teardownItemId: 'it-1', teardownReportId: 'r-1', teardownReportStatus: 'succeeded' }}
+        onClose={vi.fn()}
+      />,
+    );
+    const reportLink = screen.getByRole('link', { name: /查看拆解报告/ });
+    expect(reportLink.getAttribute('href')).toBe('/teardown/items/it-1?report=r-1');
+    unmount();
+
+    render(
+      <AnalyticsDetailDrawer
+        item={{ ...ITEM, teardownItemId: 'it-2', teardownReportId: 'r-2', teardownReportStatus: 'running' }}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('link', { name: /查看拆解报告/ }).getAttribute('href')).toBe(
+      '/teardown/items/it-2?report=r-2',
+    );
+    expect(screen.getByText('拆解中')).toBeTruthy();
+  });
+
   it('closes on Escape and shows a retry state when video fetch fails', async () => {
     const onClose = vi.fn();
     apiSpies.analyticsVideo.mockRejectedValue(new Error('boom'));

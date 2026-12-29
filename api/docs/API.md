@@ -11890,6 +11890,9 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `materialIds` | `string[]` | 否 |  |
 | `videoCached` | `boolean` | 否 |  |
 | `coverCached` | `boolean` | 否 |  |
+| `teardownItemId` | `string` | 否 |  |
+| `teardownReportId` | `string` | 否 |  |
+| `teardownReportStatus` | `string` | 否 |  |
 | `metrics` | `Record<string, number \| null>` | 否 |  |
 
 ### `AnalyticsFacetsOut`
