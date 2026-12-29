@@ -36,6 +36,9 @@ class TeardownReportRef:
     title: str = ""
     report_id: str = ""
     status: str = ""
+    #: 拆解条目已入库的原片 / 浏览器可播放副本的存储 key（可直接复用，不必再拉上游）
+    storage_key: str = ""
+    playback_key: str = ""
 
 
 class TeardownReportsSource(Protocol):

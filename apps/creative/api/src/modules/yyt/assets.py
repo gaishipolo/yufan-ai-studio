@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,8 +19,10 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.exceptions import NotFound
+from core.ports.teardown_reports import lookup_teardown_reports
 from db.base import utcnow
 from infra import get_storage
+from infra.storage.base import ObjectStorage, StorageError
 from modules.yyt import models as m
 from modules.yyt import service
 from modules.yyt.errors import YytQueryFailed
@@ -77,34 +80,80 @@ async def _load_or_create(session: AsyncSession, video_id: str) -> m.YytVideoAss
     return asset
 
 
-async def ensure_video_asset(session: AsyncSession, video_id: str) -> CachedAsset:
-    """返回该成片视频的缓存对象；未缓存或源路径变化时从柚柚兔下载一次并写入对象存储。"""
-    dim = await session.get(m.YytVideoDim, video_id)
-    if dim is None or not dim.video_path:
-        raise NotFound("该成片没有可用视频")
-    source = dim.video_path
-    asset = await session.get(m.YytVideoAsset, video_id)
-    mime = _mime(source, _VIDEO_MIME, "video/mp4")
-    if asset is not None and asset.video_key and asset.video_source_path == source:
-        return CachedAsset(key=asset.video_key, size=asset.video_size, mime=mime)
+async def _teardown_video_keys(video_id: str) -> list[str]:
+    """拆解库该成片已入库的存储 key（优先浏览器可播放副本，再原片）。"""
+    refs = await lookup_teardown_reports([video_id])
+    ref = refs.get(video_id)
+    if ref is None:
+        return []
+    keys: list[str] = []
+    for key in (ref.playback_key, ref.storage_key):
+        if key and key not in keys:
+            keys.append(key)
+    return keys
 
-    client, resp = await service.open_material_video(source, None)
-    try:
+
+async def _read_stored_video(storage: ObjectStorage, keys: Sequence[str]) -> tuple[bytes, str]:
+    """从已入库对象里取视频字节：返回 (bytes, 命中的 key)；都没有则 (b"", "")。"""
+    for candidate in keys:
         try:
-            data = await resp.aread()
-        except httpx.HTTPError as exc:
-            raise YytQueryFailed("视频加载失败") from exc
-    finally:
-        await resp.aclose()
-        await client.aclose()
+            if not await storage.exists(candidate):
+                continue
+            blob = await storage.get(candidate)
+        except StorageError:
+            continue
+        if blob and len(blob) <= MAX_VIDEO_BYTES:
+            return blob, candidate
+    return b"", ""
+
+
+async def ensure_video_asset(session: AsyncSession, video_id: str) -> CachedAsset:
+    """返回该成片视频的缓存对象。
+
+    顺序：本系统缓存命中 → 拆解库已存的原片/播放副本 → 都没有才从柚柚兔下载，
+    拿到字节后统一写入本系统对象存储并记 \`yyt_video_assets\`。
+    """
+    dim = await session.get(m.YytVideoDim, video_id)
+    source = dim.video_path if dim is not None else ""
+    asset = await session.get(m.YytVideoAsset, video_id)
+    if (
+        asset is not None
+        and asset.video_key
+        and (not source or asset.video_source_path == source)
+    ):
+        return CachedAsset(
+            key=asset.video_key,
+            size=asset.video_size,
+            mime=_mime(source or asset.video_key, _VIDEO_MIME, "video/mp4"),
+        )
+
+    teardown_keys = await _teardown_video_keys(video_id)
+    if dim is None and not teardown_keys:
+        raise NotFound("该成片没有可用视频")
+
+    storage = get_storage()
+    data, from_key = await _read_stored_video(storage, teardown_keys)
+    if not data:
+        if not source:
+            raise NotFound("该成片没有可用视频")
+        client, resp = await service.open_material_video(source, None)
+        try:
+            try:
+                data = await resp.aread()
+            except httpx.HTTPError as exc:
+                raise YytQueryFailed("视频加载失败") from exc
+        finally:
+            await resp.aclose()
+            await client.aclose()
     if not data:
         raise YytQueryFailed("视频加载失败")
     if len(data) > MAX_VIDEO_BYTES:
         raise YytQueryFailed("视频文件过大，暂不支持缓存")
 
-    suffix = _suffix(source, _VIDEO_MIME, ".mp4")
-    key = _cache_key("video", video_id, source, suffix)
-    await get_storage().put(key, data, content_type=mime)
+    mime = _mime(from_key or source, _VIDEO_MIME, "video/mp4")
+    suffix = _suffix(from_key or source, _VIDEO_MIME, ".mp4")
+    key = _cache_key("video", video_id, source or f"teardown:{from_key}", suffix)
+    await storage.put(key, data, content_type=mime)
     asset = await _load_or_create(session, video_id)
     asset.video_source_path = source
     asset.video_key = key

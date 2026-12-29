@@ -122,7 +122,7 @@ function trackBlob(blob: Blob, bucket: string[]): string {
  *  - 未缓存：点「拉取视频」后才下载视频与封面（后端同时落对象存储缓存）。
  */
 function VideoPanel({ item }: { item: YytAnalyticsDetailRow }) {
-  const cached = Boolean(item.videoCached && item.videoPath);
+  const cached = Boolean(item.videoCached);
   const [phase, setPhase] = useState<PlayerPhase>(cached ? 'loaded' : 'idle');
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
@@ -197,7 +197,7 @@ function VideoPanel({ item }: { item: YytAnalyticsDetailRow }) {
   };
 
   const startPlay = () => {
-    if (loadingVideo || !item.videoPath) return;
+    if (loadingVideo || (!item.videoPath && !cached)) return;
     if (videoUrl) {
       setPlaying(true);
       return;

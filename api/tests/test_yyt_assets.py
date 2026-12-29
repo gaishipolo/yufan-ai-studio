@@ -365,3 +365,66 @@ def test_detail_links_latest_succeeded_teardown_report(
     assert row["teardownItemId"] == item_id
     assert row["teardownReportId"] == report_id
     assert row["teardownReportStatus"] == "succeeded"
+
+
+def test_video_reuses_teardown_storage_and_detail_marks_cached(
+    client: TestClient, api: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_dim()
+    storage = FakeStorage()
+    calls = _patch_upstream(monkeypatch, storage)
+    storage.objects["teardown/items/it-1/orig.mp4"] = (b"TEARDOWN-ORIG", "video/mp4")
+
+    async def seed() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                models.YytVideoDaily(
+                    stat_date="2026-12-20",
+                    video_id=VIDEO_ID,
+                    video_name="A视频",
+                    video_path=VIDEO_PATH,
+                    cover_path=COVER_PATH,
+                    fetched_at=utcnow(),
+                )
+            )
+            session.add(
+                TeardownItem(
+                    id="it-teardown-1",
+                    title="A视频拆解",
+                    yyt_video_id=VIDEO_ID,
+                    storage_key="teardown/items/it-1/orig.mp4",
+                    playback_key="teardown/items/it-1/playback.mp4",
+                    import_status="ready",
+                )
+            )
+            await session.commit()
+
+    asyncio.run(seed())
+    resp = client.get(
+        api + "/yyt/analytics/detail",
+        params={
+            "startDate": "2026-12-20",
+            "endDate": "2026-12-20",
+            "rowDim": "video",
+            "rowValue": VIDEO_ID,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    row = resp.json()["data"]["items"][0]
+    # 拆解库已有视频也算已缓存（打开侧栏直接显示封面）
+    assert row["videoCached"] is True
+    assert row["teardownItemId"] == "it-teardown-1"
+
+    async def cache() -> assets.CachedAsset:
+        async with get_session_factory()() as session:
+            return await assets.ensure_video_asset(session, VIDEO_ID)
+
+    first = asyncio.run(cache())
+    # playback_key 对象不存在时退回 storage_key，完全不走上游
+    assert storage.objects[first.key][0] == b"TEARDOWN-ORIG"
+    assert calls["video"] == 0
+    assert len(storage.puts) == 1
+    again = asyncio.run(cache())
+    assert again.key == first.key
+    assert len(storage.puts) == 1
+    assert calls["video"] == 0

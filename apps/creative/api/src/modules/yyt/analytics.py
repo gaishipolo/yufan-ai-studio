@@ -558,11 +558,16 @@ async def get_detail(
     items: list[s.AnalyticsDetailRowOut] = []
     for row in rows:
         asset = asset_map.get(row.video_id)
-        video_cached = bool(
+        teardown = teardown_links.get(row.video_id)
+        own_cached = bool(
             asset
             and asset.video_key
             and row.video_path
             and asset.video_source_path == row.video_path
+        )
+        # 拆解库已存有该成片的原片/播放副本，也算「已有素材」：打开即显示封面
+        video_cached = own_cached or bool(
+            teardown and (teardown.playback_key or teardown.storage_key)
         )
         cover_cached = bool(
             asset
@@ -575,7 +580,7 @@ async def get_detail(
                 row,
                 video_cached=video_cached,
                 cover_cached=cover_cached,
-                teardown=teardown_links.get(row.video_id),
+                teardown=teardown,
             )
         )
     return s.AnalyticsDetailOut(

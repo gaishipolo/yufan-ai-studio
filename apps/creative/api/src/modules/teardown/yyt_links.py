@@ -25,6 +25,8 @@ class _TeardownReportsSource:
                         TeardownItem.id,
                         TeardownItem.title,
                         TeardownItem.yyt_video_id,
+                        TeardownItem.storage_key,
+                        TeardownItem.playback_key,
                     )
                     .where(TeardownItem.yyt_video_id.in_(ids))
                     .order_by(TeardownItem.created_at.asc())
@@ -32,10 +34,15 @@ class _TeardownReportsSource:
             ).all()
             if not items:
                 return {}
-            item_info: dict[str, tuple[str, str, str]] = {}
-            for item_id, title, video_id in items:
+            item_info: dict[str, tuple[str, str, str, str]] = {}
+            for item_id, title, video_id, storage_key, playback_key in items:
                 # 同一视频若有多条条目，后建的覆盖先建的
-                item_info[str(item_id)] = (str(video_id or ""), str(title or ""), "")
+                item_info[str(item_id)] = (
+                    str(video_id or ""),
+                    str(title or ""),
+                    str(storage_key or ""),
+                    str(playback_key or ""),
+                )
             reports = (
                 await session.execute(
                     select(
@@ -57,7 +64,7 @@ class _TeardownReportsSource:
             if state == "succeeded":
                 latest_ok[key] = (str(report_id), state)
         result: dict[str, TeardownReportRef] = {}
-        for item_id, (video_id, title, _unused) in item_info.items():
+        for item_id, (video_id, title, storage_key, playback_key) in item_info.items():
             if not video_id:
                 continue
             report_id, status = latest_ok.get(item_id) or latest_any.get(item_id) or ("", "")
@@ -67,6 +74,8 @@ class _TeardownReportsSource:
                 title=title,
                 report_id=report_id,
                 status=status,
+                storage_key=storage_key,
+                playback_key=playback_key,
             )
         return result
 
