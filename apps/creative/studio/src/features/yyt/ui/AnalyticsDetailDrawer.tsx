@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, Film, Loader2, Play, X } from 'lucide-react';
-import { Button, Chip } from '@/shared/ui';
+import { Button, Chip, Select } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
 import { yytApi } from '@app/entities/yyt/api/yyt.api';
 import { formatYytNumber } from '@app/entities/yyt/model/format';
@@ -79,6 +79,9 @@ const DETAIL_GROUPS: {
     ],
   },
 ];
+
+const TREND_DATE_CLASS =
+  'h-8 rounded-lg border border-line bg-panel px-2 text-xs text-ink-soft transition-colors duration-150 hover:border-gold-line hover:text-ink focus:border-gold focus:outline-none focus:ring-2 focus:ring-primary/70';
 
 const TEARDOWN_STATUS_LABEL: Record<string, string> = {
   queued: '排队中',
@@ -324,15 +327,25 @@ function TrendSection({
   endDate: string;
 }) {
   const [metricKey, setMetricKey] = useState('stat_cost');
+  const [rangeStart, setRangeStart] = useState(startDate);
+  const [rangeEnd, setRangeEnd] = useState(endDate);
   const [points, setPoints] = useState<YytAnalyticsTrendPoint[]>([]);
   const [phase, setPhase] = useState<'loading' | 'loaded' | 'error'>('loading');
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    setRangeStart(startDate);
+    setRangeEnd(endDate);
+  }, [videoId, startDate, endDate]);
+
+  const rangeError = !!rangeStart && !!rangeEnd && rangeEnd < rangeStart;
+
+  useEffect(() => {
+    if (!videoId || !rangeStart || !rangeEnd || rangeError) return undefined;
     let cancelled = false;
     setPhase('loading');
     yytApi
-      .analyticsVideoTrend(videoId, { startDate, endDate })
+      .analyticsVideoTrend(videoId, { startDate: rangeStart, endDate: rangeEnd })
       .then((data) => {
         if (cancelled) return;
         setPoints(Array.isArray(data?.points) ? data.points : []);
@@ -344,40 +357,51 @@ function TrendSection({
     return () => {
       cancelled = true;
     };
-  }, [videoId, startDate, endDate, reloadKey]);
+  }, [videoId, rangeStart, rangeEnd, rangeError, reloadKey]);
 
   const active = TREND_METRICS.find((metric) => metric.key === metricKey) ?? TREND_METRICS[0];
 
   return (
     <section className="mt-5 flex flex-col gap-2.5">
-      <h3 className="text-meta font-medium text-ink-mute">趋势</h3>
-      <div role="group" aria-label="趋势指标" className="flex flex-wrap gap-1.5">
-        {TREND_METRICS.map((metric) => {
-          const on = metric.key === active.key;
-          return (
-            <button
-              key={metric.key}
-              type="button"
-              aria-pressed={on}
-              onClick={() => setMetricKey(metric.key)}
-              className={cn(
-                'inline-flex h-7 items-center rounded-pill border px-2.5 text-meta transition-colors',
-                on
-                  ? 'border-primary bg-primary text-white'
-                  : 'border-line bg-panel-soft text-ink-soft hover:border-primary/50 hover:text-ink',
-              )}
-            >
-              {metric.label}
-            </button>
-          );
-        })}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-meta font-medium text-ink-mute">趋势</h3>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Select
+            aria-label="趋势指标"
+            value={active.key}
+            options={TREND_METRICS.map((metric) => ({ value: metric.key, label: metric.label }))}
+            onChange={(event) => setMetricKey(event.target.value)}
+          />
+          <input
+            type="date"
+            aria-label="趋势开始日期"
+            value={rangeStart}
+            max={rangeEnd || undefined}
+            onChange={(event) => setRangeStart(event.target.value)}
+            className={TREND_DATE_CLASS}
+          />
+          <span className="text-micro text-ink-mute">至</span>
+          <input
+            type="date"
+            aria-label="趋势结束日期"
+            value={rangeEnd}
+            min={rangeStart || undefined}
+            onChange={(event) => setRangeEnd(event.target.value)}
+            className={TREND_DATE_CLASS}
+          />
+        </div>
       </div>
-      {phase === 'loading' ? (
+      {rangeError ? (
+        <div className="flex h-[180px] items-center justify-center rounded-lg border border-line-soft bg-panel-soft text-meta text-ink-mute">
+          结束日期不能早于开始日期
+        </div>
+      ) : null}
+      {!rangeError && phase === 'loading' ? (
         <div className="flex h-[180px] items-center justify-center rounded-lg border border-line-soft bg-panel-soft text-meta text-ink-mute">
           加载趋势…
         </div>
       ) : null}
-      {phase === 'error' ? (
+      {!rangeError && phase === 'error' ? (
         <div className="flex h-[180px] flex-col items-center justify-center gap-2 rounded-lg border border-line-soft bg-panel-soft text-meta text-ink-mute">
           <span>趋势加载失败</span>
           <Button size="sm" variant="secondary" onClick={() => setReloadKey((n) => n + 1)}>
@@ -385,7 +409,7 @@ function TrendSection({
           </Button>
         </div>
       ) : null}
-      {phase === 'loaded' ? (
+      {!rangeError && phase === 'loaded' ? (
         <AnalyticsTrendChart
           points={points}
           metricKey={active.key}

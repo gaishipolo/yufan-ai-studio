@@ -30,7 +30,7 @@
 
 8. **与拆解报告关联**：拆解侧 `teardown_items.yyt_video_id` 已存柚柚兔素材/视频 ID；通过新注入口 `core.ports.teardown_reports`（拆解模块 `yyt_links.py` 注册，按 video_id 找最新条目优先取最近一次 succeeded 报告，未装配返回空映射）在复盘明细出参附带 `teardownItemId/teardownReportId/teardownReportStatus`，前端侧栏给出「查看拆解报告 / 查看拆解素材」链接跳 `/teardown/items/{itemId}?report={reportId}`。
 
-9. **单成片逐日趋势图**：`GET /yyt/analytics/videos/{videoId}/trend?startDate=&endDate=` 读 `yyt_video_daily` 返回该成片区间内逐日指标（与明细同口径）；复盘明细抽屉只放一张 SVG 折线趋势图（时间 x 轴、指标 y 轴），用指标标签切换 16 个透视指标（默认消耗），区间取页面当前统计日期；缺失指标不补零、折线断开。
+9. **单成片逐日趋势图**：`GET /yyt/analytics/videos/{videoId}/trend?startDate=&endDate=` 读 `yyt_video_daily` 返回该成片区间内逐日指标（与明细同口径）；复盘明细抽屉只放一张 SVG 折线趋势图（时间 x 轴、指标 y 轴），指标用下拉列表切换 16 个透视指标（默认消耗），图表上方可单独调整趋势日期范围（默认取页面当前统计日期），鼠标悬停数据点显示具体日期与数值；缺失指标不补零、折线断开。
 
 ## 否决的替代方案
 

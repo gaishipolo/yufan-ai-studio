@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { YytAnalyticsDetailRow } from '@app/entities/yyt/model/types';
 import { AnalyticsDetailDrawer } from './AnalyticsDetailDrawer';
@@ -181,7 +181,7 @@ describe('AnalyticsDetailDrawer', () => {
     expect(screen.getByText('拆解中')).toBeTruthy();
   });
 
-  it('shows one trend chart with metric tabs for the selected range', async () => {
+  it('shows one trend chart with metric dropdown, date range and hover value', async () => {
     render(
       <AnalyticsDetailDrawer
         item={ITEM}
@@ -196,22 +196,40 @@ describe('AnalyticsDetailDrawer', () => {
         endDate: '2026-12-20',
       }),
     );
-    const group = screen.getByRole('group', { name: '趋势指标' });
-    expect(within(group).getByRole('button', { name: '消耗' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    const metricSelect = screen.getByLabelText('趋势指标');
+    expect(metricSelect).toHaveValue('stat_cost');
+    expect(screen.getByLabelText('趋势开始日期')).toHaveValue('2026-12-19');
+    expect(screen.getByLabelText('趋势结束日期')).toHaveValue('2026-12-20');
+    expect(screen.queryByRole('group', { name: '趋势指标' })).toBeNull();
+
     const chart = await screen.findByRole('img', { name: '趋势图：消耗' });
     expect(chart.tagName.toLowerCase()).toBe('svg');
     expect(screen.getAllByRole('img', { name: /趋势图：/ })).toHaveLength(1);
 
-    fireEvent.click(within(group).getByRole('button', { name: '成交金额' }));
-    expect(within(group).getByRole('button', { name: '成交金额' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    // 下拉切换指标，仍是同一个图表
+    fireEvent.change(metricSelect, { target: { value: 'pay_order_amount' } });
     expect(screen.getByRole('img', { name: '趋势图：成交金额' })).toBeTruthy();
     expect(screen.getAllByRole('img', { name: /趋势图：/ })).toHaveLength(1);
+
+    // 鼠标移动到点上显示具体日期与数值
+    const point = document.body.querySelector('[data-trend-point="2026-12-19"]');
+    expect(point).toBeTruthy();
+    fireEvent.mouseEnter(point as Element);
+    expect(screen.getByText('2026-12-19')).toBeTruthy();
+    expect(screen.getByText('成交金额：500')).toBeTruthy();
+    fireEvent.mouseLeave(point as Element);
+    expect(screen.queryByText('成交金额：500')).toBeNull();
+
+    // 改趋势日期范围后重新拉取
+    fireEvent.change(screen.getByLabelText('趋势开始日期'), {
+      target: { value: '2026-12-18' },
+    });
+    await waitFor(() =>
+      expect(apiSpies.analyticsVideoTrend).toHaveBeenLastCalledWith('1001', {
+        startDate: '2026-12-18',
+        endDate: '2026-12-20',
+      }),
+    );
   });
 
   it('closes on Escape and shows a retry state when video fetch fails', async () => {
