@@ -7754,7 +7754,7 @@ export interface EndpointData {
   "GET /api/v1/yyt/accounts": AccountsOut;
   /** 投放日明细下钻（成片×日，分页） */
   "GET /api/v1/yyt/analytics/detail": AnalyticsDetailOut;
-  /** 透视分析筛选项与数据日期范围 */
+  /** 复盘分析筛选项与数据日期范围 */
   "GET /api/v1/yyt/analytics/facets": AnalyticsFacetsOut;
   /** 投放日明细透视（行列维度交叉聚合） */
   "GET /api/v1/yyt/analytics/pivot": AnalyticsPivotOut;

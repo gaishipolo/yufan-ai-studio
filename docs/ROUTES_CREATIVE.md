@@ -28,7 +28,7 @@
 | `/teardown/products` | teardown | shell | `page:teardown-products` | 创意拆解 / 产品 |
 | `/teardown/remake` | teardown | shell | `page:teardown-remake` | — |
 | `/teardown/templates` | teardown | shell | `page:teardown-templates` | — |
-| `/yyt/analytics` | yyt | shell | `page:yyt-analytics` | 柚柚兔数据 / 透视分析 |
+| `/yyt/analytics` | yyt | shell | `page:yyt-analytics` | 柚柚兔数据 / 复盘分析 |
 | `/yyt/reports` | yyt | shell | `page:yyt-reports` | 柚柚兔数据 / 投放报表 |
 | `/yyt/tasks` | yyt | shell | `page:yyt-tasks` | 柚柚兔数据 / 任务与审核 |
 
@@ -53,9 +53,9 @@
   - 表现分析 → `/teardown/performance`
   - 任务进度 → `/teardown/jobs`
 - **柚柚兔数据**（order 20）
+  - 复盘分析 → `/yyt/analytics`
   - 投放报表 → `/yyt/reports`
   - 任务与审核 → `/yyt/tasks`
-  - 透视分析 → `/yyt/analytics`
 
 ## 模块清单
 

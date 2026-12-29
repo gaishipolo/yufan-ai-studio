@@ -126,7 +126,7 @@ Authorization: Bearer <accessToken>
 
 | 权限码 | 名称 | 说明 |
 |---|---|---|
-| `yyt:read` | 查看柚柚兔投放报表、任务进度与透视分析 |  |
+| `yyt:read` | 查看柚柚兔投放报表、任务进度与复盘分析 |  |
 
 **混剪**
 
@@ -232,7 +232,7 @@ Authorization: Bearer <accessToken>
 | `page:templates` | 模板库 | 关联接口：template_pack:read |
 | `page:usage` | 用量看板 | 按区间查看生成次数、已产出时长 / 张数、趋势与构成 |
 | `page:user-access` | 用户与权限 | 关联接口：identity:create, identity:delete, identity:group:create, identity:group:delete, identity:group:member:manage, identity:group:permission:manage, identity:group:read, identity:group:update, identity:read, identity:role:manage, identity:team:manage, identity:update, identity:user:permission:manage |
-| `page:yyt-analytics` | 透视分析 | 成片×日投放明细透视与下钻（读本地落库数据） |
+| `page:yyt-analytics` | 复盘分析 | 成片×日投放复盘分析（透视与下钻，读本地落库数据） |
 | `page:yyt-reports` | 投放报表 | 柚柚兔投放报表只读视图（平台/账户筛选 + 大盘与趋势） |
 | `page:yyt-tasks` | 任务与审核 | 柚柚兔任务与审核进度只读视图 |
 
@@ -8025,7 +8025,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `GET` | `/api/v1/yyt/accounts` | 平台下已授权账户（支持关键词搜索） | 🔒 |
 | `GET` | `/api/v1/yyt/analytics/detail` | 投放日明细下钻（成片×日，分页） | 🔒 |
-| `GET` | `/api/v1/yyt/analytics/facets` | 透视分析筛选项与数据日期范围 | 🔒 |
+| `GET` | `/api/v1/yyt/analytics/facets` | 复盘分析筛选项与数据日期范围 | 🔒 |
 | `GET` | `/api/v1/yyt/analytics/pivot` | 投放日明细透视（行列维度交叉聚合） | 🔒 |
 | `POST` | `/api/v1/yyt/analytics/sync` | 手动补采投放日明细（最多 31 天，入队后台任务） | 🔒 |
 | `GET` | `/api/v1/yyt/analytics/sync-status` | 投放日明细同步状态（数据范围与最近运行） | 🔒 |
@@ -8100,7 +8100,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 #### `GET /api/v1/yyt/analytics/facets`
 
-**透视分析筛选项与数据日期范围**
+**复盘分析筛选项与数据日期范围**
 
 **响应** `ApiResponse<AnalyticsFacetsOut>`（前端取 `res.data`）
 

@@ -79,7 +79,7 @@ module = ModuleSpec(
     permissions=(
         PermissionSpec(
             "yyt:read",
-            "查看柚柚兔投放报表、任务进度与透视分析",
+            "查看柚柚兔投放报表、任务进度与复盘分析",
             group="柚柚兔数据",
             pages=("page:yyt-reports", "page:yyt-tasks", "page:yyt-analytics"),
         ),
@@ -99,9 +99,9 @@ module = ModuleSpec(
         ),
         PageSpec(
             code="page:yyt-analytics",
-            name="透视分析",
+            name="复盘分析",
             route="/yyt/analytics",
-            description="成片×日投放明细透视与下钻（读本地落库数据）",
+            description="成片×日投放复盘分析（透视与下钻，读本地落库数据）",
         ),
     ),
     jobs=("yyt.sync",),

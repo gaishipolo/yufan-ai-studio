@@ -178,7 +178,7 @@ class MaterialsOut(CamelModel):
     has_data: bool = False
 
 
-# ---- 柚柚兔投放日明细（落库后透视分析） ----
+# ---- 柚柚兔投放日明细（落库后复盘分析） ----
 
 
 class AnalyticsAxisOut(CamelModel):

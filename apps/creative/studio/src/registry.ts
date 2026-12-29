@@ -26,7 +26,7 @@ export const CREATIVE_PRODUCTS: readonly ProductDef[] = [
   {
     id: 'yyt',
     label: '柚柚兔数据',
-    home: '/yyt/reports',
+    home: '/yyt/analytics',
     order: 4,
     title: '柚柚兔数据',
   },

@@ -339,7 +339,7 @@ export default function AnalyticsPage() {
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-        title="透视分析"
+        title="复盘分析"
         meta={<span>柚柚兔 · 成片×日</span>}
         actions={
           <Button

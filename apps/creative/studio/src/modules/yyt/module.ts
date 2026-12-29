@@ -8,22 +8,22 @@ export default defineModule({
   product: 'yyt',
   routes: [
     {
+      path: 'yyt/analytics',
+      load: () => import('@app/pages/yyt/AnalyticsPage'),
+      permissions: ['page:yyt-analytics'],
+      nav: { label: '复盘分析', icon: Table2, group: '柚柚兔数据', groupOrder: 20, order: 1 },
+    },
+    {
       path: 'yyt/reports',
       load: () => import('@app/pages/yyt/ReportsPage'),
       permissions: ['page:yyt-reports'],
-      nav: { label: '投放报表', icon: BarChart3, group: '柚柚兔数据', groupOrder: 20, order: 1 },
+      nav: { label: '投放报表', icon: BarChart3, group: '柚柚兔数据', groupOrder: 20, order: 2 },
     },
     {
       path: 'yyt/tasks',
       load: () => import('@app/pages/yyt/TasksPage'),
       permissions: ['page:yyt-tasks'],
-      nav: { label: '任务与审核', icon: ListChecks, group: '柚柚兔数据', groupOrder: 20, order: 2 },
-    },
-    {
-      path: 'yyt/analytics',
-      load: () => import('@app/pages/yyt/AnalyticsPage'),
-      permissions: ['page:yyt-analytics'],
-      nav: { label: '透视分析', icon: Table2, group: '柚柚兔数据', groupOrder: 20, order: 3 },
+      nav: { label: '任务与审核', icon: ListChecks, group: '柚柚兔数据', groupOrder: 20, order: 3 },
     },
   ],
 });

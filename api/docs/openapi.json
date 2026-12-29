@@ -13772,7 +13772,7 @@
         "tags": [
           "柚柚兔数据"
         ],
-        "summary": "透视分析筛选项与数据日期范围",
+        "summary": "复盘分析筛选项与数据日期范围",
         "operationId": "analytics_facets_api_v1_yyt_analytics_facets_get",
         "responses": {
           "200": {

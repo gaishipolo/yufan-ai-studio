@@ -280,7 +280,7 @@ async def analytics_cover(
     return await assets.build_cover_response(asset)
 
 
-@router.get("/analytics/facets", summary="透视分析筛选项与数据日期范围")
+@router.get("/analytics/facets", summary="复盘分析筛选项与数据日期范围")
 async def analytics_facets(
     _: YytReadDep,
     session: SessionDep,
