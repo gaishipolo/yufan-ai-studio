@@ -207,12 +207,19 @@ describe('AnalyticsPage', () => {
       colDim: 'date',
       colValue: '2026-12-20',
     });
-
+    // 下钻后原地把透视表换成明细表，不再在下方多出一张表
+    expect(screen.queryByText('交叉透视')).toBeNull();
     expect(screen.getByText('A视频')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /A视频/ }));
     expect(screen.getByText('1h 退款金额')).toBeTruthy();
     expect(screen.getByText('17.62%')).toBeTruthy();
     expect(screen.getByText('14,017')).toBeTruthy();
+
+    // 返回上一级：回到透视表
+    fireEvent.click(screen.getByRole('button', { name: /返回/ }));
+    expect(screen.getByText('交叉透视')).toBeTruthy();
+    expect(screen.queryByText('A视频')).toBeNull();
+    expect(spies.detailEnabled.current).toBe(false);
   });
 
   it('drills down from flat table rows and metric values', () => {
@@ -243,6 +250,10 @@ describe('AnalyticsPage', () => {
       rowValue: '2026-12-27',
       sortMetric: 'pay_order_count',
     });
+    // 明细已替换当前表格，透视表的行名不可再点
+    expect(screen.queryByRole('button', { name: '1,000' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /返回/ }));
+    expect(spies.detailEnabled.current).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: '2026-12-27' }));
     expect(spies.detailParams.current).toMatchObject({
       rowDim: 'date',

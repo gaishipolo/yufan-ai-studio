@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ExternalLink, RefreshCw, Table2 } from 'lucide-react';
+import { ArrowLeft, ExternalLink, RefreshCw, Table2 } from 'lucide-react';
 import {
   Button,
   EmptyState,
@@ -228,7 +228,8 @@ export default function AnalyticsPage() {
   const [keyword, setKeyword] = useState('');
   const q = useDebouncedValue(keyword, 300);
   const [page, setPage] = useState(1);
-  const [drill, setDrill] = useState<DrillTarget | null>(null);
+  const [drillStack, setDrillStack] = useState<DrillTarget[]>([]);
+  const drill = drillStack.length > 0 ? drillStack[drillStack.length - 1] : null;
   const [expanded, setExpanded] = useState('');
 
   const facetsQ = useYytAnalyticsFacets();
@@ -264,9 +265,9 @@ export default function AnalyticsPage() {
   }, [startDate, endDate, teamId, groupId, authorId, cate1, status, tagId, q, rowDim, colDim]);
 
   useEffect(() => {
-    setDrill(null);
+    setDrillStack([]);
     setExpanded('');
-  }, [startDate, endDate, teamId, groupId, authorId, cate1, status, tagId, q]);
+  }, [startDate, endDate, teamId, groupId, authorId, cate1, status, tagId, q, rowDim, colDim]);
 
   const pivotParams = useMemo(
     () => ({
@@ -320,8 +321,20 @@ export default function AnalyticsPage() {
     if (next && next === rowDim) setRowDim('');
   };
 
+  const pushDrill = (target: DrillTarget) => {
+    setDrillStack((prev) => [...prev, target]);
+    setPage(1);
+    setExpanded('');
+  };
+  /** 返回上一级：弹出一层下钻条件；栈空即回到透视表。 */
+  const drillBack = () => {
+    setDrillStack((prev) => prev.slice(0, -1));
+    setPage(1);
+    setExpanded('');
+  };
+
   const openCell = (row: YytAnalyticsPivotRow, colKey: string, colLabel: string) => {
-    setDrill({
+    pushDrill({
       rowDim: rowDim,
       rowKey: row.key,
       rowLabel: row.label,
@@ -330,11 +343,9 @@ export default function AnalyticsPage() {
       colLabel: colKey === '' ? '' : colLabel,
       sortMetric: primaryMetric,
     });
-    setPage(1);
-    setExpanded('');
   };
   const openRowTotal = (row: YytAnalyticsPivotRow, sortMetric = primaryMetric) => {
-    setDrill({
+    pushDrill({
       rowDim,
       rowKey: row.key,
       rowLabel: row.label,
@@ -343,11 +354,9 @@ export default function AnalyticsPage() {
       colLabel: '',
       sortMetric,
     });
-    setPage(1);
-    setExpanded('');
   };
   const openColumnTotal = (colKey: string, colLabel: string) => {
-    setDrill({
+    pushDrill({
       rowDim: '',
       rowKey: '',
       rowLabel: '',
@@ -356,8 +365,6 @@ export default function AnalyticsPage() {
       colLabel,
       sortMetric: primaryMetric,
     });
-    setPage(1);
-    setExpanded('');
   };
 
   const teamOptions = [{ value: '', label: '全部团队' }].concat(
@@ -544,7 +551,7 @@ export default function AnalyticsPage() {
         ) : null}
       </Panel>
 
-      {pivotQ.isError ? (
+      {drill ? null : pivotQ.isError ? (
         <Panel>
           <ErrorState
             title="透视数据加载失败"
@@ -707,17 +714,19 @@ export default function AnalyticsPage() {
         <Panel className="flex flex-col gap-3">
           <PanelHeader
             title={'明细' + (drillTitle ? ' · ' + drillTitle : '')}
-            meta={detail ? '共 ' + detail.total + ' 条' : ''}
+            meta={
+              detail
+                ? (detailQ.isFetching ? '更新中… · ' : '') + '共 ' + detail.total + ' 条'
+                : ''
+            }
             actions={
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => {
-                  setDrill(null);
-                  setExpanded('');
-                }}
+                icon={<ArrowLeft size={14} />}
+                onClick={drillBack}
               >
-                关闭
+                返回
               </Button>
             }
           />
