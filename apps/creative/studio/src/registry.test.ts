@@ -18,6 +18,26 @@ describe('creative registry · LLM 配置入口', () => {
     expect(teardownNav.some((item) => item.path === '/llm')).toBe(false);
   });
 
+  it('柚柚兔数据产品更名为数据复盘，表现分析迁入该产品', () => {
+    const product = appRegistry.products.find((item) => item.id === 'yyt');
+    expect(product?.label).toBe('数据复盘');
+    expect(product?.title).toBe('数据复盘');
+    const navItems = appRegistry.navGroups.flatMap((group) => group.items);
+    const perf = navItems.find((item) => item.path === '/teardown/performance');
+    expect(perf?.product).toBe('yyt');
+    expect(perf?.label).toBe('表现分析');
+    expect(perf?.group).toBe('数据复盘');
+    expect(perf?.permissions).toEqual(['page:teardown-performance']);
+    expect(
+      navItems
+        .filter((item) => item.product === 'yyt')
+        .map((item) => item.label),
+    ).toEqual(['复盘分析', '投放报表', '任务与审核', '表现分析']);
+    expect(navItems.some((item) => item.product === 'teardown' && item.label === '表现分析')).toBe(
+      false,
+    );
+  });
+
   it('语音识别配置挂在混剪产品下，权限码是 page:asr', () => {
     const nav = appRegistry.navGroups
       .flatMap((group) => group.items)

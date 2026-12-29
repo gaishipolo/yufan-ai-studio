@@ -1,4 +1,4 @@
-"""柚柚兔数据：只读接入柚柚兔投放报表与任务进度（经本机 yyt-cli），并把成片日明细每日落库。"""
+"""数据复盘：只读接入柚柚兔投放报表与任务进度（经本机 yyt-cli），并把成片日明细每日落库。"""
 
 from collections.abc import AsyncIterator
 
@@ -73,14 +73,14 @@ register_role_permissions(
 module = ModuleSpec(
     name="yyt",
     router=router,
-    tags=["柚柚兔数据"],
-    description="柚柚兔只读数据：投放报表、任务进度与投放日明细透视",
+    tags=["数据复盘"],
+    description="数据复盘：柚柚兔投放报表、任务进度与投放日明细透视",
     order=47,
     permissions=(
         PermissionSpec(
             "yyt:read",
             "查看柚柚兔投放报表、任务进度与复盘分析",
-            group="柚柚兔数据",
+            group="数据复盘",
             pages=("page:yyt-reports", "page:yyt-tasks", "page:yyt-analytics"),
         ),
     ),
@@ -102,6 +102,12 @@ module = ModuleSpec(
             name="复盘分析",
             route="/yyt/analytics",
             description="成片×日投放复盘分析（透视与下钻，读本地落库数据）",
+        ),
+        PageSpec(
+            code="page:teardown-performance",
+            name="表现分析",
+            route="/teardown/performance",
+            description="表现分析看板：达标口径、排行、元素透视、阈值复盘与素材明细",
         ),
     ),
     jobs=("yyt.sync",),

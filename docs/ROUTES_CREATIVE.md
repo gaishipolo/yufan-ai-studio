@@ -24,13 +24,13 @@
 | `/teardown/items/:itemId` | teardown | shell | `page:teardown-library` | — |
 | `/teardown/jobs` | teardown | shell | `page:teardown-library` | 创意拆解 / 任务进度 |
 | `/teardown/library` | teardown | shell | `page:teardown-library` | 创意拆解 / 创意库 |
-| `/teardown/performance` | teardown | shell | `page:teardown-performance` | 创意拆解 / 表现分析 |
+| `/teardown/performance` | yyt | shell | `page:teardown-performance` | 数据复盘 / 表现分析 |
 | `/teardown/products` | teardown | shell | `page:teardown-products` | 创意拆解 / 产品 |
 | `/teardown/remake` | teardown | shell | `page:teardown-remake` | — |
 | `/teardown/templates` | teardown | shell | `page:teardown-templates` | — |
-| `/yyt/analytics` | yyt | shell | `page:yyt-analytics` | 柚柚兔数据 / 复盘分析 |
-| `/yyt/reports` | yyt | shell | `page:yyt-reports` | 柚柚兔数据 / 投放报表 |
-| `/yyt/tasks` | yyt | shell | `page:yyt-tasks` | 柚柚兔数据 / 任务与审核 |
+| `/yyt/analytics` | yyt | shell | `page:yyt-analytics` | 数据复盘 / 复盘分析 |
+| `/yyt/reports` | yyt | shell | `page:yyt-reports` | 数据复盘 / 投放报表 |
+| `/yyt/tasks` | yyt | shell | `page:yyt-tasks` | 数据复盘 / 任务与审核 |
 
 ## 导航分组
 
@@ -50,12 +50,12 @@
   - 竞品 → `/teardown/competitors`
   - 拆片对比 → `/teardown/compare`
   - AI 洞察 → `/teardown/ai-insight`
-  - 表现分析 → `/teardown/performance`
   - 任务进度 → `/teardown/jobs`
-- **柚柚兔数据**（order 20）
+- **数据复盘**（order 20）
   - 复盘分析 → `/yyt/analytics`
   - 投放报表 → `/yyt/reports`
   - 任务与审核 → `/yyt/tasks`
+  - 表现分析 → `/teardown/performance`
 
 ## 模块清单
 
@@ -66,5 +66,5 @@
 | llm | 1 | 1 | 0 |
 | mixcut | 5 | 5 | 1 |
 | ops | 1 | 1 | 0 |
-| teardown | 10 | 7 | 1 |
-| yyt | 3 | 3 | 0 |
+| teardown | 9 | 6 | 1 |
+| yyt | 4 | 4 | 0 |

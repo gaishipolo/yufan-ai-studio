@@ -64,16 +64,16 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     ],
   },
   {
+    group: '数据复盘',
+    items: [
+      { code: 'yyt:read', name: '查看柚柚兔投放报表、任务进度与复盘分析', description: '' },
+    ],
+  },
+  {
     group: '数据统计',
     items: [
       { code: 'usage:read', name: '查看用量看板', description: '查看自己在指定区间内的生成用量（次数 / 时长 / 张数）' },
       { code: 'usage:read:all', name: '查看全部用量', description: '用量看板的数据范围可以切到「全部成员」，并按使用人查看构成' },
-    ],
-  },
-  {
-    group: '柚柚兔数据',
-    items: [
-      { code: 'yyt:read', name: '查看柚柚兔投放报表、任务进度与复盘分析', description: '' },
     ],
   },
   {

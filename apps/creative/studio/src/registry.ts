@@ -25,10 +25,10 @@ export const CREATIVE_PRODUCTS: readonly ProductDef[] = [
   },
   {
     id: 'yyt',
-    label: '柚柚兔数据',
+    label: '数据复盘',
     home: '/yyt/analytics',
     order: 4,
-    title: '柚柚兔数据',
+    title: '数据复盘',
   },
 ];
 

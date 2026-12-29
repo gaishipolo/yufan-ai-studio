@@ -1,4 +1,4 @@
-"""柚柚兔数据接口：平台/账户列表、投放报表与任务进度（只读）。"""
+"""数据复盘接口：平台/账户列表、投放报表、任务进度与复盘分析（只读）。"""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from modules.yyt.schema import (
     YytSyncTriggerOut,
 )
 
-router = APIRouter(prefix="/yyt", tags=["柚柚兔数据"])
+router = APIRouter(prefix="/yyt", tags=["数据复盘"])
 
 YytReadDep = Annotated[CurrentUser, Depends(require("yyt:read"))]
 
