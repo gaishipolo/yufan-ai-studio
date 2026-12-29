@@ -2,7 +2,7 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 436 条（来自 `schema.ts` 的 `EndpointData`），
+后端端点 438 条（来自 `schema.ts` 的 `EndpointData`），
 已注册 mock 路由 139 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 142 条。
 
@@ -319,6 +319,8 @@
 | GET | `/api/v1/yyt/analytics/pivot` |
 | POST | `/api/v1/yyt/analytics/sync` |
 | GET | `/api/v1/yyt/analytics/sync-status` |
+| GET | `/api/v1/yyt/analytics/videos/{}/cover` |
+| GET | `/api/v1/yyt/analytics/videos/{}/video` |
 | GET | `/api/v1/yyt/materials` |
 | GET | `/api/v1/yyt/materials/cover` |
 | GET | `/api/v1/yyt/materials/video` |
@@ -329,4 +331,4 @@
 | GET | `/api/v1/yyt/tasks/report` |
 | GET | `/api/v1/yyt/tasks/states` |
 
-（未命中 294 条；已命中 142 条不在本表重复列出。）
+（未命中 296 条；已命中 142 条不在本表重复列出。）

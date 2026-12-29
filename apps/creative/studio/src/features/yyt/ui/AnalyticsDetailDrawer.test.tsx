@@ -4,14 +4,14 @@ import type { YytAnalyticsDetailRow } from '@app/entities/yyt/model/types';
 import { AnalyticsDetailDrawer } from './AnalyticsDetailDrawer';
 
 const apiSpies = vi.hoisted(() => ({
-  materialVideo: vi.fn(),
-  materialCover: vi.fn(),
+  analyticsVideo: vi.fn(),
+  analyticsCover: vi.fn(),
 }));
 
 vi.mock('@app/entities/yyt/api/yyt.api', () => ({
   yytApi: {
-    materialVideo: apiSpies.materialVideo,
-    materialCover: apiSpies.materialCover,
+    analyticsVideo: apiSpies.analyticsVideo,
+    analyticsCover: apiSpies.analyticsCover,
   },
 }));
 
@@ -46,8 +46,8 @@ const ITEM: YytAnalyticsDetailRow = {
 
 describe('AnalyticsDetailDrawer', () => {
   beforeEach(() => {
-    apiSpies.materialVideo.mockReset();
-    apiSpies.materialCover.mockReset();
+    apiSpies.analyticsVideo.mockReset();
+    apiSpies.analyticsCover.mockReset();
     let seq = 0;
     Object.assign(URL, {
       createObjectURL: vi.fn(() => 'blob:url-' + String(++seq)),
@@ -61,8 +61,8 @@ describe('AnalyticsDetailDrawer', () => {
 
   it('opens as a side drawer without fetching video until asked, then shows cover and plays', async () => {
     const onClose = vi.fn();
-    apiSpies.materialVideo.mockResolvedValue(new Blob(['video'], { type: 'video/mp4' }));
-    apiSpies.materialCover.mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
+    apiSpies.analyticsVideo.mockResolvedValue(new Blob(['video'], { type: 'video/mp4' }));
+    apiSpies.analyticsCover.mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }));
     render(<AnalyticsDetailDrawer item={ITEM} onClose={onClose} />);
 
     expect(screen.getByRole('dialog')).toBeTruthy();
@@ -72,14 +72,14 @@ describe('AnalyticsDetailDrawer', () => {
     expect(screen.getByText('17.62%')).toBeTruthy();
     expect(screen.getByText('14,017')).toBeTruthy();
     // 默认不拉取视频和封面
-    expect(apiSpies.materialVideo).not.toHaveBeenCalled();
-    expect(apiSpies.materialCover).not.toHaveBeenCalled();
+    expect(apiSpies.analyticsVideo).not.toHaveBeenCalled();
+    expect(apiSpies.analyticsCover).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('成片视频')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '拉取视频' }));
     await waitFor(() => {
-      expect(apiSpies.materialVideo).toHaveBeenCalledWith('public/2026/12/12/a.mp4');
-      expect(apiSpies.materialCover).toHaveBeenCalledWith('public/2026/12/12/a.jpg');
+      expect(apiSpies.analyticsVideo).toHaveBeenCalledWith('1001');
+      expect(apiSpies.analyticsCover).toHaveBeenCalledWith('1001');
     });
     const cover = await screen.findByRole('img', { name: 'A视频 封面' });
     expect(cover.getAttribute('src')).toBe('blob:url-2');
@@ -101,8 +101,8 @@ describe('AnalyticsDetailDrawer', () => {
 
   it('closes on Escape and shows a retry state when video fetch fails', async () => {
     const onClose = vi.fn();
-    apiSpies.materialVideo.mockRejectedValue(new Error('boom'));
-    apiSpies.materialCover.mockResolvedValue(new Blob(['jpeg']));
+    apiSpies.analyticsVideo.mockRejectedValue(new Error('boom'));
+    apiSpies.analyticsCover.mockResolvedValue(new Blob(['jpeg']));
     render(<AnalyticsDetailDrawer item={ITEM} onClose={onClose} />);
     fireEvent.click(screen.getByRole('button', { name: '拉取视频' }));
     expect(await screen.findByText('视频拉取失败')).toBeTruthy();

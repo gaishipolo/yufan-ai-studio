@@ -7760,6 +7760,10 @@ export interface EndpointData {
   "POST /api/v1/yyt/analytics/sync": YytSyncTriggerOut;
   /** 投放日明细同步状态（数据范围与最近运行） */
   "GET /api/v1/yyt/analytics/sync-status": YytSyncStatusOut;
+  /** 成片封面（首次拉取后缓存到对象存储） */
+  "GET /api/v1/yyt/analytics/videos/{video_id}/cover": unknown;
+  /** 成片视频内容（首次拉取后缓存到对象存储，后续直接读缓存） */
+  "GET /api/v1/yyt/analytics/videos/{video_id}/video": unknown;
   /** 按团队 / 小组 / 成员查看每个素材的投放表现（分页） */
   "GET /api/v1/yyt/materials": MaterialsOut;
   /** 素材封面图片（服务端代理，需登录） */

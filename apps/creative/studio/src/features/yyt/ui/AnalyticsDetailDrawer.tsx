@@ -140,10 +140,8 @@ function VideoPanel({ item }: { item: YytAnalyticsDetailRow }) {
     }
     setPhase('loading');
     void Promise.all([
-      yytApi.materialVideo(item.videoPath),
-      item.coverPath
-        ? yytApi.materialCover(item.coverPath).catch(() => null)
-        : Promise.resolve(null),
+      yytApi.analyticsVideo(item.videoId),
+      item.coverPath ? yytApi.analyticsCover(item.videoId).catch(() => null) : Promise.resolve(null),
     ])
       .then(([videoBlob, coverBlob]) => {
         const nextVideo = URL.createObjectURL(videoBlob);

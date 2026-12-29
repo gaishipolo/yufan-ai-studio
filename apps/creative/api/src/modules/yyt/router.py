@@ -11,7 +11,7 @@ from fastapi.responses import StreamingResponse
 from api.deps import SessionDep, rate_limit, require
 from core.context import CurrentUser
 from core.response import ApiResponse
-from modules.yyt import analytics, collector, service
+from modules.yyt import analytics, assets, collector, service
 from modules.yyt.schema import (
     AccountsOut,
     AnalyticsDetailOut,
@@ -253,6 +253,31 @@ def analytics_filters(
 
 
 AnalyticsFiltersDep = Annotated[analytics.AnalyticsFilters, Depends(analytics_filters)]
+
+
+@router.get(
+    "/analytics/videos/{video_id}/video",
+    summary="成片视频内容（首次拉取后缓存到对象存储，后续直接读缓存）",
+    response_class=StreamingResponse,
+)
+async def analytics_video(
+    video_id: str,
+    request: Request,
+    _: YytReadDep,
+    session: SessionDep,
+) -> Response:
+    asset = await assets.ensure_video_asset(session, video_id)
+    return assets.build_video_response(asset, request.headers.get("range"))
+
+
+@router.get("/analytics/videos/{video_id}/cover", summary="成片封面（首次拉取后缓存到对象存储）")
+async def analytics_cover(
+    video_id: str,
+    _: YytReadDep,
+    session: SessionDep,
+) -> Response:
+    asset = await assets.ensure_cover_asset(session, video_id)
+    return await assets.build_cover_response(asset)
 
 
 @router.get("/analytics/facets", summary="透视分析筛选项与数据日期范围")

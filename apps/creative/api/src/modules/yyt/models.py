@@ -234,3 +234,30 @@ class YytSyncRun(Base, UUIDMixin, TimestampMixin):
     )
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class YytVideoAsset(Base, TimestampMixin):
+    """成片素材缓存记录：首次拉取后视频/封面落对象存储（S3/MinIO），后续直接读缓存。
+
+    以 `video_id` 为主键；`*_source_path` 记录缓存对应的柚柚兔相对路径，
+    路径变化（换版本/换文件）时视为未缓存并重新拉取。
+    """
+
+    __tablename__ = "yyt_video_assets"
+
+    video_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    video_source_path: Mapped[str] = mapped_column(
+        String(400), default="", server_default="", nullable=False
+    )
+    video_key: Mapped[str] = mapped_column(
+        String(400), default="", server_default="", nullable=False
+    )
+    video_size: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    cover_source_path: Mapped[str] = mapped_column(
+        String(400), default="", server_default="", nullable=False
+    )
+    cover_key: Mapped[str] = mapped_column(
+        String(400), default="", server_default="", nullable=False
+    )
+    cover_size: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    cached_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

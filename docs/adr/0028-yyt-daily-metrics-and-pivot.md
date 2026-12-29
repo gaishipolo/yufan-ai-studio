@@ -25,7 +25,8 @@
 3. **采集**：`modules/yyt/collector.py` 的 `yyt.daily.sync` 周期任务（每 600 秒、`leader_only=True`）在北京时间 07:30 后且当天未成功过时入队后台作业 `yyt.sync`；作业逐日调用 `getProduceVideo`（`responseMode: full`、`pageSize=100`、`authorIds: []`），校验抓取条数等于 `total` 后，一个事务内「删除该日切片 + 写入新行 + 更新档案 + 记运行结果」；任何一天失败整轮不推进周期状态（`AppMeta` 键 `yyt.sync.state`），由下一轮重跑。首次无数据自动回补近 30 天。
 4. **查询全读库**：`modules/yyt/analytics.py` 提供透视（行列维度交叉聚合，维度：日期/团队/小组/成员/三级分类/投放状态/成片）、明细下钻（最底粒度 = 成片×日，支持按格子行列值过滤、分页、按派生指标排序）、筛选项（读 `yyt_video_dims`）。可加指标直接 SUM；派生指标（ROI、点击率、转化率、转化成本、完播率）用聚合后的分子/分母重算，禁止累加各成片 ROI；公共标签为多值，只做筛选不做行列维度，避免重复计入。明细额外返回结算/退款、ROI2、2s/3s/5s/10s 播放率与全域协助（`add_delivery_*`）字段。
 5. **权限沿用 `yyt:read`**（用户确认）：页面 `page:yyt-analytics`、透视/明细/筛选项/同步状态/手动补采接口都挂在 `YytReadDep`，不新增权限点；`POST /yyt/analytics/sync` 限流 6 次、单次最多 31 天、只入队后台作业。
-6. **前端**：独立页面 `/yyt/analytics`（`pages/yyt/AnalyticsPage.tsx`），行列维度/指标多选/筛选集合，列维度下交叉表点击单元格或合计下钻明细，明细行可展开查看分组详情（投放与成交/结算与退款/播放与互动/全域协助）并跳转柚柚兔详情；现有投放大盘与素材明细保持原样。
+6. **前端**：独立页面 `/yyt/analytics`（`pages/yyt/AnalyticsPage.tsx`），行列维度/指标多选/筛选集合；下钻原地把当前表格换成明细表并带「返回」回到上一级；明细行打开与表现分析同款的右侧抽屉（`AnalyticsDetailDrawer.tsx`），按投放与成交/结算与退款/播放与互动/全域协助分组展示并跳转柚柚兔详情；现有投放大盘与素材明细保持原样。
+7. **成片视频/封面按需缓存**（迁移 `f2b7d4a9c1e3`，表 `yyt_video_assets`）：抽屉播放器默认不请求视频，点「拉取视频」才调用 `GET /yyt/analytics/videos/{videoId}/video|cover`；后端首次从柚柚兔下载后把字节写入本系统对象存储（S3/MinIO 或本地盘）并记 key/大小/源路径，后续请求直接读缓存（源路径变化视为未命中重拉）；本地盘用 `FileResponse` 支持 Range，对象存储按 Range 流式转发或整段返回。
 
 ## 否决的替代方案
 
@@ -38,7 +39,7 @@
 
 ## 后果
 
-- 新增迁移 `e9a3c5d7f2b1`（新 head）；部署需执行 `alembic upgrade head`。
+- 新增迁移 `e9a3c5d7f2b1`、`f2b7d4a9c1e3`（新 head）；部署需执行 `alembic upgrade head`。
 - 每日采集约 2–12 次接口调用（约 10–40 秒/天）；30 天回补约 20–30 分钟，由后台作业执行，超时 7200 秒。
 - 上游接口字段变更由 `raw` JSON 兜底；`getProduceVideo` 未返回的字段不推断补值。
-- 验证：`api/tests/test_yyt_analytics.py`（12 用例：解析、翻页/不完整拦截、切片替换、失败记录、回补/滚动计划、手动补采校验、透视比率重算、筛选、明细字段与排序、facets/sync 状态、路由）；前端 `AnalyticsPage.test.tsx`（透视渲染、单元格下钻、明细展开、空态）。
+- 验证：`api/tests/test_yyt_analytics.py`（12 用例：解析、翻页/不完整拦截、切片替换、失败记录、回补/滚动计划、手动补采校验、透视比率重算、筛选、明细字段与排序、facets/sync 状态、路由）；`api/tests/test_yyt_assets.py`（4 用例：首次拉取落存储与档案、命中缓存不重复下载、源路径变化重拉、Range/封面路由）；前端 `AnalyticsPage.test.tsx`、`AnalyticsDetailDrawer.test.tsx`（透视渲染、下钻替换与返回、侧栏打开、按需拉取视频后显示封面再播放、失败重试、ESC 关闭）。

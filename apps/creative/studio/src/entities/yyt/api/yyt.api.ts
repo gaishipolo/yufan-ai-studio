@@ -143,8 +143,19 @@ export const yytApi = {
   /** 素材视频字节（带登录态；<video src> 发不出 Authorization 头，所以取回 blob 再播）。 */
   materialVideo: (path: string) =>
     api.get<Blob>('/yyt/materials/video', { path }, { responseType: 'blob', timeout: 120_000 }),
-  materialCover: (path: string) =>
-    api.get<Blob>('/yyt/materials/cover', { path }, { responseType: 'blob', timeout: 60_000 }),
+  /** 成片视频：首次拉取后后端缓存到对象存储，后续直接读缓存。 */
+  analyticsVideo: (videoId: string) =>
+    api.get<Blob>(
+      '/yyt/analytics/videos/' + encodeURIComponent(videoId) + '/video',
+      undefined,
+      { responseType: 'blob', timeout: 300_000 },
+    ),
+  analyticsCover: (videoId: string) =>
+    api.get<Blob>(
+      '/yyt/analytics/videos/' + encodeURIComponent(videoId) + '/cover',
+      undefined,
+      { responseType: 'blob', timeout: 60_000 },
+    ),
   materials: (params: YytMaterialsParams) =>
     api.get<YytMaterialsPage>('/yyt/materials', {
       authorType: params.authorType,

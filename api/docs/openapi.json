@@ -13682,6 +13682,91 @@
         }
       }
     },
+    "/api/v1/yyt/analytics/videos/{video_id}/video": {
+      "get": {
+        "tags": [
+          "柚柚兔数据"
+        ],
+        "summary": "成片视频内容（首次拉取后缓存到对象存储，后续直接读缓存）",
+        "operationId": "analytics_video_api_v1_yyt_analytics_videos__video_id__video_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Video Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/yyt/analytics/videos/{video_id}/cover": {
+      "get": {
+        "tags": [
+          "柚柚兔数据"
+        ],
+        "summary": "成片封面（首次拉取后缓存到对象存储）",
+        "operationId": "analytics_cover_api_v1_yyt_analytics_videos__video_id__cover_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Video Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/yyt/analytics/facets": {
       "get": {
         "tags": [
