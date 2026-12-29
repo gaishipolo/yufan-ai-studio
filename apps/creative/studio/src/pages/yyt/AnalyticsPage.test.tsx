@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   YytAnalyticsDetail,
@@ -66,8 +66,8 @@ const FACETS: YytAnalyticsFacets = {
   groups: [{ key: '159', label: 'F 女子组' }],
   authors: [{ key: '31741', label: '温诗咛' }],
   cate1: ['成片'],
-  cate2: ['官方号'],
-  cate3: ['新品'],
+  cate2: ['官方号', '美体号'],
+  cate3: ['新品', '2614（茉香女神）'],
   statuses: ['投放中'],
   tags: [{ id: '2142', name: '新品', groupId: '1496', groupName: '展款' }],
   dataStartDate: '2026-11-29',
@@ -265,6 +265,57 @@ describe('AnalyticsPage', () => {
       rowValue: '2026-12-27',
       sortMetric: 'stat_cost',
     });
+  });
+
+  it('filters by first and second level category chips and labels dimensions consistently', () => {
+    render(<AnalyticsPage />);
+    const firstGroup = screen.getByRole('group', { name: '一级分类' });
+    const secondGroup = screen.getByRole('group', { name: '二级分类' });
+    expect(spies.pivotParams.current).toMatchObject({ cate2: undefined, cate3: undefined });
+
+    const firstChip = within(firstGroup).getByRole('button', { name: '美体号' });
+    fireEvent.click(firstChip);
+    expect(firstChip).toHaveAttribute('aria-pressed', 'true');
+    expect(spies.pivotParams.current).toMatchObject({ cate2: '美体号' });
+
+    const secondChip = within(secondGroup).getByRole('button', { name: '2614（茉香女神）' });
+    fireEvent.click(secondChip);
+    expect(secondChip).toHaveAttribute('aria-pressed', 'true');
+    expect(spies.pivotParams.current).toMatchObject({
+      cate2: '美体号',
+      cate3: '2614（茉香女神）',
+    });
+
+    // 再点已选中的二级分类取消选择
+    fireEvent.click(secondChip);
+    expect(spies.pivotParams.current).toMatchObject({ cate2: '美体号' });
+    expect(spies.pivotParams.current?.cate3).toBeUndefined();
+
+    // 点「全部」清空一级分类
+    fireEvent.click(within(firstGroup).getByRole('button', { name: '全部' }));
+    expect(spies.pivotParams.current?.cate2).toBeUndefined();
+
+    const rowDimSelect = screen.getByLabelText('行维度');
+    expect(within(rowDimSelect).getByRole('option', { name: '素材类型' })).toBeTruthy();
+    expect(within(rowDimSelect).getByRole('option', { name: '一级分类' })).toBeTruthy();
+    expect(within(rowDimSelect).getByRole('option', { name: '二级分类' })).toBeTruthy();
+    expect(within(rowDimSelect).queryByRole('option', { name: '三级分类' })).toBeNull();
+  });
+
+  it('searches category options and resets search and selection together', () => {
+    render(<AnalyticsPage />);
+    const firstGroup = screen.getByRole('group', { name: '一级分类' });
+    const search = within(firstGroup).getByLabelText('搜索一级分类');
+    fireEvent.change(search, { target: { value: '官方' } });
+    expect(within(firstGroup).queryByRole('button', { name: '美体号' })).toBeNull();
+    const official = within(firstGroup).getByRole('button', { name: '官方号' });
+    fireEvent.click(official);
+    expect(spies.pivotParams.current).toMatchObject({ cate2: '官方号' });
+
+    fireEvent.click(within(firstGroup).getByRole('button', { name: '重置一级分类' }));
+    expect(search).toHaveValue('');
+    expect(spies.pivotParams.current?.cate2).toBeUndefined();
+    expect(within(firstGroup).getByRole('button', { name: '美体号' })).toBeTruthy();
   });
 
   it('shows empty state when there is no daily data', () => {

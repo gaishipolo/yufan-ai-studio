@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ExternalLink, RefreshCw, Table2 } from 'lucide-react';
+import { ArrowLeft, ExternalLink, RefreshCw, RotateCcw, Table2 } from 'lucide-react';
 import {
   Button,
   EmptyState,
@@ -15,6 +15,7 @@ import {
   Skeleton,
 } from '@/shared/ui';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
+import { cn } from '@/shared/lib/cn';
 import {
   useYytAnalyticsDetail,
   useYytAnalyticsFacets,
@@ -48,9 +49,9 @@ const DIM_OPTIONS = [
   { value: 'team', label: '团队' },
   { value: 'group', label: '小组' },
   { value: 'author', label: '成员' },
-  { value: 'cate1', label: '一级分类' },
-  { value: 'cate2', label: '二级分类' },
-  { value: 'cate3', label: '三级分类' },
+  { value: 'cate1', label: '素材类型' },
+  { value: 'cate2', label: '一级分类' },
+  { value: 'cate3', label: '二级分类' },
   { value: 'status', label: '投放状态' },
   { value: 'video', label: '成片' },
 ];
@@ -117,6 +118,79 @@ function formatTime(iso: string | null | undefined): string {
   return isoDate(date) + ' ' + String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
 }
 
+function ChipFilterRow({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: string[];
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  if (options.length === 0) return null;
+  const keyword = query.trim().toLowerCase();
+  const visible = keyword
+    ? options.filter((option) => option.toLowerCase().includes(keyword))
+    : options;
+  if (value && !visible.includes(value)) visible.unshift(value);
+  const chipClass = (active: boolean) =>
+    cn(
+      'inline-flex h-7 items-center rounded-pill border px-2.5 text-meta transition-colors',
+      active
+        ? 'border-primary bg-primary text-white'
+        : 'border-line bg-panel-soft text-ink-soft hover:border-primary/50 hover:text-ink',
+    );
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
+      <span className="shrink-0 text-xs text-ink-mute">{label}</span>
+      <SearchInput
+        aria-label={'搜索' + label}
+        placeholder="搜索…"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        wrapperClassName="w-[130px]"
+      />
+      <button
+        type="button"
+        aria-label={'重置' + label}
+        onClick={() => {
+          setQuery('');
+          onChange('');
+        }}
+        className="inline-flex h-[30px] items-center gap-1 rounded-lg border border-line bg-panel px-2 text-xs text-ink-soft transition-colors hover:border-primary/50 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+      >
+        <RotateCcw size={12} />
+        重置
+      </button>
+      <button
+        type="button"
+        aria-pressed={!value}
+        onClick={() => onChange('')}
+        className={chipClass(!value)}
+      >
+        全部
+      </button>
+      {visible.map((option) => {
+        const active = value === option;
+        return (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(active ? '' : option)}
+            className={chipClass(active)}
+          >
+            {option}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 const TRIGGER_LABEL: Record<string, string> = { schedule: '定时', manual: '手动', backfill: '回补' };
 const STATUS_LABEL: Record<string, string> = { succeeded: '成功', failed: '失败', running: '运行中' };
 
@@ -136,7 +210,8 @@ export default function AnalyticsPage() {
   const [teamId, setTeamId] = useState('');
   const [groupId, setGroupId] = useState('');
   const [authorId, setAuthorId] = useState('');
-  const [cate1, setCate1] = useState('');
+  const [cate2, setCate2] = useState('');
+  const [cate3, setCate3] = useState('');
   const [status, setStatus] = useState('');
   const [tagId, setTagId] = useState('');
   const [keyword, setKeyword] = useState('');
@@ -166,22 +241,49 @@ export default function AnalyticsPage() {
       teamId: teamId || undefined,
       groupId: groupId || undefined,
       authorId: authorId || undefined,
-      cate1: cate1 || undefined,
+      cate2: cate2 || undefined,
+      cate3: cate3 || undefined,
       status: status || undefined,
       tagId: tagId || undefined,
       q: q || undefined,
     }),
-    [teamId, groupId, authorId, cate1, status, tagId, q],
+    [teamId, groupId, authorId, cate2, cate3, status, tagId, q],
   );
 
   useEffect(() => {
     setPage(1);
-  }, [startDate, endDate, teamId, groupId, authorId, cate1, status, tagId, q, rowDim, colDim]);
+  }, [
+    startDate,
+    endDate,
+    teamId,
+    groupId,
+    authorId,
+    cate2,
+    cate3,
+    status,
+    tagId,
+    q,
+    rowDim,
+    colDim,
+  ]);
 
   useEffect(() => {
     setDrillStack([]);
     setDrawerItem(null);
-  }, [startDate, endDate, teamId, groupId, authorId, cate1, status, tagId, q, rowDim, colDim]);
+  }, [
+    startDate,
+    endDate,
+    teamId,
+    groupId,
+    authorId,
+    cate2,
+    cate3,
+    status,
+    tagId,
+    q,
+    rowDim,
+    colDim,
+  ]);
 
   const pivotParams = useMemo(
     () => ({
@@ -289,9 +391,6 @@ export default function AnalyticsPage() {
   );
   const authorOptions = [{ value: '', label: '全部成员' }].concat(
     (facets?.authors ?? []).map((item) => ({ value: item.key, label: item.label })),
-  );
-  const cateOptions = [{ value: '', label: '全部分类' }].concat(
-    (facets?.cate1 ?? []).map((item) => ({ value: item, label: item })),
   );
   const statusOptions = [{ value: '', label: '全部状态' }].concat(
     (facets?.statuses ?? []).map((item) => ({ value: item, label: item })),
@@ -426,12 +525,6 @@ export default function AnalyticsPage() {
             onChange={(event) => setAuthorId(event.target.value)}
           />
           <Select
-            aria-label="分类筛选"
-            value={cate1}
-            options={cateOptions}
-            onChange={(event) => setCate1(event.target.value)}
-          />
-          <Select
             aria-label="状态筛选"
             value={status}
             options={statusOptions}
@@ -451,6 +544,22 @@ export default function AnalyticsPage() {
             wrapperClassName="w-[200px]"
           />
         </div>
+        {facets ? (
+          <div className="flex flex-col gap-2">
+            <ChipFilterRow
+              label="一级分类"
+              options={facets.cate2 ?? []}
+              value={cate2}
+              onChange={setCate2}
+            />
+            <ChipFilterRow
+              label="二级分类"
+              options={facets.cate3 ?? []}
+              value={cate3}
+              onChange={setCate3}
+            />
+          </div>
+        ) : null}
         {dateError ? <Notice tone="error">{dateError}</Notice> : null}
         {syncText ? (
           <p className="font-mono text-micro tabular-nums text-ink-mute">{syncText}</p>
