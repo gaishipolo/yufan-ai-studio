@@ -8,6 +8,7 @@ import { saveBlob } from '@/shared/lib/download';
 import { teardownApi } from '@app/entities/teardown/api/teardown.api';
 import * as store from '@app/entities/teardown/model/mockStore';
 import { formatClock } from '@app/entities/teardown/model/format';
+import { DEFAULT_LIBRARY_FILTER } from '@app/entities/teardown/model/selectors';
 import ItemDetailPage from './ItemDetailPage';
 
 vi.mock('@/shared/lib/download', () => ({ saveBlob: vi.fn() }));
@@ -198,15 +199,28 @@ function LocationProbe() {
   return <div data-testid="location">{loc.pathname + loc.search}</div>;
 }
 
-function renderDetail(itemId: string, permissions: string[] = ['*'], search = '') {
+function LibraryStateProbe() {
+  const loc = useLocation();
+  return (
+    <div data-testid="library-state">
+      {loc.pathname + loc.search}|{JSON.stringify((loc.state as { librarySnapshot?: unknown } | null)?.librarySnapshot ?? null)}
+    </div>
+  );
+}
+
+function renderDetail(itemId: string, permissions: string[] = ['*'], search = '', state?: unknown) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const entry = state
+    ? { pathname: '/teardown/items/' + itemId, search, hash: '', state }
+    : '/teardown/items/' + itemId + search;
   return render(
     <QueryClientProvider client={qc}>
       <AccessProvider subject={{ ...GUEST_SUBJECT, permissions }}>
-        <MemoryRouter initialEntries={['/teardown/items/' + itemId + search]}>
+        <MemoryRouter initialEntries={[entry]}>
           <Routes>
             <Route path="/teardown/items/:itemId" element={<ItemDetailPage />} />
             <Route path="/teardown/ai-insight" element={<LocationProbe />} />
+            <Route path="/teardown/library" element={<LibraryStateProbe />} />
           </Routes>
         </MemoryRouter>
       </AccessProvider>
@@ -979,5 +993,22 @@ describe('视频详情与拆解报告（mock）', () => {
     Object.defineProperty(window, 'scrollY', { value: 0, writable: true, configurable: true });
     fireEvent.scroll(window);
     expect(screen.queryByRole('button', { name: '回到顶部' })).toBeNull();
+  });
+  it('从创意库进入时点「创意库」返回会带回视图快照', () => {
+    const snapshot = {
+      searchInput: '头灯',
+      sort: 'default',
+      filter: DEFAULT_LIBRARY_FILTER,
+      page: 1,
+      pageKey: 'key-1',
+      scrollTop: 420,
+    };
+    renderDetail('it-01', ['*'], '', { fromLibrary: snapshot });
+    fireEvent.click(screen.getByRole('button', { name: /创意库/ }));
+    const probe = screen.getByTestId('library-state');
+    expect(probe.textContent?.startsWith('/teardown/library|')).toBe(true);
+    expect(probe.textContent).toContain('"scrollTop":420');
+    expect(probe.textContent).toContain('"searchInput":"头灯"');
+    expect(probe.textContent).toContain('"pageKey":"key-1"');
   });
 });

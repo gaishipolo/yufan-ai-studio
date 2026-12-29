@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { listCreativeItems, resetMockStore } from '@app/entities/teardown/model/mockStore';
+import { DEFAULT_LIBRARY_FILTER } from '@app/entities/teardown/model/selectors';
 import type {
   CreativeItemView,
   CreativeLibraryParams,
@@ -505,5 +506,81 @@ it('单条采集：输入柚柚兔详情链接并建单条批次', async () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '全选当前页' }));
     expect(screen.getByRole('button', { name: '交给 AI 洞察（31）' })).toBeDisabled();
     expect(screen.getByText('AI 洞察最多选 30 条')).toBeInTheDocument();
+  });
+  it('从详情返回时恢复筛选、排序、分页与滚动位置', async () => {
+    const scrollTo = vi.fn();
+    const originalScrollTo = window.scrollTo;
+    Object.defineProperty(window, 'scrollTo', { configurable: true, writable: true, value: scrollTo });
+    Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 240 });
+    try {
+      const filter = { ...DEFAULT_LIBRARY_FILTER, owner: 'all' as const, productIds: ['prod-1'] };
+      const snapshot = {
+        searchInput: '头灯',
+        sort: 'cost' as const,
+        filter,
+        page: 1,
+        pageKey: JSON.stringify(['头灯', filter, 'cost']),
+        scrollTop: 180,
+      };
+      render(
+        <AccessProvider
+          subject={{ ...GUEST_SUBJECT, id: 'u-demo', name: '演示管理员', permissions: ['*'] }}
+        >
+          <MemoryRouter
+            initialEntries={[
+              { pathname: '/teardown/library', search: '', hash: '', state: { librarySnapshot: snapshot } },
+            ]}
+          >
+            <LibraryPage />
+          </MemoryRouter>
+        </AccessProvider>,
+      );
+      expect(spies.itemsParams.value).toMatchObject({
+        q: '头灯',
+        owner: 'all',
+        productIds: ['prod-1'],
+        sort: 'cost',
+        offset: 20,
+      });
+      await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(0, 180));
+    } finally {
+      Object.defineProperty(window, 'scrollTo', {
+        configurable: true,
+        writable: true,
+        value: originalScrollTo,
+      });
+    }
+  });
+
+  it('进入拆解详情时带上当前筛选、分页与滚动位置', () => {
+    Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 356 });
+    function StateProbe() {
+      const loc = useLocation();
+      return <pre data-testid="detail-state">{JSON.stringify(loc.state)}</pre>;
+    }
+    render(
+      <AccessProvider
+        subject={{ ...GUEST_SUBJECT, id: 'u-demo', name: '演示管理员', permissions: ['*'] }}
+      >
+        <MemoryRouter initialEntries={['/teardown/library']}>
+          <Routes>
+            <Route path="/teardown/library" element={<LibraryPage />} />
+            <Route path="/teardown/items/:itemId" element={<StateProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </AccessProvider>,
+    );
+    fireEvent.click(screen.getByText('夜钓头灯实测：三档亮度对比，一开就亮'));
+    const probe = screen.getByTestId('detail-state');
+    const state = JSON.parse(probe.textContent ?? '{}') as {
+      fromLibrary?: { scrollTop: number; page: number; sort: string; filter: { owner: string }; pageKey: string };
+    };
+    expect(state.fromLibrary).toBeTruthy();
+    expect(state.fromLibrary?.scrollTop).toBe(356);
+    expect(state.fromLibrary?.page).toBe(0);
+    expect(state.fromLibrary?.sort).toBe('default');
+    expect(state.fromLibrary?.filter.owner).toBe('me');
+    expect(typeof state.fromLibrary?.pageKey).toBe('string');
+    Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 0 });
   });
 });

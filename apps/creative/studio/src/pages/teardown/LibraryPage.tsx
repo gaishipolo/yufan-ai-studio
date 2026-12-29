@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Activity, Film, Layers, Link2, Plug, Share2, Sparkles, Tags, Trash2, Upload } from 'lucide-react';
 import {
   Button,
@@ -49,6 +49,11 @@ import type {
   CreativeLibraryParams,
 } from '@app/entities/teardown/model/types';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
+import {
+  type DetailLocationState,
+  type LibraryLocationState,
+  type LibraryViewSnapshot,
+} from './libraryViewSnapshot';
 import { BatchAnalyzeModal } from '@app/features/teardown/ui/BatchAnalyzeModal';
 import { CaptureDevicesModal } from '@app/features/teardown/ui/CaptureDevicesModal';
 import { BatchClassifyModal } from '@app/features/teardown/ui/BatchClassifyModal';
@@ -122,14 +127,24 @@ function FilterCheck({
 
 export default function LibraryPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  /** 从拆解详情返回时带回的视图快照（仅首次挂载读取一次） */
+  const [restoreSnapshot] = useState<LibraryViewSnapshot | null>(() => {
+    const state = location.state as LibraryLocationState | null;
+    return state?.librarySnapshot ?? null;
+  });
   const canAnalyze = useCan('teardown:analyze');
   const canManage = useCan('teardown:manage');
   const subject = useSubject();
   const [params, setParams] = useSearchParams();
-  const [searchInput, setSearchInput] = useState('');
+  const [searchInput, setSearchInput] = useState(restoreSnapshot?.searchInput ?? '');
   const debouncedQ = useDebouncedValue(searchInput.trim(), 300);
-  const [sort, setSort] = useState<LibrarySort>('default');
-  const [pageState, setPageState] = useState<{ key: string; page: number }>({ key: '', page: 0 });
+  const [sort, setSort] = useState<LibrarySort>(restoreSnapshot?.sort ?? 'default');
+  const [pageState, setPageState] = useState<{ key: string; page: number }>(() =>
+    restoreSnapshot
+      ? { key: restoreSnapshot.pageKey, page: restoreSnapshot.page }
+      : { key: '', page: 0 },
+  );
   const [classifyOpen, setClassifyOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const productsQ = useProducts();
@@ -145,11 +160,15 @@ export default function LibraryPage() {
   const backfillInputRef = useRef<HTMLInputElement | null>(null);
   const backfillTargetRef = useRef<CreativeItemView | null>(null);
 
-  const [filter, setFilter] = useState<LibraryFilter>(() => ({
-    ...DEFAULT_LIBRARY_FILTER,
-    productIds: params.get('productId') ? [params.get('productId') as string] : [],
-    competitorIds: params.get('competitorId') ? [params.get('competitorId') as string] : [],
-  }));
+  const [filter, setFilter] = useState<LibraryFilter>(() =>
+    restoreSnapshot
+      ? restoreSnapshot.filter
+      : {
+          ...DEFAULT_LIBRARY_FILTER,
+          productIds: params.get('productId') ? [params.get('productId') as string] : [],
+          competitorIds: params.get('competitorId') ? [params.get('competitorId') as string] : [],
+        },
+  );
   const [selected, setSelected] = useState<Set<string>>(new Set());
   /** 已选条目的对象缓存：翻页后已选项不在当前页，仍可用于对比/分享/批量操作 */
   const selectedCacheRef = useRef(new Map<string, CreativeItemView>());
@@ -185,6 +204,20 @@ export default function LibraryPage() {
   );
   const page = pageState.key === filterKey ? pageState.page : 0;
   const setPage = (next: number) => setPageState({ key: filterKey, page: Math.max(0, next) });
+  /** 进入拆解详情：带上当前筛选/分页/滚动位置，详情页「创意库」按钮返回时原样恢复 */
+  const openItemDetail = (itemId: string) => {
+    const snapshot: LibraryViewSnapshot = {
+      searchInput,
+      sort,
+      filter,
+      page,
+      pageKey: filterKey,
+      scrollTop: typeof window === 'undefined' ? 0 : window.scrollY || 0,
+    };
+    const state: DetailLocationState = { fromLibrary: snapshot };
+    navigate('/teardown/items/' + itemId, { state });
+  };
+
   const libraryParams = useMemo<CreativeLibraryParams>(
     () => ({
       ...(debouncedQ ? { q: debouncedQ } : {}),
@@ -204,6 +237,35 @@ export default function LibraryPage() {
     [debouncedQ, filter, page, sort],
   );
   const libQ = useCreativeLibrary(libraryParams);
+  // 消费完快照后清掉 history state，避免刷新或再次返回时拿到旧快照
+  useEffect(() => {
+    if ((location.state as LibraryLocationState | null)?.librarySnapshot) {
+      navigate(location.pathname + location.search, { replace: true, state: null });
+    }
+  }, [location.pathname, location.search, location.state, navigate]);
+  // 列表数据回来后恢复离开前的滚动位置（首帧可能仍在校验高度，多试几帧）
+  const restoreScrollRef = useRef<number | null>(
+    restoreSnapshot && restoreSnapshot.scrollTop > 0 ? restoreSnapshot.scrollTop : null,
+  );
+  const restoreTimerRef = useRef(0);
+  useEffect(() => {
+    const top = restoreScrollRef.current;
+    if (top === null || !libQ.data) return undefined;
+    // 数据回来后布局高度可能还没稳定（任务栏/筛选项稍后补上）：50ms 一次持续重试约 2 秒；
+    // 真正滚到位或超时才清掉目标值（StrictMode 的模拟卸载重跑也不会丢）。
+    const deadline = Date.now() + 2000;
+    const apply = () => {
+      window.scrollTo(0, top);
+      const reached = Math.abs((window.scrollY || 0) - top) <= 2;
+      if (reached || Date.now() >= deadline) {
+        restoreScrollRef.current = null;
+        return;
+      }
+      restoreTimerRef.current = window.setTimeout(apply, 50);
+    };
+    restoreTimerRef.current = window.setTimeout(apply, 0);
+    return () => window.clearTimeout(restoreTimerRef.current);
+  }, [libQ.data]);
   // 任务全部结束后刷新一次当前列表（分页后轮询只覆盖当前页，页外条目状态变化靠这里兜底）
   const prevActiveJobCountRef = useRef(activeJobCount);
   useEffect(() => {
@@ -721,7 +783,7 @@ export default function LibraryPage() {
                             'cursor-pointer border-b border-line-soft align-top transition-colors last:border-b-0',
                             checked ? 'bg-primary-soft/40' : 'hover:bg-panel-soft/50',
                           )}
-                          onClick={() => navigate('/teardown/items/' + item.id)}
+                          onClick={() => openItemDetail(item.id)}
                         >
                           <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
                             <input
@@ -742,7 +804,7 @@ export default function LibraryPage() {
                                   className="line-clamp-2 text-left text-xs font-medium leading-snug text-ink hover:underline"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    navigate('/teardown/items/' + item.id);
+                                    openItemDetail(item.id);
                                   }}
                                 >
                                   {item.title}

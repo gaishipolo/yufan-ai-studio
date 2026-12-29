@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
@@ -96,6 +96,7 @@ import type {
   TeardownReportView,
 } from '@app/entities/teardown/model/types';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
+import type { DetailLocationState, LibraryLocationState } from './libraryViewSnapshot';
 import { TagEditModal } from '@app/features/teardown/ui/TagEditModal';
 import { ReportReviseModal } from '@app/features/teardown/ui/ReportReviseModal';
 import { ShotEditModal } from '@app/features/teardown/ui/ShotEditModal';
@@ -213,6 +214,7 @@ export default function ItemDetailPage() {
   const { itemId } = useParams<{ itemId: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const qc = useQueryClient();
   const isDesktop = useMediaQuery('(min-width: 1024px)');
 
@@ -866,7 +868,20 @@ export default function ItemDetailPage() {
       <div className="rounded-card border border-line bg-panel p-4">
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
           {isDesktop && (
-            <Button size="sm" variant="ghost" icon={<ArrowLeft size={14} />} onClick={() => navigate('/teardown/library')}>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<ArrowLeft size={14} />}
+              onClick={() => {
+                const state = location.state as DetailLocationState | null;
+                if (state?.fromLibrary) {
+                  const next: LibraryLocationState = { librarySnapshot: state.fromLibrary };
+                  navigate('/teardown/library', { state: next });
+                } else {
+                  navigate('/teardown/library');
+                }
+              }}
+            >
               创意库
             </Button>
           )}
