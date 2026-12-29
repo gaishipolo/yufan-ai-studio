@@ -79,6 +79,18 @@ def _shot_seconds(shot: Mapping[str, Any]) -> float:
     return max(0.0, end - start)
 
 
+def _script_shot_duration(shot: Mapping[str, Any]) -> float:
+    """分镜时长：脚本内部写 duration_sec，接口回传与存储形状是 durationSec，两种都要认。
+
+    只认一种会让时间块期望值整片算成 0（52 条生产脚本里 32 条因此被误报）。
+    """
+    raw = shot.get("duration_sec") or shot.get("durationSec") or 0
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def validate_shot_range(
     result: Mapping[str, Any], shot_indices: Sequence[int]
 ) -> tuple[list[int], float]:
@@ -443,11 +455,7 @@ def build_prompt_messages(
     for shot in script.get("shots") or []:
         if not isinstance(shot, dict):
             continue
-        raw_dur = shot.get("duration_sec", shot.get("durationSec"))
-        try:
-            dur = max(0.0, float(raw_dur or 0))
-        except (TypeError, ValueError):
-            dur = 0.0
+        dur = _script_shot_duration(shot)
         speaker = _as_text(shot.get("speaker") or shot.get("speaker_label"))[:40]
         dialogue_rows: list[dict[str, str]] = []
         raw_dialogue = shot.get("dialogue")
@@ -651,7 +659,41 @@ def _offscreen(gender: str) -> str:
     return "画外男声" if gender == "男" else ("画外女声" if gender == "女" else "")
 
 
+#: 画外声线的对白行必须标「画外」：模型或上游改写留下的「画外男声｜画内」自相矛盾。
+_OFFSCREEN_TOKEN_RE = re.compile(r"^(\s*画外[男女]声)｜画内，")
+#: 给自己看的括号批注/假设句（脚本 visualPrompt 里出现过，会被下游原样抄进成片提示词）。
+_SELF_NOTE_RE = re.compile(r"（\s*(?:注|注意|沿用|若需|若参考|此处|说明)[：:）)]")
+
+
+def _fix_offscreen_tokens(lines: list[str]) -> int:
+    """把「画外男声｜画内，…」这类自相矛盾的对白行标记纠正为「画外」，返回改动行数。"""
+    fixed = 0
+    for idx, line in enumerate(lines):
+        new_line, count = _OFFSCREEN_TOKEN_RE.subn(r"\1｜画外，", line, count=1)
+        if count:
+            lines[idx] = new_line
+            fixed += 1
+    return fixed
+
+
 def enforce_dialogue_speakers(video_prompt: str, script: Mapping[str, Any]) -> tuple[str, int]:
+    """对白行确定性校正：说话人归属（不猜同性别身份）+ 画外声线的画内/画外标记。
+
+    画外标记纠正是纯格式修正、不依赖 dialogue 线索，所以放在外层统一执行；
+    说话人归属的判定细节见 _enforce_dialogue_speaker_labels。
+    """
+    fixed_prompt, fixed_count = _enforce_dialogue_speaker_labels(video_prompt, script)
+    if not fixed_prompt:
+        return fixed_prompt, fixed_count
+    lines = fixed_prompt.splitlines()
+    if not _fix_offscreen_tokens(lines):
+        return fixed_prompt, fixed_count
+    return "\n".join(lines), fixed_count
+
+
+def _enforce_dialogue_speaker_labels(
+    video_prompt: str, script: Mapping[str, Any]
+) -> tuple[str, int]:
     """对白行说话人确定性校正（不猜同性别身份）：
 
     - 行首不能是纯 ASR/声线标签（S1、S1·女声、女声、男声）：按该句应属性别映射到唯一
@@ -822,10 +864,7 @@ def script_speech_violations(
     for idx, shot in enumerate(script.get("shots") or [], start=1):
         if not isinstance(shot, Mapping):
             continue
-        try:
-            dur = float(shot.get("duration_sec", shot.get("durationSec", 0)) or 0)
-        except (TypeError, ValueError):
-            dur = 0.0
+        dur = _script_shot_duration(shot)
         if dur <= 0:
             continue
         dialogue = shot.get("dialogue")
@@ -867,10 +906,7 @@ def expected_time_blocks(
     for shot in script.get("shots") or []:
         if not isinstance(shot, Mapping):
             continue
-        try:
-            durs.append(max(0.0, float(shot.get("duration_sec") or 0)))
-        except (TypeError, ValueError):
-            durs.append(0.0)
+        durs.append(_script_shot_duration(shot))
     total_raw = sum(durs)
     total_int = _round_half_up(duration_sec) if duration_sec > 0 else 0
     if total_raw > 0 and total_int > 0:
@@ -996,6 +1032,12 @@ def video_prompt_violations(
     meta_hits = [hint for hint in _META_LEAK_HINTS if hint in prompt]
     if meta_hits:
         issues.append("提示词里漏出模板说明/元指令：" + "、".join(meta_hits[:6]))
+    note_hits = list(dict.fromkeys(m.group(0) for m in _SELF_NOTE_RE.finditer(plain)))
+    if note_hits:
+        issues.append("提示词里残留括号批注/假设句：" + "、".join(note_hits[:6]))
+    offscreen_hits = [line.strip()[:24] for line in lines if _OFFSCREEN_TOKEN_RE.match(line)]
+    if offscreen_hits:
+        issues.append("画外声线的对白行标成了「画内」：" + "；".join(offscreen_hits[:3]))
     negative_text = "\n".join(sections.get("负面提示词", []))
     if re.search(r"(?:禁止|不得)出现[^。\n]*(?:内衣|文胸|胸型|罩杯|聚拢|副乳)", negative_text):
         issues.append("【负面提示词】把产品/品类词列为禁止出现（与正文矛盾）")
@@ -1013,8 +1055,12 @@ def video_prompt_violations(
             f"参考图引用与槽位不一致（正文 {sorted(refs)} / 槽位 {sorted(slot_indexes)}）"
         )
     blocks: list[tuple[int, float, float]] = []
+    module_lines: list[int] = []
     for line_idx, line in enumerate(lines):
-        match = _TIME_BLOCK_RE.match(line.strip())
+        stripped = line.strip()
+        if _MODULE_LINE_RE.match(stripped):
+            module_lines.append(line_idx)
+        match = _TIME_BLOCK_RE.match(stripped)
         if match:
             blocks.append((line_idx, float(match.group(1)), float(match.group(2))))
     shots = [s for s in (script.get("shots") or []) if isinstance(s, Mapping)]
@@ -1031,9 +1077,20 @@ def video_prompt_violations(
                 )
     for k, (line_idx, _start, _end) in enumerate(blocks):
         end_idx = blocks[k + 1][0] if k + 1 < len(blocks) else len(lines)
+        # 末块不能吞进后面的模块（【负面提示词】），否则正文/声音判定会被模块正文干扰
+        next_module = next((i for i in module_lines if i > line_idx), len(lines))
+        end_idx = min(end_idx, next_module)
         block_lines = lines[line_idx + 1 : end_idx]
         if not any(line.strip().startswith("声音：") for line in block_lines):
             issues.append(f"第{k + 1}个时间块缺少「声音：」行")
+        body_lines = [
+            line
+            for line in block_lines
+            if "｜" not in line and not line.strip().startswith("声音：") and line.strip()
+        ]
+        body_chars = len(re.sub(r"\s+", "", "\n".join(body_lines)))
+        if body_chars < 40:
+            issues.append(f"第{k + 1}个时间块正文只有 {body_chars} 字，缺少可拍的动作描述")
         quotes: list[str] = []
         bad_format = False
         for line in block_lines:
@@ -1063,6 +1120,8 @@ def video_prompt_violations(
                 issues.append(f"第{k + 1}个时间块出现脚本外对白")
     if check_length and len(prompt) > 2200:
         issues.append(f"提示词总长 {len(prompt)} 字超过 2200 字硬上限")
+    if check_length and len(prompt) < 600:
+        issues.append(f"提示词总长 {len(prompt)} 字过短（不足 600 字），内容不完整")
     return issues
 
 
@@ -1267,8 +1326,8 @@ async def generate_script(
             user_prompt_template=prompt_cfg.user_prompt_template,
         )
         prompt_retry_hint = (
-            "请只输出一个 JSON 对象，不要代码围栏或解释；确保 JSON 完整闭合，videoPrompt 仍须"
-            "按模块写足 1550–2050 字（硬上限 2200 字，不超过 5 秒的单镜可 1100 字起），"
+            "请只输出一个 JSON 对象，不要代码围栏或解释；确保 JSON 完整闭合，videoPrompt 总长"
+            "不超过 2200 字（一般 900–1800 字），每个时间块写清起始→动作→终态三拍，"
             "不得省略【负面提示词】或任何模块；referenceSlots 的 note 用短句。"
         )
         prompt_parsed, _prompt_tokens = await _call_json_retry(

@@ -342,7 +342,7 @@ def test_enforce_dialogue_speakers_keeps_two_female_labels_distinct() -> None:
         ]
     )
     raw_fixed, raw_count = script_gen.enforce_dialogue_speakers(raw_prompt, script)
-    assert "画外女声｜画内，语气亲切：“甲台词”" in raw_fixed.splitlines()
+    assert "画外女声｜画外，语气亲切：“甲台词”" in raw_fixed.splitlines()
     assert "S1·女声" not in raw_fixed
     assert raw_count == 1
 

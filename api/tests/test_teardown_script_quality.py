@@ -45,7 +45,21 @@ def _script_payload(voiceover: str) -> dict[str, Any]:
     }
 
 
-def _valid_prompt(*, pad: str = "", scene_extra: str = "") -> str:
+#: 夹具默认正文：真实成片提示词在 1000 字上下，夹具太短会撞上「总长过短」与「块正文过短」守卫。
+_DEFAULT_PAD = (
+    "一镜到底无切镜，人物位于画面中央并占据画面约三分之二，背景整洁不抢戏，"
+    "光线柔和均匀无明显阴影，画面稳定无抖动，色彩自然不过饱和，"
+    "人物上半身与桌面产品同时入画，产品在画面下半部分清晰可见。"
+)
+_DEFAULT_BLOCK_BODY = (
+    "人物A面向镜头展示产品，动作自然。双手托住产品两侧缓慢转动，先展示正面再展示侧面，"
+    "眼神始终看向镜头，动作连贯不中断。"
+)
+
+
+def _valid_prompt(
+    *, pad: str = _DEFAULT_PAD, scene_extra: str = "", block_body: str = _DEFAULT_BLOCK_BODY
+) -> str:
     return (
         "【总体描述】\n"
         "Wan 3.0，图文参考模式，3秒，9:16竖屏，720P，开启声音。\n"
@@ -55,15 +69,16 @@ def _valid_prompt(*, pad: str = "", scene_extra: str = "") -> str:
         "仅按参考图实际可见内容呈现，不自行增加或改造。\n"
         "该产品为女士内衣，轻薄贴身。\n\n"
         "【场景】\n"
-        f"室内居家环境，背景墙面与桌面干净，光线柔和。{scene_extra}\n\n"
+        "室内居家环境，背景墙面与桌面干净，光线柔和。墙面为浅色乳胶漆，桌面为木质纹理，"
+        f"桌面左侧摆放收纳筐，右侧台灯提供暖色辅光，整体色调偏暖。{scene_extra}\n\n"
         "【人物_A】\n"
-        "成年女性，长发，面带微笑。\n\n"
+        "成年女性，长发，面带微笑。脸型圆润，眉眼温和，妆容清淡自然，体态放松。\n\n"
         "【服装_A】\n"
-        "身穿浅色长袖上衣。\n\n"
+        "身穿浅色长袖上衣。下身搭配深色长裤，版型合身。\n\n"
         "【镜头】\n"
         "构图与机位总则：固定机位中景，人物位于画面中央。\n\n"
         "[0–3秒]\n"
-        "人物A面向镜头展示产品，动作自然。\n"
+        f"{block_body}\n"
         f"人物A｜画内，语气亲切：“{GOOD_VO}”\n"
         "声音：女声清晰，环境安静，无背景音乐。\n\n"
         "【负面提示词】\n"
@@ -273,3 +288,76 @@ def test_generate_script_retries_prompt_violations(
     assert "高级感" not in body["video_prompt"]
     assert "参考视频" not in body["video_prompt"]
     assert body["video_prompt"].startswith("【总体描述】")
+
+
+def test_expected_time_blocks_accepts_camel_case_duration() -> None:
+    """接口回传与存储形状用 durationSec：时间块期望值不能整片算成 0（12-29 回归）。"""
+    snake = {"shots": [{"index": 1, "duration_sec": 4.0}, {"index": 2, "duration_sec": 5.0}]}
+    camel = {"shots": [{"index": 1, "durationSec": 4.0}, {"index": 2, "durationSec": 5.0}]}
+    assert script_gen.expected_time_blocks(snake, 9.0) == [(0.0, 4.0), (4.0, 9.0)]
+    assert script_gen.expected_time_blocks(camel, 9.0) == [(0.0, 4.0), (4.0, 9.0)]
+
+
+def test_video_prompt_violations_flags_offscreen_voice_marked_onscreen() -> None:
+    script = {"shots": [{"index": 1, "duration_sec": 3.0, "voiceover": GOOD_VO}]}
+    broken = _valid_prompt().replace(
+        f"人物A｜画内，语气亲切：“{GOOD_VO}”",
+        f"画外女声｜画内，语气亲切：“{GOOD_VO}”",
+    )
+    issues = script_gen.video_prompt_violations(broken, script, SLOTS, 3.0)
+    assert any("画外" in item for item in issues)
+
+
+def test_enforce_dialogue_speakers_flips_offscreen_token() -> None:
+    """画外声线被确定性校正成「画外男/女声」时，画内标记要一起翻成画外。"""
+    prompt = _valid_prompt().replace(
+        f"人物A｜画内，语气亲切：“{GOOD_VO}”",
+        f"画外女声｜画内，语气亲切：“{GOOD_VO}”",
+    )
+    script = {
+        "shots": [
+            {"index": 1, "duration_sec": 3.0, "dialogue": [{"speaker": "女声", "text": GOOD_VO}]}
+        ]
+    }
+    fixed, _ = script_gen.enforce_dialogue_speakers(prompt, script)
+    assert f"画外女声｜画外，语气亲切：“{GOOD_VO}”" in fixed.splitlines()
+    assert "画外女声｜画内" not in fixed
+
+
+def test_video_prompt_violations_flags_degenerate_prompt() -> None:
+    """过短与空时间块：模型只回了骨架或截断时要有确定性问题可供重试。"""
+    script = {"shots": [{"index": 1, "duration_sec": 3.0, "voiceover": GOOD_VO}]}
+    short = (
+        "【总体描述】\nWan 3.0，图文参考模式，3秒，9:16竖屏，720P，开启声音。\n\n"
+        "【产品】\n参考图1（产品正面图）为产品正面主参考，锁定目标产品的真实款式、配色与结构，"
+        "仅按参考图实际可见内容呈现，不自行增加或改造。\n\n"
+        "【场景】\n室内。\n\n"
+        "【镜头】\n[0–3秒]\n人物A展示产品。\n"
+        f"人物A｜画内，语气亲切：“{GOOD_VO}”\n声音：安静。\n\n"
+        "【负面提示词】\n无字幕、无文字、无贴纸、无UI或水印；不出现平台文字或竞品品牌字样\n"
+        "不变脸、不换装、不改参考产品款色与结构、不增生样品、不畸变、不穿模、不截断对白或生硬收尾；\n"
+    )
+    issues = script_gen.video_prompt_violations(short, script, SLOTS, 3.0)
+    assert any("过短" in item for item in issues)
+    assert any("正文只有" in item for item in issues)
+
+
+def test_video_prompt_violations_flags_self_note() -> None:
+    """脚本 visualPrompt 里的括号批注会原样传到下游，成片提示词里要拦下来。"""
+    script = {"shots": [{"index": 1, "duration_sec": 3.0, "voiceover": GOOD_VO}]}
+    noted = _valid_prompt(scene_extra="（注：此处沿用参考人物着装以维持视觉一致性）")
+    issues = script_gen.video_prompt_violations(noted, script, SLOTS, 3.0)
+    assert any("批注" in item for item in issues)
+
+
+def test_prompt_template_is_single_source_and_within_budget() -> None:
+    """提示词模板守卫：总长预算 + 不再出现互相矛盾的字数下限（12-29 重写）。"""
+    from modules.teardown import llm_settings
+
+    spec = llm_settings.feature_spec("prompt")
+    blob = spec.default_system_prompt + spec.default_user_prompt_template
+    assert len(blob) <= 6500, f"提示词模板膨胀到 {len(blob)} 字"
+    for gone in ("1550", "2050", "1500–2100", "1100–1500"):
+        assert gone not in blob
+    assert "2200" in blob
+    assert spec.default_user_prompt_template.splitlines()[1] == "{{payload_json}}"
