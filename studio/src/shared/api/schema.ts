@@ -696,7 +696,7 @@ export interface CreativeScriptCreateIn {
   references?: CreativeScriptReferenceIn[];
 }
 
-/** 详情 = 列表项 + 关联成片清单 + 批注 + 状态流水。 */
+/** 详情 = 列表项 + 关联成片清单 + 批注 + 状态流水 + 派发任务。 */
 export interface CreativeScriptDetailOut {
   id: string;
   ownerId?: string;
@@ -713,6 +713,7 @@ export interface CreativeScriptDetailOut {
   videos?: CreativeScriptVideoOut[];
   comments?: ScriptCommentOut[];
   statusLogs?: ScriptStatusLogOut[];
+  tasks?: ScriptTaskOut[];
 }
 
 /** 脚本级效果：关联成片在区间内的聚合（口径与复盘一致，不落指标列）。
@@ -3787,6 +3788,45 @@ export interface ScriptStatusLogOut {
   actorName?: string;
   note?: string;
   createdAt: string;
+}
+
+/** 派发任务：执行方是固定的两个环节（shoot = 拍摄 · AI 生成，edit = 剪辑 · 混剪工作台）。 */
+export interface ScriptTaskCreateIn {
+  kind: "shoot" | "edit";
+  dueDate?: string;
+  note?: string;
+}
+
+/** ScriptTaskLogOut */
+export interface ScriptTaskLogOut {
+  id: string;
+  fromStatus?: string;
+  toStatus?: string;
+  actorId?: string;
+  actorName?: string;
+  note?: string;
+  createdAt: string;
+}
+
+/** ScriptTaskOut */
+export interface ScriptTaskOut {
+  id: string;
+  scriptId: string;
+  kind?: "shoot" | "edit";
+  dueDate?: string;
+  status?: "queued" | "in_progress" | "submitted" | "cancelled";
+  note?: string;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+  logs?: ScriptTaskLogOut[];
+}
+
+/** ScriptTaskUpdateIn */
+export interface ScriptTaskUpdateIn {
+  status?: "queued" | "in_progress" | "submitted" | "cancelled" | null;
+  dueDate?: string | null;
+  note?: string | null;
 }
 
 /** SegmentTagIn */
@@ -7822,6 +7862,10 @@ export interface EndpointData {
   "POST /api/v1/teardown/creative-scripts/{script_id}/review": CreativeScriptDetailOut;
   /** 提交审核（作者；草稿 / 需改 → 待审） */
   "POST /api/v1/teardown/creative-scripts/{script_id}/submit": CreativeScriptDetailOut;
+  /** 派发任务（只有审核通过的脚本可以派发） */
+  "POST /api/v1/teardown/creative-scripts/{script_id}/tasks": CreativeScriptDetailOut;
+  /** 更新派发任务（状态 / 截止 / 备注） */
+  "PATCH /api/v1/teardown/creative-scripts/{script_id}/tasks/{task_id}": CreativeScriptDetailOut;
   /** 关联成片（柚柚兔 videoId） */
   "POST /api/v1/teardown/creative-scripts/{script_id}/videos": CreativeScriptDetailOut;
   /** 解除成片关联 */

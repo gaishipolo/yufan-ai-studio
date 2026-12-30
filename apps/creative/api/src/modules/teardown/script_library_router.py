@@ -1,6 +1,6 @@
 """脚本库（编导成稿）接口：/api/v1/teardown/creative-scripts/*
 
-- GET    /creative-scripts                    列表（默认需改优先；状态 / 我的 / 有无结果 / 搜索；效果排序）
+- GET    /creative-scripts                    列表（需改优先；筛选 / 搜索 / 效果排序）
 - POST   /creative-scripts                    新建脚本（草稿）
 - GET    /creative-scripts/{id}               详情（含关联成片清单与脚本级效果）
 - PUT    /creative-scripts/{id}               保存标题 / 分类 / 分镜 / 引用（仅作者）
@@ -24,6 +24,7 @@ from core.response import ApiResponse
 from modules.teardown.script_library import (
     copy_script,
     create_script,
+    create_task,
     get_script,
     link_videos,
     list_scripts,
@@ -31,6 +32,7 @@ from modules.teardown.script_library import (
     submit_script,
     unlink_video,
     update_script,
+    update_task,
 )
 from modules.teardown.script_library_schema import (
     CreativeScriptCopyIn,
@@ -41,6 +43,8 @@ from modules.teardown.script_library_schema import (
     CreativeScriptUpdateIn,
     CreativeScriptVideoIn,
     ScriptReviewIn,
+    ScriptTaskCreateIn,
+    ScriptTaskUpdateIn,
 )
 
 router = APIRouter(tags=["创意拆解·脚本库"])
@@ -72,7 +76,12 @@ async def list_creative_scripts(
     q: Annotated[str, Query(max_length=80, description="搜标题或台词")] = "",
     sort: Annotated[
         Literal["fix", "time", "cost", "rate3s", "rate5s", "rate10s"],
-        Query(description="fix=需改优先（默认）/ time=最近更新 / cost=消耗 / rate3s|5s|10s=前链路播放率（ROI 不参与排序）"),
+        Query(
+            description=(
+                "fix=需改优先（默认）/ time=最近更新 / cost=消耗 / "
+                "rate3s|5s|10s=前链路播放率（ROI 不参与排序）"
+            )
+        ),
     ] = "fix",
     start_date: OptStartDate = None,
     end_date: OptEndDate = None,
@@ -181,6 +190,35 @@ async def review_creative_script(
     actor: ScriptManageDep,
 ) -> ApiResponse[CreativeScriptDetailOut]:
     return ApiResponse.ok(await review_script(session, actor, script_id, payload))
+
+
+@router.post(
+    "/creative-scripts/{script_id}/tasks",
+    summary="派发任务（只有审核通过的脚本可以派发）",
+    dependencies=[Depends(rate_limit("teardown.creative_script.write", limit=60))],
+)
+async def create_creative_script_task(
+    script_id: str,
+    payload: ScriptTaskCreateIn,
+    session: SessionDep,
+    actor: ScriptManageDep,
+) -> ApiResponse[CreativeScriptDetailOut]:
+    return ApiResponse.ok(await create_task(session, actor, script_id, payload))
+
+
+@router.patch(
+    "/creative-scripts/{script_id}/tasks/{task_id}",
+    summary="更新派发任务（状态 / 截止 / 备注）",
+    dependencies=[Depends(rate_limit("teardown.creative_script.write", limit=120))],
+)
+async def update_creative_script_task(
+    script_id: str,
+    task_id: str,
+    payload: ScriptTaskUpdateIn,
+    session: SessionDep,
+    actor: ScriptManageDep,
+) -> ApiResponse[CreativeScriptDetailOut]:
+    return ApiResponse.ok(await update_task(session, actor, script_id, task_id, payload))
 
 
 @router.post(

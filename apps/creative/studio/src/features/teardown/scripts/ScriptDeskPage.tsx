@@ -15,6 +15,7 @@ import {
 import { useCan, useSubject } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
 import {
+  useCreateScriptTask,
   useCreativeScript,
   useLinkScriptVideos,
   useReviewCreativeScript,
@@ -22,6 +23,7 @@ import {
   useTagGroups,
   useUnlinkScriptVideo,
   useUpdateCreativeScript,
+  useUpdateScriptTask,
 } from '@app/entities/teardown/api/teardown.queries';
 import { formatDateTime } from '@app/entities/teardown/model/format';
 import type { CreativeScriptOut } from '@/shared/api/schema';
@@ -74,6 +76,30 @@ const STATUS_LABEL: Record<string, string> = {
   changes_requested: '需改',
   approved: '通过',
 };
+
+type TaskKind = 'shoot' | 'edit';
+type TaskStatus = 'queued' | 'in_progress' | 'submitted' | 'cancelled';
+const TASK_KINDS: { value: TaskKind; label: string }[] = [
+  { value: 'shoot', label: '拍摄 · AI 生成' },
+  { value: 'edit', label: '剪辑 · 混剪工作台' },
+];
+const TASK_STATUSES: TaskStatus[] = ['queued', 'in_progress', 'submitted', 'cancelled'];
+
+function taskKindLabel(kind: string | undefined): string {
+  return TASK_KINDS.find((k) => k.value === kind)?.label ?? '拍摄 · AI 生成';
+}
+
+function taskStatusLabel(kind: string | undefined, status: string | undefined): string {
+  if (status === 'queued') return kind === 'edit' ? '待剪辑' : '待拍';
+  if (status === 'in_progress') return kind === 'edit' ? '剪辑中' : '拍摄中';
+  if (status === 'submitted') return '已交片';
+  if (status === 'cancelled') return '已取消';
+  return status ?? '';
+}
+
+function taskStatusOptions(kind: string | undefined) {
+  return TASK_STATUSES.map((value) => ({ value, label: taskStatusLabel(kind, value) }));
+}
 
 function shotFromApi(
   shot: {
@@ -140,8 +166,13 @@ export default function ScriptDeskPage() {
   const unlink = useUnlinkScriptVideo();
   const submit = useSubmitCreativeScript();
   const review = useReviewCreativeScript();
+  const createTask = useCreateScriptTask();
+  const patchTask = useUpdateScriptTask();
   const [commentShot, setCommentShot] = useState('0');
   const [commentText, setCommentText] = useState('');
+  const [taskKind, setTaskKind] = useState<TaskKind>('shoot');
+  const [taskDue, setTaskDue] = useState('');
+  const [taskNote, setTaskNote] = useState('');
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
@@ -267,6 +298,30 @@ export default function ScriptDeskPage() {
     }
   };
 
+  const dispatchTask = async () => {
+    if (!data) return;
+    try {
+      await createTask.mutateAsync({
+        id: data.id,
+        body: { kind: taskKind, dueDate: taskDue, note: taskNote.trim() },
+      });
+      setTaskNote('');
+      toast('已派发', 'success');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '派发失败', 'error');
+    }
+  };
+
+  const changeTaskStatus = async (taskId: string, status: TaskStatus) => {
+    if (!data) return;
+    try {
+      await patchTask.mutateAsync({ id: data.id, taskId, body: { status } });
+      toast('任务状态已更新', 'success');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '更新失败', 'error');
+    }
+  };
+
   if (scriptQ.isLoading) {
     return (
       <div className="flex flex-col gap-3">
@@ -291,6 +346,8 @@ export default function ScriptDeskPage() {
   const comments = data.comments ?? [];
   const statusLogs = data.statusLogs ?? [];
   const references = data.references ?? [];
+  const tasks = data.tasks ?? [];
+  const canDispatch = canManage && data.status === 'approved';
   const canSubmit =
     isOwner && canAnalyze && (data.status === 'draft' || data.status === 'changes_requested');
   const canReview = canManage && data.status === 'pending_review';
@@ -528,6 +585,103 @@ export default function ScriptDeskPage() {
           </Button>
         </div>
       </Panel>
+
+      {(canDispatch || tasks.length > 0) && (
+        <Panel className="flex flex-col gap-3">
+          <h2 className="text-sm font-medium text-ink">派发任务</h2>
+          {canDispatch && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                aria-label="执行方"
+                value={taskKind}
+                onChange={(e) => setTaskKind(e.target.value as TaskKind)}
+                options={TASK_KINDS}
+              />
+              <input
+                type="date"
+                aria-label="截止日期"
+                value={taskDue}
+                onChange={(e) => setTaskDue(e.target.value)}
+                className={dateCls}
+              />
+              <TextInput
+                value={taskNote}
+                onChange={(e) => setTaskNote(e.target.value)}
+                placeholder="备注（选填）"
+                aria-label="派发备注"
+                maxLength={200}
+                className="min-w-48 flex-1"
+              />
+              <Button
+                size="sm"
+                variant="primary"
+                loading={createTask.isPending}
+                onClick={() => void dispatchTask()}
+              >
+                派发
+              </Button>
+            </div>
+          )}
+          {tasks.length > 0 && (
+            <div className="flex flex-col">
+              {tasks.map((t, i) => {
+                const kind = t.kind ?? 'shoot';
+                const logs = t.logs ?? [];
+                return (
+                  <div
+                    key={t.id ?? i}
+                    className="flex flex-col gap-1 border-t border-line-soft py-2 first:border-t-0"
+                  >
+                    <div className="flex flex-wrap items-center gap-2 text-meta">
+                      <Chip>{taskKindLabel(kind)}</Chip>
+                      {canManage ? (
+                        <Select
+                          aria-label={`任务 ${i + 1} 状态`}
+                          value={t.status ?? 'queued'}
+                          disabled={patchTask.isPending}
+                          onChange={(e) =>
+                            void changeTaskStatus(t.id ?? '', e.target.value as TaskStatus)
+                          }
+                          options={taskStatusOptions(kind)}
+                        />
+                      ) : (
+                        <Chip
+                          tone={
+                            t.status === 'submitted'
+                              ? 'ok'
+                              : t.status === 'cancelled'
+                                ? 'default'
+                                : 'warn'
+                          }
+                        >
+                          {taskStatusLabel(kind, t.status)}
+                        </Chip>
+                      )}
+                      <span className="text-ink-mute">
+                        {t.dueDate ? `截止 ${t.dueDate}` : '未定截止'}
+                      </span>
+                      {t.note && <span className="text-ink-soft">{t.note}</span>}
+                    </div>
+                    {logs.length > 0 && (
+                      <div className="flex flex-col gap-0.5">
+                        {logs.map((lg) => (
+                          <p key={lg.id} className="text-meta text-ink-mute">
+                            {formatDateTime(lg.createdAt)} · {lg.actorName || '—'} ·{' '}
+                            {lg.fromStatus
+                              ? `${taskStatusLabel(kind, lg.fromStatus)} → ${taskStatusLabel(kind, lg.toStatus)}`
+                              : `派发为${taskStatusLabel(kind, lg.toStatus)}`}
+                            {lg.note ? ` · ${lg.note}` : ''}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Panel>
+      )}
 
       <Panel className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

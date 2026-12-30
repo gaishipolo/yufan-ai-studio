@@ -23,6 +23,10 @@ from modules.teardown.models import (
     TeardownCreativeScript,
     TeardownItem,
     TeardownReport,
+    TeardownScriptComment,
+    TeardownScriptStatusLog,
+    TeardownScriptTask,
+    TeardownScriptTaskLog,
     TeardownScriptVideo,
 )
 
@@ -58,9 +62,14 @@ def clean_scripts() -> Iterator[None]:
                 )
             )
             if ids:
-                await session.execute(
-                    delete(TeardownScriptVideo).where(TeardownScriptVideo.script_id.in_(ids))
-                )
+                for table in (
+                    TeardownScriptVideo,
+                    TeardownScriptComment,
+                    TeardownScriptStatusLog,
+                    TeardownScriptTaskLog,
+                    TeardownScriptTask,
+                ):
+                    await session.execute(delete(table).where(table.script_id.in_(ids)))
                 await session.execute(
                     delete(TeardownCreativeScript).where(TeardownCreativeScript.id.in_(ids))
                 )
@@ -73,7 +82,9 @@ def clean_scripts() -> Iterator[None]:
         asyncio.run(wipe())
 
 
-def _metrics(video_id: str, cost: float, pay: float, rate_3s: float, plays: int = 1000) -> YytVideoMetrics:
+def _metrics(
+    video_id: str, cost: float, pay: float, rate_3s: float, plays: int = 1000
+) -> YytVideoMetrics:
     return YytVideoMetrics(
         video_id=video_id,
         days=10,
@@ -279,9 +290,14 @@ def test_list_default_fix_priority_and_filters(
     by_line = client.get(API, params={"q": "钢圈勒一天"}, headers=headers).json()["data"]
     assert [it["id"] for it in by_line["items"]] == [pending]
 
-    mine = client.get(API, params={"q": TITLE_PREFIX, "scope": "mine"}, headers=headers).json()["data"]
+    mine = client.get(
+        API, params={"q": TITLE_PREFIX, "scope": "mine"}, headers=headers
+    ).json()["data"]
     assert mine["total"] == 3
-    assert client.get(API, params={"q": TITLE_PREFIX, "sort": "time"}, headers=headers).status_code == 200
+    assert (
+        client.get(API, params={"q": TITLE_PREFIX, "sort": "time"}, headers=headers).status_code
+        == 200
+    )
     assert client.get(API, params={"status": "nope"}, headers=headers).status_code == 400
     assert client.get(API, params={"sort": "roi"}, headers=headers).status_code == 422
 
@@ -323,7 +339,10 @@ def test_permissions_and_owner_edit(client: TestClient, clean_scripts: None) -> 
         client.put(f"{API}/{src['id']}", json={"title": "x"}, headers=other_editor).status_code
         == 403
     )
-    assert client.post(API, json={"title": TITLE_PREFIX + "他建的"}, headers=other_editor).status_code == 201
+    assert (
+        client.post(API, json={"title": TITLE_PREFIX + "他建的"}, headers=other_editor).status_code
+        == 201
+    )
 
     no_page = _user_headers(client, admin, ["teardown:read"])
     assert client.get(API, params={"q": TITLE_PREFIX}, headers=no_page).status_code in (401, 403)
@@ -387,18 +406,26 @@ def test_link_videos_aggregate_effect_and_sort(
 
     # 找不到的成片 / 非法区间
     assert (
-        client.post(f"{API}/{a['id']}/videos", json={"videoIds": ["nope"]}, headers=admin).status_code
+        client.post(
+            f"{API}/{a['id']}/videos", json={"videoIds": ["nope"]}, headers=admin
+        ).status_code
         == 400
     )
     assert (
-        client.get(API, params={"startDate": "2026-12-27", "endDate": "2026-12-01"}, headers=admin).status_code
+        client.get(
+            API,
+            params={"startDate": "2026-12-27", "endDate": "2026-12-01"},
+            headers=admin,
+        ).status_code
         == 400
     )
 
     # 无管理权限不能关联
     reader = _user_headers(client, admin, ["teardown:read", "page:teardown-scripts"])
     assert (
-        client.post(f"{API}/{a['id']}/videos", json={"videoIds": ["v-1"]}, headers=reader).status_code
+        client.post(
+            f"{API}/{a['id']}/videos", json={"videoIds": ["v-1"]}, headers=reader
+        ).status_code
         == 403
     )
 
@@ -451,7 +478,9 @@ def test_submit_review_comments_and_auto_revert(client: TestClient, clean_script
 
     # 再提交 → 通过
     assert client.post(f"{API}/{sid}/submit", headers=admin).status_code == 200
-    ok = client.post(f"{API}/{sid}/review", json={"action": "approve"}, headers=admin).json()["data"]
+    ok = (
+        client.post(f"{API}/{sid}/review", json={"action": "approve"}, headers=admin).json()["data"]
+    )
     assert ok["status"] == "approved"
     assert len(ok["statusLogs"]) == 4
 
@@ -580,4 +609,105 @@ def test_reference_stale_and_item_title(client: TestClient, clean_scripts: None)
         asyncio.run(cleanup())
 
 
+def test_dispatch_task_flow(client: TestClient, clean_scripts: None) -> None:
+    admin = admin_headers(client)
+    perms = ["teardown:read", "teardown:analyze", "teardown:manage", "page:teardown-scripts"]
+    owner = _user_headers(client, admin, perms)
+    reader = _user_headers(client, admin, ["teardown:read", "page:teardown-scripts"])
+    owner_id = client.get("/api/v1/identity/me", headers=owner).json()["data"]["id"]
 
+    made = client.post(
+        API, json={"title": TITLE_PREFIX + "派发", "body": _body("句")}, headers=owner
+    ).json()["data"]
+    sid = made["id"]
+    payload = {"kind": "shoot", "dueDate": "2027-01-10", "note": "先拍口播"}
+
+    # 草稿 / 待审不能派发
+    assert client.post(f"{API}/{sid}/tasks", json=payload, headers=owner).status_code == 409
+    assert client.post(f"{API}/{sid}/submit", headers=owner).status_code == 200
+    assert client.post(f"{API}/{sid}/tasks", json=payload, headers=owner).status_code == 409
+    assert (
+        client.post(f"{API}/{sid}/review", json={"action": "approve"}, headers=admin).status_code
+        == 200
+    )
+
+    # 非法执行方 / 非法日期 / 越权都不能派发
+    assert (
+        client.post(
+            f"{API}/{sid}/tasks", json={**payload, "kind": "dance"}, headers=owner
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            f"{API}/{sid}/tasks", json={**payload, "dueDate": "2027/01/10"}, headers=owner
+        ).status_code
+        == 400
+    )
+    assert client.post(f"{API}/{sid}/tasks", json=payload, headers=reader).status_code == 403
+
+    created = client.post(f"{API}/{sid}/tasks", json=payload, headers=owner)
+    assert created.status_code == 200, created.text
+    task = created.json()["data"]["tasks"][0]
+    assert task["kind"] == "shoot"
+    assert task["status"] == "queued" and task["dueDate"] == "2027-01-10"
+    assert task["note"] == "先拍口播" and task["createdBy"] == owner_id
+    assert task["logs"][0]["fromStatus"] == "" and task["logs"][0]["toStatus"] == "queued"
+    assert task["logs"][0]["actorName"]
+
+    # 拍摄与剪辑都可以派，按派发先后列出
+    both = client.post(
+        f"{API}/{sid}/tasks", json={"kind": "edit", "dueDate": "", "note": ""}, headers=owner
+    ).json()["data"]["tasks"]
+    assert [(t["kind"], t["status"]) for t in both] == [("shoot", "queued"), ("edit", "queued")]
+
+    # 状态流转写流水
+    moved = client.patch(
+        f"{API}/{sid}/tasks/{task['id']}",
+        json={"status": "in_progress", "note": "已开机"},
+        headers=owner,
+    )
+    assert moved.status_code == 200, moved.text
+    t2 = moved.json()["data"]["tasks"][0]
+    assert t2["status"] == "in_progress"
+    assert len(t2["logs"]) == 2
+    assert t2["logs"][-1]["fromStatus"] == "queued" and t2["logs"][-1]["toStatus"] == "in_progress"
+    assert t2["logs"][-1]["note"] == "已开机"
+
+    # 只改截止 / 备注：不产生状态流水
+    patched = client.patch(
+        f"{API}/{sid}/tasks/{task['id']}",
+        json={"dueDate": "2027-01-15", "note": "改期"},
+        headers=owner,
+    ).json()["data"]["tasks"][0]
+    assert patched["dueDate"] == "2027-01-15" and patched["note"] == "改期"
+    assert len(patched["logs"]) == 2
+
+    # 非法状态 / 找不到任务 / 跨脚本 / 越权
+    assert (
+        client.patch(
+            f"{API}/{sid}/tasks/{task['id']}", json={"status": "done"}, headers=owner
+        ).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            f"{API}/{sid}/tasks/nope", json={"status": "submitted"}, headers=owner
+        ).status_code
+        == 404
+    )
+    other_sid = client.post(
+        API, json={"title": TITLE_PREFIX + "另一条", "body": _body("句")}, headers=owner
+    ).json()["data"]["id"]
+    assert (
+        client.patch(
+            f"{API}/{other_sid}/tasks/{task['id']}", json={"status": "cancelled"}, headers=owner
+        ).status_code
+        == 404
+    )
+    assert (
+        client.patch(
+            f"{API}/{sid}/tasks/{task['id']}", json={"status": "cancelled"}, headers=reader
+        ).status_code
+        == 403
+    )

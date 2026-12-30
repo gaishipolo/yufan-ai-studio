@@ -7816,6 +7816,131 @@
         }
       }
     },
+    "/api/v1/teardown/creative-scripts/{script_id}/tasks": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "派发任务（只有审核通过的脚本可以派发）",
+        "operationId": "create_creative_script_task_api_v1_teardown_creative_scripts__script_id__tasks_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "script_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Script Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptTaskCreateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/creative-scripts/{script_id}/tasks/{task_id}": {
+      "patch": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "更新派发任务（状态 / 截止 / 备注）",
+        "operationId": "update_creative_script_task_api_v1_teardown_creative_scripts__script_id__tasks__task_id__patch",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "script_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Script Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptTaskUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/creative-scripts/{script_id}/videos": {
       "post": {
         "tags": [
@@ -35503,6 +35628,13 @@
             },
             "type": "array",
             "title": "Statuslogs"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptTaskOut"
+            },
+            "type": "array",
+            "title": "Tasks"
           }
         },
         "type": "object",
@@ -35512,7 +35644,7 @@
           "updatedAt"
         ],
         "title": "CreativeScriptDetailOut",
-        "description": "详情 = 列表项 + 关联成片清单 + 批注 + 状态流水。"
+        "description": "详情 = 列表项 + 关联成片清单 + 批注 + 状态流水 + 派发任务。"
       },
       "CreativeScriptEffectOut": {
         "properties": {
@@ -48529,6 +48661,199 @@
           "createdAt"
         ],
         "title": "ScriptStatusLogOut"
+      },
+      "ScriptTaskCreateIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "shoot",
+              "edit"
+            ],
+            "title": "Kind"
+          },
+          "dueDate": {
+            "type": "string",
+            "maxLength": 10,
+            "title": "Duedate",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "ScriptTaskCreateIn",
+        "description": "派发任务：执行方是固定的两个环节（shoot = 拍摄 · AI 生成，edit = 剪辑 · 混剪工作台）。"
+      },
+      "ScriptTaskLogOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "fromStatus": {
+            "type": "string",
+            "title": "Fromstatus",
+            "default": ""
+          },
+          "toStatus": {
+            "type": "string",
+            "title": "Tostatus",
+            "default": ""
+          },
+          "actorId": {
+            "type": "string",
+            "title": "Actorid",
+            "default": ""
+          },
+          "actorName": {
+            "type": "string",
+            "title": "Actorname",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt"
+        ],
+        "title": "ScriptTaskLogOut"
+      },
+      "ScriptTaskOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "scriptId": {
+            "type": "string",
+            "title": "Scriptid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "shoot",
+              "edit"
+            ],
+            "title": "Kind",
+            "default": "shoot"
+          },
+          "dueDate": {
+            "type": "string",
+            "title": "Duedate",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "in_progress",
+              "submitted",
+              "cancelled"
+            ],
+            "title": "Status",
+            "default": "queued"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "createdBy": {
+            "type": "string",
+            "title": "Createdby",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "logs": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptTaskLogOut"
+            },
+            "type": "array",
+            "title": "Logs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "scriptId",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "ScriptTaskOut"
+      },
+      "ScriptTaskUpdateIn": {
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "in_progress",
+                  "submitted",
+                  "cancelled"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "dueDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duedate"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "title": "ScriptTaskUpdateIn"
       },
       "SegmentTagIn": {
         "properties": {

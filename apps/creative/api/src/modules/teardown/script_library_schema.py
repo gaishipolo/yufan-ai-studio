@@ -1,6 +1,7 @@
 """脚本库（编导成稿）出入参：字段与前端 schema.ts 一一对应（camelCase）。
 
-状态机（ADR-0030）：draft（草稿）→ pending_review（待审）→ changes_requested（需改）→ approved（通过）。
+状态机（ADR-0030）：
+draft（草稿）→ pending_review（待审）→ changes_requested（需改）→ approved（通过）。
 """
 
 from __future__ import annotations
@@ -161,12 +162,56 @@ class ScriptStatusLogOut(CamelModel):
     created_at: UtcDateTime
 
 
+TaskStatus = Literal["queued", "in_progress", "submitted", "cancelled"]
+TaskKind = Literal["shoot", "edit"]
+
+
+class ScriptTaskCreateIn(CamelModel):
+    """派发任务：执行方是固定的两个环节（shoot = 拍摄 · AI 生成，edit = 剪辑 · 混剪工作台）。"""
+
+    kind: TaskKind
+    due_date: str = Field(default="", max_length=10)
+    note: str = Field(default="", max_length=200)
+
+
+class ScriptTaskUpdateIn(CamelModel):
+    status: TaskStatus | None = None
+    due_date: str | None = Field(default=None, max_length=10)
+    note: str | None = Field(default=None, max_length=200)
+
+
+class ScriptTaskLogOut(CamelModel):
+    id: str
+    from_status: str = ""
+    to_status: str = ""
+    actor_id: str = ""
+    actor_name: str = ""
+    note: str = ""
+    created_at: UtcDateTime
+
+
+class ScriptTaskOut(CamelModel):
+    id: str
+    script_id: str
+    #: shoot（拍摄 · AI 生成）| edit（剪辑 · 混剪工作台）
+    kind: TaskKind = "shoot"
+    due_date: str = ""
+    #: queued（待拍）| in_progress（拍摄中）| submitted（已交片）| cancelled（已取消）
+    status: TaskStatus = "queued"
+    note: str = ""
+    created_by: str = ""
+    created_at: UtcDateTime
+    updated_at: UtcDateTime
+    logs: list[ScriptTaskLogOut] = Field(default_factory=list)
+
+
 class CreativeScriptDetailOut(CreativeScriptOut):
-    """详情 = 列表项 + 关联成片清单 + 批注 + 状态流水。"""
+    """详情 = 列表项 + 关联成片清单 + 批注 + 状态流水 + 派发任务。"""
 
     videos: list[CreativeScriptVideoOut] = Field(default_factory=list)
     comments: list[ScriptCommentOut] = Field(default_factory=list)
     status_logs: list[ScriptStatusLogOut] = Field(default_factory=list)
+    tasks: list[ScriptTaskOut] = Field(default_factory=list)
 
 
 class CreativeScriptListOut(CamelModel):

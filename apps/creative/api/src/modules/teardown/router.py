@@ -30,7 +30,6 @@ from modules.teardown.metrics_router import router as metrics_router
 from modules.teardown.multipart import TeardownUploadService
 from modules.teardown.performance_router import router as performance_router
 from modules.teardown.review_router import router as review_router
-from modules.teardown.script_library_router import router as script_library_router
 from modules.teardown.rules_router import router as rules_router
 from modules.teardown.schema import (
     BatchClassificationIn,
@@ -111,6 +110,7 @@ from modules.teardown.schema import (
     TeardownYytBatchOut,
     TemplateOut,
 )
+from modules.teardown.script_library_router import router as script_library_router
 from modules.teardown.service import TeardownService
 from modules.teardown.share_router import router as share_router
 from modules.teardown.upload_router import router as upload_router

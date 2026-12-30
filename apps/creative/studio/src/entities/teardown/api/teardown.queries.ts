@@ -4,6 +4,8 @@ import type {
   CreativeScriptUpdateIn,
   ReviewExperimentCreateIn,
   ScriptReviewIn,
+  ScriptTaskCreateIn,
+  ScriptTaskUpdateIn,
   ReviewExperimentUpdateIn,
   TeardownMetricPullYytIn,
   TeardownPerformanceReviewIn,
@@ -1501,6 +1503,37 @@ export function useReviewCreativeScript() {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: ScriptReviewIn }) =>
       teardownApi.creativeScripts.review(id, body),
+    onSuccess: (data) => {
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.item(data.id) });
+    },
+  });
+}
+
+export function useCreateScriptTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ScriptTaskCreateIn }) =>
+      teardownApi.creativeScripts.createTask(id, body),
+    onSuccess: (data) => {
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.item(data.id) });
+    },
+  });
+}
+
+export function useUpdateScriptTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      taskId,
+      body,
+    }: {
+      id: string;
+      taskId: string;
+      body: ScriptTaskUpdateIn;
+    }) => teardownApi.creativeScripts.updateTask(id, taskId, body),
     onSuccess: (data) => {
       void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
       void qc.invalidateQueries({ queryKey: creativeScriptKeys.item(data.id) });

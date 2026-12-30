@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
@@ -30,6 +30,8 @@ from modules.teardown.models import (
     TeardownReport,
     TeardownScriptComment,
     TeardownScriptStatusLog,
+    TeardownScriptTask,
+    TeardownScriptTaskLog,
     TeardownScriptVideo,
 )
 from modules.teardown.performance import DEFAULT_THRESHOLD
@@ -48,12 +50,19 @@ from modules.teardown.script_library_schema import (
     ScriptCommentOut,
     ScriptReviewIn,
     ScriptStatusLogOut,
+    ScriptTaskCreateIn,
+    ScriptTaskLogOut,
+    ScriptTaskOut,
+    ScriptTaskUpdateIn,
 )
 
 STATUSES: tuple[str, ...] = ("draft", "pending_review", "changes_requested", "approved")
 EFFECT_SORTS: tuple[str, ...] = ("cost", "rate3s", "rate5s", "rate10s")
 SORTS: tuple[str, ...] = ("fix", "time", *EFFECT_SORTS)
 DEFAULT_TITLE = "未命名脚本"
+TASK_STATUSES: tuple[str, ...] = ("queued", "in_progress", "submitted", "cancelled")
+#: 执行方只有两个固定环节：拍摄 = AI 生成，剪辑 = 混剪工作台（创意库没有 AI 生成权限，不按人派发）
+TASK_KINDS: tuple[str, ...] = ("shoot", "edit")
 _SORT_ATTR = {
     "cost": "cost",
     "rate3s": "rate_3s",
@@ -361,10 +370,11 @@ async def _detail(
         for lg in log_rows
     ]
     refs = await _references_out(session, row)
+    tasks = await _tasks_out(session, row.id)
     base_dict = base.model_dump()
     base_dict["references"] = refs
     return CreativeScriptDetailOut(
-        **base_dict, videos=videos, comments=comments, status_logs=logs
+        **base_dict, videos=videos, comments=comments, status_logs=logs, tasks=tasks
     )
 
 
@@ -591,6 +601,146 @@ async def unlink_video(
     await session.delete(link)
     await session.commit()
     return await _detail(session, row)
+
+async def _tasks_out(session: AsyncSession, script_id: str) -> list[ScriptTaskOut]:
+    rows = list(
+        await session.scalars(
+            select(TeardownScriptTask)
+            .where(TeardownScriptTask.script_id == script_id)
+            .order_by(TeardownScriptTask.created_at, TeardownScriptTask.id)
+        )
+    )
+    if not rows:
+        return []
+    task_ids = [t.id for t in rows]
+    log_rows = list(
+        await session.scalars(
+            select(TeardownScriptTaskLog)
+            .where(TeardownScriptTaskLog.task_id.in_(task_ids))
+            .order_by(TeardownScriptTaskLog.created_at, TeardownScriptTaskLog.id)
+        )
+    )
+    logs_by_task: dict[str, list[TeardownScriptTaskLog]] = {}
+    people: set[str] = {t.created_by for t in rows}
+    for lg in log_rows:
+        logs_by_task.setdefault(lg.task_id, []).append(lg)
+        people.add(lg.actor_id)
+    names = await user_names(session, list(people)) if people else {}
+    return [
+        ScriptTaskOut(
+            id=t.id,
+            script_id=t.script_id,
+            kind=t.kind,  # type: ignore[arg-type]
+            due_date=t.due_date,
+            status=t.status,  # type: ignore[arg-type]
+            note=t.note,
+            created_by=t.created_by,
+            created_at=t.created_at,
+            updated_at=t.updated_at,
+            logs=[
+                ScriptTaskLogOut(
+                    id=lg.id,
+                    from_status=lg.from_status,
+                    to_status=lg.to_status,
+                    actor_id=lg.actor_id,
+                    actor_name=names.get(lg.actor_id, ""),
+                    note=lg.note,
+                    created_at=lg.created_at,
+                )
+                for lg in logs_by_task.get(t.id, [])
+            ],
+        )
+        for t in rows
+    ]
+
+
+def _clean_date(value: str | None) -> str:
+    text = (value or "").strip()
+    if not text:
+        return ""
+    try:
+        date.fromisoformat(text)
+    except ValueError as exc:
+        raise BadRequest("dueDate 需要 YYYY-MM-DD 格式") from exc
+    return text
+
+
+async def create_task(
+    session: AsyncSession, actor: CurrentUser, script_id: str, payload: ScriptTaskCreateIn
+) -> CreativeScriptDetailOut:
+    """派发任务：只有审核通过的脚本可以派发；执行方固定为拍摄（AI 生成）或剪辑（混剪工作台）。"""
+    row = await session.get(TeardownCreativeScript, script_id)
+    if row is None:
+        raise NotFound(f"脚本不存在：{script_id}")
+    if row.status != "approved":
+        raise Conflict("只有审核通过的脚本可以派发")
+    if payload.kind not in TASK_KINDS:
+        raise BadRequest(f"未知的执行方：{payload.kind}")
+    due = _clean_date(payload.due_date)
+    note = payload.note.strip()[:200]
+    task = TeardownScriptTask(
+        script_id=script_id,
+        kind=payload.kind,
+        due_date=due,
+        status="queued",
+        note=note,
+        created_by=actor.id,
+    )
+    session.add(task)
+    await session.flush()
+    session.add(
+        TeardownScriptTaskLog(
+            task_id=task.id,
+            script_id=script_id,
+            from_status="",
+            to_status="queued",
+            actor_id=actor.id,
+            note=note or "派发任务",
+        )
+    )
+    await session.commit()
+    return await _detail(session, row)
+
+
+async def update_task(
+    session: AsyncSession,
+    actor: CurrentUser,
+    script_id: str,
+    task_id: str,
+    payload: ScriptTaskUpdateIn,
+) -> CreativeScriptDetailOut:
+    row = await session.get(TeardownCreativeScript, script_id)
+    if row is None:
+        raise NotFound(f"脚本不存在：{script_id}")
+    task = await session.get(TeardownScriptTask, task_id)
+    if task is None or task.script_id != script_id:
+        raise NotFound(f"任务不存在：{task_id}")
+    fields = payload.model_fields_set
+    if "status" in fields and payload.status is not None and payload.status != task.status:
+        if payload.status not in TASK_STATUSES:
+            raise BadRequest(f"未知的任务状态：{payload.status}")
+        prev = task.status
+        task.status = payload.status
+        note = payload.note.strip()[:200] if "note" in fields and payload.note else ""
+        session.add(
+            TeardownScriptTaskLog(
+                task_id=task.id,
+                script_id=script_id,
+                from_status=prev,
+                to_status=payload.status,
+                actor_id=actor.id,
+                note=note,
+            )
+        )
+    if "due_date" in fields and payload.due_date is not None:
+        task.due_date = _clean_date(payload.due_date)
+    if "note" in fields and payload.note is not None:
+        task.note = payload.note.strip()[:200]
+    task.updated_at = utcnow()
+    await session.flush()
+    await session.commit()
+    return await _detail(session, row)
+
 
 async def submit_script(
     session: AsyncSession, actor: CurrentUser, script_id: str

@@ -945,3 +945,35 @@ class TeardownScriptStatusLog(Base, UUIDMixin, TimestampMixin):
     actor_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     note: Mapped[str] = mapped_column(String(200), default="", nullable=False)
 
+
+class TeardownScriptTask(Base, UUIDMixin, TimestampMixin):
+    """脚本派发任务：审核通过后派给执行人（拍摄 = AI 生成 / 剪辑 = 混剪），只跟踪进度，
+    不接管成片上传与存储。"""
+
+    __tablename__ = "teardown_script_tasks"
+    __table_args__ = (Index("ix_teardown_script_tasks_script", "script_id"),)
+
+    script_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 执行方（固定）：shoot = 拍摄（AI 生成）| edit = 剪辑（混剪工作台）
+    kind: Mapped[str] = mapped_column(String(16), default="shoot", nullable=False)
+    #: 截止日期 YYYY-MM-DD，空 = 未定
+    due_date: Mapped[str] = mapped_column(String(10), default="", nullable=False)
+    #: queued（待拍）| in_progress（拍摄中）| submitted（已交片）| cancelled（已取消）
+    status: Mapped[str] = mapped_column(String(16), default="queued", nullable=False)
+    note: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    created_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+
+
+class TeardownScriptTaskLog(Base, UUIDMixin, TimestampMixin):
+    """派发任务的派发与状态变更流水。"""
+
+    __tablename__ = "teardown_script_task_logs"
+    __table_args__ = (Index("ix_teardown_script_task_logs_task", "task_id"),)
+
+    task_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    script_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    from_status: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    to_status: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    actor_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    note: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+

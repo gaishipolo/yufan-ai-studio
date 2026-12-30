@@ -2,16 +2,18 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type * as RouterDom from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CreativeScriptOut } from '@/shared/api/schema';
+import type { CreativeScriptDetailOut } from '@/shared/api/schema';
 import ScriptDeskPage from './ScriptDeskPage';
 
 const spies = vi.hoisted(() => ({
-  script: { current: null as CreativeScriptOut | null },
+  script: { current: null as CreativeScriptDetailOut | null },
   updateMutate: vi.fn(),
   linkMutateAsync: vi.fn(),
   unlinkMutateAsync: vi.fn(),
   submitMutateAsync: vi.fn(),
   reviewMutateAsync: vi.fn(),
+  createTaskMutateAsync: vi.fn(),
+  updateTaskMutateAsync: vi.fn(),
   navigate: vi.fn(),
   toast: vi.fn(),
 }));
@@ -28,6 +30,8 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useUnlinkScriptVideo: () => ({ mutateAsync: spies.unlinkMutateAsync, isPending: false }),
   useSubmitCreativeScript: () => ({ mutateAsync: spies.submitMutateAsync, isPending: false }),
   useReviewCreativeScript: () => ({ mutateAsync: spies.reviewMutateAsync, isPending: false }),
+  useCreateScriptTask: () => ({ mutateAsync: spies.createTaskMutateAsync, isPending: false }),
+  useUpdateScriptTask: () => ({ mutateAsync: spies.updateTaskMutateAsync, isPending: false }),
   useTagGroups: () => ({
     data: [
       {
@@ -44,7 +48,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   }),
 }));
 
-function script(): CreativeScriptOut {
+function script(): CreativeScriptDetailOut {
   return {
     id: 's-1',
     ownerId: 'u-1',
@@ -86,6 +90,8 @@ beforeEach(() => {
   spies.unlinkMutateAsync.mockReset();
   spies.submitMutateAsync.mockReset();
   spies.reviewMutateAsync.mockReset();
+  spies.createTaskMutateAsync.mockReset();
+  spies.updateTaskMutateAsync.mockReset();
   spies.navigate.mockReset();
   spies.toast.mockReset();
 });
@@ -166,6 +172,70 @@ describe('写作台', () => {
     await waitFor(() =>
       expect(spies.linkMutateAsync).toHaveBeenCalledWith({ id: 's-1', videoIds: ['v-1'] }),
     );
+  });
+
+  it('通过后显示派发区，选执行方填截止与备注后派发', async () => {
+    spies.script.current = { ...script(), status: 'approved' };
+    spies.createTaskMutateAsync.mockResolvedValue(script());
+    renderPage();
+    fireEvent.change(screen.getByLabelText('执行方'), { target: { value: 'edit' } });
+    fireEvent.change(screen.getByLabelText('截止日期'), { target: { value: '2027-01-10' } });
+    fireEvent.change(screen.getByLabelText('派发备注'), { target: { value: '先剪一版' } });
+    fireEvent.click(screen.getByRole('button', { name: /^派发$/ }));
+    await waitFor(() =>
+      expect(spies.createTaskMutateAsync).toHaveBeenCalledWith({
+        id: 's-1',
+        body: { kind: 'edit', dueDate: '2027-01-10', note: '先剪一版' },
+      }),
+    );
+    await waitFor(() => expect(spies.toast).toHaveBeenCalledWith('已派发', 'success'));
+  });
+
+  it('列出派发任务，改状态会调接口并展示派发流水', async () => {
+    spies.script.current = {
+      ...script(),
+      status: 'approved',
+      tasks: [
+        {
+          id: 't-1',
+          scriptId: 's-1',
+          kind: 'shoot',
+          status: 'queued',
+          dueDate: '2027-01-10',
+          note: '先拍口播',
+          createdAt: '2026-12-30T09:00:00Z',
+          updatedAt: '2026-12-30T09:00:00Z',
+          logs: [
+            {
+              id: 'lg-1',
+              fromStatus: '',
+              toStatus: 'queued',
+              actorName: '凌静',
+              note: '派发任务',
+              createdAt: '2026-12-30T09:00:00Z',
+            },
+          ],
+        },
+      ],
+    };
+    spies.updateTaskMutateAsync.mockResolvedValue(script());
+    renderPage();
+    expect(screen.getAllByText('拍摄 · AI 生成').length).toBeGreaterThan(0);
+    expect(screen.getByText('截止 2027-01-10')).toBeInTheDocument();
+    expect(screen.getByText(/派发为待拍/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('任务 1 状态'), { target: { value: 'in_progress' } });
+    await waitFor(() =>
+      expect(spies.updateTaskMutateAsync).toHaveBeenCalledWith({
+        id: 's-1',
+        taskId: 't-1',
+        body: { status: 'in_progress' },
+      }),
+    );
+  });
+
+  it('未通过的脚本不显示派发区', () => {
+    renderPage();
+    expect(screen.queryByText('派发任务')).not.toBeInTheDocument();
   });
 
   it('加一个分镜并删除分镜', () => {

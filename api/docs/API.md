@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **455** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **457** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -365,7 +365,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 181 | 见下方 `4.8` |
+| 创意拆解 | 183 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3495,7 +3495,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（181 个）
+### 4.8 创意拆解（183 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3552,6 +3552,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/creative-scripts/{script_id}/copy` | 复制改写为新草稿 | 🔒 |
 | `POST` | `/api/v1/teardown/creative-scripts/{script_id}/review` | 审核（通过 / 退回修改，可带分镜行批注） | 🔒 |
 | `POST` | `/api/v1/teardown/creative-scripts/{script_id}/submit` | 提交审核（作者；草稿 / 需改 → 待审） | 🔒 |
+| `POST` | `/api/v1/teardown/creative-scripts/{script_id}/tasks` | 派发任务（只有审核通过的脚本可以派发） | 🔒 |
+| `PATCH` | `/api/v1/teardown/creative-scripts/{script_id}/tasks/{task_id}` | 更新派发任务（状态 / 截止 / 备注） | 🔒 |
 | `POST` | `/api/v1/teardown/creative-scripts/{script_id}/videos` | 关联成片（柚柚兔 videoId） | 🔒 |
 | `DELETE` | `/api/v1/teardown/creative-scripts/{script_id}/videos/{video_id}` | 解除成片关联 | 🔒 |
 | `GET` | `/api/v1/teardown/creative/items` | 创意库列表 | 🔒 |
@@ -4976,6 +4978,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `videos` | `CreativeScriptVideoOut[]` | 否 |  |
 | `comments` | `ScriptCommentOut[]` | 否 |  |
 | `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
+| `tasks` | `ScriptTaskOut[]` | 否 |  |
 
 #### `PUT /api/v1/teardown/creative-scripts/{script_id}`
 
@@ -5077,6 +5080,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `videos` | `CreativeScriptVideoOut[]` | 否 |  |
 | `comments` | `ScriptCommentOut[]` | 否 |  |
 | `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
+| `tasks` | `ScriptTaskOut[]` | 否 |  |
 
 #### `POST /api/v1/teardown/creative-scripts/{script_id}/submit`
 
@@ -5105,6 +5109,82 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `videos` | `CreativeScriptVideoOut[]` | 否 |  |
 | `comments` | `ScriptCommentOut[]` | 否 |  |
 | `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
+| `tasks` | `ScriptTaskOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/creative-scripts/{script_id}/tasks`
+
+**派发任务（只有审核通过的脚本可以派发）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `script_id` | path | `string` | 是 |  |
+
+**请求体** `ScriptTaskCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `kind` | `"shoot" \| "edit"` | 是 |  |
+| `dueDate` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+**响应** `ApiResponse<CreativeScriptDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+| `body` | `CreativeScriptBodyIn` | 否 |  |
+| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
+| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
+| `videoCount` | `number` | 否 |  |
+| `effect` | `CreativeScriptEffectOut` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `videos` | `CreativeScriptVideoOut[]` | 否 |  |
+| `comments` | `ScriptCommentOut[]` | 否 |  |
+| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
+| `tasks` | `ScriptTaskOut[]` | 否 |  |
+
+#### `PATCH /api/v1/teardown/creative-scripts/{script_id}/tasks/{task_id}`
+
+**更新派发任务（状态 / 截止 / 备注）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `script_id` | path | `string` | 是 |  |
+| `task_id` | path | `string` | 是 |  |
+
+**请求体** `ScriptTaskUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | `"queued" \| "in_progress" \| "submitted" \| "cancelled" \| null` | 否 |  |
+| `dueDate` | `string \| null` | 否 |  |
+| `note` | `string \| null` | 否 |  |
+
+**响应** `ApiResponse<CreativeScriptDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+| `body` | `CreativeScriptBodyIn` | 否 |  |
+| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
+| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
+| `videoCount` | `number` | 否 |  |
+| `effect` | `CreativeScriptEffectOut` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `videos` | `CreativeScriptVideoOut[]` | 否 |  |
+| `comments` | `ScriptCommentOut[]` | 否 |  |
+| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
+| `tasks` | `ScriptTaskOut[]` | 否 |  |
 
 #### `POST /api/v1/teardown/creative-scripts/{script_id}/videos`
 
@@ -5139,6 +5219,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `videos` | `CreativeScriptVideoOut[]` | 否 |  |
 | `comments` | `ScriptCommentOut[]` | 否 |  |
 | `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
+| `tasks` | `ScriptTaskOut[]` | 否 |  |
 
 #### `DELETE /api/v1/teardown/creative-scripts/{script_id}/videos/{video_id}`
 
@@ -5168,6 +5249,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `videos` | `CreativeScriptVideoOut[]` | 否 |  |
 | `comments` | `ScriptCommentOut[]` | 否 |  |
 | `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
+| `tasks` | `ScriptTaskOut[]` | 否 |  |
 
 #### `GET /api/v1/teardown/creative/items`
 
@@ -13012,7 +13094,7 @@ select 项的一个互斥选项。
 
 ### `CreativeScriptDetailOut`
 
-详情 = 列表项 + 关联成片清单 + 批注 + 状态流水。
+详情 = 列表项 + 关联成片清单 + 批注 + 状态流水 + 派发任务。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -13031,6 +13113,7 @@ select 项的一个互斥选项。
 | `videos` | `CreativeScriptVideoOut[]` | 否 |  |
 | `comments` | `ScriptCommentOut[]` | 否 |  |
 | `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
+| `tasks` | `ScriptTaskOut[]` | 否 |  |
 
 ### `CreativeScriptEffectOut`
 
@@ -16371,6 +16454,51 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `actorName` | `string` | 否 |  |
 | `note` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+
+### `ScriptTaskCreateIn`
+
+派发任务：执行方是固定的两个环节（shoot = 拍摄 · AI 生成，edit = 剪辑 · 混剪工作台）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `kind` | `"shoot" \| "edit"` | 是 |  |
+| `dueDate` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+### `ScriptTaskLogOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `fromStatus` | `string` | 否 |  |
+| `toStatus` | `string` | 否 |  |
+| `actorId` | `string` | 否 |  |
+| `actorName` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
+### `ScriptTaskOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `kind` | `"shoot" \| "edit"` | 否 |  |
+| `dueDate` | `string` | 否 |  |
+| `status` | `"queued" \| "in_progress" \| "submitted" \| "cancelled"` | 否 |  |
+| `note` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `logs` | `ScriptTaskLogOut[]` | 否 |  |
+
+### `ScriptTaskUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | `"queued" \| "in_progress" \| "submitted" \| "cancelled" \| null` | 否 |  |
+| `dueDate` | `string \| null` | 否 |  |
+| `note` | `string \| null` | 否 |  |
 
 ### `SegmentTagIn`
 

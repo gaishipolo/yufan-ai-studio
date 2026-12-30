@@ -7,6 +7,8 @@ import type {
   CreativeScriptOut,
   CreativeScriptUpdateIn,
   ScriptReviewIn,
+  ScriptTaskCreateIn,
+  ScriptTaskUpdateIn,
   ReviewDimensionOut,
   ReviewExperimentCreateIn,
   ReviewExperimentOut,
@@ -513,6 +515,10 @@ export const teardownApi = {
     submit: (id: string) => api.post<CreativeScriptDetailOut>(p.creativeScripts.submit(id)),
     review: (id: string, body: ScriptReviewIn) =>
       api.post<CreativeScriptDetailOut>(p.creativeScripts.review(id), body),
+    createTask: (id: string, body: ScriptTaskCreateIn) =>
+      api.post<CreativeScriptDetailOut>(p.creativeScripts.createTask(id), body),
+    updateTask: (id: string, taskId: string, body: ScriptTaskUpdateIn) =>
+      api.patch<CreativeScriptDetailOut>(p.creativeScripts.updateTask(id, taskId), body),
     linkVideos: (id: string, videoIds: string[]) =>
       api.post<CreativeScriptDetailOut>(p.creativeScripts.videos(id), { videoIds }),
     unlinkVideo: (id: string, videoId: string) =>
