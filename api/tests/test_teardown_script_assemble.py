@@ -278,6 +278,47 @@ def test_audit_rules_cover_card_review_points() -> None:
     assert [h["matched"] for h in brand_hits] == ["某某品牌"]
 
 
+def test_assemble_brief_length_limits_are_enforced() -> None:
+    from pydantic import ValidationError
+
+    from modules.teardown.script_library_schema import CreativeScriptAssembleIn
+
+    ok = CreativeScriptAssembleIn.model_validate(
+        {"moduleIds": ["m1"], "brief": {"productName": "x" * 80}}
+    )
+    assert ok.brief.product_name == "x" * 80
+    with pytest.raises(ValidationError):
+        CreativeScriptAssembleIn.model_validate(
+            {"moduleIds": ["m1"], "brief": {"productName": "x" * 81}}
+        )
+    with pytest.raises(ValidationError):
+        CreativeScriptAssembleIn.model_validate(
+            {"moduleIds": ["m1"], "brief": {"insightNotes": ["n"] * 21}}
+        )
+
+
+def test_creative_body_truncates_oversized_shot_text() -> None:
+    from modules.teardown.script_assemble import _creative_body
+
+    parsed = {
+        "shots": [
+            {
+                "segment": "开头",
+                "durationSec": 5,
+                "speaker": "主播",
+                "voiceover": "台" * 2500,
+                "visualPrompt": "画" * 2600,
+            }
+        ]
+    }
+    normalized = {"shots": [{"voiceover": "台" * 2500, "visual_prompt": "画" * 2600}]}
+    body = _creative_body(parsed, normalized, allowed_labels={"开头"})
+    shot = body["shots"][0]
+    assert shot["segment"] == "开头"
+    assert len(shot["voiceover"]) == 2000
+    assert len(shot["visualPrompt"]) == 2000
+
+
 def test_assemble_generates_sanitized_draft_with_references(
     client: TestClient, clean_assemble: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

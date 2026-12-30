@@ -561,3 +561,29 @@ def test_cli_config_gen_key_is_registered() -> None:
 
     assert result.returncode == 0, result.stderr
     assert len(base64.b64decode(result.stdout.strip(), validate=True)) == 32
+
+
+async def test_import_env_generation_budget_sees_stored_poll_count(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """预算校验要用「库里已存的生效值 + 本次导入值」，不能只看默认值。"""
+    for key in (
+        "GENERATION_TIMEOUT_SEC",
+        "GENERATION_MAX_POLLS",
+        "GENERATION_POLL_INTERVAL_SEC",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    # 先写入一组自洽的非默认值：TIMEOUT=1200、MAX_POLLS=100（100×10=1000 ≥ 960）
+    _env_file(
+        monkeypatch,
+        tmp_path,
+        "GENERATION_TIMEOUT_SEC=1200\nGENERATION_MAX_POLLS=100\n",
+    )
+    await import_env(dry_run=False, overwrite=False)
+
+    # 只改超时到 3600：按默认 400 次算会通过，按库里已存的 100 次算必须被拒
+    _env_file(monkeypatch, tmp_path, "GENERATION_TIMEOUT_SEC=3600\n")
+    with pytest.raises(ValueError, match="轮询预算不足"):
+        await import_env(dry_run=False, overwrite=True)
+    rows = await _rows()
+    assert rows["GENERATION_TIMEOUT_SEC"].value == "1200"

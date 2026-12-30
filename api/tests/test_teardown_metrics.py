@@ -12,7 +12,7 @@ import pytest
 from auth_support import admin_headers
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from core.exceptions import BadRequest
 from db.session import get_session_factory
@@ -27,6 +27,7 @@ from modules.teardown.models import (
     TeardownBatchEvent,
     TeardownBatchItem,
     TeardownItem,
+    TeardownItemFeature,
     TeardownMetricSnapshot,
 )
 from modules.yyt import service as yyt_service
@@ -63,6 +64,17 @@ def _wipe_metrics_data() -> None:
                 TeardownBatch,
             ):
                 await session.execute(delete(model))
+            item_ids = list(
+                await session.scalars(
+                    select(TeardownItem.id).where(TeardownItem.title.like("metrics-test-%"))
+                )
+            )
+            if item_ids:
+                await session.execute(
+                    delete(TeardownItemFeature).where(
+                        TeardownItemFeature.item_id.in_(item_ids)
+                    )
+                )
             await session.execute(
                 delete(TeardownItem).where(TeardownItem.title.like("metrics-test-%"))
             )
@@ -492,3 +504,63 @@ def test_admin_can_read_batches_empty(client: TestClient, api: str) -> None:
     resp = client.get(api + "/teardown/batches", headers=admin_headers(client))
     assert resp.status_code == 200, resp.text
     assert resp.json()["data"] == []
+
+
+def test_feature_yyt_video_id_follows_match_and_manual_link(
+    client: TestClient, api: str
+) -> None:
+    """投放关联变化后，成片级特征行的 yyt_video_id 要跟着改（复盘池按它取数）。"""
+    from modules.teardown.features import build_item_feature, upsert_item_feature
+
+    vid = "7000000000000000077"
+    auto_id = uuid.uuid4().hex
+    manual_id = uuid.uuid4().hex
+    _add_item(auto_id, "metrics-test-特征同步自动", {"videoId": vid})
+    _add_item(manual_id, "metrics-test-特征同步手动", {"videoId": "9999999999999999999"})
+
+    async def seed() -> None:
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownMetricSnapshot(
+                    source="yyt",
+                    video_id=vid,
+                    title="同步视频",
+                    period_start="2026-12-01",
+                    period_end="2026-12-07",
+                    metrics={"cost": 10.0, "pay": 0.0},
+                )
+            )
+            for item_id in (auto_id, manual_id):
+                await upsert_item_feature(
+                    session,
+                    build_item_feature(
+                        item_id=item_id,
+                        yyt_video_id="",
+                        report_id="r-old",
+                        template_revision=1,
+                        duration_sec=10.0,
+                        result=None,
+                    ),
+                )
+            await session.commit()
+
+    async def feature_video(item_id: str) -> str | None:
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownItemFeature, item_id)
+            return row.yyt_video_id if row is not None else None
+
+    asyncio.run(seed())
+    matched = client.post(api + "/teardown/performance/metrics/match")
+    assert matched.status_code == 200, matched.text
+    assert asyncio.run(feature_video(auto_id)) == vid
+
+    linked = client.post(
+        api + f"/teardown/creative/items/{manual_id}/metric-link", json={"videoId": vid}
+    )
+    assert linked.status_code == 200, linked.text
+    assert asyncio.run(feature_video(manual_id)) == vid
+
+    unlinked = client.delete(api + f"/teardown/creative/items/{manual_id}/metric-link")
+    assert unlinked.status_code == 200, unlinked.text
+    # 解绑后自动匹配不上（source_meta 的编号不在快照里）→ 特征行的视频编号清空
+    assert asyncio.run(feature_video(manual_id)) == ""

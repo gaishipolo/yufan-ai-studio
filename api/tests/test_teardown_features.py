@@ -141,3 +141,27 @@ def test_old_template_keeps_absent_fields_empty() -> None:
     assert payload["content_direction"] == ""
     assert payload["core_selling_points"] == []
     assert payload["form_tags"] == []
+
+
+def test_duplicate_tag_names_are_deduped() -> None:
+    """同一标签组里重复的名称只落一次，避免复盘维度把同一条成片重复计数。"""
+    payload = build_item_feature(
+        item_id="i1",
+        yyt_video_id="v1",
+        report_id="r1",
+        template_revision=5,
+        duration_sec=10.0,
+        result=_report(
+            video_tags=[
+                {
+                    "group_id": "g-tech-open",
+                    "group_name": "手法·开头",
+                    "tags": [
+                        {"tag_id": "t-26", "name": "痛点提问"},
+                        {"tag_id": "t-27", "name": "痛点提问"},
+                    ],
+                }
+            ]
+        ),
+    )
+    assert payload["open_tags"] == ["痛点提问"]

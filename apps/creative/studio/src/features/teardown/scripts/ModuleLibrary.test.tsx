@@ -145,6 +145,24 @@ describe('段落模块库', () => {
     );
   });
 
+  it('一次最多选 20 个模块：选满后其余勾选框禁用、可取消已选', () => {
+    spies.items = Array.from({ length: 21 }, (_, i) =>
+      mod({ id: 'm-' + i, label: '段落' + i, itemTitle: '片' + i }),
+    );
+    render(<ModuleLibrary />);
+    for (let i = 0; i < 20; i += 1) {
+      fireEvent.click(screen.getByLabelText('选择模块 段落' + i + ' 片' + i));
+    }
+    expect(screen.getByText('已选 20 个模块')).toBeInTheDocument();
+    const last = screen.getByLabelText('选择模块 段落20 片20') as HTMLInputElement;
+    expect(last.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText('选择模块 段落0 片0'));
+    expect(screen.getByText('已选 19 个模块')).toBeInTheDocument();
+    expect(
+      (screen.getByLabelText('选择模块 段落20 片20') as HTMLInputElement).disabled,
+    ).toBe(false);
+  });
+
   it('没有模块时给出空态', () => {
     spies.items = [];
     render(<ModuleLibrary />);

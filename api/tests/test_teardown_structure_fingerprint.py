@@ -65,6 +65,15 @@ def test_fingerprint_excludes_the_swapped_variable() -> None:
     assert fingerprint(a) != fingerprint(c)
 
 
+def test_fingerprint_keeps_open_tags_when_another_variable_is_swapped() -> None:
+    a = _entry("a", open_tags=("痛点提问",))
+    b = _entry("b", open_tags=("新鲜猎奇",))
+    # 换开头手法：exclude=open 时忽略 open；换别的变量时 open 必须参与结构
+    assert fingerprint(a, exclude="open") == fingerprint(b, exclude="open")
+    assert fingerprint(a, exclude="form") != fingerprint(b, exclude="form")
+    assert fingerprint(a, exclude="end") != fingerprint(b, exclude="end")
+
+
 def test_jaccard_basics() -> None:
     a = frozenset({("mid", "x"), ("end", "y")})
     b = frozenset({("mid", "x"), ("end", "z")})

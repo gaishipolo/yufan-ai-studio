@@ -143,6 +143,20 @@ function formulaSample(): ScriptFormulaOut {
 }
 
 describe('写作台', () => {
+  it('非作者只读：即使有管理权限，编辑控件与保存也禁用', () => {
+    render(
+      <AccessProvider subject={{ ...GUEST_SUBJECT, id: 'u-2', permissions: ['*'] }}>
+        <ScriptDeskPage />
+      </AccessProvider>,
+    );
+    expect((screen.getByLabelText('标题') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText('第 1 镜台词') as HTMLTextAreaElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: /保存/ }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(screen.getByText(/只能编辑自己的脚本/)).toBeInTheDocument();
+  });
+
   it('载入脚本内容，改台词后保存会带上新正文', () => {
     renderPage();
     const line = screen.getByLabelText('第 1 镜台词') as HTMLTextAreaElement;

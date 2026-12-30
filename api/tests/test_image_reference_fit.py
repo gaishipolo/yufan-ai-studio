@@ -59,6 +59,19 @@ def test_compress_image_bytes_rejects_broken_bytes() -> None:
         compress_image_bytes(b"not an image at all" * 100, max_bytes=_LIMIT)
 
 
+def test_compress_image_bytes_applies_exif_orientation() -> None:
+    """手机竖拍图（EXIF Orientation=6）：重编码后像素要转正，不能丢方向。"""
+    buffer = io.BytesIO()
+    image = Image.new("RGB", (60, 30), (255, 0, 0))
+    exif = image.getexif()
+    exif[0x0112] = 6
+    image.save(buffer, format="JPEG", exif=exif)
+    compressed = compress_image_bytes(buffer.getvalue(), max_bytes=50 * 1024)
+    with Image.open(io.BytesIO(compressed)) as out:
+        assert out.size == (30, 60)
+        assert out.getexif().get(0x0112) in (None, 1)
+
+
 async def test_oversized_reference_gets_a_compressed_copy_in_storage() -> None:
     storage = get_storage()
     raw = _noise_png()

@@ -165,6 +165,9 @@ def build_item_feature(
 async def upsert_item_feature(session: AsyncSession, payload: Mapping[str, Any]) -> None:
     """幂等写入一行特征（存在则整体覆盖）。不 commit，由调用方决定事务边界。"""
     await session.merge(TeardownItemFeature(**payload))
+    # merge 出来的新行不立刻落库的话，同一 session 再 upsert 同一 item 会再建一条
+    # 待插入对象，flush 时撞 `item_id` 主键。
+    await session.flush()
 
 
 async def sync_item_feature_video_ids(

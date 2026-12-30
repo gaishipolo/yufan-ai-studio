@@ -15,6 +15,7 @@ from sqlalchemy import delete
 from db.session import get_session_factory
 from modules.teardown.models import (
     TeardownItem,
+    TeardownItemFeature,
     TeardownReport,
     TeardownReportEvidence,
     TeardownReportOriginal,
@@ -661,6 +662,14 @@ def test_resplit_api_worker_persists_result_and_keeps_original_on_failure(
                     value="AI占位2",
                 )
             )
+            session.add(
+                TeardownItemFeature(
+                    item_id=item_id,
+                    yyt_video_id="",
+                    report_id="stale-resplit",
+                    template_revision=0,
+                )
+            )
             await session.commit()
 
     asyncio.run(seed())
@@ -714,6 +723,15 @@ def test_resplit_api_worker_persists_result_and_keeps_original_on_failure(
     assert shots[1]["keyframeUrl"] is not None
     assert done["result"]["splitShots"][0]["parentShotId"] == "s2"
 
+    # 重拆成功要重建该条目的成片级特征：report_id 从旧值刷成当前报告
+    async def feature_row() -> TeardownItemFeature | None:
+        async with get_session_factory()() as session:
+            return await session.get(TeardownItemFeature, item_id)
+
+    feature = asyncio.run(feature_row())
+    assert feature is not None
+    assert feature.report_id == report_id
+
     # 原值表整体重写：旧的 2:visual 已删，只保留 outcome.originals 两行
     async def originals() -> list[tuple[str, str]]:
         async with get_session_factory()() as session:
@@ -756,6 +774,14 @@ def test_resplit_api_worker_persists_result_and_keeps_original_on_failure(
     assert any(w.startswith("重新拆解失败：") for w in kept["warnings"])
     assert any(w.startswith("重新拆解失败：") for w in kept["result"]["warnings"])
 
+    async def drop_feature() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownItemFeature, item_id)
+            if row is not None:
+                await session.delete(row)
+                await session.commit()
+
+    asyncio.run(drop_feature())
     _cleanup(item_id, report_id)
     _cleanup(item_id, failed_id)
 

@@ -625,6 +625,100 @@ def test_report_lifecycle_and_tag_update(client: TestClient, api: str) -> None:
         _cleanup(item_id, report_id)
 
 
+def test_report_edits_refresh_item_feature_and_delete_cleans_it(
+    client: TestClient, api: str
+) -> None:
+    """人工改标签 / 修订 / 恢复 / 删除后，成片级特征表跟着刷新或清理（复盘池读它）。"""
+    from modules.teardown.features import build_item_feature, upsert_item_feature
+    from modules.teardown.models import TeardownItemFeature
+
+    item_id = "tdtestitem00000000000000000201"
+    report_id = "tdtestreport000000000000000201"
+    _add_item(item_id)
+    result = _report_result()
+    result["video_fields"] = [
+        {
+            "key": "hook_5s",
+            "label": "5秒钩子",
+            "type": "text",
+            "source": "text",
+            "badge": "",
+            "value": "旧钩子",
+        }
+    ]
+    _add_report(report_id, item_id, status="succeeded", result=result)
+
+    async def seed_feature() -> None:
+        async with get_session_factory()() as session:
+            await upsert_item_feature(
+                session,
+                build_item_feature(
+                    item_id=item_id,
+                    yyt_video_id="",
+                    report_id="stale-report",
+                    template_revision=0,
+                    duration_sec=10.0,
+                    result=None,
+                ),
+            )
+            await session.commit()
+
+    async def read_feature() -> dict[str, Any] | None:
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownItemFeature, item_id)
+            if row is None:
+                return None
+            return {
+                "report_id": row.report_id,
+                "form_tags": list(row.form_tags or []),
+                "hook_5s": row.hook_5s,
+            }
+
+    async def drop_feature() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownItemFeature, item_id)
+            if row is not None:
+                await session.delete(row)
+                await session.commit()
+
+    asyncio.run(seed_feature())
+    try:
+        base = api + f"/teardown/reports/{report_id}"
+        # 改整条标签 → 特征 form_tags 跟着变
+        tagged = client.put(
+            base + "/tags",
+            json={"videoTags": [{"groupId": G_FORM, "tagIds": ["t-14"]}]},
+        )
+        assert tagged.status_code == 200, tagged.text
+        after_tags = asyncio.run(read_feature())
+        assert after_tags is not None
+        assert after_tags["report_id"] == report_id
+        assert after_tags["form_tags"] == ["口播"]
+
+        # 修订整条字段 → 特征 hook_5s 跟着变
+        revised = client.put(
+            base + "/revision",
+            json={"videoFields": [{"key": "hook_5s", "value": "新钩子"}]},
+        )
+        assert revised.status_code == 200, revised.text
+        after_revise = asyncio.run(read_feature())
+        assert after_revise is not None and after_revise["hook_5s"] == "新钩子"
+
+        # 恢复 AI 原值 → 特征回到旧值
+        restored = client.post(base + "/restore", json={"videoFields": ["hook_5s"]})
+        assert restored.status_code == 200, restored.text
+        after_restore = asyncio.run(read_feature())
+        assert after_restore is not None and after_restore["hook_5s"] == "旧钩子"
+
+        # 删除条目 → 特征行一起清掉
+        deleted = client.delete(api + f"/teardown/creative/items/{item_id}")
+        assert deleted.status_code == 200, deleted.text
+        assert asyncio.run(read_feature()) is None
+    finally:
+        asyncio.run(drop_feature())
+        _cleanup(item_id, report_id)
+
+
 def test_report_creation_enqueues_for_ready_item(client: TestClient, api: str) -> None:
     item_id = "tdtestitem00000000000000000002"
     _add_item(item_id)
@@ -6619,7 +6713,7 @@ def test_retry_failed_shots_api_and_worker(
     from infra import get_storage
     from infra.queue.base import Job
     from modules.teardown import worker as worker_module
-    from modules.teardown.models import TeardownReportOriginal
+    from modules.teardown.models import TeardownItemFeature, TeardownReportOriginal
     from modules.teardown.repair import RepairOutcome
     from modules.teardown.usage import build_usage_detail, build_usage_run
 
@@ -6671,6 +6765,14 @@ def test_retry_failed_shots_api_and_worker(
                     target_key="hook_5s",
                     value="旧AI",
                     badge="",
+                )
+            )
+            session.add(
+                TeardownItemFeature(
+                    item_id=item_id,
+                    yyt_video_id="",
+                    report_id="stale-repair",
+                    template_revision=0,
                 )
             )
             await session.commit()
@@ -6747,6 +6849,26 @@ def test_retry_failed_shots_api_and_worker(
             return row.value
 
     assert asyncio.run(read_original()) == "新AI"
+
+    # 补跑成功要重建该条目的成片级特征：report_id / 钩子字段都刷成新结果
+    async def read_feature() -> tuple[str, str] | None:
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownItemFeature, item_id)
+            return (row.report_id, row.hook_5s) if row is not None else None
+
+    feature = asyncio.run(read_feature())
+    assert feature is not None
+    assert feature[0] == report_id
+    assert feature[1] == "人工钩子"
+
+    async def drop_feature() -> None:
+        async with get_session_factory()() as session:
+            row = await session.get(TeardownItemFeature, item_id)
+            if row is not None:
+                await session.delete(row)
+                await session.commit()
+
+    asyncio.run(drop_feature())
 
 
 def test_retry_failed_shots_worker_failure_keeps_original_report(

@@ -166,6 +166,24 @@ describe('脚本库列表', () => {
     expect(spies.navigate).toHaveBeenCalledWith('/teardown/scripts/s-9');
   });
 
+  it('没有拆解权限时禁用「复制改写」', () => {
+    spies.items.current = [script({ id: 's-1' })];
+    render(
+      <AccessProvider
+        subject={{
+          ...GUEST_SUBJECT,
+          permissions: ['teardown:read', 'page:teardown-scripts'],
+        }}
+      >
+        <MemoryRouter>
+          <ScriptLibraryPage />
+        </MemoryRouter>
+      </AccessProvider>,
+    );
+    const copy = screen.getByRole('button', { name: /复制改写/ }) as HTMLButtonElement;
+    expect(copy.disabled).toBe(true);
+  });
+
   it('切到段落模块页签：展示模块并把筛选传给接口', () => {
     spies.modules.current = [
       {

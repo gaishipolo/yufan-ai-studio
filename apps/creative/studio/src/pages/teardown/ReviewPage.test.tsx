@@ -217,4 +217,32 @@ describe('内容复盘页', () => {
       sourceLift: 1.161,
     });
   });
+
+  it('只读成员看不到实验台账的写操作', () => {
+    spies.experiments.current = [
+      {
+        id: 'exp-1',
+        title: '开头改用新鲜猎奇',
+        hypothesis: '前 3 秒换钩子',
+        status: 'suggested',
+        owner: '丁丽楠',
+        createdAt: '2026-12-28T08:00:00Z',
+        updatedAt: '2026-12-28T08:00:00Z',
+        items: [],
+      },
+    ];
+    render(
+      <AccessProvider
+        subject={{ ...GUEST_SUBJECT, permissions: ['teardown:read', 'page:yyt-review'] }}
+      >
+        <ReviewPage />
+      </AccessProvider>,
+    );
+    expect(screen.getByText('内容实验台账')).toBeTruthy();
+    expect(screen.getByText('开头改用新鲜猎奇')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /新建建议/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: '编辑' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '删除' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '采纳' })).toBeNull();
+  });
 });

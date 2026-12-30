@@ -722,3 +722,21 @@ async def test_generation_field_validators_reject_bad_values() -> None:
         await _apply({"GENERATION_THROTTLE_DELAYS": "10,-5"})
     assert rc.validate_value("GENERATION_POLL_INTERVAL_SEC", " 2.5 ") == "2.5"
     assert rc.validate_value("GENERATION_THROTTLE_DELAYS", "10, 20, 30") == "10,20,30"
+
+
+async def test_generation_throttle_delays_can_be_cleared_to_disable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """留空 = 不排队直接失败：空串要按合法值落库并热生效，而不是删行回落默认表。"""
+    monkeypatch.delenv("GENERATION_THROTTLE_DELAYS", raising=False)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "generation_throttle_delays", "10,20,30,60,90,120,180,240")
+
+    result = await _apply({"GENERATION_THROTTLE_DELAYS": ""})
+    assert "GENERATION_THROTTLE_DELAYS" in result.updated
+    stored = await _stored("GENERATION_THROTTLE_DELAYS")
+    assert stored is not None and stored.value == ""
+    items = await _items()
+    assert items["GENERATION_THROTTLE_DELAYS"].value == ""
+    assert items["GENERATION_THROTTLE_DELAYS"].source == "database"
+    assert settings.generation_throttle_delays == ""

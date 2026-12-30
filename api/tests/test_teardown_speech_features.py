@@ -25,6 +25,10 @@ def test_question_detection_by_punctuation_and_words() -> None:
     assert is_question("这件好不好？") is True
     assert is_question("为什么一定要穿它") is True
     assert is_question("姐妹们看过来。") is False
+    # 切句保留句末标点：剥掉标点后仍要认出句末语气词
+    assert is_question("这件舒服吗。") is True
+    assert is_question("可以吗，") is True
+    assert is_question("我们女人呢挑内衣。") is False
 
 
 def test_price_detection() -> None:
@@ -39,6 +43,7 @@ def test_sentence_type_priority() -> None:
     assert sentence_type("太舒服了！") == "exclamation"
     assert sentence_type("赶紧点个关注") == "imperative"
     assert sentence_type("这件采用无钢圈设计。") == "statement"
+    assert sentence_type("这件舒服吗。") == "question"
 
 
 def test_emotion_words_from_lexicon() -> None:

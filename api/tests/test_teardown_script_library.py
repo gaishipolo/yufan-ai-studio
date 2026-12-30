@@ -484,6 +484,15 @@ def test_submit_review_comments_and_auto_revert(client: TestClient, clean_script
     assert ok["status"] == "approved"
     assert len(ok["statusLogs"]) == 4
 
+    # 只改标题 / 追加引用不算改正文：已通过状态保持不变、不写退回流水
+    kept = client.put(
+        f"{API}/{sid}", json={"title": TITLE_PREFIX + "审核改标题"}, headers=admin
+    )
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["data"]["status"] == "approved"
+    kept_detail = client.get(f"{API}/{sid}", headers=admin).json()["data"]
+    assert len(kept_detail["statusLogs"]) == 4
+
     # 通过后再改正文 → 自动退回待审
     upd = client.put(f"{API}/{sid}", json={"body": _body("改过的句子")}, headers=admin)
     assert upd.status_code == 200

@@ -298,3 +298,68 @@ def test_min_cost_is_configurable(_clean_features, fake_source) -> None:
         "review-test-low",
     ]
     assert DEFAULT_MIN_COST == 500.0
+
+
+async def test_feature_sync_helpers_update_existing_rows(_clean_features: None) -> None:
+    """投放关联变化同步 yyt_video_id；报告改写按当前 result 重建特征行。"""
+    from modules.teardown.features import (
+        build_item_feature,
+        refresh_item_feature_for_report,
+        sync_item_feature_video_ids,
+        upsert_item_feature,
+    )
+    from modules.teardown.models import TeardownItem
+
+    item_id = "review-test-sync"
+    async with get_session_factory()() as session:
+        item = TeardownItem(
+            id=item_id,
+            title="同步测试",
+            duration_sec=12.5,
+            storage_key=f"teardown/uploads/{item_id}.mp4",
+            cover_seed="up-sync",
+            import_status="ready",
+        )
+        session.add(item)
+        await session.flush()
+        await upsert_item_feature(
+            session,
+            build_item_feature(
+                item_id=item_id,
+                yyt_video_id="v-old",
+                report_id="r-old",
+                template_revision=1,
+                duration_sec=12.5,
+                result=None,
+            ),
+        )
+        item.yyt_video_id = "v-new"
+        await sync_item_feature_video_ids(session, {item_id: "v-new"})
+        await refresh_item_feature_for_report(
+            session,
+            item_id=item_id,
+            report_id="r-new",
+            template_revision=5,
+            result={
+                "video_tags": [
+                    {
+                        "group_name": "手法·开头",
+                        "tags": [{"tag_id": "t-26", "name": "痛点提问"}],
+                    }
+                ],
+                "video_fields": [{"key": "hook_5s", "value": "新钩子"}],
+                "structure_segments": [],
+                "shots": [],
+            },
+        )
+        await session.commit()
+        row = await session.get(TeardownItemFeature, item_id)
+        assert row is not None
+        assert row.yyt_video_id == "v-new"
+        assert row.report_id == "r-new"
+        assert row.template_revision == 5
+        assert row.open_tags == ["痛点提问"]
+        assert row.hook_5s == "新钩子"
+        await session.delete(row)
+        await session.delete(item)
+        await session.commit()

@@ -170,6 +170,19 @@ def test_group_by_dimension_keeps_multi_valued_entries_in_each_group() -> None:
     assert len(groups["（无取值）"]) == 1
 
 
+def test_dimension_terms_and_grouping_dedupe_repeats() -> None:
+    """重复的标签名 / 同名段落只算一次，不把同一条成片在同一格计两次。"""
+    entry = _entry(
+        "dup",
+        open_tags=("痛点提问", "痛点提问"),
+        segments=(("引出产品", "opening"), ("引出产品", "opening")),
+    )
+    assert dimension_terms(entry, "open") == ("痛点提问",)
+    assert dimension_terms(entry, "segment_opening") == ("引出产品",)
+    groups = group_by_dimension([entry], "open")
+    assert groups["痛点提问"] == [entry]
+
+
 def test_lift_and_bootstrap_ci() -> None:
     pool = [_entry(f"p{i}", open_tags=("痛点提问",)) for i in range(20)]
     group = [_entry(f"g{i}", open_tags=("新鲜猎奇",), rate_3s=56.0) for i in range(12)]
@@ -185,6 +198,15 @@ def test_lift_and_bootstrap_ci() -> None:
     assert is_significant(ci)
     # 同 seed 可复现：同一时间范围重复打开，结论必须完全一致
     assert bootstrap_lift_ci(pool, group, "rate_3s") == ci
+
+
+def test_bootstrap_ci_is_degenerate_when_group_is_whole_pool() -> None:
+    """组 = 整个池时 lift 恒为 1：池内联合重采样下区间应恒为 [1, 1]。"""
+    pool = [
+        _entry(f"p{i}", open_tags=("痛点提问",), rate_3s=40.0 + (i % 3)) for i in range(20)
+    ]
+    ci = bootstrap_lift_ci(pool, list(pool), "rate_3s")
+    assert ci == (1.0, 1.0)
 
 
 def _point(stat_date: str, *, cost: float, plays: int, rate_3s: float | None) -> YytDailyPoint:
