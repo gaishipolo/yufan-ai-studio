@@ -299,7 +299,7 @@ _GENERATION_FIELDS: tuple[ConfigField, ...] = (
         validate=_validate_poll_interval,
         hint=(
             "全局兜底间隔；实际节奏取「全局 + 业务链路声明 + 驱动声明」里最慢的那个"
-            "（LibTV 驱动声明 5 秒）。默认 10 秒 ≈ 一小时 360 次轮询"
+            "（部分驱动会声明自己的节奏，如 5 秒）。默认 10 秒 ≈ 一小时 360 次轮询"
         ),
         default="10",
     ),

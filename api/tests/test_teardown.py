@@ -3631,6 +3631,7 @@ def test_teardown_llm_debug_options_save_and_run(
             "insight_agent",
             "script",
             "prompt",
+            "assemble",
         ]
         tr = data["features"][0]
         assert tr["customized"] is False and tr["model"] == "" and tr["requiresImage"] is False
