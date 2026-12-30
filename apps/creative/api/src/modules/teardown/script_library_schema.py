@@ -25,6 +25,8 @@ class CreativeScriptShotIn(CamelModel):
     speaker: str = Field(default="", max_length=40)
     voiceover: str = Field(default="", max_length=2000)
     visual_prompt: str = Field(default="", max_length=2000)
+    #: 从句式样本插入的行标「参考」；改写完由编导清除，提交审核时提示仍带标记的行
+    reference: bool = False
 
 
 class CreativeScriptBodyIn(CamelModel):

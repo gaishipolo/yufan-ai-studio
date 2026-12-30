@@ -28,10 +28,17 @@ from modules.teardown.script_library import _aggregate, _resolve_range
 from modules.teardown.script_reference_schema import (
     ReferenceSort,
     ScriptReferenceFacetsOut,
+    ScriptReferencePatternGroupOut,
+    ScriptReferencePatternsOut,
     ScriptReferenceSentenceListOut,
     ScriptReferenceSentenceOut,
 )
-from modules.teardown.speech_features import extract_speech_features
+from modules.teardown.speech_features import (
+    FUNCTION_LABELS,
+    SENTENCE_FUNCTIONS,
+    extract_speech_features,
+    sentence_function,
+)
 
 #: 整条手法标签组（报告 video_tags 的组名，与 features.TAG_GROUP_COLUMNS 同源）
 TECHNIQUE_GROUPS: tuple[str, ...] = ("手法·开头", "手法·中段", "手法·结尾")
@@ -136,6 +143,7 @@ def extract_report_index(
         shot = shots_by_index.get(shot_index) or {}
         seg_index = _as_int(shot.get("segment_index"), 0)
         seg_row = seg_by_index.get(seg_index) or {}
+        seg_label = _as_str(seg_row.get("label"))[:80]
         within = shot_counter.get(shot_index, 0)
         shot_counter[shot_index] = within + 1
         sentences.append(
@@ -143,7 +151,7 @@ def extract_report_index(
                 "report_id": report_id,
                 "item_id": item_id,
                 "segment_index": seg_index,
-                "segment_label": _as_str(seg_row.get("label"))[:80],
+                "segment_label": seg_label,
                 "stage": _as_str(seg_row.get("stage"))[:16],
                 "shot_index": shot_index,
                 "shot_id": _as_str(shot.get("shot_id"))[:40],
@@ -157,6 +165,12 @@ def extract_report_index(
                 "emotion_words": list(feature.emotion_words),
                 "techniques": list(techniques),
                 "function_tags": _tag_names(shot.get("function_tags")),
+                "function": sentence_function(
+                    feature.text,
+                    has_price_value=feature.has_price,
+                    sentence_type_value=feature.sentence_type,
+                    segment_label=seg_label,
+                ),
             }
         )
     return segments, sentences
@@ -243,6 +257,7 @@ def _sentence_out(
         emotion_words=list(row.emotion_words or []),
         techniques=list(row.techniques or []),
         function_tags=list(row.function_tags or []),
+        function=row.function,
         matched=matched,
         cost=round(float(metric.cost), 2) if matched else 0.0,
         rate_3s=metric.rate_3s if matched else None,
@@ -261,6 +276,7 @@ async def search_sentences(
     technique: str = "",
     function_tag: str = "",
     sentence_type: str = "",
+    function: str = "",
     is_question: bool | None = None,
     has_price: bool | None = None,
     emotion: str = "",
@@ -280,6 +296,8 @@ async def search_sentences(
         stmt = stmt.where(TeardownScriptSentence.stage == stage.strip())
     if sentence_type.strip():
         stmt = stmt.where(TeardownScriptSentence.sentence_type == sentence_type.strip())
+    if function.strip():
+        stmt = stmt.where(TeardownScriptSentence.function == function.strip())
     if is_question is not None:
         stmt = stmt.where(TeardownScriptSentence.is_question.is_(bool(is_question)))
     if has_price is not None:
@@ -345,6 +363,72 @@ async def search_sentences(
         start_date=start,
         end_date=end,
     )
+
+
+async def _items_and_metrics(
+    session: AsyncSession, rows: Sequence[TeardownScriptSentence], start: str, end: str
+) -> tuple[dict[str, TeardownItem], dict[str, Any]]:
+    item_ids = {r.item_id for r in rows}
+    items: dict[str, TeardownItem] = {}
+    if item_ids:
+        items = {
+            it.id: it
+            for it in await session.scalars(
+                select(TeardownItem).where(TeardownItem.id.in_(list(item_ids)))
+            )
+        }
+    video_ids = [it.yyt_video_id for it in items.values() if it.yyt_video_id]
+    metrics = await _aggregate(video_ids, start, end)
+    by_item: dict[str, Any] = {
+        it.id: metrics.get(it.yyt_video_id)
+        for it in items.values()
+        if it.yyt_video_id and it.yyt_video_id in metrics
+    }
+    return items, by_item
+
+
+def _cost_rank_key(row: TeardownScriptSentence, by_item: Mapping[str, Any]) -> tuple[int, float]:
+    metric = by_item.get(row.item_id)
+    return (1, float(metric.cost)) if metric is not None else (0, 0.0)
+
+
+async def sample_sentences_by_function(
+    session: AsyncSession,
+    *,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    limit: int = 5,
+) -> ScriptReferencePatternsOut:
+    """句式样本：按五类功能分组，每组按所属成片消耗降序取前 limit 条；未归类的句子不出现。"""
+    start, end = _resolve_range(start_date, end_date)
+    rows = list(
+        await session.scalars(
+            select(TeardownScriptSentence).where(TeardownScriptSentence.function != "")
+        )
+    )
+    items, by_item = await _items_and_metrics(session, rows, start, end)
+    grouped: dict[str, list[TeardownScriptSentence]] = {}
+    for row in rows:
+        grouped.setdefault(row.function, []).append(row)
+    groups: list[ScriptReferencePatternGroupOut] = []
+    for function in SENTENCE_FUNCTIONS:
+        group_rows = grouped.get(function, [])
+        group_rows.sort(
+            key=lambda r: (r.report_id, r.segment_index, r.shot_index, r.sentence_index)
+        )
+        group_rows.sort(key=lambda r: _cost_rank_key(r, by_item), reverse=True)
+        groups.append(
+            ScriptReferencePatternGroupOut(
+                function=function,
+                label=FUNCTION_LABELS.get(function, function),
+                total=len(group_rows),
+                samples=[
+                    _sentence_out(r, items.get(r.item_id), by_item.get(r.item_id))
+                    for r in group_rows[:limit]
+                ],
+            )
+        )
+    return ScriptReferencePatternsOut(groups=groups, start_date=start, end_date=end)
 
 
 async def sentence_facets(session: AsyncSession) -> ScriptReferenceFacetsOut:

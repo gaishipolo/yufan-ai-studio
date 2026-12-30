@@ -54,6 +54,41 @@ _IMPERATIVE_WORDS = (
 #: 感叹词（不含「真的」：「薄是真的薄」是陈述不是感叹）
 _EXCLAIM_WORDS = ("太", "绝了", "哇", "天哪", "简直")
 
+#: 句子功能五类（写作台句式样本分组用）；空串 = 未归类（宁可不归类，不硬塞）
+SENTENCE_FUNCTIONS: tuple[str, ...] = ("pain", "selling", "proof", "price", "guide")
+FUNCTION_LABELS: dict[str, str] = {
+    "pain": "痛点",
+    "selling": "卖点",
+    "proof": "证据",
+    "price": "价格",
+    "guide": "引导",
+}
+#: 行动引导词
+_GUIDE_WORDS = (
+    "下单", "购买", "点击", "进入", "直播间", "购物车", "小黄车", "链接", "抢购", "入手",
+    "去买", "去看看", "试试", "关注", "领券", "加购", "秒杀",
+)
+#: 证据词（实测 / 检测 / 数据）
+_PROOF_WORDS = (
+    "实测", "亲测", "实验", "检测", "认证", "报告", "数据", "对比", "权威", "测试", "证明",
+    "成分", "专利",
+)
+#: 卖点 / 产品描述词
+_SELLING_WORDS = (
+    "采用", "设计", "材质", "面料", "工艺", "功能", "升级", "科技", "无钢圈", "聚拢", "透气",
+    "支撑", "版型", "显瘦", "好穿", "舒服", "亲肤", "柔软", "高级",
+)
+#: 痛点词（复用情绪词表的痛点组，补几个常见说法）
+_PAIN_WORDS = (*EMOTION_LEXICON["痛点"], "烦恼", "怎么办", "困扰", "难受", "崩溃")
+#: 段落名提示 → 功能（段落名包含关键词即映射到该功能）
+_SEGMENT_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("price", ("价格", "福利", "优惠", "促销")),
+    ("guide", ("引导", "直播", "下单", "转化")),
+    ("proof", ("背书", "信任", "证据", "实测", "演示")),
+    ("pain", ("痛点",)),
+    ("selling", ("卖点", "产品介绍", "引出产品")),
+)
+
 
 @dataclass(frozen=True, slots=True)
 class SentenceFeature:
@@ -128,6 +163,49 @@ def sentence_feature(shot_index: int, sentence_index: int, text: str) -> Sentenc
         has_price=has_price(text),
         emotion_words=_find_emotions(text),
     )
+
+
+def segment_function(segment_label: str) -> str:
+    """段落名 → 句子功能提示；对不上返回空串。"""
+    label = (segment_label or "").strip()
+    if not label:
+        return ""
+    for function, keywords in _SEGMENT_HINTS:
+        if any(word in label for word in keywords):
+            return function
+    return ""
+
+
+def sentence_function(
+    text: str,
+    *,
+    has_price_value: bool,
+    sentence_type_value: str,
+    segment_label: str = "",
+) -> str:
+    """句子功能（确定性规则，不调模型）：价格 > 引导 > 段落名提示 > 证据 > 卖点 > 痛点 > 空。
+
+    拿不准就不归类（返回空串），不硬塞 —— 句式样本宁可少一条，不要错一条。
+    """
+    stripped = (text or "").strip()
+    if not stripped:
+        return ""
+    if has_price_value:
+        return "price"
+    if sentence_type_value == "imperative" or any(word in stripped for word in _GUIDE_WORDS):
+        return "guide"
+    hinted = segment_function(segment_label)
+    if hinted:
+        return hinted
+    if any(word in stripped for word in _PROOF_WORDS):
+        return "proof"
+    if any(word in stripped for word in _SELLING_WORDS) or any(
+        word in stripped for word in EMOTION_LEXICON["褒义评价"]
+    ):
+        return "selling"
+    if any(word in stripped for word in _PAIN_WORDS):
+        return "pain"
+    return ""
 
 
 def extract_speech_features(result: Mapping[str, Any] | None) -> list[SentenceFeature]:

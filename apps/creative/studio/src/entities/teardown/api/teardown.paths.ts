@@ -165,6 +165,7 @@ export const teardownPaths = {
   scriptReference: {
     sentences: P + '/script-reference/sentences',
     facets: P + '/script-reference/facets',
+    patterns: P + '/script-reference/patterns',
   },
   shareLinks: P + '/share-links',
   shareLink: (id: string) => P + '/share-links/' + enc(id),

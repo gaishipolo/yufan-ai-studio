@@ -791,6 +791,7 @@ export interface CreativeScriptShotIn {
   speaker?: string;
   voiceover?: string;
   visualPrompt?: string;
+  reference?: boolean;
 }
 
 /** CreativeScriptUpdateIn */
@@ -3759,6 +3760,21 @@ export interface ScriptReferenceFacetsOut {
   emotions?: string[];
 }
 
+/** ScriptReferencePatternGroupOut */
+export interface ScriptReferencePatternGroupOut {
+  function: string;
+  label?: string;
+  total?: number;
+  samples?: ScriptReferenceSentenceOut[];
+}
+
+/** 句式样本：按五类功能分组（固定顺序，空组也返回）。 */
+export interface ScriptReferencePatternsOut {
+  groups?: ScriptReferencePatternGroupOut[];
+  startDate?: string;
+  endDate?: string;
+}
+
 /** ScriptReferenceSentenceListOut */
 export interface ScriptReferenceSentenceListOut {
   items?: ScriptReferenceSentenceOut[];
@@ -3790,6 +3806,7 @@ export interface ScriptReferenceSentenceOut {
   emotionWords?: string[];
   techniques?: string[];
   functionTags?: string[];
+  function?: string;
   matched?: boolean;
   cost?: number;
   rate3s?: number | null;
@@ -8109,6 +8126,8 @@ export interface EndpointData {
   "PUT /api/v1/teardown/rule-bindings": TeardownRuleBindingsOut;
   /** 写作参考：筛选项（段落名 / 阶段 / 手法 / 功能标签 / 句式 / 情绪词） */
   "GET /api/v1/teardown/script-reference/facets": ScriptReferenceFacetsOut;
+  /** 写作参考：句式样本（按痛点 / 卖点 / 证据 / 价格 / 引导五类分组） */
+  "GET /api/v1/teardown/script-reference/patterns": ScriptReferencePatternsOut;
   /** 写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序） */
   "GET /api/v1/teardown/script-reference/sentences": ScriptReferenceSentenceListOut;
   /** 复刻任务列表（翻拍清单，最新在前） */

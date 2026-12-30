@@ -1434,6 +1434,7 @@ export const scriptReferenceKeys = {
   sentences: (params: Record<string, unknown>) =>
     ['teardown', 'script-reference', 'sentences', params] as const,
   facets: ['teardown', 'script-reference', 'facets'] as const,
+  patterns: (limit: number) => ['teardown', 'script-reference', 'patterns', limit] as const,
 };
 
 export function useScriptReferenceSentences(params: Record<string, unknown>, enabled = true) {
@@ -1451,6 +1452,14 @@ export function useScriptReferenceFacets() {
   return useQuery({
     queryKey: scriptReferenceKeys.facets,
     queryFn: () => teardownApi.scriptReference.facets(),
+    staleTime: 300_000,
+  });
+}
+
+export function useScriptReferencePatterns(limit = 5) {
+  return useQuery({
+    queryKey: scriptReferenceKeys.patterns(limit),
+    queryFn: () => teardownApi.scriptReference.patterns({ limit }),
     staleTime: 300_000,
   });
 }

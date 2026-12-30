@@ -37,6 +37,8 @@ class ScriptReferenceSentenceOut(CamelModel):
     emotion_words: list[str] = Field(default_factory=list)
     techniques: list[str] = Field(default_factory=list)
     function_tags: list[str] = Field(default_factory=list)
+    #: 句子功能：pain / selling / proof / price / guide；空 = 未归类
+    function: str = ""
     #: 是否匹配到该成片的投放数据；未匹配时效果字段为空 / 0，排序排最后
     matched: bool = False
     cost: float = 0.0
@@ -52,6 +54,22 @@ class ScriptReferenceSentenceListOut(CamelModel):
     page: int = 1
     page_size: int = 20
     sort: str = "cost"
+    start_date: str = ""
+    end_date: str = ""
+
+
+class ScriptReferencePatternGroupOut(CamelModel):
+    function: str
+    label: str = ""
+    #: 该功能下的句子总数（全库索引，不随 limit 截断）
+    total: int = 0
+    samples: list[ScriptReferenceSentenceOut] = Field(default_factory=list)
+
+
+class ScriptReferencePatternsOut(CamelModel):
+    """句式样本：按五类功能分组（固定顺序，空组也返回）。"""
+
+    groups: list[ScriptReferencePatternGroupOut] = Field(default_factory=list)
     start_date: str = ""
     end_date: str = ""
 

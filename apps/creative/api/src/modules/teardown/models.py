@@ -1040,4 +1040,8 @@ class TeardownScriptSentence(Base, UUIDMixin, TimestampMixin):
     techniques: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     #: 所在镜头的功能标签
     function_tags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    #: 句子功能（写作台句式样本分组）：pain / selling / proof / price / guide；空 = 未归类
+    function: Mapped[str] = mapped_column(
+        String(16), default="", server_default="", nullable=False
+    )
 

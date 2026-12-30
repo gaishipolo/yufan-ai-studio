@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **459** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **460** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -365,7 +365,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 185 | 见下方 `4.8` |
+| 创意拆解 | 186 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3495,7 +3495,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（185 个）
+### 4.8 创意拆解（186 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3651,6 +3651,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `PUT` | `/api/v1/teardown/rule-bindings` | 设置规则绑定（productId 为空串 = 公司默认） | 🔒 |
 | `DELETE` | `/api/v1/teardown/rule-bindings` | 取消规则绑定（productId 为空串 = 公司默认） | 🔒 |
 | `GET` | `/api/v1/teardown/script-reference/facets` | 写作参考：筛选项（段落名 / 阶段 / 手法 / 功能标签 / 句式 / 情绪词） | 🔒 |
+| `GET` | `/api/v1/teardown/script-reference/patterns` | 写作参考：句式样本（按痛点 / 卖点 / 证据 / 价格 / 引导五类分组） | 🔒 |
 | `GET` | `/api/v1/teardown/script-reference/sentences` | 写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序） | 🔒 |
 | `GET` | `/api/v1/teardown/scripts` | 复刻任务列表（翻拍清单，最新在前） | 🔒 |
 | `GET` | `/api/v1/teardown/scripts/{script_id}` | 同款脚本草稿详情 | 🔒 |
@@ -7778,6 +7779,24 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `sentenceTypes` | `string[]` | 否 |  |
 | `emotions` | `string[]` | 否 |  |
 
+#### `GET /api/v1/teardown/script-reference/patterns`
+
+**写作参考：句式样本（按痛点 / 卖点 / 证据 / 价格 / 引导五类分组）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `limit` | query | `number` | 否 | 每组样本条数（默认 5） |
+| `startDate` | query | `string | null` | 否 | 统计开始日期 YYYY-MM-DD（默认最近 30 天） |
+| `endDate` | query | `string | null` | 否 | 统计结束日期 YYYY-MM-DD（默认最近 30 天） |
+
+**响应** `ApiResponse<ScriptReferencePatternsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `groups` | `ScriptReferencePatternGroupOut[]` | 否 |  |
+| `startDate` | `string` | 否 |  |
+| `endDate` | `string` | 否 |  |
+
 #### `GET /api/v1/teardown/script-reference/sentences`
 
 **写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序）**
@@ -7790,6 +7809,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `technique` | query | `string` | 否 | 整条手法标签（手法·开头 / 中段 / 结尾） |
 | `functionTag` | query | `string` | 否 | 所在镜头的功能标签 |
 | `sentenceType` | query | `"question" | "exclamation" | "imperative" | "statement" | null` | 否 | 句式：疑问 / 感叹 / 祈使 / 陈述 |
+| `function` | query | `"pain" | "selling" | "proof" | "price" | "guide" | null` | 否 | 句子功能：痛点 / 卖点 / 证据 / 价格 / 引导 |
 | `isQuestion` | query | `boolean | null` | 否 | 是否提问 |
 | `hasPrice` | query | `boolean | null` | 否 | 是否含价格 |
 | `emotion` | query | `string` | 否 | 情绪词 |
@@ -13255,6 +13275,7 @@ speaker / durationSec），另加「段落」—— 段落名来自结构段落�
 | `speaker` | `string` | 否 |  |
 | `voiceover` | `string` | 否 |  |
 | `visualPrompt` | `string` | 否 |  |
+| `reference` | `boolean` | 否 |  |
 
 ### `CreativeScriptUpdateIn`
 
@@ -16468,6 +16489,25 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `sentenceTypes` | `string[]` | 否 |  |
 | `emotions` | `string[]` | 否 |  |
 
+### `ScriptReferencePatternGroupOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `function` | `string` | 是 |  |
+| `label` | `string` | 否 |  |
+| `total` | `number` | 否 |  |
+| `samples` | `ScriptReferenceSentenceOut[]` | 否 |  |
+
+### `ScriptReferencePatternsOut`
+
+句式样本：按五类功能分组（固定顺序，空组也返回）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `groups` | `ScriptReferencePatternGroupOut[]` | 否 |  |
+| `startDate` | `string` | 否 |  |
+| `endDate` | `string` | 否 |  |
+
 ### `ScriptReferenceSentenceListOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -16504,6 +16544,7 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `emotionWords` | `string[]` | 否 |  |
 | `techniques` | `string[]` | 否 |  |
 | `functionTags` | `string[]` | 否 |  |
+| `function` | `string` | 否 |  |
 | `matched` | `boolean` | 否 |  |
 | `cost` | `number` | 否 |  |
 | `rate3s` | `number \| null` | 否 |  |

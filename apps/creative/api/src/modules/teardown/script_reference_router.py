@@ -14,9 +14,14 @@ from fastapi import APIRouter, Depends, Query
 from api.deps import SessionDep, require
 from core.context import CurrentUser
 from core.response import ApiResponse
-from modules.teardown.script_reference import search_sentences, sentence_facets
+from modules.teardown.script_reference import (
+    sample_sentences_by_function,
+    search_sentences,
+    sentence_facets,
+)
 from modules.teardown.script_reference_schema import (
     ScriptReferenceFacetsOut,
+    ScriptReferencePatternsOut,
     ScriptReferenceSentenceListOut,
 )
 
@@ -47,6 +52,10 @@ async def list_script_reference_sentences(
     sentence_type: Annotated[
         Literal["question", "exclamation", "imperative", "statement"] | None,
         Query(alias="sentenceType", description="句式：疑问 / 感叹 / 祈使 / 陈述"),
+    ] = None,
+    function: Annotated[
+        Literal["pain", "selling", "proof", "price", "guide"] | None,
+        Query(description="句子功能：痛点 / 卖点 / 证据 / 价格 / 引导"),
     ] = None,
     is_question: Annotated[bool | None, Query(alias="isQuestion", description="是否提问")] = None,
     has_price: Annotated[bool | None, Query(alias="hasPrice", description="是否含价格")] = None,
@@ -80,6 +89,7 @@ async def list_script_reference_sentences(
             technique=technique,
             function_tag=function_tag,
             sentence_type=sentence_type or "",
+            function=function or "",
             is_question=is_question,
             has_price=has_price,
             emotion=emotion,
@@ -88,6 +98,30 @@ async def list_script_reference_sentences(
             end_date=end_date,
             page=page,
             page_size=page_size,
+        )
+    )
+
+
+@router.get(
+    "/script-reference/patterns",
+    summary="写作参考：句式样本（按痛点 / 卖点 / 证据 / 价格 / 引导五类分组）",
+)
+async def list_script_reference_patterns(
+    session: SessionDep,
+    actor: RefReadDep,
+    limit: Annotated[int, Query(ge=1, le=20, description="每组样本条数（默认 5）")] = 5,
+    start_date: Annotated[
+        str | None,
+        Query(alias="startDate", description="统计开始日期 YYYY-MM-DD（默认最近 30 天）"),
+    ] = None,
+    end_date: Annotated[
+        str | None,
+        Query(alias="endDate", description="统计结束日期 YYYY-MM-DD（默认最近 30 天）"),
+    ] = None,
+) -> ApiResponse[ScriptReferencePatternsOut]:
+    return ApiResponse.ok(
+        await sample_sentences_by_function(
+            session, start_date=start_date, end_date=end_date, limit=limit
         )
     )
 

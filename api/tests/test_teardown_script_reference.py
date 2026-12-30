@@ -33,6 +33,7 @@ from modules.teardown.script_reference import (
     rebuild_report_index,
 )
 from modules.teardown.service import TeardownService
+from modules.teardown.speech_features import sentence_function
 
 API = "/api/v1/teardown/script-reference"
 ITEM_PREFIX = "slrefitem"
@@ -273,6 +274,15 @@ def test_extract_report_index_segments_sentences_and_features() -> None:
     assert first["techniques"] == ["悬念", "实测"]
     assert third["techniques"] == ["悬念", "实测"]
     assert "真的" in second["emotion_words"] and "绝了" in second["emotion_words"]
+    assert first["function"] == "pain" and second["function"] == "pain"
+    assert third["function"] == "price"
+    assert fourth["function"] == "guide"
+    assert (
+        sentence_function(
+            "这是一段普通描述。", has_price_value=False, sentence_type_value="statement"
+        )
+        == ""
+    )
     assert extract_report_index(None, report_id="r", item_id="i") == ([], [])
 
 
@@ -491,6 +501,79 @@ def test_facets_and_rebuild_replaces_old_sentences(
         f"{API}/sentences", params={"q": "重拆后的"}, headers=headers
     ).json()["data"]
     assert after_all["total"] == 1
+    stale = client.get(f"{API}/sentences", params={"q": "喂完奶"}, headers=headers)
+    assert stale.json()["data"]["total"] == 0
+
+
+def test_function_samples_groups_and_excludes_unclassified(
+    client: TestClient, clean_index: None, fake_yyt: _FakeSource
+) -> None:
+    fake_yyt.metrics = {"v-d": _metrics("v-d", 800.0, 4000.0, 45.0)}
+    token = suffix()
+    item_id, report_id = f"{ITEM_PREFIX}d{token}", f"{REPORT_PREFIX}d{token}"
+    _seed(
+        item_id,
+        report_id,
+        _result(
+            segments=[
+                {"index": 0, "label": "信任背书", "stage": "middle", "end_sec": 5},
+                {"index": 1, "label": "随便写写", "stage": "ending", "end_sec": 9},
+            ],
+            shots=[
+                _shot(1, "d1", 0, "实测了三天，效果看得见。", ["证据"]),
+                _shot(2, "d2", 1, "这是一句普通的话。", []),
+                _shot(3, "d3", 0, "赶紧点个关注。", []),
+            ],
+        ),
+        yyt_video_id="v-d",
+        title="证据与引导视频",
+    )
+    headers = admin_headers(client)
+
+    resp = client.get(f"{API}/patterns", headers=headers)
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+    assert data["startDate"] and data["endDate"]
+    assert [g["function"] for g in data["groups"]] == [
+        "pain",
+        "selling",
+        "proof",
+        "price",
+        "guide",
+    ]
+    groups = {g["function"]: g for g in data["groups"]}
+    assert groups["proof"]["label"] == "证据" and groups["proof"]["total"] == 1
+    sample = groups["proof"]["samples"][0]
+    assert sample["text"] == "实测了三天，效果看得见。"
+    assert sample["itemTitle"] == "证据与引导视频"
+    assert sample["matched"] is True and sample["cost"] == 800.0
+    assert groups["guide"]["total"] == 1
+    assert groups["guide"]["samples"][0]["text"] == "赶紧点个关注。"
+    assert groups["pain"]["total"] == 0 and groups["pain"]["samples"] == []
+    # 未归类那句不进任何分组，但检索仍能搜到
+    assert sum(g["total"] for g in data["groups"]) == 2
+    plain = client.get(f"{API}/sentences", params={"q": "普通的话"}, headers=headers)
+    assert plain.json()["data"]["total"] == 1
+    assert plain.json()["data"]["items"][0]["function"] == ""
+
+    # 句子功能过滤 + 每组条数上限
+    only_proof = client.get(
+        f"{API}/sentences", params={"function": "proof"}, headers=headers
+    ).json()["data"]
+    assert only_proof["total"] == 1
+    limited = client.get(
+        f"{API}/patterns", params={"limit": 1}, headers=headers
+    ).json()["data"]
+    assert all(len(g["samples"]) <= 1 for g in limited["groups"])
+
+    # 非法功能值由契约拦下；无 teardown:read 的账号读不到
+    admin = headers
+    assert (
+        client.get(f"{API}/sentences", params={"function": "nope"}, headers=admin).status_code
+        == 422
+    )
+    no_perm = _user_headers(client, admin, [])
+    assert client.get(f"{API}/patterns", headers=no_perm).status_code == 403
 
 
 def test_tag_update_hook_refreshes_index_and_delete_cleans(

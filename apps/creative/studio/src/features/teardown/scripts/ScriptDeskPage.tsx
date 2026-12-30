@@ -26,7 +26,11 @@ import {
   useUpdateScriptTask,
 } from '@app/entities/teardown/api/teardown.queries';
 import { formatDateTime } from '@app/entities/teardown/model/format';
-import type { CreativeScriptOut } from '@/shared/api/schema';
+import type {
+  CreativeScriptOut,
+  ScriptReferenceSentenceOut,
+} from '@/shared/api/schema';
+import FunctionSamplesPanel from './FunctionSamplesPanel';
 import ReferenceSearchPanel from './ReferenceSearchPanel';
 import { defaultRange, money, pct } from './scriptFormat';
 
@@ -64,6 +68,8 @@ interface ShotDraft {
   speaker: string;
   voiceover: string;
   visualPrompt: string;
+  /** 从句式样本插入的行标「参考」；改写完由编导清除 */
+  reference: boolean;
 }
 
 const inputCls =
@@ -110,6 +116,7 @@ function shotFromApi(
     speaker?: string;
     voiceover?: string;
     visualPrompt?: string;
+    reference?: boolean;
   },
   fallbackIndex: number,
 ): ShotDraft {
@@ -120,11 +127,20 @@ function shotFromApi(
     speaker: shot.speaker ?? '',
     voiceover: shot.voiceover ?? '',
     visualPrompt: shot.visualPrompt ?? '',
+    reference: Boolean(shot.reference),
   };
 }
 
 function blankShot(index: number): ShotDraft {
-  return { index, segment: '', durationSec: 5, speaker: '', voiceover: '', visualPrompt: '' };
+  return {
+    index,
+    segment: '',
+    durationSec: 5,
+    speaker: '',
+    voiceover: '',
+    visualPrompt: '',
+    reference: false,
+  };
 }
 
 function fromData(data: CreativeScriptOut): ShotDraft[] {
@@ -174,6 +190,7 @@ export default function ScriptDeskPage() {
   const [taskKind, setTaskKind] = useState<TaskKind>('shoot');
   const [taskDue, setTaskDue] = useState('');
   const [taskNote, setTaskNote] = useState('');
+  const [confirmRef, setConfirmRef] = useState(false);
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
@@ -274,10 +291,37 @@ export default function ScriptDeskPage() {
     if (!data) return;
     try {
       await submit.mutateAsync(data.id);
+      setConfirmRef(false);
       toast('已提交审核', 'success');
     } catch (e) {
       toast(e instanceof Error ? e.message : '提交失败', 'error');
     }
+  };
+
+  // 仍带「参考」标记的行：先列出并确认一次，不硬拦着提交
+  const refRows = shots
+    .map((s, i) => (s.reference ? i + 1 : 0))
+    .filter((n) => n > 0);
+  const trySubmitReview = async () => {
+    if (refRows.length > 0 && !confirmRef) {
+      setConfirmRef(true);
+      return;
+    }
+    await submitReview();
+  };
+
+  const insertSample = (sample: ScriptReferenceSentenceOut) => {
+    setShots((prev) => [
+      ...prev,
+      {
+        ...blankShot(prev.length + 1),
+        segment: sample.segmentLabel ?? '',
+        voiceover: sample.text ?? '',
+        reference: true,
+      },
+    ]);
+    setDirty(true);
+    toast('已插入到末尾一行，标为参考', 'success');
   };
 
   const doReview = async (action: 'approve' | 'request_changes') => {
@@ -374,7 +418,7 @@ export default function ScriptDeskPage() {
                 loading={submit.isPending}
                 disabled={dirty}
                 title={dirty ? '先保存再提交' : undefined}
-                onClick={() => void submitReview()}
+                onClick={() => void trySubmitReview()}
               >
                 提交审核
               </Button>
@@ -400,9 +444,31 @@ export default function ScriptDeskPage() {
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[320px_minmax(0,1fr)] xl:items-start">
         <aside className="xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
-          <ReferenceSearchPanel />
+          <div className="flex flex-col gap-3">
+            <ReferenceSearchPanel />
+            <FunctionSamplesPanel onInsert={insertSample} />
+          </div>
         </aside>
         <div className="flex min-w-0 flex-col gap-4">
+      {canSubmit && confirmRef && refRows.length > 0 && (
+        <Notice tone="warning" title={`仍有 ${refRows.length} 行标为「参考」`}>
+          <div className="flex flex-wrap items-center gap-2">
+            <span>镜 {refRows.join('、镜 ')} 建议改写成自己的话再提交。</span>
+            <Button
+              size="sm"
+              variant="primary"
+              loading={submit.isPending}
+              onClick={() => void submitReview()}
+            >
+              仍然提交
+            </Button>
+            <Button size="sm" onClick={() => setConfirmRef(false)}>
+              返回修改
+            </Button>
+          </div>
+        </Notice>
+      )}
+
       {canReview && (
         <Panel className="flex flex-col gap-2">
           <h2 className="text-sm font-medium text-ink">审核</h2>
@@ -523,6 +589,20 @@ export default function ScriptDeskPage() {
                 ))}
               <div className="mb-2 flex flex-wrap items-center gap-2">
                 <span className="text-meta font-medium text-ink">镜 {i + 1}</span>
+                {shot.reference && (
+                  <>
+                    <Chip tone="warn">参考</Chip>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`第 ${i + 1} 镜已改写`}
+                      disabled={!canManage}
+                      onClick={() => patchShot(i, { reference: false })}
+                    >
+                      已改写
+                    </Button>
+                  </>
+                )}
                 <Select
                   aria-label={`第 ${i + 1} 镜段落`}
                   value={shot.segment}

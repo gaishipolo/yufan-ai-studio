@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type * as RouterDom from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CreativeScriptDetailOut } from '@/shared/api/schema';
+import type { CreativeScriptDetailOut, ScriptReferencePatternsOut } from '@/shared/api/schema';
 import ScriptDeskPage from './ScriptDeskPage';
 
 const spies = vi.hoisted(() => ({
@@ -14,6 +14,7 @@ const spies = vi.hoisted(() => ({
   reviewMutateAsync: vi.fn(),
   createTaskMutateAsync: vi.fn(),
   updateTaskMutateAsync: vi.fn(),
+  patterns: { current: null as ScriptReferencePatternsOut | null },
   navigate: vi.fn(),
   toast: vi.fn(),
 }));
@@ -33,6 +34,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useCreateScriptTask: () => ({ mutateAsync: spies.createTaskMutateAsync, isPending: false }),
   useUpdateScriptTask: () => ({ mutateAsync: spies.updateTaskMutateAsync, isPending: false }),
   useScriptReferenceFacets: () => ({ data: { segments: [], stages: [], techniques: [], functionTags: [], emotions: [] } }),
+  useScriptReferencePatterns: () => ({ data: spies.patterns.current, isLoading: false }),
   useScriptReferenceSentences: () => ({
     data: { items: [], total: 0, page: 1, pageSize: 20, startDate: '2026-12-01', endDate: '2026-12-30' },
     isLoading: false,
@@ -99,6 +101,7 @@ beforeEach(() => {
   spies.updateTaskMutateAsync.mockReset();
   spies.navigate.mockReset();
   spies.toast.mockReset();
+  spies.patterns.current = { groups: [] };
 });
 
 describe('写作台', () => {
@@ -241,6 +244,98 @@ describe('写作台', () => {
   it('未通过的脚本不显示派发区', () => {
     renderPage();
     expect(screen.queryByText('派发任务')).not.toBeInTheDocument();
+  });
+
+  it('插入句式样本到末尾一行并标参考，保存带上 reference', () => {
+    spies.patterns.current = {
+      groups: [
+        {
+          function: 'pain',
+          label: '痛点',
+          total: 1,
+          samples: [
+            {
+              reportId: 'r-1',
+              itemId: 'i-1',
+              itemTitle: '痛点口播',
+              sentenceIndex: 0,
+              text: '喂完奶胸型回不去？',
+              segmentLabel: '痛点共情',
+            },
+          ],
+        },
+      ],
+    };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: '插入' }));
+    const line = screen.getByLabelText('第 2 镜台词') as HTMLTextAreaElement;
+    expect(line.value).toBe('喂完奶胸型回不去？');
+    expect((screen.getByLabelText('第 2 镜段落') as HTMLSelectElement).value).toBe('痛点共情');
+    expect(screen.getByText('参考')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /保存/ }));
+    const [payload] = spies.updateMutate.mock.calls[0] as [
+      { body: { body: { shots: { reference: boolean; segment: string; voiceover: string }[] } } },
+    ];
+    const saved = payload.body.body.shots;
+    expect(saved[1]).toMatchObject({
+      reference: true,
+      segment: '痛点共情',
+      voiceover: '喂完奶胸型回不去？',
+    });
+    expect(saved[0].reference).toBe(false);
+  });
+
+  it('提交审核前列出仍标参考的行，确认后才提交', async () => {
+    spies.script.current = {
+      ...script(),
+      body: {
+        shots: [
+          {
+            index: 1,
+            segment: '痛点共情',
+            durationSec: 6,
+            speaker: '模特',
+            voiceover: '参考句',
+            visualPrompt: '',
+            reference: true,
+          },
+        ],
+      },
+    };
+    spies.submitMutateAsync.mockResolvedValue(script());
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /提交审核/ }));
+    expect(spies.submitMutateAsync).not.toHaveBeenCalled();
+    expect(screen.getByText('仍有 1 行标为「参考」')).toBeInTheDocument();
+    expect(screen.getByText(/镜 1 建议改写成自己的话再提交/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '仍然提交' }));
+    await waitFor(() => expect(spies.submitMutateAsync).toHaveBeenCalledWith('s-1'));
+  });
+
+  it('点已改写清除参考标记并随保存落库', () => {
+    spies.script.current = {
+      ...script(),
+      body: {
+        shots: [
+          {
+            index: 1,
+            segment: '痛点共情',
+            durationSec: 6,
+            speaker: '模特',
+            voiceover: '参考句',
+            visualPrompt: '',
+            reference: true,
+          },
+        ],
+      },
+    };
+    renderPage();
+    fireEvent.click(screen.getByLabelText('第 1 镜已改写'));
+    fireEvent.click(screen.getByRole('button', { name: /保存/ }));
+    const [payload] = spies.updateMutate.mock.calls[0] as [
+      { body: { body: { shots: { reference: boolean }[] } } },
+    ];
+    expect(payload.body.body.shots[0].reference).toBe(false);
   });
 
   it('加一个分镜并删除分镜', () => {

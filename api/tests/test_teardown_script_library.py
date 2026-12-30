@@ -515,6 +515,34 @@ def test_submit_and_review_permissions(client: TestClient, clean_scripts: None) 
         == 200
     )
 
+def test_shot_reference_flag_roundtrip(client: TestClient, clean_scripts: None) -> None:
+    headers = admin_headers(client)
+    created = client.post(
+        API,
+        json={
+            "title": TITLE_PREFIX + "参考行",
+            "body": {
+                "shots": [
+                    {
+                        "index": 1,
+                        "segment": "痛点共情",
+                        "voiceover": "参考句",
+                        "reference": True,
+                    },
+                    {"index": 2, "segment": "卖点强化", "voiceover": "自己写的"},
+                ]
+            },
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    data = created.json()["data"]
+    assert data["body"]["shots"][0]["reference"] is True
+    assert data["body"]["shots"][1]["reference"] is False
+    detail = client.get(f"{API}/{data['id']}", headers=headers).json()["data"]
+    assert detail["body"]["shots"][0]["reference"] is True
+
+
 def test_reference_stale_and_item_title(client: TestClient, clean_scripts: None) -> None:
     admin = admin_headers(client)
     item_id = "sl-item-" + suffix()
