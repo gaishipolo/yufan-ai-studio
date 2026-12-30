@@ -3808,6 +3808,56 @@ export interface ScriptFormulaSegmentOut {
   avgShotCount?: number;
 }
 
+/** 模块筛选项：段落名不含「未标段落」，阶段 / 手法取自模块内容。 */
+export interface ScriptModuleFacetsOut {
+  segments?: string[];
+  stages?: string[];
+  techniques?: string[];
+}
+
+/** ScriptModuleFieldOut */
+export interface ScriptModuleFieldOut {
+  key: string;
+  label?: string;
+  value?: string | string[] | null;
+}
+
+/** ScriptModuleListOut */
+export interface ScriptModuleListOut {
+  items?: ScriptSegmentModuleOut[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  sort?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
+/** ScriptModuleSentenceOut */
+export interface ScriptModuleSentenceOut {
+  text?: string;
+  shotIndex?: number;
+  sentenceIndex?: number;
+  function?: string;
+  sentenceType?: string;
+  isQuestion?: boolean;
+  hasPrice?: boolean;
+  chars?: number;
+  emotionWords?: string[];
+}
+
+/** ScriptModuleShotOut */
+export interface ScriptModuleShotOut {
+  index?: number;
+  shotId?: string;
+  startSec?: number;
+  endSec?: number;
+  transcript?: string;
+  onScreenText?: string[];
+  fields?: Record<string, string>;
+  functionTags?: string[];
+}
+
 /** 检索筛选项：全部取自索引当前内容，不写死词表。 */
 export interface ScriptReferenceFacetsOut {
   segments?: string[];
@@ -3885,6 +3935,32 @@ export interface ScriptReviewIn {
   action: "approve" | "request_changes";
   comments?: ScriptCommentIn[];
   note?: string;
+}
+
+/** 段落模块：段落 + 段内镜头 + 段内句子 + 按阶段引用的整条字段与手法标签 + 所属成片效果。 */
+export interface ScriptSegmentModuleOut {
+  id: string;
+  reportId: string;
+  itemId: string;
+  itemTitle?: string;
+  segmentIndex?: number;
+  label?: string;
+  unlabeled?: boolean;
+  stage?: string;
+  startSec?: number;
+  endSec?: number;
+  durationSec?: number;
+  shotCount?: number;
+  shots?: ScriptModuleShotOut[];
+  sentences?: ScriptModuleSentenceOut[];
+  fields?: ScriptModuleFieldOut[];
+  techniques?: string[];
+  matched?: boolean;
+  cost?: number;
+  rate3s?: number | null;
+  rate5s?: number | null;
+  rate10s?: number | null;
+  passed?: boolean | null;
 }
 
 /** 脚本分镜的一句台词及说话人标签（供下游提示词逐句归属）。 */
@@ -8188,6 +8264,10 @@ export interface EndpointData {
   "GET /api/v1/teardown/script-reference/facets": ScriptReferenceFacetsOut;
   /** 写作参考：结构公式（按消耗 / 前链路播放率排序，带池内条数与段落骨架数据） */
   "GET /api/v1/teardown/script-reference/formulas": ScriptFormulaListOut;
+  /** 写作参考：段落模块检索（段落名 / 阶段 / 手法 / 效果；未标段落用 unlabeled 开关筛） */
+  "GET /api/v1/teardown/script-reference/modules": ScriptModuleListOut;
+  /** 写作参考：段落模块筛选项（段落名 / 阶段 / 手法；段落名不含未标段落） */
+  "GET /api/v1/teardown/script-reference/modules/facets": ScriptModuleFacetsOut;
   /** 写作参考：句式样本（按痛点 / 卖点 / 证据 / 价格 / 引导五类分组） */
   "GET /api/v1/teardown/script-reference/patterns": ScriptReferencePatternsOut;
   /** 写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序） */

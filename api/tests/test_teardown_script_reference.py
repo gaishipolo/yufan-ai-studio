@@ -28,7 +28,9 @@ from modules.teardown.models import (
     TeardownScriptSegment,
     TeardownScriptSentence,
     TeardownScriptVideo,
+    TeardownSegmentModule,
 )
+from modules.teardown.script_modules import extract_report_modules
 from modules.teardown.script_reference import (
     extract_report_index,
     rebuild_all_script_index,
@@ -175,7 +177,11 @@ def _seed(
 def _wipe_item(item_id: str) -> None:
     async def run() -> None:
         async with get_session_factory()() as session:
-            for table in (TeardownScriptSegment, TeardownScriptSentence):
+            for table in (
+                TeardownScriptSegment,
+                TeardownScriptSentence,
+                TeardownSegmentModule,
+            ):
                 await session.execute(delete(table).where(table.item_id == item_id))
             await session.execute(delete(TeardownReport).where(TeardownReport.item_id == item_id))
             await session.execute(delete(TeardownItem).where(TeardownItem.id == item_id))
@@ -193,7 +199,11 @@ def clean_index() -> Iterator[None]:
                     select(TeardownItem.id).where(TeardownItem.id.like(ITEM_PREFIX + "%"))
                 )
             ).all()
-            for table in (TeardownScriptSegment, TeardownScriptSentence):
+            for table in (
+                TeardownScriptSegment,
+                TeardownScriptSentence,
+                TeardownSegmentModule,
+            ):
                 await session.execute(
                     delete(table).where(table.item_id.like(ITEM_PREFIX + "%"))
                 )
@@ -855,6 +865,171 @@ def test_comparison_winner_diff_and_no_sample_states(
         )
     finally:
         _wipe_scripts(script_ids)
+
+
+def test_extract_report_modules_stage_fields_and_techs() -> None:
+    result = _result(
+        segments=[
+            {"index": 0, "label": "痛点共情", "stage": "opening", "start_sec": 0, "end_sec": 3},
+            {"index": 1, "label": "价格福利", "stage": "ending", "start_sec": 3, "end_sec": 9},
+            {"index": 2, "label": "", "stage": "", "start_sec": 9, "end_sec": 12},
+        ],
+        shots=[
+            {
+                **_shot(1, "sh-a", 0, "喂完奶胸型回不去？", ["痛点"]),
+                "on_screen_text": ["全场最低"],
+                "fields": {"visual": "近景"},
+            },
+            _shot(2, "sh-b", 1, "到手价只要99元。"),
+            _shot(3, "sh-c", 2, "普通的一句。"),
+        ],
+        tags=[
+            {"group_name": "手法·开头", "tags": [{"name": "悬念"}]},
+            {"group_name": "手法·中段", "tags": [{"name": "实测"}]},
+            {"group_name": "手法·结尾", "tags": [{"name": "限时"}]},
+        ],
+    )
+    result["video_fields"] = [
+        {"key": "hook_5s", "label": "前 5 秒钩子", "value": "钩子文本"},
+        {"key": "core_selling_points", "label": "核心卖点", "value": ["聚拢", "透气"]},
+        {"key": "price_mechanism", "label": "价格机制", "value": "只要 99 元"},
+        {"key": "ending_guide", "label": "结尾引导", "value": "点关注"},
+    ]
+    segments, sentences = extract_report_index(result, report_id="r1", item_id="i1")
+    modules = extract_report_modules(
+        result, report_id="r1", item_id="i1", segments=segments, sentences=sentences
+    )
+    assert [m["label"] for m in modules] == ["痛点共情", "价格福利", ""]
+    opening, ending, unlabeled = modules
+    assert opening["stage"] == "opening" and opening["shot_count"] == 1
+    shot = opening["shots"][0]
+    assert shot["shot_id"] == "sh-a" and shot["transcript"] == "喂完奶胸型回不去？"
+    assert shot["on_screen_text"] == ["全场最低"] and shot["fields"] == {"visual": "近景"}
+    assert shot["function_tags"] == ["痛点"]
+    assert [s["text"] for s in opening["sentences"]] == ["喂完奶胸型回不去？"]
+    assert opening["sentences"][0]["function"] == "pain"
+    # 阶段映射：开头只带开头手法与开头字段
+    assert opening["techniques"] == ["悬念"]
+    assert [f["key"] for f in opening["fields"]] == ["hook_5s"]
+    assert ending["techniques"] == ["限时"]
+    assert [f["key"] for f in ending["fields"]] == ["price_mechanism", "ending_guide"]
+    # 未标阶段不硬套映射：三组手法与全部整条字段
+    assert unlabeled["techniques"] == ["悬念", "实测", "限时"]
+    assert {f["key"] for f in unlabeled["fields"]} == {
+        "hook_5s",
+        "core_selling_points",
+        "price_mechanism",
+        "ending_guide",
+    }
+
+
+def test_modules_search_unlabeled_facets_and_resplit(
+    client: TestClient, clean_index: None, fake_yyt: _FakeSource
+) -> None:
+    fake_yyt.metrics = {
+        "v-a": _metrics("v-a", 1000.0, 6000.0, 25.0),
+        "v-b": _metrics("v-b", 200.0, 300.0, 60.0),
+    }
+    token = suffix()
+    item_a, rep_a = f"{ITEM_PREFIX}ma{token}", f"{REPORT_PREFIX}ma{token}"
+    item_b, rep_b = f"{ITEM_PREFIX}mb{token}", f"{REPORT_PREFIX}mb{token}"
+    _seed(
+        item_a,
+        rep_a,
+        _result(
+            segments=[
+                {"index": 0, "label": "痛点共情", "stage": "opening", "end_sec": 4}
+            ],
+            shots=[_shot(1, "a1", 0, "喂完奶胸型回不去？", ["痛点"])],
+            tags=[{"group_name": "手法·开头", "tags": [{"name": "悬念"}]}],
+        ),
+        yyt_video_id="v-a",
+        title="模块A",
+    )
+    _seed(
+        item_b,
+        rep_b,
+        _result(
+            segments=[{"index": 0, "label": "", "stage": "", "end_sec": 5}],
+            shots=[_shot(1, "b1", 0, "无标签段落的一句话？")],
+            tags=[{"group_name": "手法·中段", "tags": [{"name": "实测"}]}],
+        ),
+        yyt_video_id="v-b",
+        title="模块B未标",
+    )
+    headers = admin_headers(client)
+    url = f"{API}/modules"
+
+    listed = client.get(url, headers=headers).json()["data"]
+    assert listed["total"] == 2 and listed["sort"] == "cost"
+    assert [it["itemId"] for it in listed["items"]] == [item_a, item_b]
+    first = listed["items"][0]
+    assert first["label"] == "痛点共情" and first["unlabeled"] is False
+    assert first["durationSec"] == 4.0 and first["shotCount"] == 1
+    assert first["matched"] is True and first["cost"] == 1000.0
+    assert first["rate3s"] == 25.0
+    assert first["shots"][0]["shotId"] == "a1"
+    assert first["sentences"][0]["text"] == "喂完奶胸型回不去？"
+    assert first["techniques"] == ["悬念"]
+    second = listed["items"][1]
+    assert second["unlabeled"] is True and second["label"] == ""
+    assert second["matched"] is True and second["cost"] == 200.0
+    assert second["techniques"] == ["实测"]
+
+    # 按播放率排序：B(60) 在 A(25) 前
+    by_rate = client.get(url, params={"sort": "rate3s"}, headers=headers).json()["data"]
+    assert [it["itemId"] for it in by_rate["items"]] == [item_b, item_a]
+
+    def items_for(**params: Any) -> list[str]:
+        resp = client.get(url, params=params, headers=headers)
+        assert resp.status_code == 200, resp.text
+        return [it["itemId"] for it in resp.json()["data"]["items"]]
+
+    assert items_for(segment="痛点共情") == [item_a]
+    ending = client.get(url, params={"stage": "ending"}, headers=headers).json()["data"]
+    assert ending["total"] == 0
+    assert items_for(stage="opening") == [item_a]
+    assert items_for(technique="实测") == [item_b]
+    assert items_for(unlabeled="true") == [item_b]
+    assert items_for(unlabeled="false") == [item_a]
+    paged = client.get(url, params={"pageSize": 1, "page": 2}, headers=headers).json()["data"]
+    assert paged["total"] == 2 and [it["itemId"] for it in paged["items"]] == [item_b]
+
+    facets = client.get(f"{url}/facets", headers=headers).json()["data"]
+    assert facets["segments"] == ["痛点共情"]
+    assert facets["stages"] == ["opening"]
+    assert set(facets["techniques"]) == {"悬念", "实测"}
+
+    # 报告重拆换段落名与阶段：该报告的模块被替换
+    resplit = _result(
+        segments=[{"index": 0, "label": "卖点强化", "stage": "middle", "end_sec": 3}],
+        shots=[_shot(1, "a-new", 0, "重拆后的句子？")],
+    )
+
+    async def apply() -> None:
+        async with get_session_factory()() as session:
+            report = await session.get(TeardownReport, rep_a)
+            assert report is not None
+            report.result = resplit
+            await rebuild_report_index(
+                session, report_id=rep_a, item_id=item_a, result=resplit
+            )
+            await session.commit()
+
+    asyncio.run(apply())
+    old = client.get(url, params={"segment": "痛点共情"}, headers=headers).json()["data"]
+    assert old["total"] == 0
+    fresh = client.get(url, params={"segment": "卖点强化"}, headers=headers).json()["data"]
+    assert fresh["total"] == 1 and fresh["items"][0]["shots"][0]["shotId"] == "a-new"
+
+    # 删除条目后模块一起清掉
+    async def remove() -> None:
+        async with get_session_factory()() as session:
+            await TeardownService(session).delete_item(item_a)
+
+    asyncio.run(remove())
+    gone = client.get(url, params={"segment": "卖点强化"}, headers=headers).json()["data"]
+    assert gone["total"] == 0
 
 
 def test_tag_update_hook_refreshes_index_and_delete_cleans(

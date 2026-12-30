@@ -1045,3 +1045,37 @@ class TeardownScriptSentence(Base, UUIDMixin, TimestampMixin):
         String(16), default="", server_default="", nullable=False
     )
 
+
+class TeardownSegmentModule(Base, UUIDMixin, TimestampMixin):
+    """脚本库 · 段落模块：每份成功报告的每个结构段落一行（段落 + 段内镜头 + 段内句子 +
+    按阶段引用的整条字段与手法标签）。随报告索引一起重建；效果不落列，读时聚合。
+    """
+
+    __tablename__ = "teardown_segment_modules"
+    __table_args__ = (
+        Index("ix_teardown_segment_modules_report", "report_id"),
+        Index("ix_teardown_segment_modules_item", "item_id"),
+        Index("ix_teardown_segment_modules_label", "label"),
+        Index("ix_teardown_segment_modules_stage", "stage"),
+    )
+
+    report_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    item_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    segment_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    #: 段落名；空 = 未标段落（可检索，但不进段落名筛选项）
+    label: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    stage: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    start_sec: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    end_sec: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    shot_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    #: [{"index", "shot_id", "start_sec", "end_sec", "transcript", "on_screen_text",
+    #:    "fields", "function_tags"}]（snake_case 落库，出参转 camelCase）
+    shots: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    #: [{"text", "shot_index", "sentence_index", "function", "sentence_type",
+    #:    "is_question", "has_price", "chars", "emotion_words"}]
+    sentences: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    #: 按阶段引用的整条字段：[{"key", "label", "value"}]
+    fields: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    #: 按阶段引用的手法标签（开头 / 中段 / 结尾；未标阶段时取三组并集）
+    techniques: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+

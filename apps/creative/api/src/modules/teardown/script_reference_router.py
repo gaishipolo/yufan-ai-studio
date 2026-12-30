@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Query
 from api.deps import SessionDep, require
 from core.context import CurrentUser
 from core.response import ApiResponse
+from modules.teardown.script_modules import list_modules, module_facets
 from modules.teardown.script_reference import (
     list_formulas,
     sample_sentences_by_function,
@@ -22,6 +23,8 @@ from modules.teardown.script_reference import (
 )
 from modules.teardown.script_reference_schema import (
     ScriptFormulaListOut,
+    ScriptModuleFacetsOut,
+    ScriptModuleListOut,
     ScriptReferenceFacetsOut,
     ScriptReferencePatternsOut,
     ScriptReferenceSentenceListOut,
@@ -158,6 +161,71 @@ async def list_script_reference_formulas(
             limit=limit,
         )
     )
+
+
+@router.get(
+    "/script-reference/modules",
+    summary="写作参考：段落模块检索（段落名 / 阶段 / 手法 / 效果；未标段落用 unlabeled 开关筛）",
+)
+async def list_script_reference_modules(
+    session: SessionDep,
+    actor: RefReadDep,
+    segment: Annotated[
+        str, Query(max_length=80, description="段落名（精确；未标段落不进这个筛选）")
+    ] = "",
+    stage: Annotated[
+        Literal["opening", "middle", "ending"] | None,
+        Query(description="阶段：opening 开头 / middle 中段 / ending 结尾"),
+    ] = None,
+    technique: Annotated[
+        str, Query(max_length=40, description="手法标签（按阶段引用）")
+    ] = "",
+    unlabeled: Annotated[
+        bool | None,
+        Query(description="true 只看未标段落 / false 排除未标段落（不传 = 全部）"),
+    ] = None,
+    sort: Annotated[
+        Literal["cost", "rate3s", "rate5s", "rate10s"],
+        Query(description="排序（降序）：cost 消耗 / rate3s|5s|10s 前链路播放率"),
+    ] = "cost",
+    start_date: Annotated[
+        str | None,
+        Query(alias="startDate", description="统计开始日期 YYYY-MM-DD（默认最近 30 天）"),
+    ] = None,
+    end_date: Annotated[
+        str | None,
+        Query(alias="endDate", description="统计结束日期 YYYY-MM-DD（默认最近 30 天）"),
+    ] = None,
+    page: Annotated[int, Query(ge=1, description="页码（1 起）")] = 1,
+    page_size: Annotated[
+        int, Query(alias="pageSize", ge=1, le=100, description="每页条数（默认 20，最多 100）")
+    ] = 20,
+) -> ApiResponse[ScriptModuleListOut]:
+    return ApiResponse.ok(
+        await list_modules(
+            session,
+            segment=segment,
+            stage=stage or "",
+            technique=technique,
+            unlabeled=unlabeled,
+            sort=sort,
+            start_date=start_date,
+            end_date=end_date,
+            page=page,
+            page_size=page_size,
+        )
+    )
+
+
+@router.get(
+    "/script-reference/modules/facets",
+    summary="写作参考：段落模块筛选项（段落名 / 阶段 / 手法；段落名不含未标段落）",
+)
+async def get_script_reference_module_facets(
+    session: SessionDep,
+    actor: RefReadDep,
+) -> ApiResponse[ScriptModuleFacetsOut]:
+    return ApiResponse.ok(await module_facets(session))
 
 
 @router.get(

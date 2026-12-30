@@ -8629,6 +8629,220 @@
         }
       }
     },
+    "/api/v1/teardown/script-reference/modules": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "写作参考：段落模块检索（段落名 / 阶段 / 手法 / 效果；未标段落用 unlabeled 开关筛）",
+        "operationId": "list_script_reference_modules_api_v1_teardown_script_reference_modules_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "segment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "description": "段落名（精确；未标段落不进这个筛选）",
+              "default": "",
+              "title": "Segment"
+            },
+            "description": "段落名（精确；未标段落不进这个筛选）"
+          },
+          {
+            "name": "stage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "opening",
+                    "middle",
+                    "ending"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "阶段：opening 开头 / middle 中段 / ending 结尾",
+              "title": "Stage"
+            },
+            "description": "阶段：opening 开头 / middle 中段 / ending 结尾"
+          },
+          {
+            "name": "technique",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "手法标签（按阶段引用）",
+              "default": "",
+              "title": "Technique"
+            },
+            "description": "手法标签（按阶段引用）"
+          },
+          {
+            "name": "unlabeled",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true 只看未标段落 / false 排除未标段落（不传 = 全部）",
+              "title": "Unlabeled"
+            },
+            "description": "true 只看未标段落 / false 排除未标段落（不传 = 全部）"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "cost",
+                "rate3s",
+                "rate5s",
+                "rate10s"
+              ],
+              "type": "string",
+              "description": "排序（降序）：cost 消耗 / rate3s|5s|10s 前链路播放率",
+              "default": "cost",
+              "title": "Sort"
+            },
+            "description": "排序（降序）：cost 消耗 / rate3s|5s|10s 前链路播放率"
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "页码（1 起）",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "页码（1 起）"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "每页条数（默认 20，最多 100）",
+              "default": 20,
+              "title": "Pagesize"
+            },
+            "description": "每页条数（默认 20，最多 100）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ScriptModuleListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/script-reference/modules/facets": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "写作参考：段落模块筛选项（段落名 / 阶段 / 手法；段落名不含未标段落）",
+        "operationId": "get_script_reference_module_facets_api_v1_teardown_script_reference_modules_facets_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ScriptModuleFacetsOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/teardown/script-reference/facets": {
       "get": {
         "tags": [
@@ -30265,6 +30479,60 @@
         "type": "object",
         "title": "ApiResponse[ScriptFormulaListOut]"
       },
+      "ApiResponse_ScriptModuleFacetsOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScriptModuleFacetsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ScriptModuleFacetsOut]"
+      },
+      "ApiResponse_ScriptModuleListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScriptModuleListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ScriptModuleListOut]"
+      },
       "ApiResponse_ScriptReferenceFacetsOut_": {
         "properties": {
           "code": {
@@ -49603,6 +49871,217 @@
         "title": "ScriptFormulaSegmentOut",
         "description": "公式里的一段：段落名、阶段、池内平均时长与平均镜头数（套用骨架时用）。"
       },
+      "ScriptModuleFacetsOut": {
+        "properties": {
+          "segments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "stages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Stages"
+          },
+          "techniques": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Techniques"
+          }
+        },
+        "type": "object",
+        "title": "ScriptModuleFacetsOut",
+        "description": "模块筛选项：段落名不含「未标段落」，阶段 / 手法取自模块内容。"
+      },
+      "ScriptModuleFieldOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "title": "ScriptModuleFieldOut"
+      },
+      "ScriptModuleListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptSegmentModuleOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 20
+          },
+          "sort": {
+            "type": "string",
+            "title": "Sort",
+            "default": "cost"
+          },
+          "startDate": {
+            "type": "string",
+            "title": "Startdate",
+            "default": ""
+          },
+          "endDate": {
+            "type": "string",
+            "title": "Enddate",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ScriptModuleListOut"
+      },
+      "ScriptModuleSentenceOut": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "default": ""
+          },
+          "shotIndex": {
+            "type": "integer",
+            "title": "Shotindex",
+            "default": 0
+          },
+          "sentenceIndex": {
+            "type": "integer",
+            "title": "Sentenceindex",
+            "default": 0
+          },
+          "function": {
+            "type": "string",
+            "title": "Function",
+            "default": ""
+          },
+          "sentenceType": {
+            "type": "string",
+            "title": "Sentencetype",
+            "default": "statement"
+          },
+          "isQuestion": {
+            "type": "boolean",
+            "title": "Isquestion",
+            "default": false
+          },
+          "hasPrice": {
+            "type": "boolean",
+            "title": "Hasprice",
+            "default": false
+          },
+          "chars": {
+            "type": "integer",
+            "title": "Chars",
+            "default": 0
+          },
+          "emotionWords": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Emotionwords"
+          }
+        },
+        "type": "object",
+        "title": "ScriptModuleSentenceOut"
+      },
+      "ScriptModuleShotOut": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index",
+            "default": 0
+          },
+          "shotId": {
+            "type": "string",
+            "title": "Shotid",
+            "default": ""
+          },
+          "startSec": {
+            "type": "number",
+            "title": "Startsec",
+            "default": 0.0
+          },
+          "endSec": {
+            "type": "number",
+            "title": "Endsec",
+            "default": 0.0
+          },
+          "transcript": {
+            "type": "string",
+            "title": "Transcript",
+            "default": ""
+          },
+          "onScreenText": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Onscreentext"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Fields"
+          },
+          "functionTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Functiontags"
+          }
+        },
+        "type": "object",
+        "title": "ScriptModuleShotOut"
+      },
       "ScriptReferenceFacetsOut": {
         "properties": {
           "segments": {
@@ -49965,6 +50444,157 @@
         ],
         "title": "ScriptReviewIn",
         "description": "审核动作：通过 / 退回修改，可同时带若干条分镜行批注。"
+      },
+      "ScriptSegmentModuleOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "itemId": {
+            "type": "string",
+            "title": "Itemid"
+          },
+          "itemTitle": {
+            "type": "string",
+            "title": "Itemtitle",
+            "default": ""
+          },
+          "segmentIndex": {
+            "type": "integer",
+            "title": "Segmentindex",
+            "default": 0
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "unlabeled": {
+            "type": "boolean",
+            "title": "Unlabeled",
+            "default": false
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": ""
+          },
+          "startSec": {
+            "type": "number",
+            "title": "Startsec",
+            "default": 0.0
+          },
+          "endSec": {
+            "type": "number",
+            "title": "Endsec",
+            "default": 0.0
+          },
+          "durationSec": {
+            "type": "number",
+            "title": "Durationsec",
+            "default": 0.0
+          },
+          "shotCount": {
+            "type": "integer",
+            "title": "Shotcount",
+            "default": 0
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptModuleShotOut"
+            },
+            "type": "array",
+            "title": "Shots"
+          },
+          "sentences": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptModuleSentenceOut"
+            },
+            "type": "array",
+            "title": "Sentences"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptModuleFieldOut"
+            },
+            "type": "array",
+            "title": "Fields"
+          },
+          "techniques": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Techniques"
+          },
+          "matched": {
+            "type": "boolean",
+            "title": "Matched",
+            "default": false
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "default": 0.0
+          },
+          "rate3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate3S"
+          },
+          "rate5s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate5S"
+          },
+          "rate10s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate10S"
+          },
+          "passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "reportId",
+          "itemId"
+        ],
+        "title": "ScriptSegmentModuleOut",
+        "description": "段落模块：段落 + 段内镜头 + 段内句子 + 按阶段引用的整条字段与手法标签 + 所属成片效果。"
       },
       "ScriptShotDialogueIn": {
         "properties": {

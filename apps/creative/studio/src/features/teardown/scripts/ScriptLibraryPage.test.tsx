@@ -3,12 +3,14 @@ import { MemoryRouter } from 'react-router-dom';
 import type * as RouterDom from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CreativeScriptOut } from '@/shared/api/schema';
+import type { CreativeScriptOut, ScriptSegmentModuleOut } from '@/shared/api/schema';
 import ScriptLibraryPage from './ScriptLibraryPage';
 
 const spies = vi.hoisted(() => ({
   items: { current: [] as CreativeScriptOut[] },
   params: { current: {} as Record<string, unknown> },
+  modules: { current: [] as ScriptSegmentModuleOut[] },
+  moduleParams: { current: {} as Record<string, unknown> },
   copyMutateAsync: vi.fn(),
   createMutateAsync: vi.fn(),
   navigate: vi.fn(),
@@ -30,6 +32,26 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
       refetch: vi.fn(),
     };
   },
+  useScriptModules: (params: Record<string, unknown>) => {
+    spies.moduleParams.current = params;
+    return {
+      data: {
+        items: spies.modules.current,
+        total: spies.modules.current.length,
+        page: 1,
+        pageSize: 20,
+        sort: 'cost',
+        startDate: '2026-12-01',
+        endDate: '2026-12-30',
+      },
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    };
+  },
+  useScriptModuleFacets: () => ({
+    data: { segments: ['痛点共情'], stages: ['opening'], techniques: ['悬念'] },
+  }),
   useCreateCreativeScript: () => ({ mutateAsync: spies.createMutateAsync, isPending: false }),
   useCopyCreativeScript: () => ({ mutateAsync: spies.copyMutateAsync, isPending: false }),
   // TeardownShell 的弹窗依赖
@@ -88,6 +110,8 @@ function renderPage() {
 beforeEach(() => {
   spies.items.current = [];
   spies.params.current = {};
+  spies.modules.current = [];
+  spies.moduleParams.current = {};
   spies.copyMutateAsync.mockReset();
   spies.createMutateAsync.mockReset();
   spies.navigate.mockReset();
@@ -139,6 +163,39 @@ describe('脚本库列表', () => {
     fireEvent.click(screen.getByRole('button', { name: /复制改写/ }));
     await waitFor(() => expect(spies.copyMutateAsync).toHaveBeenCalledWith('s-1'));
     expect(spies.navigate).toHaveBeenCalledWith('/teardown/scripts/s-9');
+  });
+
+  it('切到段落模块页签：展示模块并把筛选传给接口', () => {
+    spies.modules.current = [
+      {
+        id: 'm-1',
+        reportId: 'r-a',
+        itemId: 'i-a',
+        itemTitle: '模块A',
+        segmentIndex: 0,
+        label: '痛点共情',
+        unlabeled: false,
+        stage: 'opening',
+        durationSec: 4,
+        shotCount: 1,
+        matched: true,
+        cost: 1000,
+        rate3s: 50,
+        techniques: ['悬念'],
+        sentences: [{ sentenceIndex: 0, text: '喂完奶胸型回不去？', function: 'pain' }],
+      },
+    ];
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: '段落模块' }));
+    expect(screen.getByText('喂完奶胸型回不去？')).toBeInTheDocument();
+    expect(screen.getByText('消耗 ¥1,000 · 3s 50.0%')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('模块阶段'), { target: { value: 'opening' } });
+    expect(spies.moduleParams.current.stage).toBe('opening');
+    fireEvent.change(screen.getByLabelText('模块排序'), { target: { value: 'rate3s' } });
+    expect(spies.moduleParams.current.sort).toBe('rate3s');
+    // 切回脚本页签仍显示脚本列表筛选
+    fireEvent.click(screen.getByRole('button', { name: '脚本' }));
+    expect(screen.getByLabelText('范围')).toBeInTheDocument();
   });
 
   it('点状态筛选项把 status 传给列表接口', () => {

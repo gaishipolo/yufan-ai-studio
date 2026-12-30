@@ -86,6 +86,7 @@ from modules.teardown.models import (
     TeardownScript,
     TeardownScriptSegment,
     TeardownScriptSentence,
+    TeardownSegmentModule,
     TeardownTag,
     TeardownTagGroup,
     TeardownTemplate,
@@ -2126,6 +2127,9 @@ class TeardownService:
         )
         await self.session.execute(
             delete(TeardownScriptSentence).where(TeardownScriptSentence.item_id == item_id)
+        )
+        await self.session.execute(
+            delete(TeardownSegmentModule).where(TeardownSegmentModule.item_id == item_id)
         )
         await self.session.execute(
             delete(TeardownReportFeedback).where(TeardownReportFeedback.item_id == item_id)

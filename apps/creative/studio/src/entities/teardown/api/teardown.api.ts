@@ -8,6 +8,8 @@ import type {
   CreativeScriptUpdateIn,
   ScriptComparisonOut,
   ScriptFormulaListOut,
+  ScriptModuleFacetsOut,
+  ScriptModuleListOut,
   ScriptReferenceFacetsOut,
   ScriptReferencePatternsOut,
   ScriptReferenceSentenceListOut,
@@ -539,6 +541,9 @@ export const teardownApi = {
       api.get<ScriptReferencePatternsOut>(p.scriptReference.patterns, params),
     formulas: (params?: Record<string, unknown>) =>
       api.get<ScriptFormulaListOut>(p.scriptReference.formulas, params),
+    modules: (params?: Record<string, unknown>) =>
+      api.get<ScriptModuleListOut>(p.scriptReference.modules, params),
+    moduleFacets: () => api.get<ScriptModuleFacetsOut>(p.scriptReference.moduleFacets),
   },
   exports: {
     reportXlsx: (reportId: string) =>

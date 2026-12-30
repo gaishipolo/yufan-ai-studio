@@ -109,6 +109,81 @@ class ScriptFormulaListOut(CamelModel):
     end_date: str = ""
 
 
+class ScriptModuleShotOut(CamelModel):
+    index: int = 0
+    shot_id: str = ""
+    start_sec: float = 0.0
+    end_sec: float = 0.0
+    transcript: str = ""
+    on_screen_text: list[str] = Field(default_factory=list)
+    fields: dict[str, str] = Field(default_factory=dict)
+    function_tags: list[str] = Field(default_factory=list)
+
+
+class ScriptModuleSentenceOut(CamelModel):
+    text: str = ""
+    shot_index: int = 0
+    sentence_index: int = 0
+    function: str = ""
+    sentence_type: str = "statement"
+    is_question: bool = False
+    has_price: bool = False
+    chars: int = 0
+    emotion_words: list[str] = Field(default_factory=list)
+
+
+class ScriptModuleFieldOut(CamelModel):
+    key: str
+    label: str = ""
+    value: str | list[str] | None = None
+
+
+class ScriptSegmentModuleOut(CamelModel):
+    """段落模块：段落 + 段内镜头 + 段内句子 + 按阶段引用的整条字段与手法标签 + 所属成片效果。"""
+
+    id: str
+    report_id: str
+    item_id: str
+    item_title: str = ""
+    segment_index: int = 0
+    #: 段落名；空 = 未标段落（可检索，但不进段落名筛选项）
+    label: str = ""
+    unlabeled: bool = False
+    stage: str = ""
+    start_sec: float = 0.0
+    end_sec: float = 0.0
+    duration_sec: float = 0.0
+    shot_count: int = 0
+    shots: list[ScriptModuleShotOut] = Field(default_factory=list)
+    sentences: list[ScriptModuleSentenceOut] = Field(default_factory=list)
+    fields: list[ScriptModuleFieldOut] = Field(default_factory=list)
+    techniques: list[str] = Field(default_factory=list)
+    matched: bool = False
+    cost: float = 0.0
+    rate_3s: float | None = None
+    rate_5s: float | None = None
+    rate_10s: float | None = None
+    passed: bool | None = None
+
+
+class ScriptModuleListOut(CamelModel):
+    items: list[ScriptSegmentModuleOut] = Field(default_factory=list)
+    total: int = 0
+    page: int = 1
+    page_size: int = 20
+    sort: str = "cost"
+    start_date: str = ""
+    end_date: str = ""
+
+
+class ScriptModuleFacetsOut(CamelModel):
+    """模块筛选项：段落名不含「未标段落」，阶段 / 手法取自模块内容。"""
+
+    segments: list[str] = Field(default_factory=list)
+    stages: list[str] = Field(default_factory=list)
+    techniques: list[str] = Field(default_factory=list)
+
+
 class ScriptReferenceFacetsOut(CamelModel):
     """检索筛选项：全部取自索引当前内容，不写死词表。"""
 

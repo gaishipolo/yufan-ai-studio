@@ -21,10 +21,12 @@ from modules.teardown.models import (
     TeardownReport,
     TeardownScriptSegment,
     TeardownScriptSentence,
+    TeardownSegmentModule,
 )
 from modules.teardown.performance import DEFAULT_THRESHOLD
 from modules.teardown.performance_math import pass_of
 from modules.teardown.script_library import _aggregate, _resolve_range, _weighted_rate
+from modules.teardown.script_modules import extract_report_modules
 from modules.teardown.script_reference_schema import (
     ReferenceSort,
     ScriptFormulaListOut,
@@ -196,11 +198,19 @@ async def rebuild_report_index(
     await session.execute(
         delete(TeardownScriptSentence).where(TeardownScriptSentence.report_id == report_id)
     )
+    await session.execute(
+        delete(TeardownSegmentModule).where(TeardownSegmentModule.report_id == report_id)
+    )
     segments, sentences = extract_report_index(result, report_id=report_id, item_id=item_id)
+    modules = extract_report_modules(
+        result, report_id=report_id, item_id=item_id, segments=segments, sentences=sentences
+    )
     for row in segments:
         session.add(TeardownScriptSegment(**row))
     for row in sentences:
         session.add(TeardownScriptSentence(**row))
+    for row in modules:
+        session.add(TeardownSegmentModule(**row))
     await session.flush()
     return len(sentences)
 
@@ -209,6 +219,7 @@ async def rebuild_all_script_index(session: AsyncSession) -> tuple[int, int]:
     """全量重建：清空索引后按全部成功报告重写；不 commit。返回 (报告数, 句子数)。"""
     await session.execute(delete(TeardownScriptSegment))
     await session.execute(delete(TeardownScriptSentence))
+    await session.execute(delete(TeardownSegmentModule))
     rows = (
         await session.execute(
             select(TeardownReport.id, TeardownReport.item_id, TeardownReport.result)
@@ -224,10 +235,19 @@ async def rebuild_all_script_index(session: AsyncSession) -> tuple[int, int]:
         segments, sentences = extract_report_index(
             result, report_id=str(report_id), item_id=str(item_id)
         )
+        modules = extract_report_modules(
+            result,
+            report_id=str(report_id),
+            item_id=str(item_id),
+            segments=segments,
+            sentences=sentences,
+        )
         for row in segments:
             session.add(TeardownScriptSegment(**row))
         for row in sentences:
             session.add(TeardownScriptSentence(**row))
+        for row in modules:
+            session.add(TeardownSegmentModule(**row))
         reports += 1
         total_sentences += len(sentences)
     await session.flush()

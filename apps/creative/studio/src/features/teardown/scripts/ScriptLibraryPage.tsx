@@ -22,6 +22,7 @@ import {
 import { formatDateTime } from '@app/entities/teardown/model/format';
 import type { CreativeScriptOut } from '@/shared/api/schema';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
+import ModuleLibrary from './ModuleLibrary';
 import { defaultRange, money, pct } from './scriptFormat';
 
 type StatusKey = 'draft' | 'pending_review' | 'changes_requested' | 'approved';
@@ -167,6 +168,7 @@ export default function ScriptLibraryPage() {
   const [keyword, setKeyword] = useState('');
   const [appliedQ, setAppliedQ] = useState('');
   const [page, setPage] = useState(1);
+  const [view, setView] = useState<'scripts' | 'modules'>('scripts');
   const range = useMemo(() => defaultRange(), []);
 
   useEffect(() => {
@@ -231,22 +233,51 @@ export default function ScriptLibraryPage() {
     <TeardownShell>
       <PageHeader
         title="脚本库"
-        meta={<span>共 {total} 条</span>}
+        meta={view === 'scripts' ? <span>共 {total} 条</span> : undefined}
         actions={
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<Plus size={13} />}
-            loading={create.isPending}
-            disabled={!canAnalyze}
-            title={!canAnalyze ? '需要拆解权限' : undefined}
-            onClick={() => void createScript()}
-          >
-            新建脚本
-          </Button>
+          view === 'scripts' ? (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Plus size={13} />}
+              loading={create.isPending}
+              disabled={!canAnalyze}
+              title={!canAnalyze ? '需要拆解权限' : undefined}
+              onClick={() => void createScript()}
+            >
+              新建脚本
+            </Button>
+          ) : undefined
         }
       />
 
+      <div className="mb-3 flex items-center gap-1">
+        {(
+          [
+            { key: 'scripts', label: '脚本' },
+            { key: 'modules', label: '段落模块' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setView(tab.key)}
+            className={
+              'rounded-full border px-3 py-1 text-meta transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ' +
+              (view === tab.key
+                ? 'border-ink bg-panel-soft text-ink'
+                : 'border-line-soft text-ink-mute hover:text-ink')
+            }
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {view === 'modules' ? (
+        <ModuleLibrary />
+      ) : (
+        <>
       <Panel className="mb-3 p-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1">
@@ -371,6 +402,8 @@ export default function ScriptLibraryPage() {
             </Button>
           </div>
         </div>
+      )}
+        </>
       )}
     </TeardownShell>
   );

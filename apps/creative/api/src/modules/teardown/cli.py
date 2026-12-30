@@ -65,6 +65,7 @@ async def _script_index_rebuild(*, execute: bool) -> None:
         TeardownReport,
         TeardownScriptSegment,
         TeardownScriptSentence,
+        TeardownSegmentModule,
     )
     from modules.teardown.script_reference import rebuild_all_script_index
 
@@ -93,9 +94,16 @@ async def _script_index_rebuild(*, execute: bool) -> None:
                     )
                 ).scalar_one()
             )
+            modules = int(
+                (
+                    await session.execute(
+                        select(func.count()).select_from(TeardownSegmentModule)
+                    )
+                ).scalar_one()
+            )
             print(
-                f"成功报告 {succeeded} 份，已有段落索引 {segments} 条、句子索引 {sentences} 条"
-                "（dry-run；加 --execute 才写库）"
+                f"成功报告 {succeeded} 份，已有段落索引 {segments} 条、句子索引 {sentences} 条、"
+                f"段落模块 {modules} 条（dry-run；加 --execute 才写库）"
             )
             return
         reports, sentences = await rebuild_all_script_index(session)
