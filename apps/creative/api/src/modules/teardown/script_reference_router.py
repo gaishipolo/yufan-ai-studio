@@ -15,6 +15,7 @@ from api.deps import SessionDep, require
 from core.context import CurrentUser
 from core.response import ApiResponse
 from modules.teardown.script_modules import list_modules, module_facets
+from modules.teardown.script_openings import opening_lab
 from modules.teardown.script_reference import (
     list_formulas,
     sample_sentences_by_function,
@@ -22,6 +23,7 @@ from modules.teardown.script_reference import (
     sentence_facets,
 )
 from modules.teardown.script_reference_schema import (
+    OpeningLabOut,
     ScriptFormulaListOut,
     ScriptModuleFacetsOut,
     ScriptModuleListOut,
@@ -226,6 +228,25 @@ async def get_script_reference_module_facets(
     actor: RefReadDep,
 ) -> ApiResponse[ScriptModuleFacetsOut]:
     return ApiResponse.ok(await module_facets(session))
+
+
+@router.get(
+    "/script-reference/opening-lab",
+    summary="开头实验室：开头手法 × 前 3 / 5 秒播放率 lift（复用复盘口径，只返回显著结论）",
+)
+async def get_script_reference_opening_lab(
+    session: SessionDep,
+    actor: RefReadDep,
+    start_date: Annotated[
+        str | None,
+        Query(alias="startDate", description="统计开始日期 YYYY-MM-DD（默认最近 30 天）"),
+    ] = None,
+    end_date: Annotated[
+        str | None,
+        Query(alias="endDate", description="统计结束日期 YYYY-MM-DD（默认最近 30 天）"),
+    ] = None,
+) -> ApiResponse[OpeningLabOut]:
+    return ApiResponse.ok(await opening_lab(session, start_date=start_date, end_date=end_date))
 
 
 @router.get(

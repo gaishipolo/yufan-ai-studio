@@ -8937,6 +8937,81 @@
         ]
       }
     },
+    "/api/v1/teardown/script-reference/opening-lab": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "开头实验室：开头手法 × 前 3 / 5 秒播放率 lift（复用复盘口径，只返回显著结论）",
+        "operationId": "get_script_reference_opening_lab_api_v1_teardown_script_reference_opening_lab_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OpeningLabOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/script-reference/facets": {
       "get": {
         "tags": [
@@ -29763,6 +29838,33 @@
         "type": "object",
         "title": "ApiResponse[OkOut]"
       },
+      "ApiResponse_OpeningLabOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningLabOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[OpeningLabOut]"
+      },
       "ApiResponse_OrgOptionsOut_": {
         "properties": {
           "code": {
@@ -46135,6 +46237,190 @@
         },
         "type": "object",
         "title": "OkOut"
+      },
+      "OpeningConclusionOut": {
+        "properties": {
+          "term": {
+            "type": "string",
+            "title": "Term"
+          },
+          "metric": {
+            "type": "string",
+            "title": "Metric"
+          },
+          "metricName": {
+            "type": "string",
+            "title": "Metricname",
+            "default": ""
+          },
+          "n": {
+            "type": "integer",
+            "title": "N",
+            "default": 0
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "default": 0.0
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "base": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base"
+          },
+          "lift": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lift"
+          },
+          "ciLow": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cilow"
+          },
+          "ciHigh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cihigh"
+          },
+          "formula": {
+            "type": "string",
+            "title": "Formula",
+            "default": ""
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/OpeningSampleOut"
+            },
+            "type": "array",
+            "title": "Samples"
+          }
+        },
+        "type": "object",
+        "required": [
+          "term",
+          "metric"
+        ],
+        "title": "OpeningConclusionOut",
+        "description": "一条显著的开头手法结论：手法 × 指标（rate_3s / rate_5s），带样本量、消耗、计算式。"
+      },
+      "OpeningLabOut": {
+        "properties": {
+          "startDate": {
+            "type": "string",
+            "title": "Startdate",
+            "default": ""
+          },
+          "endDate": {
+            "type": "string",
+            "title": "Enddate",
+            "default": ""
+          },
+          "minCost": {
+            "type": "number",
+            "title": "Mincost",
+            "default": 0.0
+          },
+          "poolN": {
+            "type": "integer",
+            "title": "Pooln",
+            "default": 0
+          },
+          "poolCost": {
+            "type": "number",
+            "title": "Poolcost",
+            "default": 0.0
+          },
+          "conclusions": {
+            "items": {
+              "$ref": "#/components/schemas/OpeningConclusionOut"
+            },
+            "type": "array",
+            "title": "Conclusions"
+          }
+        },
+        "type": "object",
+        "title": "OpeningLabOut",
+        "description": "开头实验室：只返回显著结论（置信区间不含 1.0）；不显著条目完全不出现。"
+      },
+      "OpeningSampleOut": {
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "title": "Itemid"
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "firstSentence": {
+            "type": "string",
+            "title": "Firstsentence",
+            "default": ""
+          },
+          "firstSegment": {
+            "type": "string",
+            "title": "Firstsegment",
+            "default": ""
+          },
+          "shotImageUrl": {
+            "type": "string",
+            "title": "Shotimageurl",
+            "default": ""
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "itemId"
+        ],
+        "title": "OpeningSampleOut",
+        "description": "开头实验室结论里的成片样本：首句 + 首镜画面 + 跳转原报告用。"
       },
       "OrgOptionOut": {
         "properties": {

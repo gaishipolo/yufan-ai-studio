@@ -9,6 +9,7 @@ import type {
   CreativeScriptUpdateIn,
   DuplicateCheckIn,
   DuplicateCheckOut,
+  OpeningLabOut,
   ScriptComparisonOut,
   ScriptFormulaListOut,
   ScriptModuleFacetsOut,
@@ -551,6 +552,8 @@ export const teardownApi = {
     modules: (params?: Record<string, unknown>) =>
       api.get<ScriptModuleListOut>(p.scriptReference.modules, params),
     moduleFacets: () => api.get<ScriptModuleFacetsOut>(p.scriptReference.moduleFacets),
+    openingLab: (params?: Record<string, unknown>) =>
+      api.get<OpeningLabOut>(p.scriptReference.openingLab, params),
   },
   exports: {
     reportXlsx: (reportId: string) =>

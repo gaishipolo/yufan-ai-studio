@@ -1441,6 +1441,8 @@ export const scriptReferenceKeys = {
   modules: (params: Record<string, unknown>) =>
     ['teardown', 'script-reference', 'modules', params] as const,
   moduleFacets: ['teardown', 'script-reference', 'module-facets'] as const,
+  openingLab: (params: Record<string, unknown>) =>
+    ['teardown', 'script-reference', 'opening-lab', params] as const,
 };
 
 export function useScriptReferenceSentences(params: Record<string, unknown>, enabled = true) {
@@ -1522,6 +1524,14 @@ export function useScriptModuleFacets() {
     queryKey: scriptReferenceKeys.moduleFacets,
     queryFn: () => teardownApi.scriptReference.moduleFacets(),
     staleTime: 300_000,
+  });
+}
+
+export function useOpeningLab(params: Record<string, unknown>) {
+  return useQuery({
+    queryKey: scriptReferenceKeys.openingLab(params),
+    queryFn: () => teardownApi.scriptReference.openingLab(params),
+    placeholderData: keepPreviousData,
   });
 }
 

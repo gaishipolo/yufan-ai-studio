@@ -74,6 +74,46 @@ class ScriptReferencePatternsOut(CamelModel):
     end_date: str = ""
 
 
+class OpeningSampleOut(CamelModel):
+    """开头实验室结论里的成片样本：首句 + 首镜画面 + 跳转原报告用。"""
+
+    item_id: str
+    report_id: str = ""
+    title: str = ""
+    first_sentence: str = ""
+    first_segment: str = ""
+    shot_image_url: str = ""
+    cost: float = 0.0
+
+
+class OpeningConclusionOut(CamelModel):
+    """一条显著的开头手法结论：手法 × 指标（rate_3s / rate_5s），带样本量、消耗、计算式。"""
+
+    term: str
+    metric: str
+    metric_name: str = ""
+    n: int = 0
+    cost: float = 0.0
+    value: float | None = None
+    base: float | None = None
+    lift: float | None = None
+    ci_low: float | None = None
+    ci_high: float | None = None
+    formula: str = ""
+    samples: list[OpeningSampleOut] = Field(default_factory=list)
+
+
+class OpeningLabOut(CamelModel):
+    """开头实验室：只返回显著结论（置信区间不含 1.0）；不显著条目完全不出现。"""
+
+    start_date: str = ""
+    end_date: str = ""
+    min_cost: float = 0.0
+    pool_n: int = 0
+    pool_cost: float = 0.0
+    conclusions: list[OpeningConclusionOut] = Field(default_factory=list)
+
+
 class ScriptFormulaSegmentOut(CamelModel):
     """公式里的一段：段落名、阶段、池内平均时长与平均镜头数（套用骨架时用）。"""
 

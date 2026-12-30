@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **466** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **467** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -365,7 +365,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 192 | 见下方 `4.8` |
+| 创意拆解 | 193 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3495,7 +3495,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（192 个）
+### 4.8 创意拆解（193 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3657,6 +3657,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/script-reference/formulas` | 写作参考：结构公式（按消耗 / 前链路播放率排序，带池内条数与段落骨架数据） | 🔒 |
 | `GET` | `/api/v1/teardown/script-reference/modules` | 写作参考：段落模块检索（段落名 / 阶段 / 手法 / 效果；未标段落用 unlabeled 开关筛） | 🔒 |
 | `GET` | `/api/v1/teardown/script-reference/modules/facets` | 写作参考：段落模块筛选项（段落名 / 阶段 / 手法；段落名不含未标段落） | 🔒 |
+| `GET` | `/api/v1/teardown/script-reference/opening-lab` | 开头实验室：开头手法 × 前 3 / 5 秒播放率 lift（复用复盘口径，只返回显著结论） | 🔒 |
 | `GET` | `/api/v1/teardown/script-reference/patterns` | 写作参考：句式样本（按痛点 / 卖点 / 证据 / 价格 / 引导五类分组） | 🔒 |
 | `GET` | `/api/v1/teardown/script-reference/sentences` | 写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序） | 🔒 |
 | `GET` | `/api/v1/teardown/scripts` | 复刻任务列表（翻拍清单，最新在前） | 🔒 |
@@ -7918,6 +7919,26 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `segments` | `string[]` | 否 |  |
 | `stages` | `string[]` | 否 |  |
 | `techniques` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/script-reference/opening-lab`
+
+**开头实验室：开头手法 × 前 3 / 5 秒播放率 lift（复用复盘口径，只返回显著结论）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `startDate` | query | `string | null` | 否 | 统计开始日期 YYYY-MM-DD（默认最近 30 天） |
+| `endDate` | query | `string | null` | 否 | 统计结束日期 YYYY-MM-DD（默认最近 30 天） |
+
+**响应** `ApiResponse<OpeningLabOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startDate` | `string` | 否 |  |
+| `endDate` | `string` | 否 |  |
+| `minCost` | `number` | 否 |  |
+| `poolN` | `number` | 否 |  |
+| `poolCost` | `number` | 否 |  |
+| `conclusions` | `OpeningConclusionOut[]` | 否 |  |
 
 #### `GET /api/v1/teardown/script-reference/patterns`
 
@@ -15722,6 +15743,52 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `ok` | `boolean` | 否 |  |
+
+### `OpeningConclusionOut`
+
+一条显著的开头手法结论：手法 × 指标（rate_3s / rate_5s），带样本量、消耗、计算式。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `term` | `string` | 是 |  |
+| `metric` | `string` | 是 |  |
+| `metricName` | `string` | 否 |  |
+| `n` | `number` | 否 |  |
+| `cost` | `number` | 否 |  |
+| `value` | `number \| null` | 否 |  |
+| `base` | `number \| null` | 否 |  |
+| `lift` | `number \| null` | 否 |  |
+| `ciLow` | `number \| null` | 否 |  |
+| `ciHigh` | `number \| null` | 否 |  |
+| `formula` | `string` | 否 |  |
+| `samples` | `OpeningSampleOut[]` | 否 |  |
+
+### `OpeningLabOut`
+
+开头实验室：只返回显著结论（置信区间不含 1.0）；不显著条目完全不出现。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startDate` | `string` | 否 |  |
+| `endDate` | `string` | 否 |  |
+| `minCost` | `number` | 否 |  |
+| `poolN` | `number` | 否 |  |
+| `poolCost` | `number` | 否 |  |
+| `conclusions` | `OpeningConclusionOut[]` | 否 |  |
+
+### `OpeningSampleOut`
+
+开头实验室结论里的成片样本：首句 + 首镜画面 + 跳转原报告用。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 是 |  |
+| `reportId` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `firstSentence` | `string` | 否 |  |
+| `firstSegment` | `string` | 否 |  |
+| `shotImageUrl` | `string` | 否 |  |
+| `cost` | `number` | 否 |  |
 
 ### `OrgOptionOut`
 

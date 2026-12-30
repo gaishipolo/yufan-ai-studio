@@ -199,6 +199,12 @@ describe('脚本库列表', () => {
     expect(screen.getByLabelText('范围')).toBeInTheDocument();
   });
 
+  it('点开头实验室入口跳独立视图', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: '开头实验室' }));
+    expect(spies.navigate).toHaveBeenCalledWith('/teardown/scripts/openings');
+  });
+
   it('点状态筛选项把 status 传给列表接口', () => {
     spies.items.current = [script({ id: 's-1' })];
     renderPage();

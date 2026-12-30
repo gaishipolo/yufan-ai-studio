@@ -2,7 +2,7 @@
 
 # 前端路由清单
 
-共 25 条路由，来自 7 个模块。
+共 26 条路由，来自 7 个模块。
 
 > 路由由产品应用的 `src/registry.ts` 自动发现；
 > 新增模块只需写 `module.ts`，本文件由 `npm run gen:routes` 重新生成。
@@ -29,6 +29,7 @@
 | `/teardown/remake` | teardown | shell | `page:teardown-remake` | — |
 | `/teardown/scripts` | teardown | shell | `page:teardown-scripts` | 创意拆解 / 脚本库 |
 | `/teardown/scripts/:scriptId` | teardown | shell | `page:teardown-scripts` | — |
+| `/teardown/scripts/openings` | teardown | shell | `page:teardown-scripts` | — |
 | `/teardown/templates` | teardown | shell | `page:teardown-templates` | — |
 | `/yyt/analytics` | yyt | shell | `page:yyt-analytics` | 数据复盘 / 复盘分析 |
 | `/yyt/reports` | yyt | shell | `page:yyt-reports` | 数据复盘 / 投放报表 |
@@ -71,5 +72,5 @@
 | llm | 1 | 1 | 0 |
 | mixcut | 5 | 5 | 1 |
 | ops | 1 | 1 | 0 |
-| teardown | 11 | 7 | 1 |
+| teardown | 12 | 7 | 1 |
 | yyt | 5 | 5 | 0 |

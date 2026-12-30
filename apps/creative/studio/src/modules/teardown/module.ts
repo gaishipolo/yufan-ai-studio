@@ -45,6 +45,11 @@ export default defineModule({
       nav: { label: '脚本库', icon: NotebookPen, group: '创意拆解', groupOrder: 10, order: 6 },
     },
     {
+      path: 'teardown/scripts/openings',
+      load: () => import('@app/pages/teardown/OpeningLabPage'),
+      permissions: ['page:teardown-scripts'],
+    },
+    {
       path: 'teardown/scripts/:scriptId',
       load: () => import('@app/pages/teardown/ScriptDeskPage'),
       permissions: ['page:teardown-scripts'],

@@ -2926,6 +2926,43 @@ export interface OkOut {
   ok?: boolean;
 }
 
+/** 一条显著的开头手法结论：手法 × 指标（rate_3s / rate_5s），带样本量、消耗、计算式。 */
+export interface OpeningConclusionOut {
+  term: string;
+  metric: string;
+  metricName?: string;
+  n?: number;
+  cost?: number;
+  value?: number | null;
+  base?: number | null;
+  lift?: number | null;
+  ciLow?: number | null;
+  ciHigh?: number | null;
+  formula?: string;
+  samples?: OpeningSampleOut[];
+}
+
+/** 开头实验室：只返回显著结论（置信区间不含 1.0）；不显著条目完全不出现。 */
+export interface OpeningLabOut {
+  startDate?: string;
+  endDate?: string;
+  minCost?: number;
+  poolN?: number;
+  poolCost?: number;
+  conclusions?: OpeningConclusionOut[];
+}
+
+/** 开头实验室结论里的成片样本：首句 + 首镜画面 + 跳转原报告用。 */
+export interface OpeningSampleOut {
+  itemId: string;
+  reportId?: string;
+  title?: string;
+  firstSentence?: string;
+  firstSegment?: string;
+  shotImageUrl?: string;
+  cost?: number;
+}
+
 /** OrgOptionOut */
 export interface OrgOptionOut {
   id: string;
@@ -8318,6 +8355,8 @@ export interface EndpointData {
   "GET /api/v1/teardown/script-reference/modules": ScriptModuleListOut;
   /** 写作参考：段落模块筛选项（段落名 / 阶段 / 手法；段落名不含未标段落） */
   "GET /api/v1/teardown/script-reference/modules/facets": ScriptModuleFacetsOut;
+  /** 开头实验室：开头手法 × 前 3 / 5 秒播放率 lift（复用复盘口径，只返回显著结论） */
+  "GET /api/v1/teardown/script-reference/opening-lab": OpeningLabOut;
   /** 写作参考：句式样本（按痛点 / 卖点 / 证据 / 价格 / 引导五类分组） */
   "GET /api/v1/teardown/script-reference/patterns": ScriptReferencePatternsOut;
   /** 写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序） */

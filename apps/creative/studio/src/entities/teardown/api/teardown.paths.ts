@@ -172,6 +172,7 @@ export const teardownPaths = {
     formulas: P + '/script-reference/formulas',
     modules: P + '/script-reference/modules',
     moduleFacets: P + '/script-reference/modules/facets',
+    openingLab: P + '/script-reference/opening-lab',
   },
   shareLinks: P + '/share-links',
   shareLink: (id: string) => P + '/share-links/' + enc(id),

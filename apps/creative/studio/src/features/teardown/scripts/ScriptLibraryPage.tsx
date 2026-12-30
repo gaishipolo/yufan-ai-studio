@@ -272,6 +272,13 @@ export default function ScriptLibraryPage() {
             {tab.label}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => navigate('/teardown/scripts/openings')}
+          className="rounded-full border border-line-soft px-3 py-1 text-meta text-ink-mute transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+        >
+          开头实验室
+        </button>
       </div>
 
       {view === 'modules' ? (
