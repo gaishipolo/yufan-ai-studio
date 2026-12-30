@@ -263,7 +263,12 @@ function SwitchRow({
   );
 }
 
-export default function RuntimeConfigSection() {
+export default function RuntimeConfigSection({
+  groups: groupFilter,
+}: {
+  /** 只展示这些分组（运维页按分类分页切换用）；不传 = 全部展示。 */
+  groups?: readonly string[];
+} = {}) {
   const queryClient = useQueryClient();
   const { data, isLoading, error } = useQuery({
     queryKey: ['ops', 'runtime-config'],
@@ -305,8 +310,11 @@ export default function RuntimeConfigSection() {
     },
   });
 
-  const items = data?.items ?? [];
-  const groups = data?.groups ?? ['白名单', VENDOR_GROUP];
+  const allowed = groupFilter ? new Set(groupFilter) : null;
+  const items = (data?.items ?? []).filter((item) => !allowed || allowed.has(item.group));
+  const groups = (data?.groups ?? ['白名单', VENDOR_GROUP]).filter(
+    (group) => !allowed || allowed.has(group),
+  );
   const editableItems = items.filter((item) => item.editable !== false);
   // 开关是即时动作：切换就保存，不参与「保存配置」这一批
   const batchItems = editableItems.filter((item) => item.inputType !== 'boolean');
@@ -394,6 +402,9 @@ export default function RuntimeConfigSection() {
 
         {!isLoading && !error && (
           <div className="mt-4 flex flex-col gap-6">
+            {visibleGroups.length === 0 && (
+              <p className="text-meta text-ink-mute">当前分类下暂无可配置的项。</p>
+            )}
             {visibleGroups.map(({ group, items: groupItems }) => {
               const titleId = `runtime-config-${group}`;
               if (group === VENDOR_GROUP) {

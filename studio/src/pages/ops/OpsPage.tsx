@@ -1,103 +1,78 @@
-import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { RotateCw } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { driverApi } from '@/entities/model/api/driver.api';
 import { Slot } from '@/shared/registry';
-import { Button, Notice, PageHeader } from '@/shared/ui';
-import type { RefreshOut } from '@/shared/api/schema';
-import { ApiError } from '@/shared/api/types';
+import { PageHeader, Tabs } from '@/shared/ui';
+import DriverDirectorySection from './DriverDirectorySection';
 import RuntimeConfigSection from './RuntimeConfigSection';
 import TagDimensionsSection from './TagDimensionsSection';
 
 /**
- * 运维页（P4）：目前只承载「刷新驱动目录」。
+ * 运维页：按分类分页，不再把所有配置堆成一条越来越长的页面。
  *
- * 为什么单独一页：刷新是运维级动作（能改进程里装了什么），权限点
- * `model_driver:refresh` 不挂在 `read` 上。页面码 `page:ops` 同样独立 ——
- * 关掉页面时接口也跟着关，不会有人从别处误点。
+ * 分类（运行时配置的分组）按服务端 `GET /model-driver/config` 的 `groups` 动态装配：
+ * - 声明过的分组归到对应页签（生成编排 / 模型与计费 / 内容与资产 / 账号与通知）；
+ * - 服务端新出现、这里没归类的分组自动落进「其他配置」—— 新增分组不会在页面上
+ *   静默消失；
+ * - 标签维度、驱动目录各自一页。
  *
- * 不在这里做「刷新历史」：后端只有日志、没有可查询的审计记录。摆一个查不出
- * 东西的入口比不摆更糟；等审计接口落地再加。
+ * 运行时配置的三档页签共用同一个 `RuntimeConfigSection` 实例（只换 `groups` 过滤）：
+ * 跨分类切页时未保存的草稿不会丢；其它页签用 `hidden` 挂起而不是卸载。
  */
+type TabEntry = { value: string; label: string; groups?: readonly string[] };
+
+const RUNTIME_CATEGORIES: readonly (TabEntry & { groups: readonly string[] })[] = [
+  { value: 'generation', label: '生成编排', groups: ['生成编排'] },
+  { value: 'models', label: '模型与计费', groups: ['供应商接入', '计费', '功能开关'] },
+  { value: 'content', label: '内容与资产', groups: ['白名单', '混剪', '有米云'] },
+  { value: 'account', label: '账号与通知', groups: ['浏览器登录', '飞书通知', '工作台'] },
+];
+const TAGS_TAB: TabEntry = { value: 'tags', label: '标签维度' };
+const DRIVERS_TAB: TabEntry = { value: 'drivers', label: '驱动目录' };
+
+function buildTabs(serverGroups: readonly string[] | undefined): TabEntry[] {
+  if (serverGroups === undefined) {
+    /* 配置还没回来（或读取失败）：先按声明分类摆出来，内容区自己显示加载/错误。 */
+    return [...RUNTIME_CATEGORIES, TAGS_TAB, DRIVERS_TAB];
+  }
+  const used = new Set<string>();
+  const runtimeTabs: TabEntry[] = [];
+  for (const category of RUNTIME_CATEGORIES) {
+    const matched = category.groups.filter((group) => serverGroups.includes(group));
+    if (matched.length === 0) continue;
+    for (const group of matched) used.add(group);
+    runtimeTabs.push({ value: category.value, label: category.label, groups: matched });
+  }
+  const rest = serverGroups.filter((group) => !used.has(group));
+  if (rest.length > 0) runtimeTabs.push({ value: 'other', label: '其他配置', groups: rest });
+  return [...runtimeTabs, TAGS_TAB, DRIVERS_TAB];
+}
+
 export default function OpsPage() {
-  const [result, setResult] = useState<RefreshOut | null>(null);
-  const mutation = useMutation({
-    mutationFn: driverApi.refresh,
-    onSuccess: (data) => setResult(data),
-    onError: () => setResult(null),
-  });
+  const [active, setActive] = useState('generation');
+  /* 与 RuntimeConfigSection 同一个 queryKey：共享缓存，不会多发一次请求。 */
+  const config = useQuery({ queryKey: ['ops', 'runtime-config'], queryFn: driverApi.config });
+  const tabs = useMemo(() => buildTabs(config.data?.groups), [config.data]);
+  const activeTab = tabs.find((tab) => tab.value === active) ?? tabs[0];
 
   return (
     <>
-      <PageHeader
-        title="运维"
-        meta="模型驱动目录"
-        actions={
-          <Button
-            onClick={() => mutation.mutate()}
-            disabled={mutation.isPending}
-            aria-label="刷新驱动目录"
-          >
-            <RotateCw size={14} className={mutation.isPending ? 'animate-spin' : ''} aria-hidden />
-            {mutation.isPending ? '刷新中…' : '刷新驱动目录'}
-          </Button>
-        }
+      <PageHeader title="运维" meta="运行时配置 · 标签维度 · 驱动目录" />
+      <Tabs
+        items={tabs.map((tab) => ({ value: tab.value, label: tab.label }))}
+        value={activeTab.value}
+        onChange={setActive}
+        className="mb-4"
       />
-
-      <RuntimeConfigSection />
-
-      <div className="mt-4">
+      <div hidden={!activeTab.groups}>
+        <RuntimeConfigSection groups={activeTab.groups} />
+        {activeTab.value === 'content' ? <Slot name="ops.sections" /> : null}
+      </div>
+      <div hidden={activeTab.value !== TAGS_TAB.value}>
         <TagDimensionsSection />
       </div>
-
-      {/* 各产品模块自己贡献的运维分区（如混剪的口播词表），由注册表 slot 装配 */}
-      <Slot name="ops.sections" />
-
-      <div className="mt-4 flex flex-col gap-3.5">
-        <Notice tone="info" title="刷新是进程级的">
-          只影响当前实例；多实例部署时其它实例靠各自的 5 分钟周期刷新收敛。
-          新增驱动文件会热接上，但<strong>改已加载的文件不热替换</strong>，要重启才生效。
-        </Notice>
-
-        {mutation.isError && (
-          <Notice tone="error" title="刷新失败">
-            {mutation.error instanceof ApiError
-              ? mutation.error.message
-              : '刷新请求失败，请查看后端日志'}
-          </Notice>
-        )}
-
-        {result && (
-          <section className="rounded-card border border-line-soft bg-panel p-4" aria-label="刷新结果">
-            <h2 className="text-body font-medium text-ink">本次刷新结果</h2>
-            <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 text-meta sm:grid-cols-2">
-              <div>
-                <dt className="text-ink-soft">新增驱动</dt>
-                <dd className="mt-0.5 text-ink">{result.added?.join('、') || '无'}</dd>
-              </div>
-              <div>
-                <dt className="text-ink-soft">保留驱动</dt>
-                <dd className="mt-0.5 text-ink">{result.kept?.join('、') || '无'}</dd>
-              </div>
-              <div>
-                <dt className="text-ink-soft">变更待重启</dt>
-                <dd className="mt-0.5 text-ink">{result.changedFiles?.join('、') || '无'}</dd>
-              </div>
-              <div>
-                <dt className="text-ink-soft">缺失处理器</dt>
-                <dd className="mt-0.5 text-ink">{result.missingHandlers?.join('、') || '无'}</dd>
-              </div>
-            </dl>
-            {result.errors?.length ? (
-              <Notice tone="warning" title="刷新时发现配置问题" className="mt-3">
-                {result.errors.join('；')}
-              </Notice>
-            ) : null}
-            {result.refreshedAt && (
-              <p className="mt-3 text-micro text-ink-mute">刷新时间：{result.refreshedAt}</p>
-            )}
-          </section>
-        )}
+      <div hidden={activeTab.value !== DRIVERS_TAB.value}>
+        <DriverDirectorySection />
       </div>
     </>
   );

@@ -82,7 +82,7 @@ from modules.llm_config.store import (
     validate_base_url,
     validate_env_value,
 )
-from modules.model_driver.runtime_config import FIELDS, validate_value
+from modules.model_driver.runtime_config import FIELDS, validate_generation_budget, validate_value
 
 _ACTOR = "cli:config-import"
 _LLM_PREFIX = "LLM_"
@@ -316,6 +316,9 @@ async def import_env(*, dry_run: bool, overwrite: bool) -> ImportReport:
     clean = _validate_import(
         {key: value for key, value in wanted.items() if key not in os.environ}
     )
+    # 生成编排的三项互相约束（超时 / 轮询次数 / 间隔）：逐键校验管不到，
+    # 导入路径与运维页保存走同一口径，免得导入一份不自洽的组合。
+    validate_generation_budget({**{field.key: field.default for field in FIELDS}, **clean})
     # 链的成员校验要读库（「库里已有的模型」也算数），所以放在纯校验之后。
     await _check_chain_members(clean)
     secret_keys = _secret_keys(clean)

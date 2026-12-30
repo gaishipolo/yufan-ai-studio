@@ -650,3 +650,75 @@ async def _seed_rows(values: dict[str, str]) -> None:
             secret_keys={"LLM_PRIMARY_API_KEY"},
             actor="tester",
         )
+
+
+# --------------------------------------------------------------------------- #
+# 生成编排（GENERATION_*）：运维页可改、保存即生效、跨字段预算校验
+# --------------------------------------------------------------------------- #
+async def test_generation_fields_are_listed_in_ops_panel() -> None:
+    items = await _items()
+    keys = {
+        "GENERATION_TIMEOUT_SEC",
+        "GENERATION_POLL_INTERVAL_SEC",
+        "GENERATION_MAX_POLLS",
+        "GENERATION_MAX_WALL_CLOCK_SEC",
+        "GENERATION_PERSIST_TIMEOUT_SEC",
+        "GENERATION_THROTTLE_DELAYS",
+    }
+    assert keys <= set(items)
+    assert all(items[key].group == "生成编排" for key in keys)
+    assert items["GENERATION_TIMEOUT_SEC"].default == "3600"
+    assert items["GENERATION_TIMEOUT_SEC"].input_type == "integer"
+    assert items["GENERATION_POLL_INTERVAL_SEC"].default == "10"
+
+
+async def test_generation_timeout_saved_in_ops_applies_to_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """保存即生效：写进 runtime_settings，resolver 刷新后 Settings 单例拿到新值；
+    留空（删除覆盖行）则回落默认值 —— 生成 runner 读的就是这个单例。
+    """
+    monkeypatch.delenv("GENERATION_TIMEOUT_SEC", raising=False)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "generation_timeout_sec", 3600)
+
+    result = await _apply({"GENERATION_TIMEOUT_SEC": "4400"})
+    assert result.updated == ("GENERATION_TIMEOUT_SEC",)
+    assert settings.generation_timeout_sec == 4400
+
+    cleaned = await _apply({"GENERATION_TIMEOUT_SEC": ""})
+    assert "GENERATION_TIMEOUT_SEC" in cleaned.updated
+    assert settings.generation_timeout_sec == 3600
+
+
+async def test_generation_timeout_raise_requires_matching_poll_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """超时改到 1.5 小时但次数/间隔没跟上：拒绝保存（与启动期守卫同口径）。"""
+    monkeypatch.delenv("GENERATION_TIMEOUT_SEC", raising=False)
+    with pytest.raises(ValueError, match="轮询预算不足"):
+        await _apply({"GENERATION_TIMEOUT_SEC": "5400"})
+    # 同步把次数上限提上去（540 × 10 = 5400 ≥ 5400 × 0.8）就能存
+    result = await _apply(
+        {"GENERATION_TIMEOUT_SEC": "5400", "GENERATION_MAX_POLLS": "540"}
+    )
+    assert set(result.updated) == {"GENERATION_TIMEOUT_SEC", "GENERATION_MAX_POLLS"}
+
+
+async def test_generation_poll_interval_too_slow_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GENERATION_POLL_INTERVAL_SEC", raising=False)
+    with pytest.raises(ValueError, match="轮询间隔过慢"):
+        await _apply({"GENERATION_POLL_INTERVAL_SEC": "1500"})
+
+
+async def test_generation_field_validators_reject_bad_values() -> None:
+    with pytest.raises(ValueError):
+        await _apply({"GENERATION_MAX_POLLS": "0"})
+    with pytest.raises(ValueError, match="轮询间隔"):
+        await _apply({"GENERATION_POLL_INTERVAL_SEC": "abc"})
+    with pytest.raises(ValueError, match="限流重投"):
+        await _apply({"GENERATION_THROTTLE_DELAYS": "10,-5"})
+    assert rc.validate_value("GENERATION_POLL_INTERVAL_SEC", " 2.5 ") == "2.5"
+    assert rc.validate_value("GENERATION_THROTTLE_DELAYS", "10, 20, 30") == "10,20,30"

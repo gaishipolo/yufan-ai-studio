@@ -402,3 +402,31 @@ describe('运维页 · 混剪范围配置', () => {
     expect(pool).toBeDisabled();
   });
 });
+
+describe('运维页 · 运行时配置 · 按分类过滤', () => {
+  it('传 groups 时只渲染该分组：其它分组的配置项与标题都不出现', async () => {
+    configMock.mockResolvedValue({ items: [whitelist, toggle], groups: ['白名单', '功能开关'] });
+    const client = createTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <RuntimeConfigSection groups={['白名单']} />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('textbox', { name: '成图 CDN 白名单' })).toBeInTheDocument();
+    expect(screen.queryByText('LibTV 免费队列')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '功能开关' })).not.toBeInTheDocument();
+  });
+
+  it('传了 groups 但没有匹配项时给出空分类说明', async () => {
+    configMock.mockResolvedValue({ items: [whitelist], groups: ['白名单'] });
+    const client = createTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <RuntimeConfigSection groups={['生成编排']} />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('当前分类下暂无可配置的项。')).toBeInTheDocument();
+  });
+});

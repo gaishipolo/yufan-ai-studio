@@ -49,6 +49,10 @@ class RuntimeSettingsResolver:
             self._values = values
             self._revision = loaded_revision
             self._loaded = True
+            # 生成编排的六个值写回同进程的 Settings 单例（环境变量优先由 overlay 处理）。
+            from infra.runtime_settings.generation_overlay import apply_generation_overrides
+
+            apply_generation_overrides(self._values)
 
     async def run_forever(self, stop: asyncio.Event) -> None:
         from infra.runtime_settings import poll_interval_seconds
@@ -103,6 +107,9 @@ class RuntimeSettingsResolver:
         self._values = {}
         self._revision = 0
         self._loaded = False
+        from infra.runtime_settings.generation_overlay import reset_generation_overrides
+
+        reset_generation_overrides()
 
 
 _resolver = RuntimeSettingsResolver()

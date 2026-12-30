@@ -60,9 +60,10 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
@@ -229,6 +230,134 @@ def _validate_rate(value: str) -> str:
             f"积分换算比例精度过高（最多 {_MAX_RATE_TEXT_LEN} 个字符），例如 0.05"
         )
     return normalized
+
+
+_GENERATION_GROUP = "生成编排"
+
+
+def _validate_poll_interval(value: str) -> str:
+    """轮询间隔兜底：正数秒（可带小数），上限 3600。"""
+    text = value.strip()
+    if not text:
+        raise ValueError("轮询间隔不能为空（默认 10 秒）")
+    try:
+        number = float(text)
+    except ValueError as exc:
+        raise ValueError("轮询间隔必须是数字（秒），例如 10 或 2.5") from exc
+    if not math.isfinite(number) or number < 0.1 or number > 3600:
+        raise ValueError("轮询间隔必须在 0.1–3600 秒之间")
+    return str(int(number)) if number.is_integer() else format(number, "g")
+
+
+def _validate_throttle_delays(value: str) -> str:
+    """限流重投等待表：逗号分隔的正数秒；留空 = 不排队、直接失败。"""
+    text = value.strip()
+    if not text:
+        return ""
+    delays: list[str] = []
+    for part in text.replace("；", ",").replace(";", ",").split(","):
+        item = part.strip()
+        if not item:
+            continue
+        try:
+            number = float(item)
+        except ValueError as exc:
+            raise ValueError("限流重投等待表只能填逗号分隔的秒数，例如 10,20,30") from exc
+        if not math.isfinite(number) or number <= 0 or number > 3600:
+            raise ValueError("限流重投等待表的每一项都必须大于 0 且不超过 3600 秒")
+        delays.append(str(int(number)) if number.is_integer() else format(number, "g"))
+    return ",".join(delays)
+
+
+# 生成编排的六个运行时参数（原先只在 .env 里，改一次要发版重启）。
+# 键名与 core.config.Settings 的环境变量一一对应，写入后由
+# infra.runtime_settings.generation_overlay 应用到 Settings 单例（热生效）。
+_GENERATION_FIELDS: tuple[ConfigField, ...] = (
+    ConfigField(
+        "GENERATION_TIMEOUT_SEC",
+        "生成超时（秒）",
+        _GENERATION_GROUP,
+        secret=False,
+        validate=_int_bounds(30, 86400),
+        hint=(
+            "单条生成任务的墙钟超时预算，按本轮起点算；超过即判「生成超时」并给出超时文案"
+            "（默认 3600 = 1 小时）"
+        ),
+        input_type="integer",
+        default="3600",
+        minimum=30,
+        maximum=86400,
+    ),
+    ConfigField(
+        "GENERATION_POLL_INTERVAL_SEC",
+        "轮询间隔兜底（秒）",
+        _GENERATION_GROUP,
+        secret=False,
+        validate=_validate_poll_interval,
+        hint=(
+            "全局兜底间隔；实际节奏取「全局 + 业务链路声明 + 驱动声明」里最慢的那个"
+            "（LibTV 驱动声明 5 秒）。默认 10 秒 ≈ 一小时 360 次轮询"
+        ),
+        default="10",
+    ),
+    ConfigField(
+        "GENERATION_MAX_POLLS",
+        "轮询次数上限",
+        _GENERATION_GROUP,
+        secret=False,
+        validate=_int_bounds(1, 100000),
+        hint=(
+            "本次进程内的轮询次数上限（重启归零）；实际生效 = min(本值, 生成超时 ÷ 实际间隔)，"
+            "到顶按「轮询次数判据」判超时。需与超时/间隔匹配：次数 × 间隔 ≥ 超时 × 0.8"
+        ),
+        input_type="integer",
+        default="400",
+        minimum=1,
+        maximum=100000,
+    ),
+    ConfigField(
+        "GENERATION_MAX_WALL_CLOCK_SEC",
+        "排队顺延硬上限（秒）",
+        _GENERATION_GROUP,
+        secret=False,
+        validate=_int_bounds(60, 604800),
+        hint=(
+            "上游一直回「排队中」时墙钟起点会顺延，但按建单时间最多顺延到这里"
+            "（默认 10800 = 3 小时）"
+        ),
+        input_type="integer",
+        default="10800",
+        minimum=60,
+        maximum=604800,
+    ),
+    ConfigField(
+        "GENERATION_PERSIST_TIMEOUT_SEC",
+        "产物落盘超时（秒）",
+        _GENERATION_GROUP,
+        secret=False,
+        validate=_int_bounds(10, 3600),
+        hint=(
+            "轮询到成功态后下载成片/成图并入库的独立预算（默认 300 秒）；"
+            "也计入轮询 job 的硬超时"
+        ),
+        input_type="integer",
+        default="300",
+        minimum=10,
+        maximum=3600,
+    ),
+    ConfigField(
+        "GENERATION_THROTTLE_DELAYS",
+        "限流重投等待表（秒）",
+        _GENERATION_GROUP,
+        secret=False,
+        validate=_validate_throttle_delays,
+        hint=(
+            "上游限流/账号忙时重新排队提交的等待序列（逗号分隔，"
+            "默认 10,20,30,60,90,120,180,240 ≈ 12.5 分钟）；留空 = 不排队直接失败"
+        ),
+        default="10,20,30,60,90,120,180,240",
+    ),
+)
 
 
 _ALLOWLIST_FIELDS: tuple[ConfigField, ...] = (
@@ -691,7 +820,8 @@ def _build_fields() -> tuple[ConfigField, ...]:
     from core.product_modules import module_available
 
     fields = (
-        _ALLOWLIST_FIELDS
+        _GENERATION_FIELDS
+        + _ALLOWLIST_FIELDS
         + _WORKBENCH_FIELDS
         + (_MIXCUT_FIELDS if module_available("mixcut") else ())
         + (_YOUMI_FIELDS if module_available("teardown") else ())
@@ -887,6 +1017,44 @@ def validate_value(key: str, value: str) -> str:
     return _validate_value(field, value)
 
 
+def validate_generation_budget(values: Mapping[str, str]) -> None:
+    """轮询预算必须撑得住超时：与启动期 `Settings._guard_generation_budget` 同口径。
+
+    运维页允许独立改超时 / 次数 / 间隔；不拦的话「超时改 1 小时、次数和间隔没跟上」
+    会让测试中的「次数 × 间隔 ≥ 超时 × 0.8」失守 —— 墙钟判据还没到，任务先按
+    「轮询次数判据」失败（或间隔太大，墙钟只够问两三次）。
+    """
+    def _num(key: str) -> float | None:
+        text = str(values.get(key, "")).strip()
+        if not text:
+            return None
+        try:
+            return float(text)
+        except ValueError:
+            return None
+
+    timeout = _num("GENERATION_TIMEOUT_SEC")
+    interval = _num("GENERATION_POLL_INTERVAL_SEC")
+    polls = _num("GENERATION_MAX_POLLS")
+    if timeout is None or interval is None or polls is None or interval <= 0 or timeout <= 0:
+        return
+    budget = polls * interval
+    if budget < timeout * 0.8:
+        raise ValueError(
+            f"轮询预算不足：GENERATION_MAX_POLLS({polls:g}) × "
+            f"GENERATION_POLL_INTERVAL_SEC({interval:g}) = {budget:g} 秒，"
+            f"撑不到 GENERATION_TIMEOUT_SEC={timeout:g} 秒（需 ≥ 超时 × 0.8）；"
+            "请同时调大轮询次数/间隔，或调小超时"
+        )
+    affordable = int(timeout / interval)
+    if affordable < 3:
+        raise ValueError(
+            f"轮询间隔过慢：GENERATION_TIMEOUT_SEC={timeout:g} 秒 按 "
+            f"GENERATION_POLL_INTERVAL_SEC={interval:g} 只够问 {affordable} 次（至少 3 次）；"
+            "请调小间隔，或调大超时"
+        )
+
+
 async def apply_updates(
     session: AsyncSession, values: dict[str, str], actor: str
 ) -> ConfigUpdate:
@@ -936,6 +1104,12 @@ async def apply_updates(
     candidate.update(changes)
     for key in removals:
         candidate[key] = by_key[key].default
+    # 跨字段校验：生成编排的三项互相约束（与启动期守卫同口径）——
+    # 只在本次改动触及其中任一项时检查，避免挡住别的保存。
+    if {"GENERATION_TIMEOUT_SEC", "GENERATION_POLL_INTERVAL_SEC", "GENERATION_MAX_POLLS"} & (
+        set(changes) | removals
+    ):
+        validate_generation_budget(candidate)
     for port in ("9411", "9412"):
         touched = {f"BROWSER_{port}_LOGIN_MODE", f"BROWSER_{port}_PHONE"}
         if not (touched & (set(changes) | removals)):
@@ -987,5 +1161,6 @@ __all__ = [
     "ConfigUpdate",
     "apply_updates",
     "list_items",
+    "validate_generation_budget",
     "validate_value",
 ]
