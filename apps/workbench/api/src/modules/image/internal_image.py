@@ -28,7 +28,8 @@ from generation.spec import STATUS_QUEUED, STATUS_SUCCEEDED
 from infra import get_model_router, get_storage
 from infra.ai.base import Capability
 from modules.image.models import ImageJob, dumps_params, dumps_references
-from modules.image.pipeline import KIND_IMAGE
+from modules.image.pipeline import KIND_IMAGE, MAX_REFERENCE_BYTES
+from modules.image.reference_fit import ensure_reference_within_limit
 
 logger = get_logger(__name__)
 
@@ -66,10 +67,15 @@ class InternalImageGeneration:
             mime = item.mime_type or _MIME_BY_SUFFIX.get(
                 PurePosixPath(item.storage_key).suffix.lower(), ""
             )
+            # 与用户生图同口径：>6MB 的参考图在受理期自动压缩成派生副本，
+            # 不在 worker 里才因「参考素材超过 6MB」失败（2026-12-30 生产实测）。
+            storage_key, mime = await ensure_reference_within_limit(
+                item.storage_key, mime, limit=MAX_REFERENCE_BYTES
+            )
             references.append(
                 {
                     "assetId": item.id,
-                    "storageKey": item.storage_key,
+                    "storageKey": storage_key,
                     "mimeType": mime,
                 }
             )

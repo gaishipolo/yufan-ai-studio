@@ -88,7 +88,7 @@ EXTRA_SCHEMAS = (MyAccountOut,)
 
 | 声明方 | 声明方式 | 语义 |
 |---|---|---|
-| 部署 | `GENERATION_POLL_INTERVAL_SEC` | 兜底（2 秒） |
+| 部署 | `GENERATION_POLL_INTERVAL_SEC` | 兜底（10 秒） |
 | 业务链路 | `generation.pipeline.PollPacingDeclared` | 这条链路本来就慢 |
 | 驱动 | `PollPacing.poll_interval_sec` | 这家供应商能承受的节奏 |
 

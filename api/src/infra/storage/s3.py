@@ -220,11 +220,19 @@ class S3Storage:
         return True
 
     async def list_objects(self, prefix: str = "") -> list[StoredObject]:
-        """按前缀列出对象；分页交给 boto3 paginator。"""
+        """按前缀列出对象；分页交给 boto3 paginator。
+
+        用 v1 `list_objects`（Marker 翻页），**不用** `list_objects_v2`：OSS 在
+        `S3_SIGNATURE_VERSION=s3`（V2 签名）+ virtual 风格下，带
+        `continuation-token` 的 ListObjectsV2 请求会被拒为 `SignatureDoesNotMatch`
+        （2026-12-30 生产复现：直接第一页能过、第二页必败，`library.orphan.gc`
+        因此每小时失败；同配置下 v1 的 Marker 翻页可读完全部页）。上层只用到
+        `Contents[].Key/Size/LastModified`，v1/v2 同形，返回值不受影响。
+        """
         normalized = self._key(prefix) if prefix else ""
 
         def _list() -> list[StoredObject]:
-            paginator = self._client.get_paginator("list_objects_v2")
+            paginator = self._client.get_paginator("list_objects")
             found: list[StoredObject] = []
             for page in paginator.paginate(
                 Bucket=self.settings.bucket, Prefix=normalized

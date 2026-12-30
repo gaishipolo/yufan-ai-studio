@@ -12,6 +12,7 @@ import time
 from datetime import timedelta
 from typing import Any
 
+import pytest
 from sqlalchemy import delete, select, update
 
 from db.base import utcnow
@@ -793,3 +794,75 @@ def test_worker_stop_releases_the_job_without_burning_an_attempt() -> None:
     assert row is not None
     assert row.status == JOB_PENDING, f"停机后必须回到 pending，实际 {row.status}"
     assert row.attempts == 0, "停机不是失败，不该消耗尝试次数"
+
+
+def test_dead_letter_log_only_when_the_marking_update_hit(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """死信标记 UPDATE 没命中时不许打死信日志（2026-12-30 生产实测 36 条假日志）。
+
+    `_claim` 先 select 再按 `lease_expired` 条件 UPDATE：并发时这一行可能在
+    中间被别的 worker 正常领取（租约变了），UPDATE rowcount=0。以前不看
+    rowcount 就记「转死信」，日志说死了、库里 dead 行却是 0。现在只有
+    rowcount==1 才记；未命中只留一条 info。
+    """
+    import logging
+
+    class _Row:
+        id = "job-dead-log"
+        name = "generation.poll"
+        status = JOB_RUNNING
+        attempts = 0
+        max_attempts = 1
+        lease_token = "t-1"
+
+    class _Result:
+        def __init__(self, rowcount: int) -> None:
+            self.rowcount = rowcount
+
+    class _FakeSession:
+        def __init__(self, rowcount: int) -> None:
+            self._rowcount = rowcount
+
+        async def __aenter__(self) -> _FakeSession:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def scalar(self, _stmt: object) -> str:
+            return _Row.id
+
+        async def get(self, _model: object, _ident: str) -> _Row:
+            return _Row()
+
+        async def execute(self, _stmt: object) -> _Result:
+            return _Result(self._rowcount)
+
+        async def commit(self) -> None:
+            return None
+
+        async def rollback(self) -> None:
+            return None
+
+    def _claim_records(rowcount: int) -> list[logging.LogRecord]:
+        caplog.clear()
+        caplog.set_level(logging.INFO, logger="infra.queue.db")
+        queue = DbJobQueue(
+            session_factory=lambda: _FakeSession(rowcount),  # type: ignore[arg-type,return-value]
+            lease_sec=30,
+            poll_interval_sec=0.01,
+        )
+        assert asyncio.run(queue._claim()) is None
+        return list(caplog.records)
+
+    missed = _claim_records(0)
+    assert not [r for r in missed if r.levelno >= logging.ERROR], (
+        "UPDATE 未命中却记了 Error 级死信日志"
+    )
+    assert any("跳过转死信" in r.getMessage() for r in missed)
+
+    hit = _claim_records(1)
+    assert any(
+        r.levelno >= logging.ERROR and "转死信" in r.getMessage() for r in hit
+    ), "真的转死信必须留 Error 日志"

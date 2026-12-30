@@ -549,13 +549,17 @@ class Settings(BaseSettings):
     feature_flags: Annotated[dict[str, bool], NoDecode] = Field(default_factory=dict)
 
     # ---------- 生成编排 ----------
-    # 轮询用「延迟投递」实现，不占 worker 槽位，因此可以设得比较密
-    generation_poll_interval_sec: float = 2.0
+    # 轮询用「延迟投递」实现，不占 worker 槽位。
+    # 2026-12-30：墙钟延长到 1 小时（上游 wan3.0 卡 99% 拖满 30 分钟就被判超时），
+    # 同时把节奏从 2 秒放慢到 10 秒 —— 一小时约 360 次，与调前半小时的轮询次数
+    # 持平，不因预算翻倍就对上游翻倍打点。驱动/业务链路声明更慢时取最慢的那个。
+    generation_poll_interval_sec: float = 10.0
     # 轮询次数上限是「本次进程内」的计数，重启会归零；真正的超时预算见
     # `generation_timeout_sec`（按任务创建时间算墙钟）。两个值应当互相匹配：
-    # 900 × 2.0 = 1800 = timeout，配置不一致会在启动期提示。
-    generation_max_polls: int = 900
-    generation_timeout_sec: int = 1800
+    # 400 × 10 = 4000 > 3600 = timeout（略留余量，保证墙钟判据先到），
+    # 配置不一致会在启动期提示。
+    generation_max_polls: int = 400
+    generation_timeout_sec: int = 3600
     # 排队顺延的硬上限（秒）。上游说「还在排队」时墙钟会顺延，但不能无限顺延：
     # 一个永远排不上的任务必须有个尽头，否则它既不出片也不失败，占着列表和队列。
     # 3 小时 = 常见免费队列等待（20-40 分钟）的若干倍，只用来兜底。

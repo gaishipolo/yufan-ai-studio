@@ -1841,9 +1841,22 @@ class GenerationRunner:
         counted = f"{polls}/{limit} 次" if limit is not None else f"{polls} 次"
         return (
             f"生成超时，请重试（{reason}判据；已轮询 {counted}、"
-            f"耗时 {cls._elapsed_seconds(record, now) / 60:.0f} 分钟、"
+            f"耗时 {cls._format_elapsed(cls._elapsed_seconds(record, now))}、"
             f"最后进度 {record.progress}%）"
         )[:_MAX_ERROR_LEN]
+
+    @staticmethod
+    def _format_elapsed(seconds: float) -> str:
+        """耗时文案：不足 1 小时按分钟（沿用旧文案），满 1 小时起按小时写。
+
+        2026-12-30 起墙钟预算是 1 小时，超时文案要能一眼看出「超过了一个小时」
+        才到点，而不是继续报「耗时 60 分钟」这种看着像 30 分钟预算的数字。
+        """
+        if seconds >= 3600:
+            hours, remainder = divmod(int(seconds), 3600)
+            minutes = remainder // 60
+            return f"{hours} 小时 {minutes} 分钟" if minutes else f"{hours} 小时"
+        return f"{seconds / 60:.0f} 分钟"
 
     @staticmethod
     def _poll_job_timeout() -> float:

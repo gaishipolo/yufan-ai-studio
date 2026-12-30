@@ -52,6 +52,7 @@ from modules.image.pipeline import (
     MAX_REFERENCE_BYTES,
     REFERENCE_MIME_BY_SUFFIX,
 )
+from modules.image.reference_fit import ensure_reference_within_limit
 from modules.image.schema import GenerateImageIn, ImageJobOut
 
 logger = get_logger(__name__)
@@ -110,12 +111,15 @@ async def _resolve_references(
             raise BadRequest(
                 f"参考图 {ref.name or ref.id} 的格式不受支持，请换 png / jpeg / webp 的图"
             )
+        # 超过 6MB 不再直接拒绝：受理期自动压一份 ≤6MB 的派生 JPEG 副本
+        # （原素材不动，快照指向副本）。2026-12-30 起，模板帧候选与用户生图
+        # 共用这一口径，不让大图在 worker 里才失败。
+        storage_key = ref.storage_key
         if ref.size_bytes > MAX_REFERENCE_BYTES:
-            raise BadRequest(
-                f"参考图 {ref.name or ref.id} 超过 "
-                f"{MAX_REFERENCE_BYTES // (1024 * 1024)}MB，请先压缩后再用"
+            storage_key, mime = await ensure_reference_within_limit(
+                ref.storage_key, mime, limit=MAX_REFERENCE_BYTES, size_hint=ref.size_bytes
             )
-        references.append({"assetId": ref.id, "storageKey": ref.storage_key, "mimeType": mime})
+        references.append({"assetId": ref.id, "storageKey": storage_key, "mimeType": mime})
     return references
 
 

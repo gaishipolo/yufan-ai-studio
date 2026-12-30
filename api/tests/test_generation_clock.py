@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from core.config import settings
 from generation.runner import GenerationRunner
 from generation.spec import GenerationRecord
 
@@ -104,8 +105,8 @@ def test_timeout_decision_follows_the_database_clock(
 ) -> None:
     """超时判定读数据库时钟：把「现在」拨回起点之前，就不该判超时。
 
-    这条钉的是**判定链路**（不是纯函数）：记录按本机时钟看已经过去 40 分钟
-    （超过 1800 秒预算），但数据库时钟说「起点还没到」——此时若还用本机时钟，
+    这条钉的是**判定链路**（不是纯函数）：记录按本机时钟看已经超过墙钟预算
+    （`generation_timeout_sec` + 10 分钟），但数据库时钟说「起点还没到」——此时若还用本机时钟，
     一条在飞的已付费任务会被当场判死。
     """
     import asyncio
@@ -115,7 +116,7 @@ def test_timeout_decision_follows_the_database_clock(
     from infra.queue.base import Job
     from infra.queue.memory import MemoryJobQueue
 
-    started = datetime.now(tz=UTC) - timedelta(minutes=40)
+    started = datetime.now(tz=UTC) - timedelta(seconds=settings.generation_timeout_sec + 600)
     record = _record(started)
     scheduled: list[tuple[str, str, int, float]] = []
     failed: list[str] = []
@@ -208,9 +209,9 @@ def test_clock_read_failure_is_not_silently_replaced(
     from infra.queue.base import Job
     from infra.queue.memory import MemoryJobQueue
 
-    # 按本机时钟看已经超时（40 分钟 > 1800 秒预算）：一旦回退到本机时钟，
+    # 按本机时钟看已经超时（超过 generation_timeout_sec 预算 10 分钟）：一旦回退到本机时钟，
     # 这条记录会被当场判死 —— 那正是这里要防的。
-    started = datetime.now(tz=UTC) - timedelta(minutes=40)
+    started = datetime.now(tz=UTC) - timedelta(seconds=settings.generation_timeout_sec + 600)
     record = _record(started)
     failed: list[str] = []
 

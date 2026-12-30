@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -581,4 +582,56 @@ def test_internal_job_poll_records_billing_sample(
     assert calls[0]["owner_id"] == owner
     assert calls[0]["task_state"] == "succeeded"
     assert calls[0]["sample"].value == Decimal("3")
+
+
+def _noise_png(width: int = 220, height: int = 220) -> bytes:
+    import os
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.frombytes("RGB", (width, height), os.urandom(width * height * 3)).save(
+        buffer, format="PNG"
+    )
+    return buffer.getvalue()
+
+
+def test_submit_compresses_oversized_reference_instead_of_failing_later(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-30：>6MB 的参考图在受理期就压成 ≤ 上限的副本，不在 worker 才失败。"""
+    import modules.image.internal_image as internal_mod
+    from modules.image.reference_fit import COMPRESSED_PREFIX
+
+    headers = admin_headers(client)
+    owner = _me(client, headers)
+    limit = 20 * 1024
+    big = _noise_png()
+    assert len(big) > limit, "前提：测试参考图要真的超限"
+    source_key = put_blob(f"library/test/{uuid4().hex}.png", big, "image/png")
+    frame_key = put_blob(f"template-frames/test/{uuid4().hex}.jpg", png_bytes(), "image/jpeg")
+    monkeypatch.setattr(internal_mod, "MAX_REFERENCE_BYTES", limit)
+
+    request = FrameImageRequest(
+        owner_id=owner,
+        model=IMAGE_MODEL,
+        prompt="替换提示词",
+        references=(
+            FrameImageReference(id="frame:frame_1", storage_key=frame_key, mime_type="image/jpeg"),
+            FrameImageReference(id="ref:big", storage_key=source_key, mime_type="image/png"),
+        ),
+        params={"size": "1024x1024"},
+        name="帧候选",
+    )
+    job_id = asyncio.run(InternalImageGeneration().submit(request))
+    try:
+        refs = parse_references_json(_row(job_id)["reference_json"])
+        assert refs[0]["storageKey"] == frame_key
+        assert refs[0]["mimeType"] == "image/jpeg"
+        assert refs[1]["assetId"] == "ref:big"
+        assert refs[1]["storageKey"].startswith(f"{COMPRESSED_PREFIX}/")
+        assert refs[1]["mimeType"] == "image/jpeg"
+        assert blob_exists(refs[1]["storageKey"]), "压缩副本必须真的落进对象存储"
+    finally:
+        _cleanup_jobs([job_id])
 

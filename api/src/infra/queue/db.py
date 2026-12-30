@@ -368,7 +368,7 @@ class DbJobQueue:
             expired = row.status == JOB_RUNNING
             attempts = row.attempts + 1 if expired else row.attempts
             if expired and attempts >= row.max_attempts:
-                await session.execute(
+                marked = await session.execute(
                     update(QueuedJob)
                     .where(QueuedJob.id == candidate, lease_expired)
                     .execution_options(synchronize_session=False)
@@ -383,6 +383,18 @@ class DbJobQueue:
                     )
                 )
                 await session.commit()
+                if getattr(marked, "rowcount", 0) != 1:
+                    # 条件更新没命中：从 select 到 update 之间，这一行已被别的
+                    # worker 正常领取/续租（lease_expired 不再成立）。不是死信就
+                    # 不能打死信日志 —— 以前不看 rowcount 照记，2026-12-30 生产
+                    # 实测 24 小时 36 条「转死信」日志而库里 dead 行 0 条。
+                    # 返回 None 让 dequeue 下一轮重新挑候选。
+                    logger.info(
+                        "租约过期候选已被其他 worker 领取，跳过转死信 id=%s name=%s",
+                        row.id,
+                        row.name,
+                    )
+                    return None
                 logger.error(
                     "任务连续 %d 次租约过期，转死信 id=%s name=%s", attempts, row.id, row.name
                 )

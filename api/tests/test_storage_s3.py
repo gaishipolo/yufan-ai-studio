@@ -228,3 +228,56 @@ def test_presigned_failures_are_wrapped_as_storage_error(monkeypatch: pytest.Mon
     ):
         with pytest.raises(StorageError):
             call()
+
+
+def test_list_objects_uses_v1_marker_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    """列举必须走 v1 `list_objects`（Marker 翻页），不能走 `list_objects_v2`。
+
+    OSS 在 `S3_SIGNATURE_VERSION=s3`（V2 签名）+ virtual 风格下，带
+    `continuation-token` 的 ListObjectsV2 请求被拒 `SignatureDoesNotMatch`
+    （2026-12-30 生产复现：第一页能过、第二页必败，`library.orphan.gc` 因此
+    每小时失败）；同配置 v1 Marker 翻页可读完所有页。
+    """
+    from datetime import UTC, datetime
+
+    operations: list[str] = []
+
+    class _Paginator:
+        def paginate(self, **kwargs: Any) -> Any:
+            yield {
+                "Contents": [
+                    {
+                        "Key": "library/blobs/aa/one.png",
+                        "Size": 3,
+                        "LastModified": datetime(2026, 12, 1, tzinfo=UTC),
+                    },
+                    {
+                        "Key": "library/blobs/bb/two.png",
+                        "Size": 4,
+                        "LastModified": datetime(2026, 12, 2, tzinfo=UTC),
+                    },
+                ]
+            }
+
+    class _ListClient:
+        def get_paginator(self, operation: str) -> _Paginator:
+            operations.append(operation)
+            return _Paginator()
+
+    monkeypatch.setattr("infra.storage.s3.boto3.client", lambda *a, **k: _ListClient())
+    settings = S3Settings(
+        bucket="media",
+        endpoint="http://127.0.0.1:9000",
+        access_key="ak",
+        secret_key="sk",
+    )
+    storage = S3Storage(settings)
+
+    objects = asyncio_run(storage.list_objects("library/blobs/"))
+
+    assert operations == ["list_objects"]
+    assert [item.key for item in objects] == [
+        "library/blobs/aa/one.png",
+        "library/blobs/bb/two.png",
+    ]
+    assert [item.size for item in objects] == [3, 4]

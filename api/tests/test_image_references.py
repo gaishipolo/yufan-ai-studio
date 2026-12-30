@@ -375,3 +375,43 @@ def test_oversized_pixel_image_is_rejected_not_500(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
     with pytest.raises(BadRequest, match="像素过大"):
         image_size(png_bytes(size=(64, 64)))
+
+
+def test_oversized_reference_is_compressed_instead_of_rejected(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-30：>6MB 的参考图不再 400，受理期自动压成 ≤ 上限的派生 JPEG 副本。"""
+    import io
+    import os
+    from uuid import uuid4
+
+    from PIL import Image
+
+    import modules.image.service as service_mod
+    from modules.image.reference_fit import COMPRESSED_PREFIX
+
+    headers, actor = _login(client)
+    buffer = io.BytesIO()
+    Image.frombytes("RGB", (220, 220), os.urandom(220 * 220 * 3)).save(buffer, format="PNG")
+    raw = buffer.getvalue()
+    limit = 20 * 1024
+    assert len(raw) > limit, "前提：测试参考图要真的超限"
+    key = f"tests/oversized-{uuid4().hex}.png"
+    asyncio.run(get_storage().put(key, raw, "image/png"))
+    asset_id = insert_asset(
+        owner_id=actor.id,
+        state="active",
+        kind="image",
+        mime_type="image/png",
+        storage_key=key,
+        size_bytes=len(raw),
+    )
+    monkeypatch.setattr(service_mod, "MAX_REFERENCE_BYTES", limit)
+
+    refs = asyncio.run(_resolve([asset_id], _spec(), actor))
+
+    assert len(refs) == 1
+    assert refs[0]["assetId"] == asset_id  # 资产归属不变，删素材受引用保护
+    assert refs[0]["storageKey"].startswith(f"{COMPRESSED_PREFIX}/")
+    assert refs[0]["storageKey"].endswith(".jpg")
+    assert refs[0]["mimeType"] == "image/jpeg"

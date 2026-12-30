@@ -650,6 +650,60 @@ def test_timeout_message_carries_the_effective_limit() -> None:
     )
 
 
+def test_timeout_message_shows_hours_once_over_one_hour() -> None:
+    """2026-12-30：墙钟预算改为 1 小时后，超时文案满 1 小时起按小时写。
+
+    用户要求「超过一个小时再补超时文案」——不足 1 小时按分钟（旧形态，
+    例如 5 分钟），满 1 小时显示「1 小时」/「1 小时 5 分钟」，别让用户看到
+    「耗时 60 分钟」这种像是 30 分钟预算没改的数字。
+    """
+    from datetime import UTC, datetime, timedelta
+
+    from generation.spec import GenerationRecord
+
+    now = datetime.now(tz=UTC)
+
+    def _message(seconds: float) -> str:
+        record = GenerationRecord(
+            id="rec-hour",
+            kind="video",
+            model="m",
+            prompt="p",
+            status="running",
+            owner_id="u",
+            progress=99,
+            created_at=now - timedelta(seconds=seconds),
+        )
+        return GenerationRunner._timeout_message(record, 360, reason="墙钟", now=now)
+
+    one_hour = _message(3601)
+    assert "1 小时" in one_hour and "60 分钟" not in one_hour
+    assert "1 小时 5 分钟" in _message(3601 + 300)
+    # 不足 1 小时保持分钟口径
+    assert "59 分钟" in _message(59 * 60 + 5)
+
+
+def test_default_generation_budget_keeps_wall_clock_first() -> None:
+    """默认配置：超时 1 小时、10 秒一跳、次数上限 400。
+
+    次数预算（400 × 10 = 4000 秒）必须严格大于墙钟（3600 秒）：
+    `_effective_max_polls` 取 min(MAX_POLLS, TIMEOUT / 间隔)，一旦两者相等，
+    某一跳稍早到达就会在满 1 小时之前按「轮询次数判据」失败，违背
+    「超过一个小时才报超时」的口径。
+    """
+    from core.config import settings
+
+    assert settings.generation_timeout_sec == 3600
+    assert settings.generation_poll_interval_sec == 10.0
+    assert settings.generation_max_polls == 400
+    assert (
+        settings.generation_max_polls * settings.generation_poll_interval_sec
+        > settings.generation_timeout_sec
+    )
+    # 10 秒节奏下一小时实际可轮询 360 次（策略上限按真实节奏折算）
+    assert GenerationRunner._effective_max_polls(10.0) == 360
+
+
 def test_submit_prepare_failure_is_not_blamed_on_billing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
