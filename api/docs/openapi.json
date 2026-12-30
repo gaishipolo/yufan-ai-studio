@@ -7710,6 +7710,112 @@
         }
       }
     },
+    "/api/v1/teardown/creative-scripts/{script_id}/submit": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "提交审核（作者；草稿 / 需改 → 待审）",
+        "operationId": "submit_creative_script_api_v1_teardown_creative_scripts__script_id__submit_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "script_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Script Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/creative-scripts/{script_id}/review": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "审核（通过 / 退回修改，可带分镜行批注）",
+        "operationId": "review_creative_script_api_v1_teardown_creative_scripts__script_id__review_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "script_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Script Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptReviewIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/creative-scripts/{script_id}/videos": {
       "post": {
         "tags": [
@@ -35383,6 +35489,20 @@
             },
             "type": "array",
             "title": "Videos"
+          },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptCommentOut"
+            },
+            "type": "array",
+            "title": "Comments"
+          },
+          "statusLogs": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptStatusLogOut"
+            },
+            "type": "array",
+            "title": "Statuslogs"
           }
         },
         "type": "object",
@@ -35392,7 +35512,7 @@
           "updatedAt"
         ],
         "title": "CreativeScriptDetailOut",
-        "description": "详情 = 列表项 + 关联成片清单。"
+        "description": "详情 = 列表项 + 关联成片清单 + 批注 + 状态流水。"
       },
       "CreativeScriptEffectOut": {
         "properties": {
@@ -48137,6 +48257,65 @@
         "type": "object",
         "title": "ScriptBriefIn"
       },
+      "ScriptCommentIn": {
+        "properties": {
+          "shotIndex": {
+            "type": "integer",
+            "maximum": 999.0,
+            "minimum": 0.0,
+            "title": "Shotindex",
+            "default": 0
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Text",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ScriptCommentIn",
+        "description": "一条批注：落在某个分镜行（1 起，0 = 整条脚本）。"
+      },
+      "ScriptCommentOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "shotIndex": {
+            "type": "integer",
+            "title": "Shotindex",
+            "default": 0
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "default": ""
+          },
+          "authorId": {
+            "type": "string",
+            "title": "Authorid",
+            "default": ""
+          },
+          "authorName": {
+            "type": "string",
+            "title": "Authorname",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt"
+        ],
+        "title": "ScriptCommentOut"
+      },
       "ScriptReferenceSlotIn": {
         "properties": {
           "index": {
@@ -48157,6 +48336,38 @@
         },
         "type": "object",
         "title": "ScriptReferenceSlotIn"
+      },
+      "ScriptReviewIn": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "request_changes"
+            ],
+            "title": "Action"
+          },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptCommentIn"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Comments"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "title": "ScriptReviewIn",
+        "description": "审核动作：通过 / 退回修改，可同时带若干条分镜行批注。"
       },
       "ScriptShotDialogueIn": {
         "properties": {
@@ -48212,6 +48423,50 @@
         },
         "type": "object",
         "title": "ScriptShotIn"
+      },
+      "ScriptStatusLogOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "fromStatus": {
+            "type": "string",
+            "title": "Fromstatus",
+            "default": ""
+          },
+          "toStatus": {
+            "type": "string",
+            "title": "Tostatus",
+            "default": ""
+          },
+          "actorId": {
+            "type": "string",
+            "title": "Actorid",
+            "default": ""
+          },
+          "actorName": {
+            "type": "string",
+            "title": "Actorname",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt"
+        ],
+        "title": "ScriptStatusLogOut"
       },
       "SegmentTagIn": {
         "properties": {

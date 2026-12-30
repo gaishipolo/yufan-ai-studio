@@ -10,6 +10,8 @@ const spies = vi.hoisted(() => ({
   updateMutate: vi.fn(),
   linkMutateAsync: vi.fn(),
   unlinkMutateAsync: vi.fn(),
+  submitMutateAsync: vi.fn(),
+  reviewMutateAsync: vi.fn(),
   navigate: vi.fn(),
   toast: vi.fn(),
 }));
@@ -24,6 +26,8 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useUpdateCreativeScript: () => ({ mutate: spies.updateMutate, isPending: false }),
   useLinkScriptVideos: () => ({ mutateAsync: spies.linkMutateAsync, isPending: false }),
   useUnlinkScriptVideo: () => ({ mutateAsync: spies.unlinkMutateAsync, isPending: false }),
+  useSubmitCreativeScript: () => ({ mutateAsync: spies.submitMutateAsync, isPending: false }),
+  useReviewCreativeScript: () => ({ mutateAsync: spies.reviewMutateAsync, isPending: false }),
   useTagGroups: () => ({
     data: [
       {
@@ -69,7 +73,7 @@ function script(): CreativeScriptOut {
 
 function renderPage() {
   return render(
-    <AccessProvider subject={{ ...GUEST_SUBJECT, permissions: ['*'] }}>
+    <AccessProvider subject={{ ...GUEST_SUBJECT, id: 'u-1', permissions: ['*'] }}>
       <ScriptDeskPage />
     </AccessProvider>,
   );
@@ -80,6 +84,8 @@ beforeEach(() => {
   spies.updateMutate.mockReset();
   spies.linkMutateAsync.mockReset();
   spies.unlinkMutateAsync.mockReset();
+  spies.submitMutateAsync.mockReset();
+  spies.reviewMutateAsync.mockReset();
   spies.navigate.mockReset();
   spies.toast.mockReset();
 });
@@ -100,6 +106,32 @@ describe('写作台', () => {
     ];
     expect(payload.id).toBe('s-1');
     expect(payload.body.body.shots[0].voiceover).toBe('哺乳期胸型变了，你是不是也这样？');
+  });
+
+  it('草稿时作者能看到提交审核并调用接口', async () => {
+    spies.submitMutateAsync.mockResolvedValue(script());
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /提交审核/ }));
+    await waitFor(() => expect(spies.submitMutateAsync).toHaveBeenCalledWith('s-1'));
+  });
+
+  it('待审时显示审核区，填批注选分镜后点退回修改带上批注', async () => {
+    spies.script.current = { ...script(), status: 'pending_review' };
+    spies.reviewMutateAsync.mockResolvedValue(script());
+    renderPage();
+    fireEvent.change(screen.getByLabelText('批注对象'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('审核批注'), { target: { value: '这句改口语' } });
+    fireEvent.click(screen.getByRole('button', { name: /退回修改/ }));
+    await waitFor(() =>
+      expect(spies.reviewMutateAsync).toHaveBeenCalledWith({
+        id: 's-1',
+        body: {
+          action: 'request_changes',
+          comments: [{ shotIndex: 1, text: '这句改口语' }],
+          note: '',
+        },
+      }),
+    );
   });
 
   it('填成片 ID 关联会调用关联接口', async () => {

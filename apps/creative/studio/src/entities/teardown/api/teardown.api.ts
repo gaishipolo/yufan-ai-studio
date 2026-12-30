@@ -6,6 +6,7 @@ import type {
   CreativeScriptListOut,
   CreativeScriptOut,
   CreativeScriptUpdateIn,
+  ScriptReviewIn,
   ReviewDimensionOut,
   ReviewExperimentCreateIn,
   ReviewExperimentOut,
@@ -509,6 +510,9 @@ export const teardownApi = {
       api.put<CreativeScriptOut>(p.creativeScripts.item(id), body),
     copy: (id: string, body: {title?: string} = {}) =>
       api.post<CreativeScriptOut>(p.creativeScripts.copy(id), body),
+    submit: (id: string) => api.post<CreativeScriptDetailOut>(p.creativeScripts.submit(id)),
+    review: (id: string, body: ScriptReviewIn) =>
+      api.post<CreativeScriptDetailOut>(p.creativeScripts.review(id), body),
     linkVideos: (id: string, videoIds: string[]) =>
       api.post<CreativeScriptDetailOut>(p.creativeScripts.videos(id), { videoIds }),
     unlinkVideo: (id: string, videoId: string) =>

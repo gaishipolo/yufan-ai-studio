@@ -120,10 +120,46 @@ class CreativeScriptOut(CamelModel):
     updated_at: UtcDateTime
 
 
+class ScriptCommentIn(CamelModel):
+    """一条批注：落在某个分镜行（1 起，0 = 整条脚本）。"""
+
+    shot_index: int = Field(default=0, ge=0, le=999)
+    text: str = Field(default="", max_length=1000)
+
+
+class ScriptReviewIn(CamelModel):
+    """审核动作：通过 / 退回修改，可同时带若干条分镜行批注。"""
+
+    action: Literal["approve", "request_changes"]
+    comments: list[ScriptCommentIn] = Field(default_factory=list, max_length=50)
+    note: str = Field(default="", max_length=200)
+
+
+class ScriptCommentOut(CamelModel):
+    id: str
+    shot_index: int = 0
+    text: str = ""
+    author_id: str = ""
+    author_name: str = ""
+    created_at: UtcDateTime
+
+
+class ScriptStatusLogOut(CamelModel):
+    id: str
+    from_status: str = ""
+    to_status: str = ""
+    actor_id: str = ""
+    actor_name: str = ""
+    note: str = ""
+    created_at: UtcDateTime
+
+
 class CreativeScriptDetailOut(CreativeScriptOut):
-    """详情 = 列表项 + 关联成片清单。"""
+    """详情 = 列表项 + 关联成片清单 + 批注 + 状态流水。"""
 
     videos: list[CreativeScriptVideoOut] = Field(default_factory=list)
+    comments: list[ScriptCommentOut] = Field(default_factory=list)
+    status_logs: list[ScriptStatusLogOut] = Field(default_factory=list)
 
 
 class CreativeScriptListOut(CamelModel):

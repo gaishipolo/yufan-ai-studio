@@ -27,6 +27,8 @@ from modules.teardown.script_library import (
     get_script,
     link_videos,
     list_scripts,
+    review_script,
+    submit_script,
     unlink_video,
     update_script,
 )
@@ -38,6 +40,7 @@ from modules.teardown.script_library_schema import (
     CreativeScriptOut,
     CreativeScriptUpdateIn,
     CreativeScriptVideoIn,
+    ScriptReviewIn,
 )
 
 router = APIRouter(tags=["创意拆解·脚本库"])
@@ -151,6 +154,33 @@ async def copy_creative_script(
     return ApiResponse.ok(
         await copy_script(session, actor, script_id, title=payload.title)
     )
+
+
+@router.post(
+    "/creative-scripts/{script_id}/submit",
+    summary="提交审核（作者；草稿 / 需改 → 待审）",
+    dependencies=[Depends(rate_limit("teardown.creative_script.write", limit=60))],
+)
+async def submit_creative_script(
+    script_id: str,
+    session: SessionDep,
+    actor: ScriptAnalyzeDep,
+) -> ApiResponse[CreativeScriptDetailOut]:
+    return ApiResponse.ok(await submit_script(session, actor, script_id))
+
+
+@router.post(
+    "/creative-scripts/{script_id}/review",
+    summary="审核（通过 / 退回修改，可带分镜行批注）",
+    dependencies=[Depends(rate_limit("teardown.creative_script.write", limit=120))],
+)
+async def review_creative_script(
+    script_id: str,
+    payload: ScriptReviewIn,
+    session: SessionDep,
+    actor: ScriptManageDep,
+) -> ApiResponse[CreativeScriptDetailOut]:
+    return ApiResponse.ok(await review_script(session, actor, script_id, payload))
 
 
 @router.post(

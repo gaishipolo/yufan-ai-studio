@@ -407,3 +407,78 @@ def test_effect_defaults_when_no_videos(client: TestClient, clean_scripts: None)
     assert eff["videoCount"] == 0 and eff["matchedCount"] == 0 and eff["cost"] == 0.0
     assert eff["startDate"] and eff["endDate"] and eff["startDate"] <= eff["endDate"]
 
+def test_submit_review_comments_and_auto_revert(client: TestClient, clean_scripts: None) -> None:
+    admin = admin_headers(client)
+    made = client.post(
+        API, json={"title": TITLE_PREFIX + "审核", "body": _body("第一句", "第二句")}, headers=admin
+    ).json()["data"]
+    sid = made["id"]
+
+    # 草稿不能直接审核
+    assert (
+        client.post(f"{API}/{sid}/review", json={"action": "approve"}, headers=admin).status_code
+        == 409
+    )
+
+    # 提交审核 → 待审
+    sub = client.post(f"{API}/{sid}/submit", headers=admin)
+    assert sub.status_code == 200, sub.text
+    assert sub.json()["data"]["status"] == "pending_review"
+    assert sub.json()["data"]["statusLogs"][-1]["toStatus"] == "pending_review"
+
+    # 需改 + 批注落到第 2 镜
+    rev = client.post(
+        f"{API}/{sid}/review",
+        json={
+            "action": "request_changes",
+            "comments": [{"shotIndex": 2, "text": "这句太硬，改口语"}],
+            "note": "改完再提",
+        },
+        headers=admin,
+    )
+    assert rev.status_code == 200, rev.text
+    data = rev.json()["data"]
+    assert data["status"] == "changes_requested"
+    assert data["comments"][0]["shotIndex"] == 2
+    assert data["comments"][0]["text"] == "这句太硬，改口语"
+    assert data["comments"][0]["authorName"]
+    assert data["statusLogs"][-1]["note"] == "改完再提"
+
+    # 再提交 → 通过
+    assert client.post(f"{API}/{sid}/submit", headers=admin).status_code == 200
+    ok = client.post(f"{API}/{sid}/review", json={"action": "approve"}, headers=admin).json()["data"]
+    assert ok["status"] == "approved"
+    assert len(ok["statusLogs"]) == 4
+
+    # 通过后再改正文 → 自动退回待审
+    upd = client.put(f"{API}/{sid}", json={"body": _body("改过的句子")}, headers=admin)
+    assert upd.status_code == 200
+    assert upd.json()["data"]["status"] == "pending_review"
+    detail = client.get(f"{API}/{sid}", headers=admin).json()["data"]
+    assert detail["statusLogs"][-1]["fromStatus"] == "approved"
+    assert detail["statusLogs"][-1]["toStatus"] == "pending_review"
+
+
+def test_submit_and_review_permissions(client: TestClient, clean_scripts: None) -> None:
+    admin = admin_headers(client)
+    perms = ["teardown:read", "teardown:analyze", "teardown:manage", "page:teardown-scripts"]
+    owner = _user_headers(client, admin, perms)
+    other = _user_headers(client, admin, perms)
+    reader = _user_headers(client, admin, ["teardown:read", "page:teardown-scripts"])
+    made = client.post(
+        API, json={"title": TITLE_PREFIX + "权限审核", "body": _body("句")}, headers=owner
+    ).json()["data"]
+    sid = made["id"]
+    assert client.post(f"{API}/{sid}/submit", headers=other).status_code == 403
+    assert client.post(f"{API}/{sid}/submit", headers=reader).status_code == 403
+    assert client.post(f"{API}/{sid}/submit", headers=owner).status_code == 200
+    assert (
+        client.post(f"{API}/{sid}/review", json={"action": "approve"}, headers=reader).status_code
+        == 403
+    )
+    assert (
+        client.post(f"{API}/{sid}/review", json={"action": "approve"}, headers=other).status_code
+        == 200
+    )
+
+

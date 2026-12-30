@@ -152,6 +152,8 @@ export const teardownPaths = {
     create: P + '/creative-scripts',
     item: (id: string) => P + '/creative-scripts/' + enc(id),
     copy: (id: string) => P + '/creative-scripts/' + enc(id) + '/copy',
+    submit: (id: string) => P + '/creative-scripts/' + enc(id) + '/submit',
+    review: (id: string) => P + '/creative-scripts/' + enc(id) + '/review',
     videos: (id: string) => P + '/creative-scripts/' + enc(id) + '/videos',
     video: (id: string, videoId: string) =>
       P + '/creative-scripts/' + enc(id) + '/videos/' + enc(videoId),

@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
-from core.exceptions import BadRequest, Forbidden, NotFound
+from core.exceptions import BadRequest, Conflict, Forbidden, NotFound
 from core.ports.org_directory import user_names
 from core.ports.yyt_metrics import (
     YytVideoMetrics,
@@ -24,7 +24,12 @@ from core.ports.yyt_metrics import (
     has_yyt_metrics_source,
 )
 from db.base import utcnow
-from modules.teardown.models import TeardownCreativeScript, TeardownScriptVideo
+from modules.teardown.models import (
+    TeardownCreativeScript,
+    TeardownScriptComment,
+    TeardownScriptStatusLog,
+    TeardownScriptVideo,
+)
 from modules.teardown.performance import DEFAULT_THRESHOLD
 from modules.teardown.performance_math import pass_of
 from modules.teardown.review_math import validate_range
@@ -37,6 +42,9 @@ from modules.teardown.script_library_schema import (
     CreativeScriptOut,
     CreativeScriptUpdateIn,
     CreativeScriptVideoOut,
+    ScriptCommentOut,
+    ScriptReviewIn,
+    ScriptStatusLogOut,
 )
 
 STATUSES: tuple[str, ...] = ("draft", "pending_review", "changes_requested", "approved")
@@ -245,7 +253,54 @@ async def _detail(
         video_count=len(vids),
         effect=effect,
     )
-    return CreativeScriptDetailOut(**base.model_dump(), videos=videos)
+    comment_rows = list(
+        await session.scalars(
+            select(TeardownScriptComment)
+            .where(TeardownScriptComment.script_id == row.id)
+            .order_by(TeardownScriptComment.created_at, TeardownScriptComment.id)
+        )
+    )
+    log_rows = list(
+        await session.scalars(
+            select(TeardownScriptStatusLog)
+            .where(TeardownScriptStatusLog.script_id == row.id)
+            .order_by(TeardownScriptStatusLog.created_at, TeardownScriptStatusLog.id)
+        )
+    )
+    people = (
+        await user_names(
+            session,
+            list({c.author_id for c in comment_rows} | {lg.actor_id for lg in log_rows}),
+        )
+        if (comment_rows or log_rows)
+        else {}
+    )
+    comments = [
+        ScriptCommentOut(
+            id=c.id,
+            shot_index=c.shot_index,
+            text=c.text,
+            author_id=c.author_id,
+            author_name=people.get(c.author_id, ""),
+            created_at=c.created_at,
+        )
+        for c in comment_rows
+    ]
+    logs = [
+        ScriptStatusLogOut(
+            id=lg.id,
+            from_status=lg.from_status,
+            to_status=lg.to_status,
+            actor_id=lg.actor_id,
+            actor_name=people.get(lg.actor_id, ""),
+            note=lg.note,
+            created_at=lg.created_at,
+        )
+        for lg in log_rows
+    ]
+    return CreativeScriptDetailOut(
+        **base.model_dump(), videos=videos, comments=comments, status_logs=logs
+    )
 
 
 async def list_scripts(
@@ -384,6 +439,18 @@ async def update_script(
     if "references" in fields and payload.references is not None:
         row.references = [ref.model_dump(by_alias=True) for ref in payload.references]
     row.updated_at = utcnow()
+    # 通过之后再改正文：自动退回待审（审核意见针对的是旧文本，必须重新过一遍）。
+    if row.status == "approved":
+        row.status = "pending_review"
+        session.add(
+            TeardownScriptStatusLog(
+                script_id=row.id,
+                from_status="approved",
+                to_status="pending_review",
+                actor_id=actor.id,
+                note="通过后改了正文，自动退回待审",
+            )
+        )
     await session.flush()
     out = await _out(session, row)
     await session.commit()
@@ -459,3 +526,70 @@ async def unlink_video(
     await session.delete(link)
     await session.commit()
     return await _detail(session, row)
+
+async def submit_script(
+    session: AsyncSession, actor: CurrentUser, script_id: str
+) -> CreativeScriptDetailOut:
+    """作者提交审核：草稿 / 需改 → 待审。"""
+    row = await session.get(TeardownCreativeScript, script_id)
+    if row is None:
+        raise NotFound(f"脚本不存在：{script_id}")
+    if row.owner_id != actor.id:
+        raise Forbidden("只能提交自己的脚本")
+    if row.status not in ("draft", "changes_requested"):
+        raise Conflict(f"当前状态不能提交审核：{row.status}")
+    prev = row.status
+    row.status = "pending_review"
+    row.updated_at = utcnow()
+    session.add(
+        TeardownScriptStatusLog(
+            script_id=row.id,
+            from_status=prev,
+            to_status="pending_review",
+            actor_id=actor.id,
+            note="提交审核",
+        )
+    )
+    await session.flush()
+    await session.commit()
+    return await _detail(session, row)
+
+
+async def review_script(
+    session: AsyncSession, actor: CurrentUser, script_id: str, payload: ScriptReviewIn
+) -> CreativeScriptDetailOut:
+    """审核：待审 → 通过 / 需改；批注落到具体分镜行（1 起，0 = 整条）。"""
+    row = await session.get(TeardownCreativeScript, script_id)
+    if row is None:
+        raise NotFound(f"脚本不存在：{script_id}")
+    if row.status != "pending_review":
+        raise Conflict(f"当前状态不能审核：{row.status}")
+    target = "approved" if payload.action == "approve" else "changes_requested"
+    for item in payload.comments:
+        text = item.text.strip()
+        if not text:
+            continue
+        session.add(
+            TeardownScriptComment(
+                script_id=row.id,
+                shot_index=item.shot_index,
+                text=text,
+                author_id=actor.id,
+            )
+        )
+    default_note = "审核通过" if target == "approved" else "退回修改"
+    row.status = target
+    row.updated_at = utcnow()
+    session.add(
+        TeardownScriptStatusLog(
+            script_id=row.id,
+            from_status="pending_review",
+            to_status=target,
+            actor_id=actor.id,
+            note=payload.note.strip()[:200] or default_note,
+        )
+    )
+    await session.flush()
+    await session.commit()
+    return await _detail(session, row)
+

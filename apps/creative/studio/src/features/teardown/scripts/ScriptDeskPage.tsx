@@ -12,15 +12,18 @@ import {
   Skeleton,
   TextInput,
 } from '@/shared/ui';
-import { useCan } from '@/shared/access';
+import { useCan, useSubject } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
 import {
   useCreativeScript,
   useLinkScriptVideos,
+  useReviewCreativeScript,
+  useSubmitCreativeScript,
   useTagGroups,
   useUnlinkScriptVideo,
   useUpdateCreativeScript,
 } from '@app/entities/teardown/api/teardown.queries';
+import { formatDateTime } from '@app/entities/teardown/model/format';
 import type { CreativeScriptOut } from '@/shared/api/schema';
 import { defaultRange, money, pct } from './scriptFormat';
 
@@ -123,6 +126,8 @@ export default function ScriptDeskPage() {
   const { scriptId } = useParams();
   const navigate = useNavigate();
   const canManage = useCan('teardown:manage');
+  const canAnalyze = useCan('teardown:analyze');
+  const subject = useSubject();
   const [range, setRange] = useState(() => defaultRange());
   const rangeParams = useMemo<Record<string, unknown>>(
     () => ({ startDate: range.startDate, endDate: range.endDate }),
@@ -133,6 +138,10 @@ export default function ScriptDeskPage() {
   const update = useUpdateCreativeScript();
   const link = useLinkScriptVideos();
   const unlink = useUnlinkScriptVideo();
+  const submit = useSubmitCreativeScript();
+  const review = useReviewCreativeScript();
+  const [commentShot, setCommentShot] = useState('0');
+  const [commentText, setCommentText] = useState('');
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
@@ -163,6 +172,7 @@ export default function ScriptDeskPage() {
   }, [groupsQ.data]);
 
   const data = scriptQ.data;
+  const isOwner = Boolean(data && subject.id === data.ownerId);
 
   const patchShot = (i: number, patch: Partial<ShotDraft>) => {
     setShots((prev) => prev.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
@@ -228,6 +238,35 @@ export default function ScriptDeskPage() {
     }
   };
 
+  const submitReview = async () => {
+    if (!data) return;
+    try {
+      await submit.mutateAsync(data.id);
+      toast('已提交审核', 'success');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '提交失败', 'error');
+    }
+  };
+
+  const doReview = async (action: 'approve' | 'request_changes') => {
+    if (!data) return;
+    const text = commentText.trim();
+    try {
+      await review.mutateAsync({
+        id: data.id,
+        body: {
+          action,
+          comments: text ? [{ shotIndex: Number(commentShot) || 0, text }] : [],
+          note: '',
+        },
+      });
+      setCommentText('');
+      toast(action === 'approve' ? '已通过' : '已退回修改', 'success');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '审核失败', 'error');
+    }
+  };
+
   if (scriptQ.isLoading) {
     return (
       <div className="flex flex-col gap-3">
@@ -249,6 +288,11 @@ export default function ScriptDeskPage() {
 
   const effect = data.effect;
   const videos = data.videos ?? [];
+  const comments = data.comments ?? [];
+  const statusLogs = data.statusLogs ?? [];
+  const canSubmit =
+    isOwner && canAnalyze && (data.status === 'draft' || data.status === 'changes_requested');
+  const canReview = canManage && data.status === 'pending_review';
 
   return (
     <div className="flex flex-col gap-4">
@@ -265,6 +309,17 @@ export default function ScriptDeskPage() {
             <Button size="sm" icon={<ArrowLeft size={13} />} onClick={() => navigate('/teardown/scripts')}>
               返回列表
             </Button>
+            {canSubmit && (
+              <Button
+                size="sm"
+                loading={submit.isPending}
+                disabled={dirty}
+                title={dirty ? '先保存再提交' : undefined}
+                onClick={() => void submitReview()}
+              >
+                提交审核
+              </Button>
+            )}
             <Button
               size="sm"
               variant="primary"
@@ -282,6 +337,39 @@ export default function ScriptDeskPage() {
 
       {!canManage && (
         <Notice tone="warning">只读：修改脚本需要「管理权限」（teardown:manage）。</Notice>
+      )}
+
+      {canReview && (
+        <Panel className="flex flex-col gap-2">
+          <h2 className="text-sm font-medium text-ink">审核</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label="批注对象"
+              value={commentShot}
+              onChange={(e) => setCommentShot(e.target.value)}
+              options={[
+                { value: '0', label: '整条脚本' },
+                ...shots.map((_, i) => ({ value: String(i + 1), label: `镜 ${i + 1}` })),
+              ]}
+            />
+            <TextInput
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+              placeholder="批注（选填，落到所选分镜行）"
+              aria-label="审核批注"
+              maxLength={1000}
+              className="min-w-60 flex-1"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="primary" loading={review.isPending} onClick={() => void doReview('approve')}>
+              通过
+            </Button>
+            <Button size="sm" loading={review.isPending} onClick={() => void doReview('request_changes')}>
+              退回修改
+            </Button>
+          </div>
+        </Panel>
       )}
 
       <Panel className="flex flex-col gap-3">
@@ -323,6 +411,14 @@ export default function ScriptDeskPage() {
               key={shot.index + '-' + i}
               className="rounded-lg border border-line-soft bg-panel-soft/40 p-3"
             >
+              {comments
+                .filter((c) => c.shotIndex === i + 1)
+                .map((c) => (
+                  <p key={c.id} className="mb-2 border-l-2 border-warn pl-2 text-meta text-ink-soft">
+                    批注：{c.text}
+                    <span className="ml-2 text-ink-mute">{c.authorName || '—'}</span>
+                  </p>
+                ))}
               <div className="mb-2 flex flex-wrap items-center gap-2">
                 <span className="text-meta font-medium text-ink">镜 {i + 1}</span>
                 <Select
@@ -507,6 +603,37 @@ export default function ScriptDeskPage() {
                   解除
                 </Button>
               </div>
+            ))}
+          </div>
+        )}
+      </Panel>
+
+      <Panel className="flex flex-col gap-2">
+        <h2 className="text-sm font-medium text-ink">批注与记录</h2>
+        {comments.length > 0 ? (
+          <div className="flex flex-col gap-1">
+            {comments.map((c) => (
+              <p key={c.id} className="border-l-2 border-line-soft pl-2 text-meta text-ink-soft">
+                <span className="text-ink">{c.shotIndex ? `镜 ${c.shotIndex}` : '整条'}：</span>
+                {c.text}
+                <span className="ml-2 text-ink-mute">
+                  {c.authorName || '—'} · {formatDateTime(c.createdAt)}
+                </span>
+              </p>
+            ))}
+          </div>
+        ) : (
+          <p className="text-meta text-ink-mute">还没有批注</p>
+        )}
+        {statusLogs.length > 0 && (
+          <div className="mt-1 flex flex-col gap-0.5">
+            {statusLogs.map((lg) => (
+              <p key={lg.id} className="text-meta text-ink-mute">
+                {formatDateTime(lg.createdAt)} · {lg.actorName || '—'} ·{' '}
+                {STATUS_LABEL[lg.fromStatus ?? ''] ?? lg.fromStatus} →{' '}
+                {STATUS_LABEL[lg.toStatus ?? ''] ?? lg.toStatus}
+                {lg.note ? ` · ${lg.note}` : ''}
+              </p>
             ))}
           </div>
         )}

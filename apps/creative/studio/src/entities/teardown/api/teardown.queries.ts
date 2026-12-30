@@ -3,6 +3,7 @@ import type {
   CreativeScriptCreateIn,
   CreativeScriptUpdateIn,
   ReviewExperimentCreateIn,
+  ScriptReviewIn,
   ReviewExperimentUpdateIn,
   TeardownMetricPullYytIn,
   TeardownPerformanceReviewIn,
@@ -1480,6 +1481,29 @@ export function useCopyCreativeScript() {
     mutationFn: (id: string) => teardownApi.creativeScripts.copy(id, {}),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
+    },
+  });
+}
+
+export function useSubmitCreativeScript() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => teardownApi.creativeScripts.submit(id),
+    onSuccess: (data) => {
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.item(data.id) });
+    },
+  });
+}
+
+export function useReviewCreativeScript() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ScriptReviewIn }) =>
+      teardownApi.creativeScripts.review(id, body),
+    onSuccess: (data) => {
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.item(data.id) });
     },
   });
 }

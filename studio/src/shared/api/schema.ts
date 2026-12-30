@@ -696,7 +696,7 @@ export interface CreativeScriptCreateIn {
   references?: CreativeScriptReferenceIn[];
 }
 
-/** 详情 = 列表项 + 关联成片清单。 */
+/** 详情 = 列表项 + 关联成片清单 + 批注 + 状态流水。 */
 export interface CreativeScriptDetailOut {
   id: string;
   ownerId?: string;
@@ -711,6 +711,8 @@ export interface CreativeScriptDetailOut {
   createdAt: string;
   updatedAt: string;
   videos?: CreativeScriptVideoOut[];
+  comments?: ScriptCommentOut[];
+  statusLogs?: ScriptStatusLogOut[];
 }
 
 /** 脚本级效果：关联成片在区间内的聚合（口径与复盘一致，不落指标列）。
@@ -3717,10 +3719,33 @@ export interface ScriptBriefIn {
   insightNotes?: string[];
 }
 
+/** 一条批注：落在某个分镜行（1 起，0 = 整条脚本）。 */
+export interface ScriptCommentIn {
+  shotIndex?: number;
+  text?: string;
+}
+
+/** ScriptCommentOut */
+export interface ScriptCommentOut {
+  id: string;
+  shotIndex?: number;
+  text?: string;
+  authorId?: string;
+  authorName?: string;
+  createdAt: string;
+}
+
 /** ScriptReferenceSlotIn */
 export interface ScriptReferenceSlotIn {
   index?: number;
   role?: string;
+  note?: string;
+}
+
+/** 审核动作：通过 / 退回修改，可同时带若干条分镜行批注。 */
+export interface ScriptReviewIn {
+  action: "approve" | "request_changes";
+  comments?: ScriptCommentIn[];
   note?: string;
 }
 
@@ -3738,6 +3763,17 @@ export interface ScriptShotIn {
   visualPrompt?: string;
   speaker?: string;
   dialogue?: ScriptShotDialogueIn[];
+}
+
+/** ScriptStatusLogOut */
+export interface ScriptStatusLogOut {
+  id: string;
+  fromStatus?: string;
+  toStatus?: string;
+  actorId?: string;
+  actorName?: string;
+  note?: string;
+  createdAt: string;
 }
 
 /** SegmentTagIn */
@@ -7769,6 +7805,10 @@ export interface EndpointData {
   "PUT /api/v1/teardown/creative-scripts/{script_id}": CreativeScriptOut;
   /** 复制改写为新草稿 */
   "POST /api/v1/teardown/creative-scripts/{script_id}/copy": CreativeScriptOut;
+  /** 审核（通过 / 退回修改，可带分镜行批注） */
+  "POST /api/v1/teardown/creative-scripts/{script_id}/review": CreativeScriptDetailOut;
+  /** 提交审核（作者；草稿 / 需改 → 待审） */
+  "POST /api/v1/teardown/creative-scripts/{script_id}/submit": CreativeScriptDetailOut;
   /** 关联成片（柚柚兔 videoId） */
   "POST /api/v1/teardown/creative-scripts/{script_id}/videos": CreativeScriptDetailOut;
   /** 解除成片关联 */

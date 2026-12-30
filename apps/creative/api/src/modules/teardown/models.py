@@ -919,3 +919,29 @@ class TeardownScriptVideo(Base, TimestampMixin):
     video_id: Mapped[str] = mapped_column(String(100), primary_key=True)
     created_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
 
+
+class TeardownScriptComment(Base, UUIDMixin, TimestampMixin):
+    """脚本批注（审核意见落到具体分镜行）。"""
+
+    __tablename__ = "teardown_script_comments"
+    __table_args__ = (Index("ix_teardown_script_comments_script", "script_id"),)
+
+    script_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 分镜序号（1 起，对应界面「镜 N」；0 = 对整条脚本的批注）
+    shot_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    author_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+
+
+class TeardownScriptStatusLog(Base, UUIDMixin, TimestampMixin):
+    """脚本状态流水（草稿 / 待审 / 需改 / 通过 的每次变更留痕）。"""
+
+    __tablename__ = "teardown_script_status_logs"
+    __table_args__ = (Index("ix_teardown_script_status_logs_script", "script_id"),)
+
+    script_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    from_status: Mapped[str] = mapped_column(String(20), default="", nullable=False)
+    to_status: Mapped[str] = mapped_column(String(20), default="", nullable=False)
+    actor_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    note: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+

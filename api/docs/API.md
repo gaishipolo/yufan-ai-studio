@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **453** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **455** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -365,7 +365,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 179 | 见下方 `4.8` |
+| 创意拆解 | 181 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3495,7 +3495,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（179 个）
+### 4.8 创意拆解（181 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3550,6 +3550,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/creative-scripts/{script_id}` | 脚本详情（含关联成片与脚本级效果） | 🔒 |
 | `PUT` | `/api/v1/teardown/creative-scripts/{script_id}` | 保存脚本（标题 / 分类 / 分镜 / 引用，仅作者） | 🔒 |
 | `POST` | `/api/v1/teardown/creative-scripts/{script_id}/copy` | 复制改写为新草稿 | 🔒 |
+| `POST` | `/api/v1/teardown/creative-scripts/{script_id}/review` | 审核（通过 / 退回修改，可带分镜行批注） | 🔒 |
+| `POST` | `/api/v1/teardown/creative-scripts/{script_id}/submit` | 提交审核（作者；草稿 / 需改 → 待审） | 🔒 |
 | `POST` | `/api/v1/teardown/creative-scripts/{script_id}/videos` | 关联成片（柚柚兔 videoId） | 🔒 |
 | `DELETE` | `/api/v1/teardown/creative-scripts/{script_id}/videos/{video_id}` | 解除成片关联 | 🔒 |
 | `GET` | `/api/v1/teardown/creative/items` | 创意库列表 | 🔒 |
@@ -4972,6 +4974,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
 | `videos` | `CreativeScriptVideoOut[]` | 否 |  |
+| `comments` | `ScriptCommentOut[]` | 否 |  |
+| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
 
 #### `PUT /api/v1/teardown/creative-scripts/{script_id}`
 
@@ -5038,6 +5042,70 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
 
+#### `POST /api/v1/teardown/creative-scripts/{script_id}/review`
+
+**审核（通过 / 退回修改，可带分镜行批注）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `script_id` | path | `string` | 是 |  |
+
+**请求体** `ScriptReviewIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `action` | `"approve" \| "request_changes"` | 是 |  |
+| `comments` | `ScriptCommentIn[]` | 否 |  |
+| `note` | `string` | 否 |  |
+
+**响应** `ApiResponse<CreativeScriptDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+| `body` | `CreativeScriptBodyIn` | 否 |  |
+| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
+| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `videoCount` | `number` | 否 |  |
+| `effect` | `CreativeScriptEffectOut` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `videos` | `CreativeScriptVideoOut[]` | 否 |  |
+| `comments` | `ScriptCommentOut[]` | 否 |  |
+| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/creative-scripts/{script_id}/submit`
+
+**提交审核（作者；草稿 / 需改 → 待审）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `script_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<CreativeScriptDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+| `body` | `CreativeScriptBodyIn` | 否 |  |
+| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
+| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `videoCount` | `number` | 否 |  |
+| `effect` | `CreativeScriptEffectOut` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `videos` | `CreativeScriptVideoOut[]` | 否 |  |
+| `comments` | `ScriptCommentOut[]` | 否 |  |
+| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
+
 #### `POST /api/v1/teardown/creative-scripts/{script_id}/videos`
 
 **关联成片（柚柚兔 videoId）**
@@ -5069,6 +5137,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
 | `videos` | `CreativeScriptVideoOut[]` | 否 |  |
+| `comments` | `ScriptCommentOut[]` | 否 |  |
+| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
 
 #### `DELETE /api/v1/teardown/creative-scripts/{script_id}/videos/{video_id}`
 
@@ -5096,6 +5166,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
 | `videos` | `CreativeScriptVideoOut[]` | 否 |  |
+| `comments` | `ScriptCommentOut[]` | 否 |  |
+| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
 
 #### `GET /api/v1/teardown/creative/items`
 
@@ -12940,7 +13012,7 @@ select 项的一个互斥选项。
 
 ### `CreativeScriptDetailOut`
 
-详情 = 列表项 + 关联成片清单。
+详情 = 列表项 + 关联成片清单 + 批注 + 状态流水。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -12957,6 +13029,8 @@ select 项的一个互斥选项。
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
 | `videos` | `CreativeScriptVideoOut[]` | 否 |  |
+| `comments` | `ScriptCommentOut[]` | 否 |  |
+| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
 
 ### `CreativeScriptEffectOut`
 
@@ -16212,12 +16286,42 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `shotIds` | `string[]` | 否 | 复刻的镜头稳定编号 |
 | `insightNotes` | `string[]` | 否 |  |
 
+### `ScriptCommentIn`
+
+一条批注：落在某个分镜行（1 起，0 = 整条脚本）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `shotIndex` | `number` | 否 |  |
+| `text` | `string` | 否 |  |
+
+### `ScriptCommentOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `shotIndex` | `number` | 否 |  |
+| `text` | `string` | 否 |  |
+| `authorId` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
 ### `ScriptReferenceSlotIn`
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `index` | `number` | 否 |  |
 | `role` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+### `ScriptReviewIn`
+
+审核动作：通过 / 退回修改，可同时带若干条分镜行批注。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `action` | `"approve" \| "request_changes"` | 是 |  |
+| `comments` | `ScriptCommentIn[]` | 否 |  |
 | `note` | `string` | 否 |  |
 
 ### `ScriptShotDialogueIn`
@@ -16239,6 +16343,18 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `visualPrompt` | `string` | 否 |  |
 | `speaker` | `string` | 否 |  |
 | `dialogue` | `ScriptShotDialogueIn[]` | 否 |  |
+
+### `ScriptStatusLogOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `fromStatus` | `string` | 否 |  |
+| `toStatus` | `string` | 否 |  |
+| `actorId` | `string` | 否 |  |
+| `actorName` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
 
 ### `SegmentTagIn`
 
