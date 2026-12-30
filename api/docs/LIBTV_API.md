@@ -52,7 +52,7 @@ GET https://api2.liblib.art/api/www/member/account?isApp=false
 | `data.attr.usablePower` | 可用积分（含赠送） |
 | `data.attr.freeUsablePower` | 其中赠送积分 |
 | `data.attr.usedPower` / `totalPower` | 累计已用 / 累计获得 |
-| `data.attr.taskCanSubmit` | 账号当下还能提交几个任务 |
+| `data.attr.taskCanSubmit` | 套餐的「同时可提交上限」（固定额度，不随任务数变化，不是实时剩余） |
 | `data.attr.concurrent` | `-1` = 不限制并发 |
 | `data.name` / `accountLevelName` / `endTime` | 套餐名 / 等级 / 到期 |
 

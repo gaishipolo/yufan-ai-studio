@@ -3,7 +3,7 @@ import { cn } from '@/shared/lib/cn';
 import type { LibTvAccount } from '../model/types';
 
 /**
- * 账号额度条：可用积分、还能提交几个、0 积分权益什么时候到期。
+ * 账号额度条：可用积分、同时可提交上限、0 积分权益什么时候到期。
  *
  * 为什么放在任务中心而不是「设置」：这三个数字解释的是**任务为什么慢/为什么开始扣钱**。
  * 权益到期那一刻，同一批任务的成本会从 0 变成每条 80~160 积分 —— 放在任务列表的
@@ -67,7 +67,8 @@ export function LibTvAccountStrip({
         <b className="font-mono tabular-nums text-ink">{formatNumber(asset.usablePower)}</b> 积分
       </span>
       <span>
-        还能提交 <b className="font-mono tabular-nums text-ink">{asset.taskCanSubmit}</b> 个
+        同时可提交上限{' '}
+        <b className="font-mono tabular-nums text-ink">{asset.taskCanSubmit}</b> 个
       </span>
       {expiring ? (
         <span className="text-warn-deep">0 积分畅用至 {expiring.slice(0, 10)}</span>

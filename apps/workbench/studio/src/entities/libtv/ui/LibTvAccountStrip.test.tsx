@@ -33,9 +33,9 @@ describe('LibTvAccountStrips · 多账号额度条', () => {
     expect(screen.getByText('127.0.0.1:9411')).toBeInTheDocument();
     expect(screen.getByText('127.0.0.1:9412')).toBeInTheDocument();
     expect(rows[0].textContent).toContain('111,220');
-    expect(rows[0].textContent).toContain('还能提交 10 个');
+    expect(rows[0].textContent).toContain('同时可提交上限 10 个');
     expect(rows[1].textContent).toContain('500');
-    expect(rows[1].textContent).toContain('还能提交 3 个');
+    expect(rows[1].textContent).toContain('同时可提交上限 3 个');
   });
 
   it('旧接口只有单个账号（无 accounts）时保持一条', () => {

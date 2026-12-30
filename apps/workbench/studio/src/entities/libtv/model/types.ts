@@ -56,7 +56,7 @@ export interface LibTvAsset {
   freeUsablePower: number;
   usedPower: number;
   totalPower: number;
-  /** 账号当下还能提交几个任务（**不是**队列名额，别混用） */
+  /** 套餐的「同时可提交上限」（上游 taskCanSubmit）：固定额度，不是实时剩余，也不是队列名额 */
   taskCanSubmit: number;
   concurrent: number;
   memberLevel: string;

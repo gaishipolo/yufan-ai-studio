@@ -128,7 +128,7 @@ def cmd_libtv_account(args: argparse.Namespace) -> None:
             print(
                 f"  {asset.name}（到期 {asset.expire_date}）"
                 f" 可用 {asset.usable_power}（赠送 {asset.free_usable_power}）"
-                f" 已用 {asset.used_power} | 还能提交 {asset.task_can_submit} 个任务"
+                f" 已用 {asset.used_power} | 同时可提交上限 {asset.task_can_submit} 个任务"
             )
         else:
             print("  额度读取失败（其余项照常显示）")
