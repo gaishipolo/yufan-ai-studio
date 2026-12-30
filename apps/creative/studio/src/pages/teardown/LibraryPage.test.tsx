@@ -262,6 +262,49 @@ describe('创意库页面（mock）', () => {
     expect(screen.getByRole('button', { name: '查看任务进度' })).toBeInTheDocument();
   });
 
+  it('进行中任务数用 counts 全量口径，不被列表 50 条上限与失败任务挤掉', () => {
+    const failedJobs = Array.from({ length: 6 }, (_, i) => ({
+      id: `job-failed-${i}`,
+      itemId: `it-0${i}`,
+      kind: 'analyze',
+      title: `失败任务 ${i}`,
+      status: 'failed',
+      stage: 'done',
+      progressPct: 100,
+      shotsDone: 0,
+      shotsTotal: 0,
+      errorMessage: '拆解失败',
+      createdAt: '2026-12-25T09:00:00Z',
+      updatedAt: '2026-12-25T09:01:00Z',
+      finishedAt: '2026-12-25T09:01:00Z',
+    }));
+    spies.jobsState.value = {
+      items: [
+        {
+          id: 'job-running-1',
+          itemId: 'it-01',
+          kind: 'analyze',
+          title: '正在进行拆解的视频',
+          status: 'running',
+          stage: 'visual',
+          progressPct: 40,
+          shotsDone: 1,
+          shotsTotal: 3,
+          errorMessage: '',
+          createdAt: '2026-12-25T09:00:00Z',
+          updatedAt: '2026-12-25T09:01:00Z',
+          finishedAt: null,
+        },
+        ...failedJobs,
+      ],
+      counts: { queued: 1200, running: 6, failed: 6 },
+    };
+    renderPage();
+    expect(screen.getByText(/库内有 1206 条任务正在进行/)).toBeInTheDocument();
+    expect(screen.getByText(/正在进行拆解的视频/)).toBeInTheDocument();
+    expect(screen.queryByText(/失败任务/)).toBeNull();
+  });
+
   it('只读账号只保留筛选与查看，不显示写操作入口', () => {
     renderPage(['teardown:read']);
     expect(screen.queryByRole('button', { name: '新建拆解' })).toBeNull();

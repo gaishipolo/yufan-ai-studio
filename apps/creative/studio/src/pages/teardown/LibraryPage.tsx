@@ -152,7 +152,12 @@ export default function LibraryPage() {
   const activeJobs = (jobsQ.data?.items ?? []).filter(
     (j) => j.status === 'queued' || j.status === 'running',
   );
-  const activeJobCount = activeJobs.length;
+  // 任务列表接口最多返回 50 条且混有失败任务：数量不能数列表里的条数（会被截到 50，
+  // 失败任务还会把名额挤掉），要用 counts 里 queued + running 的全量。
+  const jobCounts = jobsQ.data?.counts;
+  const activeJobCount = jobCounts
+    ? (jobCounts.queued ?? 0) + (jobCounts.running ?? 0)
+    : activeJobs.length;
   const competitorsQ = useCompetitors();
   const tagGroupsQ = useTagGroups();
   const deleteItem = useDeleteCreative();
@@ -444,16 +449,20 @@ export default function LibraryPage() {
         }
       />
 
-      {activeJobs.length > 0 && (
+      {activeJobCount > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary-line bg-primary-soft/40 px-3 py-2 text-xs text-ink-soft">
           <Activity size={14} className="shrink-0 text-primary-deep" />
           <span className="min-w-0">
-            库内有 {activeJobs.length} 条任务正在进行（
-            {activeJobs
-              .slice(0, 2)
-              .map((j) => j.title || j.videoId || j.id)
-              .join('、')}
-            {activeJobs.length > 2 ? ' 等' : ''}）
+            库内有 {activeJobCount} 条任务正在进行
+            {activeJobs.length > 0
+              ? '（' +
+                activeJobs
+                  .slice(0, 2)
+                  .map((j) => j.title || j.videoId || j.id)
+                  .join('、') +
+                (activeJobs.length > 2 ? ' 等' : '') +
+                '）'
+              : ''}
           </span>
           <Button
             size="sm"
