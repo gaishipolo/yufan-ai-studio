@@ -4,6 +4,7 @@ import { ArrowLeft, Plus, Save, Trash2 } from 'lucide-react';
 import {
   Button,
   Chip,
+  ConfirmDialog,
   ErrorState,
   Notice,
   PageHeader,
@@ -202,6 +203,7 @@ export default function ScriptDeskPage() {
   const [category, setCategory] = useState('');
   const [shots, setShots] = useState<ShotDraft[]>([blankShot(1)]);
   const [dirty, setDirty] = useState(false);
+  const [pendingNav, setPendingNav] = useState<string | null>(null);
   const [dupLines, setDupLines] = useState<
     { shotIndex: number; segment: string; voiceover: string }[]
   >([]);
@@ -218,6 +220,17 @@ export default function ScriptDeskPage() {
     setShots(fromData(data));
     setDirty(false);
   }, [scriptQ.data]);
+
+  // 有未保存改动时，关标签页/刷新前让浏览器弹一次确认
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
 
   // 实时查重：台词改完防抖 500ms 再查，避免每敲一个字都请求
   useEffect(() => {
@@ -254,6 +267,14 @@ export default function ScriptDeskPage() {
   }, [groupsQ.data]);
 
   const data = scriptQ.data;
+  // 有未保存修改时离开写作台（返回列表 / 查看原报告）先确认，别静默丢改动
+  const guardedNavigate = (to: string) => {
+    if (dirty) {
+      setPendingNav(to);
+      return;
+    }
+    navigate(to);
+  };
   const isOwner = Boolean(data && subject.id === data.ownerId);
   // 后端 update_script 只允许作者本人改（管理权也不行）：前端编辑控件同口径。
   const canEdit = canManage && isOwner;
@@ -495,7 +516,7 @@ export default function ScriptDeskPage() {
         }
         actions={
           <div className="flex items-center gap-1.5">
-            <Button size="sm" icon={<ArrowLeft size={13} />} onClick={() => navigate('/teardown/scripts')}>
+            <Button size="sm" icon={<ArrowLeft size={13} />} onClick={() => guardedNavigate('/teardown/scripts')}>
               返回列表
             </Button>
             {canSubmit && (
@@ -535,7 +556,7 @@ export default function ScriptDeskPage() {
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[320px_minmax(0,1fr)] xl:items-start">
         <aside className="xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
           <div className="flex flex-col gap-3">
-            <ReferenceSearchPanel />
+            <ReferenceSearchPanel onOpenReport={guardedNavigate} />
             <FunctionSamplesPanel onInsert={insertSample} />
             <StructureFormulaPanel onApply={requestFormula} />
           </div>
@@ -626,7 +647,7 @@ export default function ScriptDeskPage() {
                   type="button"
                   className="text-primary-deep underline underline-offset-2"
                   onClick={() =>
-                    navigate(
+                    guardedNavigate(
                       '/teardown/items/' +
                         encodeURIComponent(ref.itemId ?? '') +
                         '?report=' +
@@ -1044,6 +1065,24 @@ export default function ScriptDeskPage() {
       </Panel>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingNav !== null}
+        title="还有未保存的修改"
+        description="离开后本次修改不会保留。"
+        notice="可以先取消回到写作台点「保存」；放弃后改动将丢失。"
+        noticeTone="info"
+        confirmTone="danger"
+        confirmLabel="放弃修改并离开"
+        cancelLabel="继续编辑"
+        onCancel={() => setPendingNav(null)}
+        onConfirm={() => {
+          const to = pendingNav;
+          setPendingNav(null);
+          setDirty(false);
+          if (to) navigate(to);
+        }}
+      />
     </div>
   );
 }

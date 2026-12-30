@@ -126,17 +126,22 @@ export default function ModuleLibrary() {
       </Panel>
 
       {chosen.length > 0 && (
-        <Panel className="flex items-center justify-between gap-2 p-3">
+        <Panel className="sticky bottom-3 z-10 flex items-center justify-between gap-2 p-3">
           <span className="text-meta text-ink-soft">已选 {chosen.length} 个模块</span>
-          <Button
-            size="sm"
-            variant="primary"
-            disabled={!canAnalyze}
-            title={!canAnalyze ? '需要拆解权限' : undefined}
-            onClick={() => setAssembleOpen(true)}
-          >
-            拼装生成
-          </Button>
+          <span className="flex items-center gap-1.5">
+            <Button size="sm" variant="ghost" onClick={() => setSelected({})}>
+              清空
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={!canAnalyze}
+              title={!canAnalyze ? '需要拆解权限' : undefined}
+              onClick={() => setAssembleOpen(true)}
+            >
+              拼装生成
+            </Button>
+          </span>
         </Panel>
       )}
 

@@ -68,8 +68,14 @@ function withAll(first: string, values?: string[]) {
   return [{ value: '', label: first }, ...(values ?? []).map((v) => ({ value: v, label: v }))];
 }
 
-export default function ReferenceSearchPanel() {
+export default function ReferenceSearchPanel({
+  onOpenReport,
+}: {
+  /** 宿主页有未保存修改时接管跳转：写作台会先用确认框拦一下 */
+  onOpenReport?: (to: string) => void;
+} = {}) {
   const navigate = useNavigate();
+  const openReport = onOpenReport ?? ((to: string) => navigate(to));
   const facetsQ = useScriptReferenceFacets();
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [keywordInput, setKeywordInput] = useState('');
@@ -225,7 +231,7 @@ export default function ReferenceSearchPanel() {
                   type="button"
                   className="text-primary-deep underline underline-offset-2"
                   onClick={() =>
-                    navigate(
+                    openReport(
                       '/teardown/items/' +
                         encodeURIComponent(s.itemId ?? '') +
                         '?report=' +

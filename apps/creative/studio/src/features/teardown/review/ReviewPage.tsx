@@ -1,7 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Button, ErrorState, Panel, Select, Skeleton } from '@/shared/ui';
-import type { ReviewItemOut, ReviewOverviewOut, ReviewTermOut } from '@/shared/api/schema';
+import type {
+  ReviewAlignOptionOut,
+  ReviewItemOut,
+  ReviewOverviewOut,
+  ReviewTermOut,
+} from '@/shared/api/schema';
 import {
   useReviewDimension,
   useReviewItem,
@@ -41,7 +46,21 @@ function num(v: number | null | undefined): string {
 function liftText(v: number | null | undefined): string {
   if (v == null) return '—';
   const pct = (v - 1) * 100;
-  return (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%';
+  // 四舍五入到 0.1 后再判零：略低于 1 的 lift 曾显示成「-0.0%」
+  const rounded = Math.round(pct * 10) / 10;
+  if (rounded === 0) return '0.0%';
+  return (rounded > 0 ? '+' : '') + rounded.toFixed(1) + '%';
+}
+
+/** 指标下拉的展示顺序：先播放留存，再看互动与成交；后端按 key 字母序返回，不适合直接当默认项。 */
+const METRIC_ORDER = ['rate_3s', 'rate_5s', 'rate_10s', 'play_over_rate', 'ctr', 'cvr', 'roi'];
+
+function sortMetrics(metrics: ReviewAlignOptionOut[]): ReviewAlignOptionOut[] {
+  const rank = (key: string) => {
+    const i = METRIC_ORDER.indexOf(key);
+    return i < 0 ? METRIC_ORDER.length : i;
+  };
+  return [...metrics].sort((a, b) => rank(a.key) - rank(b.key));
 }
 
 function metricText(metric: string | undefined, v: number | null | undefined): string {
@@ -172,17 +191,19 @@ function Timeline({
         const end = seg.endSec ?? 0;
         const left = Math.max(0, Math.min(100, (start / duration) * 100));
         const width = Math.max(0.5, ((end - start) / duration) * 100);
+        // 太窄的段落（<8%）放不下四个字：不硬塞被裁成两截的字，留给 title 提示
+        const showLabel = width >= 8;
         return (
           <span
             key={i + '-' + seg.label}
             className={
-              'absolute top-0 flex h-full items-center justify-center overflow-hidden border-r border-surface text-micro last:border-r-0 ' +
+              'absolute top-0 flex h-full items-center justify-center overflow-hidden whitespace-nowrap border-r border-surface text-micro last:border-r-0 ' +
               (STAGE_CLASS[seg.stage ?? ''] ?? 'bg-panel-soft text-ink-soft')
             }
             style={{ left: left + '%', width: width + '%' }}
             title={seg.label + ' ' + start.toFixed(1) + '–' + end.toFixed(1) + 's'}
           >
-            {seg.label}
+            {showLabel ? seg.label : null}
           </span>
         );
       })}
@@ -335,23 +356,48 @@ export default function ReviewPage() {
   const initial = useMemo(() => defaultRange(), []);
   const [startDate, setStartDate] = useState(initial.startDate);
   const [endDate, setEndDate] = useState(initial.endDate);
-  const [minCost, setMinCost] = useState(String(DEFAULT_MIN_COST));
+  const [minCostInput, setMinCostInput] = useState(String(DEFAULT_MIN_COST));
+  const [minCost, setMinCost] = useState(DEFAULT_MIN_COST);
   const [dim, setDim] = useState('');
   const [metric, setMetric] = useState('');
   const [term, setTerm] = useState('');
   const [itemId, setItemId] = useState('');
+  const [refreshTick, setRefreshTick] = useState(0);
 
-  const minCostNum = Math.max(0, Number(minCost) || 0);
   const baseParams = useMemo(
-    () => ({ startDate, endDate, minCost: minCostNum }),
-    [startDate, endDate, minCostNum],
+    () => ({ startDate, endDate, minCost }),
+    [startDate, endDate, minCost],
   );
   const overviewQ = useReviewOverview(baseParams);
+
+  // 开始日期晚于结束日期时把另一端拉齐：不发必然 400 的请求，也不用把英文报错摆到页面上
+  const changeStartDate = (value: string) => {
+    if (!value) return;
+    setStartDate(value);
+    if (value > endDate) setEndDate(value);
+  };
+  const changeEndDate = (value: string) => {
+    if (!value) return;
+    setEndDate(value);
+    if (value < startDate) setStartDate(value);
+  };
+  // 最小消耗只在失焦/回车时提交：逐字改会连发多次查询（清空≈0 元门槛时一次要 7 秒）
+  const commitMinCost = () => {
+    const raw = minCostInput.trim();
+    const parsed = Number(raw);
+    if (!raw || !Number.isFinite(parsed) || parsed < 0) {
+      setMinCostInput(String(minCost));
+      return;
+    }
+    const next = Math.floor(parsed);
+    if (next !== minCost) setMinCost(next);
+    setMinCostInput(String(next));
+  };
 
   const alignment = useMemo(() => overviewQ.data?.alignment ?? [], [overviewQ.data]);
   const dimSpec = alignment.find((a) => a.key === dim) ?? alignment[0];
   const activeDim = dimSpec?.key ?? '';
-  const dimMetrics = useMemo(() => dimSpec?.metrics ?? [], [dimSpec]);
+  const dimMetrics = useMemo(() => sortMetrics(dimSpec?.metrics ?? []), [dimSpec]);
   const activeMetric =
     dimMetrics.find((m) => m.key === metric)?.key ?? dimMetrics[0]?.key ?? '';
   const activeMetricLabel = dimMetrics.find((m) => m.key === activeMetric)?.label ?? '';
@@ -362,11 +408,21 @@ export default function ReviewPage() {
       metric: activeMetric,
       startDate,
       endDate,
-      minCost: minCostNum,
+      minCost,
     }),
-    [activeDim, activeMetric, startDate, endDate, minCostNum],
+    [activeDim, activeMetric, startDate, endDate, minCost],
   );
   const dimQ = useReviewDimension(dimParams, Boolean(activeDim && activeMetric));
+
+  // 区间/门槛变化后，原先选中的取值可能已不在结果里：收起残留的「xxx · 0 条」面板
+  useEffect(() => {
+    if (!term || dimQ.isLoading || dimQ.isFetching || dimQ.isError) return;
+    const list = dimQ.data?.terms ?? [];
+    if (!list.some((t) => t.term === term)) {
+      setTerm('');
+      setItemId('');
+    }
+  }, [term, dimQ.data, dimQ.isLoading, dimQ.isFetching, dimQ.isError]);
 
   const itemParams = useMemo(() => ({ startDate, endDate }), [startDate, endDate]);
   const itemQ = useReviewItem(itemId, itemParams, Boolean(itemId));
@@ -395,6 +451,15 @@ export default function ReviewPage() {
     setItemId('');
   };
 
+  const refreshing = Boolean(overviewQ.isFetching || dimQ.isFetching || itemQ.isFetching);
+  // 刷新要连维度行、单片诊断和实验台账一起刷，不能只刷顶部概览
+  const refreshAll = () => {
+    void overviewQ.refetch();
+    if (activeDim && activeMetric) void dimQ.refetch();
+    if (itemId) void itemQ.refetch();
+    setRefreshTick((t) => t + 1);
+  };
+
   return (
     <div className="flex flex-col gap-4 px-4 py-5 md:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -404,7 +469,7 @@ export default function ReviewPage() {
             type="date"
             aria-label="开始日期"
             value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
+            onChange={(e) => changeStartDate(e.target.value)}
             className="h-9 rounded-lg border border-line-soft bg-surface px-2 text-xs text-ink"
           />
           <span className="text-ink-mute">—</span>
@@ -412,7 +477,7 @@ export default function ReviewPage() {
             type="date"
             aria-label="结束日期"
             value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
+            onChange={(e) => changeEndDate(e.target.value)}
             className="h-9 rounded-lg border border-line-soft bg-surface px-2 text-xs text-ink"
           />
           <input
@@ -420,11 +485,19 @@ export default function ReviewPage() {
             aria-label="最小消耗"
             min={0}
             step={100}
-            value={minCost}
-            onChange={(e) => setMinCost(e.target.value)}
+            value={minCostInput}
+            onChange={(e) => setMinCostInput(e.target.value)}
+            onBlur={commitMinCost}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                commitMinCost();
+                e.currentTarget.blur();
+              }
+            }}
+            title="改完按回车或移开焦点生效"
             className="h-9 w-24 rounded-lg border border-line-soft bg-surface px-2 text-xs text-ink"
           />
-          <Button size="sm" variant="secondary" onClick={() => void overviewQ.refetch()}>
+          <Button size="sm" variant="secondary" loading={refreshing} onClick={refreshAll}>
             <RefreshCw className="h-3.5 w-3.5" />
             刷新
           </Button>
@@ -450,8 +523,13 @@ export default function ReviewPage() {
               aria-label="维度"
               value={activeDim}
               onChange={(e) => {
-                setDim(e.target.value);
-                setMetric('');
+                const nextKey = e.target.value;
+                const nextSpec = alignment.find((a) => a.key === nextKey);
+                setDim(nextKey);
+                // 新维度允许当前指标就沿用；不允许才退回它自己排在最前的指标
+                if (!(nextSpec?.metrics ?? []).some((m) => m.key === activeMetric)) {
+                  setMetric('');
+                }
                 setTerm('');
                 setItemId('');
               }}
@@ -506,7 +584,7 @@ export default function ReviewPage() {
       {term ? (
         <div className="grid gap-4 xl:grid-cols-[280px_1fr]">
           <Panel className="flex max-h-[520px] flex-col gap-1 overflow-y-auto p-3">
-            <div className="px-1 pb-1 text-micro text-ink-mute">
+            <div className="shrink-0 px-1 pb-1 text-micro text-ink-mute">
               {term} · {items.length} 条
             </div>
             {items.map((it) => (
@@ -515,7 +593,7 @@ export default function ReviewPage() {
                 key={it.id}
                 onClick={() => setItemId(it.id)}
                 className={
-                  'truncate rounded-lg px-2 py-1.5 text-left text-micro text-ink-soft transition-colors hover:bg-panel-soft ' +
+                  'shrink-0 truncate rounded-lg px-2 py-1.5 text-left text-micro text-ink-soft transition-colors hover:bg-panel-soft ' +
                   (it.id === itemId ? 'bg-panel-soft text-ink' : '')
                 }
                 title={it.name}
@@ -546,6 +624,7 @@ export default function ReviewPage() {
         startDate={startDate}
         endDate={endDate}
         source={experimentSource}
+        refreshTick={refreshTick}
       />
 
       <p className="text-micro text-ink-mute">

@@ -509,4 +509,48 @@ describe('写作台', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /删除/ })[1]);
     expect(screen.queryByText('镜 2')).not.toBeInTheDocument();
   });
+
+  it('有未保存修改时，返回列表先弹确认；放弃后才离开', () => {
+    renderPage();
+    fireEvent.change(screen.getByLabelText('标题'), { target: { value: '改过的标题' } });
+    fireEvent.click(screen.getByRole('button', { name: /返回列表/ }));
+    expect(spies.navigate).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: '还有未保存的修改' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
+    expect(screen.queryByRole('dialog', { name: '还有未保存的修改' })).toBeNull();
+    expect(spies.navigate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /返回列表/ }));
+    fireEvent.click(screen.getByRole('button', { name: '放弃修改并离开' }));
+    expect(spies.navigate).toHaveBeenCalledWith('/teardown/scripts');
+  });
+
+  it('未保存时点引用里的「查看原报告」也先确认，放弃后才跳转', () => {
+    spies.script.current = {
+      ...script(),
+      references: [
+        {
+          kind: 'segment',
+          label: '痛点共情',
+          excerpt: '喂完奶胸型回不去',
+          itemTitle: '参考片A',
+          itemId: 'i-1',
+          reportId: 'r-1',
+        },
+      ],
+    };
+    renderPage();
+    fireEvent.change(screen.getByLabelText('标题'), { target: { value: '改过' } });
+    fireEvent.click(screen.getByRole('button', { name: '查看原报告' }));
+    expect(spies.navigate).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: '还有未保存的修改' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '放弃修改并离开' }));
+    expect(spies.navigate).toHaveBeenCalledWith('/teardown/items/i-1?report=r-1');
+  });
+
+  it('没有未保存修改时点返回列表直接离开，不弹确认', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /返回列表/ }));
+    expect(screen.queryByRole('dialog', { name: '还有未保存的修改' })).toBeNull();
+    expect(spies.navigate).toHaveBeenCalledWith('/teardown/scripts');
+  });
 });

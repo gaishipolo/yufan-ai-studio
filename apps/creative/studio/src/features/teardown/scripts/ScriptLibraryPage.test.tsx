@@ -229,4 +229,17 @@ describe('脚本库列表', () => {
     fireEvent.click(screen.getByRole('button', { name: '需改' }));
     expect(spies.params.current.status).toBe('changes_requested');
   });
+
+  it('筛选后无结果显示「没有符合条件的脚本」并能清除筛选', () => {
+    spies.items.current = [];
+    renderPage();
+    expect(screen.getByText('还没有脚本')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '待审' }));
+    expect(spies.params.current.status).toBe('pending_review');
+    expect(screen.getByText('没有符合条件的脚本')).toBeInTheDocument();
+    expect(screen.queryByText('还没有脚本')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
+    expect(spies.params.current.status).toBeUndefined();
+    expect(screen.getByText('还没有脚本')).toBeInTheDocument();
+  });
 });

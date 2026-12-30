@@ -7,39 +7,51 @@ const spies = vi.hoisted(() => ({
   dimension: { current: null as unknown },
   item: { current: null as unknown },
   experiments: { current: [] as unknown },
+  overviewParams: { current: null as Record<string, unknown> | null },
+  overviewRefetch: vi.fn(),
+  dimRefetch: vi.fn(),
+  itemRefetch: vi.fn(),
+  experimentsRefetch: vi.fn(),
   create: { current: vi.fn() },
   update: { current: vi.fn() },
   remove: { current: vi.fn() },
 }));
 
 vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
-  useReviewOverview: () => ({
-    data: spies.overview.current,
-    isLoading: false,
-    isError: false,
-    error: null,
-    refetch: vi.fn(),
-  }),
+  useReviewOverview: (params: Record<string, unknown>) => {
+    spies.overviewParams.current = params;
+    return {
+      data: spies.overview.current,
+      isLoading: false,
+      isError: false,
+      error: null,
+      isFetching: false,
+      refetch: spies.overviewRefetch,
+    };
+  },
   useReviewDimension: () => ({
     data: spies.dimension.current,
     isLoading: false,
     isError: false,
     error: null,
-    refetch: vi.fn(),
+    isFetching: false,
+    refetch: spies.dimRefetch,
   }),
   useReviewItem: () => ({
     data: spies.item.current,
     isLoading: false,
     isError: false,
     error: null,
-    refetch: vi.fn(),
+    isFetching: false,
+    refetch: spies.itemRefetch,
   }),
   useReviewExperiments: () => ({
     data: spies.experiments.current,
     isLoading: false,
     isError: false,
     error: null,
-    refetch: vi.fn(),
+    isFetching: false,
+    refetch: spies.experimentsRefetch,
   }),
   useCreateReviewExperiment: () => ({
     mutateAsync: spies.create.current,
@@ -146,6 +158,11 @@ describe('内容复盘页', () => {
     spies.dimension.current = DIMENSION;
     spies.item.current = ITEM;
     spies.experiments.current = [];
+    spies.overviewParams.current = null;
+    spies.overviewRefetch.mockReset();
+    spies.dimRefetch.mockReset();
+    spies.itemRefetch.mockReset();
+    spies.experimentsRefetch.mockReset();
     spies.create.current = vi.fn().mockResolvedValue({});
     spies.update.current = vi.fn().mockResolvedValue({});
     spies.remove.current = vi.fn().mockResolvedValue({ ok: true });
@@ -244,5 +261,139 @@ describe('内容复盘页', () => {
     expect(screen.queryByRole('button', { name: '编辑' })).toBeNull();
     expect(screen.queryByRole('button', { name: '删除' })).toBeNull();
     expect(screen.queryByRole('button', { name: '采纳' })).toBeNull();
+  });
+
+  it('亮点：lift 略低于 1 显示 0.0% 而不是 -0.0%', () => {
+    spies.dimension.current = {
+      ...DIMENSION,
+      terms: [
+        {
+          term: '口播',
+          n: 184,
+          cost: 404575,
+          lift: 0.9996,
+          ciLow: 0.99,
+          ciHigh: 1.01,
+          significant: false,
+          consistentSlices: 4,
+          totalSlices: 5,
+          items: [],
+        },
+      ],
+    };
+    renderPage();
+    expect(screen.getByText('0.0%')).toBeInTheDocument();
+    expect(screen.queryByText('-0.0%')).toBeNull();
+  });
+
+  it('日期晚于另一端时自动拉齐，避免发出必然 400 的区间', () => {
+    renderPage();
+    const start = screen.getByLabelText('开始日期') as HTMLInputElement;
+    const end = screen.getByLabelText('结束日期') as HTMLInputElement;
+    fireEvent.change(start, { target: { value: '2099-01-01' } });
+    expect(start.value).toBe('2099-01-01');
+    expect(end.value).toBe('2099-01-01');
+    fireEvent.change(end, { target: { value: '2026-12-01' } });
+    expect(start.value).toBe('2026-12-01');
+    expect(end.value).toBe('2026-12-01');
+    expect(spies.overviewParams.current).toMatchObject({
+      startDate: '2026-12-01',
+      endDate: '2026-12-01',
+    });
+  });
+
+  it('最小消耗失焦才提交；空值回退到上次生效的值', () => {
+    renderPage();
+    const cost = screen.getByLabelText('最小消耗') as HTMLInputElement;
+    expect(spies.overviewParams.current?.minCost).toBe(500);
+    fireEvent.change(cost, { target: { value: '1000' } });
+    // 输入过程中不发请求：等失焦才生效
+    expect(spies.overviewParams.current?.minCost).toBe(500);
+    fireEvent.blur(cost);
+    expect(spies.overviewParams.current?.minCost).toBe(1000);
+    fireEvent.change(cost, { target: { value: '' } });
+    fireEvent.blur(cost);
+    expect(cost.value).toBe('1000');
+    expect(spies.overviewParams.current?.minCost).toBe(1000);
+  });
+
+  it('指标按播放留存优先排序；切换维度时能沿用就沿用当前指标', () => {
+    spies.overview.current = {
+      ...OVERVIEW,
+      alignment: [
+        {
+          key: 'open',
+          name: '手法·开头',
+          metrics: [
+            { key: 'rate_5s', label: '前 5 秒播放率' },
+            { key: 'rate_3s', label: '前 3 秒播放率' },
+          ],
+        },
+        {
+          key: 'form',
+          name: '创意形式',
+          metrics: [
+            { key: 'ctr', label: '点击率' },
+            { key: 'cvr', label: '转化率' },
+            { key: 'rate_3s', label: '前 3 秒播放率' },
+            { key: 'roi', label: 'ROI' },
+          ],
+        },
+        {
+          key: 'end',
+          name: '手法·结尾',
+          metrics: [
+            { key: 'roi', label: 'ROI' },
+            { key: 'cvr', label: '转化率' },
+          ],
+        },
+      ],
+    };
+    spies.dimension.current = { ...DIMENSION, terms: [] };
+    renderPage();
+    const metric = () => screen.getByLabelText('指标') as HTMLSelectElement;
+    expect(metric().value).toBe('rate_3s');
+    fireEvent.change(screen.getByLabelText('维度'), { target: { value: 'form' } });
+    expect(metric().value).toBe('rate_3s');
+    fireEvent.change(screen.getByLabelText('维度'), { target: { value: 'end' } });
+    expect(metric().value).toBe('cvr');
+  });
+
+  it('区间变化后原选中的取值已不存在时，收起残留的成片面板', () => {
+    const view = renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: /新鲜猎奇/ })[0]);
+    expect(screen.getByText('新鲜猎奇 · 1 条')).toBeInTheDocument();
+    spies.dimension.current = { ...DIMENSION, terms: [] };
+    view.rerender(
+      <AccessProvider subject={{ ...GUEST_SUBJECT, permissions: ['*'] }}>
+        <ReviewPage />
+      </AccessProvider>,
+    );
+    expect(screen.queryByText('新鲜猎奇 · 1 条')).toBeNull();
+    expect(screen.queryByText('从左侧选一条成片看单片诊断。')).toBeNull();
+  });
+
+  it('刷新同时重拉概览、维度与实验台账', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /刷新/ }));
+    expect(spies.overviewRefetch).toHaveBeenCalled();
+    expect(spies.dimRefetch).toHaveBeenCalled();
+    expect(spies.experimentsRefetch).toHaveBeenCalled();
+  });
+
+  it('段落时间线太窄的段不渲染文字（避免被裁成两截），title 仍可看', () => {
+    spies.item.current = {
+      ...ITEM,
+      segments: [
+        { label: '短段', stage: 'opening', startSec: 0, endSec: 2 },
+        { label: '长段落', stage: 'middle', startSec: 2, endSec: 60 },
+      ],
+    };
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: /新鲜猎奇/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: '1204 成片A' }));
+    expect(screen.getByText('长段落')).toBeInTheDocument();
+    expect(screen.queryByText('短段')).toBeNull();
+    expect(screen.getByTitle('短段 0.0–2.0s')).toBeInTheDocument();
   });
 });

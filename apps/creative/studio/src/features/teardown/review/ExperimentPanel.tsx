@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useCan } from '@/shared/access';
 import {
@@ -60,7 +60,9 @@ const RESULT_METRICS: { key: string; label: string }[] = [
 function liftText(v: number | null | undefined): string {
   if (v == null) return '—';
   const pct = (v - 1) * 100;
-  return (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%';
+  const rounded = Math.round(pct * 10) / 10;
+  if (rounded === 0) return '0.0%';
+  return (rounded > 0 ? '+' : '') + rounded.toFixed(1) + '%';
 }
 
 function metricValue(metric: string, v: number | null | undefined): string {
@@ -86,14 +88,23 @@ export function ExperimentPanel({
   startDate,
   endDate,
   source,
+  refreshTick = 0,
 }: {
   startDate: string;
   endDate: string;
   source: ExperimentSource | null;
+  /** 页面顶部「刷新」累加的计数：变化时把台账一起重拉 */
+  refreshTick?: number;
 }) {
   const canManage = useCan('teardown:manage');
   const params = useMemo(() => ({ startDate, endDate }), [startDate, endDate]);
   const listQ = useReviewExperiments(params);
+  const seenTick = useRef(0);
+  useEffect(() => {
+    if (refreshTick <= 0 || refreshTick === seenTick.current) return;
+    seenTick.current = refreshTick;
+    void listQ.refetch();
+  });
   const createM = useCreateReviewExperiment();
   const updateM = useUpdateReviewExperiment();
   const deleteM = useDeleteReviewExperiment();
@@ -404,6 +415,8 @@ export function ExperimentPanel({
                 placeholder={itemOptions.length ? '不关联也行' : '暂无可选成片'}
                 disabled={itemOptions.length === 0}
                 ariaLabel="关联成片"
+                searchable
+                searchPlaceholder="搜成片标题…"
               />
             </FormField>
             {modal.mode === 'edit' ? (

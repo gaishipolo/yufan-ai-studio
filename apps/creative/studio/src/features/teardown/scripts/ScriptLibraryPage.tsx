@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CopyPlus, Plus } from 'lucide-react';
+import { CopyPlus, Plus, SearchX } from 'lucide-react';
 import {
   Button,
   Chip,
@@ -201,6 +201,16 @@ export default function ScriptLibraryPage() {
   const [copyingId, setCopyingId] = useState('');
   const items = listQ.data?.items ?? [];
   const total = listQ.data?.total ?? 0;
+  // 筛出来 0 条和真的一篇都没有是两回事：前者要给「清除筛选」，不能诱导去新建
+  const hasFilter = Boolean(status || scope === 'mine' || hasVideos || appliedQ);
+  const clearFilters = () => {
+    setStatus('');
+    setScope('all');
+    setHasVideos('');
+    setKeyword('');
+    setAppliedQ('');
+    setPage(1);
+  };
 
   const openScript = (id: string) => navigate('/teardown/scripts/' + encodeURIComponent(id));
 
@@ -265,6 +275,7 @@ export default function ScriptLibraryPage() {
           <button
             key={tab.key}
             type="button"
+            aria-pressed={view === tab.key}
             onClick={() => setView(tab.key)}
             className={
               'rounded-full border px-3 py-1 text-meta transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ' +
@@ -296,6 +307,7 @@ export default function ScriptLibraryPage() {
               <button
                 key={tab.value || 'all'}
                 type="button"
+                aria-pressed={status === tab.value}
                 onClick={() => {
                   setStatus(tab.value);
                   setPage(1);
@@ -368,18 +380,27 @@ export default function ScriptLibraryPage() {
         <ErrorState title="脚本库加载失败" error={listQ.error} onRetry={() => void listQ.refetch()} />
       ) : items.length === 0 ? (
         <Panel>
-          <EmptyState
-            icon={<CopyPlus size={26} />}
-            title="还没有脚本"
-            description="点右上角「新建脚本」，或者到拆解报告里引用一段再来写。"
-            action={
-              canAnalyze ? (
-                <Button variant="primary" onClick={() => void createScript()}>
-                  新建脚本
-                </Button>
-              ) : undefined
-            }
-          />
+          {hasFilter ? (
+            <EmptyState
+              icon={<SearchX size={26} />}
+              title="没有符合条件的脚本"
+              description="换个关键词，或清除筛选条件再看看。"
+              action={<Button onClick={clearFilters}>清除筛选</Button>}
+            />
+          ) : (
+            <EmptyState
+              icon={<CopyPlus size={26} />}
+              title="还没有脚本"
+              description="点右上角「新建脚本」，或者到拆解报告里引用一段再来写。"
+              action={
+                canAnalyze ? (
+                  <Button variant="primary" onClick={() => void createScript()}>
+                    新建脚本
+                  </Button>
+                ) : undefined
+              }
+            />
+          )}
         </Panel>
       ) : (
         <Panel className="overflow-hidden p-0">

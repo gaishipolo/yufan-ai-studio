@@ -168,4 +168,15 @@ describe('段落模块库', () => {
     render(<ModuleLibrary />);
     expect(screen.getByText('没有匹配的段落模块')).toBeInTheDocument();
   });
+
+  it('勾选后可一键清空已选模块', () => {
+    spies.items = [mod({ id: 'm-1' }), mod({ id: 'm-2', label: '卖点强化' })];
+    render(<ModuleLibrary />);
+    fireEvent.click(screen.getByLabelText('选择模块 痛点共情 模块A'));
+    fireEvent.click(screen.getByLabelText('选择模块 卖点强化 模块A'));
+    expect(screen.getByText('已选 2 个模块')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '清空' }));
+    expect(screen.queryByText('已选 2 个模块')).toBeNull();
+    expect((screen.getByLabelText('选择模块 痛点共情 模块A') as HTMLInputElement).checked).toBe(false);
+  });
 });
