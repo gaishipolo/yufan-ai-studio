@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>内容复盘 · 决策工作台（演示）</title>
+<style>
+:root{
+  --bg:#fafaf9; --card:#fff; --ink:#18181b; --sub:#71717a; --line:#e4e4e7;
+  --pos:#0f766e; --neg:#b45309; --mute:#a1a1aa; --accent:#1d4ed8;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1120px;margin:0 auto;padding:32px 24px 72px}
+header{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:28px}
+h1{font-size:22px;margin:0;font-weight:650;letter-spacing:.01em}
+.meta{color:var(--sub);font-size:13px}
+h2{font-size:15px;margin:0 0 14px;font-weight:600;display:flex;align-items:baseline;gap:10px}
+h2 .hint{font-weight:400;color:var(--sub);font-size:12px}
+section{margin-bottom:34px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+.findings{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-bottom:34px}
+.finding{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--pos);
+  border-radius:8px;padding:14px 16px}
+.finding.neg{border-left-color:var(--neg)}
+.finding .k{font-size:12px;color:var(--sub);margin-bottom:4px}
+.finding .v{font-size:15px;font-weight:600}
+.finding .v b{font-variant-numeric:tabular-nums}
+.finding .d{font-size:12px;color:var(--sub);margin-top:4px;font-variant-numeric:tabular-nums}
+.rows{display:flex;flex-direction:column;gap:2px}
+.row{display:grid;grid-template-columns:104px 1fr 132px;align-items:center;gap:14px;
+  padding:7px 0;border-bottom:1px solid #f4f4f5}
+.row:last-child{border-bottom:0}
+.row .name{font-size:13px}
+.row .name small{display:block;color:var(--sub);font-size:11px;font-variant-numeric:tabular-nums}
+.track{position:relative;height:26px}
+.axis{position:absolute;top:0;bottom:0;width:1px;background:var(--line)}
+.ci{position:absolute;top:12px;height:2px;background:var(--mute);opacity:.55}
+.ci::before,.ci::after{content:"";position:absolute;top:-3px;width:1px;height:8px;background:var(--mute);opacity:.7}
+.ci::before{left:0}.ci::after{right:0}
+.dot{position:absolute;top:9px;width:8px;height:8px;border-radius:50%;background:var(--mute);transform:translateX(-50%)}
+.row.sig .dot{background:var(--pos)}
+.row.sig.neg .dot{background:var(--neg)}
+.row.sig .ci{background:var(--pos);opacity:.35}
+.row.sig.neg .ci{background:var(--neg);opacity:.35}
+.row .num{text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
+.row .num small{display:block;color:var(--sub);font-size:11px}
+.legend{display:flex;gap:18px;font-size:11px;color:var(--sub);margin-top:10px;align-items:center}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle}
+.funnel{display:flex;flex-direction:column;gap:8px}
+.fstep{display:grid;grid-template-columns:96px 1fr 140px;align-items:center;gap:12px}
+.fbar{height:20px;background:#f4f4f5;border-radius:3px;overflow:hidden}
+.fbar span{display:block;height:100%;background:var(--accent);opacity:.75}
+.fstep .lab{font-size:13px}
+.fstep .val{text-align:right;font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums}
+.fstep .val b{color:var(--ink);font-weight:600}
+.timeline{position:relative;height:44px;margin:6px 0 4px}
+.seg{position:absolute;top:0;height:30px;border-radius:3px;display:flex;align-items:center;
+  justify-content:center;font-size:11px;color:#fff;overflow:hidden;white-space:nowrap;padding:0 4px}
+.seg.opening{background:#0f766e}.seg.middle{background:#1d4ed8}.seg.ending{background:#b45309}
+.ticks{display:flex;justify-content:space-between;font-size:11px;color:var(--sub);font-variant-numeric:tabular-nums}
+.shots{display:flex;flex-direction:column;gap:1px;margin-top:14px}
+.shot{display:grid;grid-template-columns:74px 96px 1fr;gap:12px;padding:6px 0;
+  border-bottom:1px solid #f4f4f5;font-size:12px}
+.shot .t{color:var(--sub);font-variant-numeric:tabular-nums}
+.shot .tg{color:var(--sub)}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.field .k{font-size:12px;color:var(--sub);margin-bottom:2px}
+.field .v{font-size:13px}
+.field .v ul{margin:2px 0 0;padding-left:18px}
+.badge{display:inline-block;font-size:10px;padding:1px 6px;border-radius:3px;
+  background:#fef3c7;color:#92400e;margin-left:6px}
+.daily{display:flex;align-items:flex-end;gap:3px;height:80px;margin-top:6px}
+.dcol{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px}
+.dcol .bar{width:100%;background:#cbd5e1;border-radius:2px 2px 0 0}
+.dcol .r3{width:100%;height:3px;background:var(--pos);border-radius:2px;opacity:.8}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;
+  background:#f4f4f5;color:#3f3f46;margin:0 4px 4px 0}
+.note{font-size:12px;color:var(--sub);margin-top:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>内容复盘</h1>
+  <div class="meta" id="meta"></div>
+</header>
+
+<div class="findings" id="findings"></div>
+
+<section>
+  <h2>开头用什么留人<span class="hint">前 3 秒播放率 · 相对同期大盘</span></h2>
+  <div class="card">
+    <div class="rows" id="open"></div>
+    <div class="legend">
+      <span><i style="background:var(--pos)"></i>差异显著</span>
+      <span><i style="background:var(--mute)"></i>差异不显著（区间含 1.0）</span>
+      <span>横线 = 95% 区间</span>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>创意形式<span class="hint">前 3 秒播放率 · 相对同期大盘</span></h2>
+  <div class="card"><div class="rows" id="form"></div></div>
+</section>
+
+<section>
+  <h2>段落与成交<span class="hint">ROI · 相对同期大盘</span></h2>
+  <div class="card">
+    <div class="rows" id="segment"></div>
+    <div class="note">同一条成片会包含多个段落，格子之间重叠、不可相加。</div>
+  </div>
+</section>
+
+<section>
+  <h2>单片诊断<span class="hint" id="itemHint"></span></h2>
+  <div class="card">
+    <div id="itemTags" style="margin-bottom:14px"></div>
+    <div class="funnel" id="funnel"></div>
+    <div style="margin-top:22px">
+      <div class="ticks" style="margin-bottom:2px"><span>段落结构</span><span id="durLabel"></span></div>
+      <div class="timeline" id="timeline"></div>
+      <div class="ticks" id="ticks"></div>
+    </div>
+    <div style="margin-top:22px">
+      <div class="ticks"><span>逐日消耗与前 3 秒留存</span><span id="dailyLabel"></span></div>
+      <div class="daily" id="daily"></div>
+      <div class="ticks" id="dailyTicks"></div>
+    </div>
+    <div class="shots" id="shots"></div>
+  </div>
+</section>
+
+<section>
+  <h2>这条片子讲了什么<span class="hint">拆解报告整条字段</span></h2>
+  <div class="card"><div class="fields" id="fields"></div></div>
+</section>
+</div>
+
+<script id="data" type="application/json">{"meta": {"range": "2026-11-29 ~ 2026-12-27", "n": 194, "cost": 408230.92, "baseline": {"roi": 5.444, "r3": 41.76, "r5": 33.418, "r10": 24.074, "ctr": 0.0537, "cvr": 0.0422}}, "open": [{"tag": "新鲜猎奇", "n": 48, "cost": 100723, "r3": 48.467, "lift": 1.161, "ci": [1.053, 1.265]}, {"tag": "痛点提问", "n": 58, "cost": 164674, "r3": 42.006, "lift": 1.006, "ci": [0.9, 1.133]}, {"tag": "效果承诺", "n": 72, "cost": 148150, "r3": 39.714, "lift": 0.951, "ci": [0.874, 1.03]}, {"tag": "无开头标签", "n": 37, "cost": 46126, "r3": 38.308, "lift": 0.917, "ci": [0.833, 1.005]}, {"tag": "使用效果", "n": 15, "cost": 41903, "r3": 38.02, "lift": 0.91, "ci": [0.814, 1.003]}], "form": [{"tag": "剧情", "n": 53, "cost": 157407, "r3": 46.655, "lift": 1.117, "ci": [1.008, 1.242]}, {"tag": "口播", "n": 181, "cost": 393514, "r3": 42.3, "lift": 1.013, "ci": [0.943, 1.101]}, {"tag": "实测对比", "n": 79, "cost": 145200, "r3": 39.345, "lift": 0.942, "ci": [0.856, 1.037]}, {"tag": "场景种草", "n": 41, "cost": 65908, "r3": 36.701, "lift": 0.879, "ci": [0.793, 0.966]}], "segment": [{"tag": "痛点共情", "n": 34, "roi": 5.649, "lift": 1.038, "ci": [0.905, 1.163]}, {"tag": "限时活动", "n": 50, "roi": 5.6, "lift": 1.029, "ci": [0.959, 1.116]}, {"tag": "结尾收束", "n": 62, "roi": 5.575, "lift": 1.024, "ci": [0.96, 1.111]}, {"tag": "引出产品", "n": 101, "roi": 5.543, "lift": 1.018, "ci": [0.941, 1.089]}, {"tag": "产品介绍", "n": 111, "roi": 5.497, "lift": 1.01, "ci": [0.939, 1.08]}, {"tag": "价格福利", "n": 139, "roi": 5.457, "lift": 1.002, "ci": [0.936, 1.07]}, {"tag": "引导直播间", "n": 137, "roi": 5.456, "lift": 1.002, "ci": [0.938, 1.071]}, {"tag": "实测演示", "n": 74, "roi": 5.392, "lift": 0.99, "ci": [0.913, 1.068]}, {"tag": "场景痛点", "n": 48, "roi": 5.384, "lift": 0.989, "ci": [0.924, 1.078]}, {"tag": "场景钩子", "n": 44, "roi": 5.317, "lift": 0.977, "ci": [0.887, 1.095]}, {"tag": "卖点强化", "n": 117, "roi": 5.298, "lift": 0.973, "ci": [0.915, 1.035]}, {"tag": "信任背书", "n": 24, "roi": 5.401, "lift": 0.992, "ci": [0.897, 1.102]}, {"tag": "对比悬念", "n": 22, "roi": 4.935, "lift": 0.907, "ci": [0.819, 0.977]}], "item": {"title": "1204【3030+A】闲聊你这+B静P星流J霞-1", "vid": "20345505", "dur": 78.14, "cost": 3338.35, "pay": 13015.0, "roi": 3.9, "tags": {"创意形式": ["口播", "实测对比"], "手法·开头": ["痛点提问"], "手法·中段": ["对比演示", "高性价比"], "手法·结尾": ["限时活动", "命令式"], "自定义": []}, "fields": {"hook_5s": {"label": "5秒钩子", "value": "通过主播在室内场景被问及“在公司也这么穿”、“对象不介意吗”等带有社交/职场争议性的话题，结合左上角“揭秘内衣事件”标题制造悬念留人。", "badge": "", "evidence": [1]}, "mid_selling_points": {"label": "中部卖点", "value": ["聚拢效果（胸部集中）", "防走光/美观（对比一张皮两个点）", "小胸显大", "不空杯/不夹道", "性价比高（语梵家软黄金）"], "badge": "", "evidence": [2, 5, 6, 7, 8, 12]}, "ending_guide": {"label": "尾部引导", "value": "口播引导“姐妹赶紧来直播间看看吧”，并提示“点击头像进入直播间”。", "badge": "", "evidence": [13, 14]}, "price_mechanism": {"label": "价格机制", "value": "提及周年庆、新品折扣；具体机制为“买一件送两件”或“四件只要这个数再加两件”，强调年终宠粉大降价。", "badge": "", "evidence": [9, 10, 11]}, "audience": {"label": "视频人群", "value": "关注身材管理、有聚拢需求、追求性价比及穿衣好看的女性群体（推测）。", "badge": "ai_guess", "evidence": [1, 4, 12]}, "viral_attribution": {"label": "爆点归因", "value": "开头利用职场/情感话题制造反差与好奇，中段通过分屏实测直观展示聚拢效果建立信任，后段以极具冲击力的赠品数量（买一送二等）刺激转化。", "badge": "ai_draft", "evidence": [1, 6, 10]}, "content_direction": {"label": "内容方向", "value": "剧情引入+产品实测演示+促销引流", "badge": "", "evidence": [1, 6, 10]}, "product_info": {"label": "产品信息", "value": "品牌：雨范（语梵）；品类：塑形内衣/文胸；款式：粉色蕾丝、米色等；特点：聚拢、小胸显大、不空杯。", "badge": "", "evidence": [3, 7, 14]}, "core_selling_points": {"label": "核心卖点", "value": ["强力聚拢", "小胸显大", "高性价比/多赠品"], "badge": "", "evidence": [5, 6, 12]}, "pain_points": {"label": "痛点", "value": "担心穿着暴露/走光、胸部扁平/不够丰满、普通内衣空杯或不贴合、价格昂贵顾虑。", "badge": "", "evidence": [1, 2, 8]}, "trust_evidence": {"label": "信任证据", "value": "视频内多次使用上下分屏进行“穿前/穿后”或“穿了/没穿”的视觉对比，直观展示胸部形态变化。", "badge": "", "evidence": [4, 6, 8, 12]}}, "segments": [{"label": "场景钩子", "stage": "opening", "start": 0.0, "end": 9.0}, {"label": "引出产品", "stage": "opening", "start": 9.0, "end": 23.9}, {"label": "实测演示", "stage": "middle", "start": 23.9, "end": 46.0}, {"label": "价格福利", "stage": "middle", "start": 46.0, "end": 71.9}, {"label": "引导直播间", "stage": "ending", "start": 71.9, "end": 78.14}], "shots": [{"index": 1, "start": 0.0, "end": 8.98, "seg": 0, "visual": "画面展示一位年轻女性坐在白色沙发上，身穿棕色扎染图案的紧身上衣和米色长裙。她面带微笑，正在说话并伴有手势（如抬手、比划）", "shotSize": "中景", "camera": "固定", "line": "你在公司也这么穿啊 你那个你你对象不会介意吗 还好吧 不会觉得这样子的更有面子吗", "point": "无明确卖点证明（画面主要为人物口播互动，未直接展示产品细节或功能）", "tags": ["口播引导", "场景展示"]}, {"index": 2, "start": 8.98, "end": 15.33, "seg": 1, "visual": "画面中一位身穿棕色扎染上衣和米色裙子的女性坐在白色沙发上，面对镜头说话。在第二帧画面左下角出现了一个粉色衣物的圆形画中画", "shotSize": "中景", "camera": "固定", "line": "没有人会觉得一张皮两个点好看吧 哇好开放啊 我不敢 我好好看啊", "point": "口播提及：通过对比“一张皮两个点”的视觉效果，暗示当前穿着款式的优点（防走光/美观）；画面可见：画中画展示了粉色内衣/背", "tags": ["产品展示", "痛点表达"]}, {"index": 3, "start": 15.33, "end": 19.23, "seg": 1, "visual": "一名女子坐在白色沙发上，手中拿着一件粉色蕾丝内衣进行展示。视频开始时她将内衣举起靠近面部，随后放下至胸前位置，配合口播内", "shotSize": "中景", "camera": "固定", "line": "这内衣就是这一件 哇真的好漂亮", "point": "画面展示了粉色蕾丝内衣的外观款式；口播提及“真的好漂亮”", "tags": ["产品展示", "口播引导"]}, {"index": 4, "start": 19.23, "end": 23.93, "seg": 1, "visual": "画面展示一名身穿米色紧身连衣短裙的女子在室内走廊区域进行多角度展示。视频包含侧身低头、正面站立以及左右分屏对比（左侧为侧", "shotSize": "中景", "camera": "固定", "line": "我一开始我也觉得哎我一个皮两个点 我不敢相信我能穿出这个效果 真的", "point": "通过模特的多角度展示及分屏画面对比，直观呈现服装的修身剪裁与上身效果；口播提及“一个皮两个点”暗示产品具有高性价比或特定", "tags": ["产品展示", "效果对比"]}, {"index": 5, "start": 23.93, "end": 36.6, "seg": 2, "visual": "画面展示一名女子坐在白色沙发上，背景有绿植和日历摆件。起初她双手放在胸前做手势，随后拿起一件粉色的文胸进行展示，对着镜头", "shotSize": "中景", "camera": "固定", "line": "你你等一下打一下马赛克 哇这个女的好开放啊 是不是 因为它这个罩杯你看看它就是牢牢聚在一起 嗯 就真的它能够让你的胸是集中在一起", "point": "通过口播提及及模特手势演示，强调文胸具有让胸部集中聚拢的效果；画面展示了粉色蕾丝文胸实物。", "tags": ["产品展示", "卖点演示"]}, {"index": 6, "start": 36.6, "end": 37.77, "seg": 2, "visual": "画面为上下分屏的对比展示。上半部分标注“穿前”，显示穿着浅蓝色短袖T恤的女性躯干，胸部侧面有红色虚线标记；下半部分标注“", "shotSize": "近景", "camera": "固定", "line": "", "point": "通过“穿前”与“穿后”的视觉对比及字幕“是集中在一起的”，直观展示了产品具有聚拢胸部的效果", "tags": ["效果对比"]}, {"index": 7, "start": 37.77, "end": 45.97, "seg": 2, "visual": "户外广场场景，两名年轻女性并排站立。左侧女子身穿姜黄色紧身连衣裙，右侧女子身穿灰褐色上衣和阔腿裤。视频开始时两人正在交谈", "shotSize": "中景", "camera": "固定", "line": "哇美女你这胸型这么好看 你这内衣很贵吧 一点也不贵 这个呢就是语梵家的软黄金 上身啊就有这种完美的胸型", "point": "画面展示了粉色蕾丝内衣实物；口播提及“胸型好看”、“不贵”、“语梵家软黄金”、“完美胸型”", "tags": ["产品展示", "口播引导"]}, {"index": 8, "start": 45.97, "end": 47.47, "seg": 3, "visual": "画面为上下分屏的对比展示。上半部分标注“穿了”，模特身穿米色上衣，用手拉扯衣服展示胸部位置有填充物支撑，显得饱满；下半部", "shotSize": "中景", "camera": "固定", "line": "不夹道不空杯", "point": "通过上下分屏“穿了”与“没穿”的视觉对比，直观展示了产品具有聚拢、丰满胸部的效果（对应字幕卖点“不假大不空杯”）。", "tags": ["效果对比", "卖点演示"]}, {"index": 9, "start": 47.47, "end": 54.17, "seg": 3, "visual": "画面中两名年轻女性站在户外广场背景前，左侧身穿黄色连衣裙的女性双手持一件粉色蕾丝内衣进行展示，右侧身穿灰色上衣的女性看着", "shotSize": "中景", "camera": "固定", "line": "语梵家的呀 你可真有钱 哎呀他们现在周年庆加上新品折扣 两件到手才这个价 你也去看看", "point": "口播提及周年庆及新品折扣活动（两件到手价优惠），画面展示了具体的粉色内衣实物", "tags": ["产品展示", "口播引导"]}, {"index": 10, "start": 54.17, "end": 63.44, "seg": 3, "visual": "画面中有两名女性站在铺着米色桌布的桌子后方。左侧女性身穿棕色蕾丝上衣，右侧女性身穿白色蕾丝上衣。两人面前的桌上摆放着多件", "shotSize": "中景", "camera": "固定", "line": "买一件 送一件你嫌少 买一件送两件你就没赶上 现在是命好 赶上羽凡一年一度的宠粉大降价", "point": "年终宠粉大降价；买一件送两件（口播提及及字幕显示）", "tags": ["产品展示", "口播引导"]}, {"index": 11, "start": 63.44, "end": 71.87, "seg": 3, "visual": "画面中有两名年轻女性站在铺着米色桌布的桌子后方，左侧女子身穿棕色蕾丝上衣，右侧女子身穿浅色蕾丝上衣。两人手中共同展示着多", "shotSize": "中景", "camera": "固定", "line": "四件只要这个数还不够 我再给你加两件 还不够我再给你加两件 这满满一桌子啊", "point": "年终宠粉大降价；买四件加送两件（共六件）", "tags": ["产品展示", "口播引导"]}, {"index": 12, "start": 71.87, "end": 74.37, "seg": 4, "visual": "画面为上下分屏的对比展示。上半部分标注“穿了”，模特身穿淡紫色紧身连衣裙，胸部显得较为丰满；下半部分标注“没穿”，同一位", "shotSize": "中景", "camera": "固定", "line": "只要这个数想要小收显大穿衣好看", "point": "通过上下分屏直观展示了产品具有让胸部看起来更丰满的效果（对应口播提及的“小胸显大”）。", "tags": ["效果对比", "卖点演示"]}, {"index": 13, "start": 74.37, "end": 76.13, "seg": 4, "visual": "画面中有两名年轻女性站在铺着米色桌布的桌子后方，共同手持展示多件粉色系内衣。左侧女性身穿杏色蕾丝长袖上衣，右侧女性身穿白", "shotSize": "中景", "camera": "固定", "line": "姐妹赶紧来直播间看看吧", "point": "口播提及年终宠粉大降价", "tags": ["产品展示", "口播引导"]}, {"index": 14, "start": 76.13, "end": 78.14, "seg": 4, "visual": "画面为纯白背景，中央展示深褐色的品牌Logo（图形标加文字“雨范”），下方有一行标语“塑形内衣 就穿雨范”。三帧画面内容", "shotSize": "无法判断", "camera": "固定", "line": "点击头像进入直播间", "point": "无明确卖点证明", "tags": ["口播引导"]}], "daily": [{"date": "2026-12-05", "cost": 31.86, "r3": 37.92, "roi": 0.0, "play": 472}, {"date": "2026-12-09", "cost": 41.24, "r3": 38.31, "roi": 0.0, "play": 402}, {"date": "2026-12-10", "cost": 86.01, "r3": 37.8, "roi": 4.44, "play": 1217}, {"date": "2026-12-11", "cost": 113.43, "r3": 40.4, "roi": 2.46, "play": 1584}, {"date": "2026-12-12", "cost": 29.35, "r3": 39.31, "roi": 6.34, "play": 407}, {"date": "2026-12-13", "cost": 62.43, "r3": 38.79, "roi": 2.15, "play": 1454}, {"date": "2026-12-14", "cost": 41.82, "r3": 37.21, "roi": 2.34, "play": 594}, {"date": "2026-12-15", "cost": 50.25, "r3": 34.95, "roi": 0.0, "play": 764}, {"date": "2026-12-16", "cost": 41.9, "r3": 36.54, "roi": 0.0, "play": 613}, {"date": "2026-12-17", "cost": 112.45, "r3": 38.7, "roi": 6.71, "play": 1310}, {"date": "2026-12-18", "cost": 676.61, "r3": 41.47, "roi": 3.62, "play": 6333}, {"date": "2026-12-19", "cost": 103.51, "r3": 38.26, "roi": 6.34, "play": 839}, {"date": "2026-12-20", "cost": 88.04, "r3": 38.82, "roi": 6.34, "play": 693}, {"date": "2026-12-21", "cost": 81.57, "r3": 44.11, "roi": 3.48, "play": 637}, {"date": "2026-12-22", "cost": 115.4, "r3": 43.34, "roi": 6.62, "play": 1006}, {"date": "2026-12-23", "cost": 8.28, "r3": 42.04, "roi": 22.46, "play": 157}, {"date": "2026-12-24", "cost": 340.09, "r3": 44.2, "roi": 4.15, "play": 3837}, {"date": "2026-12-25", "cost": 416.56, "r3": 44.55, "roi": 2.05, "play": 5010}, {"date": "2026-12-26", "cost": 132.83, "r3": 48.89, "roi": 0.74, "play": 1035}, {"date": "2026-12-27", "cost": 764.72, "r3": 42.36, "roi": 5.13, "play": 6357}], "funnel": {"show": 36514, "play": 34721, "r2": 49.36, "r3": 41.77, "r5": 35.24, "r10": 25.29, "click": 1505, "conv": 82, "cost": 3338.35, "pay": 13015.0}}}</script>
+<script>
+const D = JSON.parse(document.getElementById('data').textContent);
+const pct = (v, d=1) => v==null ? '—' : (v*100).toFixed(d) + '%';
+const num = (v) => v==null ? '—' : v.toLocaleString('zh-CN', {maximumFractionDigits:0});
+const money = (v) => v==null ? '—' : '¥' + v.toLocaleString('zh-CN', {maximumFractionDigits:0});
+
+document.getElementById('meta').textContent =
+  D.meta.range + ' · ' + D.meta.n + ' 条成片（消耗 ≥ ¥500）· 消耗 ' + money(D.meta.cost);
+
+const sig = (r) => r.ci && (r.ci[0] > 1 || r.ci[1] < 1);
+const findings = [
+  {k:'开头手法', v:'<b>新鲜猎奇</b> 前 3 秒留存 <b>+16%</b>', d:'48 条 · 消耗 ' + money(100723) + ' · 区间 1.05–1.27'},
+  {k:'创意形式', v:'<b>剧情</b> 前 3 秒留存 <b>+12%</b>', d:'53 条 · 消耗 ' + money(157407) + ' · 区间 1.01–1.24'},
+  {k:'创意形式', v:'<b>场景种草</b> 前 3 秒留存 <b>−12%</b>', d:'41 条 · 消耗 ' + money(65908) + ' · 区间 0.79–0.97', neg:true},
+  {k:'段落', v:'<b>对比悬念</b> 成交 <b>−9%</b>', d:'22 条 · 消耗 ' + money(58872) + ' · 区间 0.82–0.98', neg:true},
+];
+document.getElementById('findings').innerHTML = findings.map(f =>
+  '<div class="finding' + (f.neg ? ' neg' : '') + '"><div class="k">' + f.k + '</div>' +
+  '<div class="v">' + f.v + '</div><div class="d">' + f.d + '</div></div>').join('');
+
+const LO = 0.75, HI = 1.30;
+const pos = (v) => Math.max(0, Math.min(100, (v - LO) / (HI - LO) * 100));
+function renderRows(el, rows, valKey, valFmt) {
+  const base = pos(1);
+  el.innerHTML = rows.map(r => {
+    const s = sig(r), neg = s && r.ci[1] < 1;
+    const ciL = pos(r.ci[0]), ciR = pos(r.ci[1]);
+    return '<div class="row' + (s ? ' sig' : '') + (neg ? ' neg' : '') + '">' +
+      '<div class="name">' + r.tag + '<small>' + r.n + ' 条 · ' + money(r.cost || 0) + '</small></div>' +
+      '<div class="track"><div class="axis" style="left:' + base + '%"></div>' +
+      '<div class="ci" style="left:' + ciL + '%;width:' + Math.max(1, ciR - ciL) + '%"></div>' +
+      '<div class="dot" style="left:' + pos(r.lift) + '%"></div></div>' +
+      '<div class="num">' + (r.lift >= 1 ? '+' : '') + ((r.lift - 1) * 100).toFixed(1) + '%' +
+      '<small>' + valFmt(r[valKey]) + '</small></div></div>';
+  }).join('');
+}
+renderRows(document.getElementById('open'), D.open, 'r3', v => '前 3 秒 ' + v.toFixed(1) + '%');
+renderRows(document.getElementById('form'), D.form, 'r3', v => '前 3 秒 ' + v.toFixed(1) + '%');
+renderRows(document.getElementById('segment'), D.segment, 'roi', v => 'ROI ' + v.toFixed(2));
+
+const it = D.item;
+document.getElementById('itemHint').textContent = it.title + ' · ' + it.dur.toFixed(0) + ' 秒';
+document.getElementById('itemTags').innerHTML = Object.entries(it.tags)
+  .filter(([, v]) => v && v.length)
+  .map(([k, v]) => v.map(t => '<span class="tag">' + k.replace('手法·', '') + ' · ' + t + '</span>').join('')).join('');
+
+const f = it.funnel, base = f.show || 1;
+const steps = [
+  ['展示', f.show, 1],
+  ['前 2 秒', Math.round(f.play * (f.r2 || 0) / 100), null],
+  ['前 3 秒', Math.round(f.play * (f.r3 || 0) / 100), null],
+  ['前 5 秒', Math.round(f.play * (f.r5 || 0) / 100), null],
+  ['前 10 秒', Math.round(f.play * (f.r10 || 0) / 100), null],
+  ['点击', f.click, null],
+  ['成交', f.conv, null],
+];
+document.getElementById('funnel').innerHTML = steps.map(([lab, v, _], i) => {
+  const w = Math.max(0.6, v / base * 100);
+  const prev = i ? steps[i - 1][1] : v;
+  const keep = i && prev ? (v / prev * 100).toFixed(1) + '% 留存' : '';
+  return '<div class="fstep"><div class="lab">' + lab + '</div>' +
+    '<div class="fbar"><span style="width:' + w + '%"></span></div>' +
+    '<div class="val"><b>' + num(v) + '</b>' + (keep ? ' · ' + keep : '') + '</div></div>';
+}).join('');
+
+const dur = it.dur;
+document.getElementById('durLabel').textContent = dur.toFixed(1) + ' 秒';
+document.getElementById('timeline').innerHTML = it.segments.map(s => {
+  const l = (s.start / dur * 100), w = ((s.end - s.start) / dur * 100);
+  const cls = s.stage === 'opening' ? 'opening' : (s.stage === 'ending' ? 'ending' : 'middle');
+  return '<div class="seg ' + cls + '" style="left:' + l + '%;width:' + w + '%" title="' +
+    s.label + ' ' + s.start.toFixed(1) + '–' + s.end.toFixed(1) + 's">' + s.label + '</div>';
+}).join('');
+document.getElementById('ticks').innerHTML = [0, 0.25, 0.5, 0.75, 1]
+  .map(t => '<span>' + (dur * t).toFixed(0) + 's</span>').join('');
+
+const maxCost = Math.max(...it.daily.map(d => d.cost || 0), 1);
+document.getElementById('daily').innerHTML = it.daily.map(d => {
+  const h = Math.max(2, (d.cost || 0) / maxCost * 70);
+  return '<div class="dcol" title="' + d.date + ' 消耗 ' + money(d.cost) + ' · 前3秒 ' +
+    (d.r3 == null ? '—' : d.r3.toFixed(1) + '%') + '"><div class="bar" style="height:' + h + 'px"></div>' +
+    '<div class="r3" style="opacity:' + ((d.r3 || 0) / 70) + '"></div></div>';
+}).join('');
+document.getElementById('dailyTicks').innerHTML =
+  '<span>' + it.daily[0].date + '</span><span>' + it.daily[it.daily.length - 1].date + '</span>';
+document.getElementById('dailyLabel').textContent =
+  '合计 ' + money(f.cost) + ' · ROI ' + it.roi + ' · 前 3 秒 ' + f.r3 + '%';
+
+document.getElementById('shots').innerHTML = it.shots.slice(0, 12).map(s =>
+  '<div class="shot"><div class="t">' + Number(s.start).toFixed(1) + '–' + Number(s.end).toFixed(1) + 's</div>' +
+  '<div class="tg">' + (s.tags || []).join(' · ') + '</div>' +
+  '<div>' + (s.line || s.visual || '') + '</div></div>').join('');
+
+const ORDER = ['hook_5s', 'content_direction', 'pain_points', 'core_selling_points',
+  'mid_selling_points', 'trust_evidence', 'price_mechanism', 'ending_guide',
+  'audience', 'viral_attribution', 'product_info'];
+document.getElementById('fields').innerHTML = ORDER.filter(k => it.fields[k]).map(k => {
+  const fld = it.fields[k];
+  const val = Array.isArray(fld.value)
+    ? '<ul>' + fld.value.map(x => '<li>' + x + '</li>').join('') + '</ul>'
+    : fld.value;
+  const badge = fld.badge ? '<span class="badge">' +
+    (fld.badge === 'ai_guess' ? '推测' : '草稿') + '</span>' : '';
+  return '<div class="field"><div class="k">' + fld.label + badge + '</div>' +
+    '<div class="v">' + val + '</div></div>';
+}).join('');
+</script>
+</body>
+</html>
