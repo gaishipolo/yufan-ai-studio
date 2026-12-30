@@ -6,6 +6,7 @@ import type {
   CreativeScriptListOut,
   CreativeScriptOut,
   CreativeScriptUpdateIn,
+  ScriptFormulaListOut,
   ScriptReferenceFacetsOut,
   ScriptReferencePatternsOut,
   ScriptReferenceSentenceListOut,
@@ -533,6 +534,8 @@ export const teardownApi = {
     facets: () => api.get<ScriptReferenceFacetsOut>(p.scriptReference.facets),
     patterns: (params?: Record<string, unknown>) =>
       api.get<ScriptReferencePatternsOut>(p.scriptReference.patterns, params),
+    formulas: (params?: Record<string, unknown>) =>
+      api.get<ScriptFormulaListOut>(p.scriptReference.formulas, params),
   },
   exports: {
     reportXlsx: (reportId: string) =>

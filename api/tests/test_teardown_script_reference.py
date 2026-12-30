@@ -576,6 +576,124 @@ def test_function_samples_groups_and_excludes_unclassified(
     assert client.get(f"{API}/patterns", headers=no_perm).status_code == 403
 
 
+def test_formulas_sorted_by_effect_with_segments(
+    client: TestClient, clean_index: None, fake_yyt: _FakeSource
+) -> None:
+    fake_yyt.metrics = {
+        "v-a": _metrics("v-a", 1000.0, 6000.0, 50.0),
+        "v-b": _metrics("v-b", 500.0, 1000.0, 30.0),
+        "v-c": _metrics("v-c", 300.0, 3000.0, 70.0),
+    }
+    token = suffix()
+    item_a, item_b, item_c, item_d = (f"{ITEM_PREFIX}f{n}{token}" for n in "abcd")
+    rep_a, rep_b, rep_c, rep_d = (f"{REPORT_PREFIX}f{n}{token}" for n in "abcd")
+
+    def segs(first: str, second: str, d1: float, d2: float) -> list[dict[str, Any]]:
+        return [
+            {"index": 0, "label": first, "stage": "opening", "start_sec": 0, "end_sec": d1},
+            {
+                "index": 1,
+                "label": second,
+                "stage": "middle",
+                "start_sec": d1,
+                "end_sec": d1 + d2,
+            },
+        ]
+
+    _seed(
+        item_a,
+        rep_a,
+        _result(
+            segments=segs("痛点共情", "卖点强化", 4, 6),
+            shots=[
+                _shot(1, "a1", 0, "句子一。"),
+                _shot(2, "a2", 1, "句子二。"),
+                _shot(3, "a3", 1, "句子三。"),
+            ],
+        ),
+        yyt_video_id="v-a",
+        title="公式A",
+    )
+    _seed(
+        item_b,
+        rep_b,
+        _result(
+            segments=segs("痛点共情", "卖点强化", 6, 3),
+            shots=[_shot(1, "b1", 0, "句子四。"), _shot(2, "b2", 1, "句子五。")],
+        ),
+        yyt_video_id="v-b",
+        title="公式B",
+    )
+    _seed(
+        item_c,
+        rep_c,
+        _result(
+            segments=segs("痛点共情", "价格福利", 3, 7),
+            shots=[_shot(1, "c1", 0, "句子六。"), _shot(2, "c2", 1, "到手价99元。")],
+        ),
+        yyt_video_id="v-c",
+        title="公式C",
+    )
+    _seed(
+        item_d,
+        rep_d,
+        _result(
+            segments=[
+                {"index": 0, "label": "", "stage": "", "start_sec": 0, "end_sec": 5}
+            ],
+            shots=[_shot(1, "d1", 0, "句子七。")],
+        ),
+        title="未标段落公式",
+    )
+    headers = admin_headers(client)
+
+    resp = client.get(f"{API}/formulas", headers=headers)
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+    assert data["total"] == 3 and data["sort"] == "cost"
+    assert data["startDate"] and data["endDate"]
+    items = data["items"]
+    assert [it["formula"] for it in items] == [
+        "痛点共情 → 卖点强化",
+        "痛点共情 → 价格福利",
+        "未标段落",
+    ]
+    first = items[0]
+    assert first["videoCount"] == 2 and first["matchedCount"] == 2
+    assert first["cost"] == 1500.0 and first["rate3s"] == 40.0
+    assert first["passed"] == 1 and first["passBase"] == 2
+    assert first["verified"] is True
+    assert [
+        (s["label"], s["stage"], s["avgDurationSec"], s["avgShotCount"])
+        for s in first["segments"]
+    ] == [("痛点共情", "opening", 5.0, 1.0), ("卖点强化", "middle", 4.5, 1.5)]
+    second = items[1]
+    assert second["videoCount"] == 1 and second["cost"] == 300.0
+    assert second["rate3s"] == 70.0 and second["verified"] is False
+    assert second["passed"] == 1 and second["passBase"] == 1
+    third = items[2]
+    assert third["matchedCount"] == 0 and third["cost"] == 0.0
+    assert third["verified"] is False
+    assert third["segments"][0]["label"] == "未标段落"
+
+    # 按播放率排序：C(70) 在 AB(40) 前；未匹配仍排最后
+    by_rate = client.get(
+        f"{API}/formulas", params={"sort": "rate3s"}, headers=headers
+    ).json()["data"]
+    assert [it["formula"] for it in by_rate["items"]] == [
+        "痛点共情 → 价格福利",
+        "痛点共情 → 卖点强化",
+        "未标段落",
+    ]
+    limited = client.get(
+        f"{API}/formulas", params={"limit": 1}, headers=headers
+    ).json()["data"]
+    assert limited["total"] == 3 and len(limited["items"]) == 1
+    assert client.get(f"{API}/formulas", params={"sort": "roi"}, headers=headers).status_code == 422
+    no_perm = _user_headers(client, headers, [])
+    assert client.get(f"{API}/formulas", headers=no_perm).status_code == 403
+
+
 def test_tag_update_hook_refreshes_index_and_delete_cleans(
     client: TestClient, clean_index: None
 ) -> None:

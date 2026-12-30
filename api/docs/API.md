@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **460** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **461** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -365,7 +365,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 186 | 见下方 `4.8` |
+| 创意拆解 | 187 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3495,7 +3495,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（186 个）
+### 4.8 创意拆解（187 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3651,6 +3651,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `PUT` | `/api/v1/teardown/rule-bindings` | 设置规则绑定（productId 为空串 = 公司默认） | 🔒 |
 | `DELETE` | `/api/v1/teardown/rule-bindings` | 取消规则绑定（productId 为空串 = 公司默认） | 🔒 |
 | `GET` | `/api/v1/teardown/script-reference/facets` | 写作参考：筛选项（段落名 / 阶段 / 手法 / 功能标签 / 句式 / 情绪词） | 🔒 |
+| `GET` | `/api/v1/teardown/script-reference/formulas` | 写作参考：结构公式（按消耗 / 前链路播放率排序，带池内条数与段落骨架数据） | 🔒 |
 | `GET` | `/api/v1/teardown/script-reference/patterns` | 写作参考：句式样本（按痛点 / 卖点 / 证据 / 价格 / 引导五类分组） | 🔒 |
 | `GET` | `/api/v1/teardown/script-reference/sentences` | 写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序） | 🔒 |
 | `GET` | `/api/v1/teardown/scripts` | 复刻任务列表（翻拍清单，最新在前） | 🔒 |
@@ -7778,6 +7779,27 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `functionTags` | `string[]` | 否 |  |
 | `sentenceTypes` | `string[]` | 否 |  |
 | `emotions` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/script-reference/formulas`
+
+**写作参考：结构公式（按消耗 / 前链路播放率排序，带池内条数与段落骨架数据）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `sort` | query | `"cost" | "rate3s" | "rate5s" | "rate10s"` | 否 | 排序（降序）：cost 消耗 / rate3s\|5s\|10s 前链路播放率 |
+| `limit` | query | `number` | 否 | 最多几条（默认 30） |
+| `startDate` | query | `string | null` | 否 | 统计开始日期 YYYY-MM-DD（默认最近 30 天） |
+| `endDate` | query | `string | null` | 否 | 统计结束日期 YYYY-MM-DD（默认最近 30 天） |
+
+**响应** `ApiResponse<ScriptFormulaListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ScriptFormulaOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `sort` | `string` | 否 |  |
+| `startDate` | `string` | 否 |  |
+| `endDate` | `string` | 否 |  |
 
 #### `GET /api/v1/teardown/script-reference/patterns`
 
@@ -16475,6 +16497,45 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `authorId` | `string` | 否 |  |
 | `authorName` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+
+### `ScriptFormulaListOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ScriptFormulaOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `sort` | `string` | 否 |  |
+| `startDate` | `string` | 否 |  |
+| `endDate` | `string` | 否 |  |
+
+### `ScriptFormulaOut`
+
+结构公式：段落序列相同的一组报告，带池内条数与区间内的效果聚合。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `formula` | `string` | 是 |  |
+| `segments` | `ScriptFormulaSegmentOut[]` | 否 |  |
+| `videoCount` | `number` | 否 |  |
+| `matchedCount` | `number` | 否 |  |
+| `cost` | `number` | 否 |  |
+| `rate3s` | `number \| null` | 否 |  |
+| `rate5s` | `number \| null` | 否 |  |
+| `rate10s` | `number \| null` | 否 |  |
+| `passed` | `number` | 否 |  |
+| `passBase` | `number` | 否 |  |
+| `verified` | `boolean` | 否 |  |
+
+### `ScriptFormulaSegmentOut`
+
+公式里的一段：段落名、阶段、池内平均时长与平均镜头数（套用骨架时用）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `label` | `string` | 否 |  |
+| `stage` | `string` | 否 |  |
+| `avgDurationSec` | `number` | 否 |  |
+| `avgShotCount` | `number` | 否 |  |
 
 ### `ScriptReferenceFacetsOut`
 

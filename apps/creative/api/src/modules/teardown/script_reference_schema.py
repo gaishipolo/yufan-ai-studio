@@ -74,6 +74,41 @@ class ScriptReferencePatternsOut(CamelModel):
     end_date: str = ""
 
 
+class ScriptFormulaSegmentOut(CamelModel):
+    """公式里的一段：段落名、阶段、池内平均时长与平均镜头数（套用骨架时用）。"""
+
+    label: str = ""
+    stage: str = ""
+    avg_duration_sec: float = 0.0
+    avg_shot_count: float = 0.0
+
+
+class ScriptFormulaOut(CamelModel):
+    """结构公式：段落序列相同的一组报告，带池内条数与区间内的效果聚合。"""
+
+    formula: str
+    segments: list[ScriptFormulaSegmentOut] = Field(default_factory=list)
+    #: 池内条数（报告数）
+    video_count: int = 0
+    matched_count: int = 0
+    cost: float = 0.0
+    rate_3s: float | None = None
+    rate_5s: float | None = None
+    rate_10s: float | None = None
+    passed: int = 0
+    pass_base: int = 0
+    #: 已验证：匹配到投放数据且合计消耗达到复盘门槛（¥500）
+    verified: bool = False
+
+
+class ScriptFormulaListOut(CamelModel):
+    items: list[ScriptFormulaOut] = Field(default_factory=list)
+    total: int = 0
+    sort: str = "cost"
+    start_date: str = ""
+    end_date: str = ""
+
+
 class ScriptReferenceFacetsOut(CamelModel):
     """检索筛选项：全部取自索引当前内容，不写死词表。"""
 

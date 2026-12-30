@@ -3750,6 +3750,38 @@ export interface ScriptCommentOut {
   createdAt: string;
 }
 
+/** ScriptFormulaListOut */
+export interface ScriptFormulaListOut {
+  items?: ScriptFormulaOut[];
+  total?: number;
+  sort?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
+/** 结构公式：段落序列相同的一组报告，带池内条数与区间内的效果聚合。 */
+export interface ScriptFormulaOut {
+  formula: string;
+  segments?: ScriptFormulaSegmentOut[];
+  videoCount?: number;
+  matchedCount?: number;
+  cost?: number;
+  rate3s?: number | null;
+  rate5s?: number | null;
+  rate10s?: number | null;
+  passed?: number;
+  passBase?: number;
+  verified?: boolean;
+}
+
+/** 公式里的一段：段落名、阶段、池内平均时长与平均镜头数（套用骨架时用）。 */
+export interface ScriptFormulaSegmentOut {
+  label?: string;
+  stage?: string;
+  avgDurationSec?: number;
+  avgShotCount?: number;
+}
+
 /** 检索筛选项：全部取自索引当前内容，不写死词表。 */
 export interface ScriptReferenceFacetsOut {
   segments?: string[];
@@ -8126,6 +8158,8 @@ export interface EndpointData {
   "PUT /api/v1/teardown/rule-bindings": TeardownRuleBindingsOut;
   /** 写作参考：筛选项（段落名 / 阶段 / 手法 / 功能标签 / 句式 / 情绪词） */
   "GET /api/v1/teardown/script-reference/facets": ScriptReferenceFacetsOut;
+  /** 写作参考：结构公式（按消耗 / 前链路播放率排序，带池内条数与段落骨架数据） */
+  "GET /api/v1/teardown/script-reference/formulas": ScriptFormulaListOut;
   /** 写作参考：句式样本（按痛点 / 卖点 / 证据 / 价格 / 引导五类分组） */
   "GET /api/v1/teardown/script-reference/patterns": ScriptReferencePatternsOut;
   /** 写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序） */

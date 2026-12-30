@@ -2,7 +2,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type * as RouterDom from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CreativeScriptDetailOut, ScriptReferencePatternsOut } from '@/shared/api/schema';
+import type {
+  CreativeScriptDetailOut,
+  ScriptFormulaListOut,
+  ScriptFormulaOut,
+  ScriptReferencePatternsOut,
+} from '@/shared/api/schema';
 import ScriptDeskPage from './ScriptDeskPage';
 
 const spies = vi.hoisted(() => ({
@@ -15,6 +20,7 @@ const spies = vi.hoisted(() => ({
   createTaskMutateAsync: vi.fn(),
   updateTaskMutateAsync: vi.fn(),
   patterns: { current: null as ScriptReferencePatternsOut | null },
+  formulas: { current: null as ScriptFormulaListOut | null },
   navigate: vi.fn(),
   toast: vi.fn(),
 }));
@@ -35,6 +41,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useUpdateScriptTask: () => ({ mutateAsync: spies.updateTaskMutateAsync, isPending: false }),
   useScriptReferenceFacets: () => ({ data: { segments: [], stages: [], techniques: [], functionTags: [], emotions: [] } }),
   useScriptReferencePatterns: () => ({ data: spies.patterns.current, isLoading: false }),
+  useScriptReferenceFormulas: () => ({ data: spies.formulas.current, isLoading: false }),
   useScriptReferenceSentences: () => ({
     data: { items: [], total: 0, page: 1, pageSize: 20, startDate: '2026-12-01', endDate: '2026-12-30' },
     isLoading: false,
@@ -44,7 +51,10 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
       {
         id: 'g-structure',
         name: '结构段落名',
-        tags: [{ id: 't-1', name: '痛点共情', active: true, sortOrder: 1 }],
+        tags: [
+          { id: 't-1', name: '痛点共情', active: true, sortOrder: 1 },
+          { id: 't-3', name: '卖点强化', active: true, sortOrder: 2 },
+        ],
       },
       {
         id: 'g-form',
@@ -102,7 +112,25 @@ beforeEach(() => {
   spies.navigate.mockReset();
   spies.toast.mockReset();
   spies.patterns.current = { groups: [] };
+  spies.formulas.current = { items: [], total: 0, sort: 'cost', startDate: '', endDate: '' };
 });
+
+function formulaSample(): ScriptFormulaOut {
+  return {
+    formula: '痛点共情 → 卖点强化',
+    segments: [
+      { label: '痛点共情', stage: 'opening', avgDurationSec: 4, avgShotCount: 1 },
+      { label: '卖点强化', stage: 'middle', avgDurationSec: 6, avgShotCount: 2 },
+    ],
+    videoCount: 3,
+    matchedCount: 3,
+    cost: 1500,
+    rate3s: 40,
+    passed: 1,
+    passBase: 2,
+    verified: true,
+  };
+}
 
 describe('写作台', () => {
   it('载入脚本内容，改台词后保存会带上新正文', () => {
@@ -336,6 +364,82 @@ describe('写作台', () => {
       { body: { body: { shots: { reference: boolean }[] } } },
     ];
     expect(payload.body.body.shots[0].reference).toBe(false);
+  });
+
+  it('没有台词时套用骨架直接重排：台词清空、拍摄要求按段落保留', () => {
+    spies.script.current = {
+      ...script(),
+      body: {
+        shots: [
+          {
+            index: 1,
+            segment: '痛点共情',
+            durationSec: 5,
+            speaker: '模特',
+            voiceover: '',
+            visualPrompt: '近景拍脸',
+          },
+        ],
+      },
+    };
+    spies.formulas.current = {
+      items: [formulaSample()],
+      total: 1,
+      sort: 'cost',
+      startDate: '2026-12-01',
+      endDate: '2026-12-30',
+    };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: '套用骨架' }));
+    expect(screen.queryByText('套用骨架会清空现有台词')).not.toBeInTheDocument();
+    expect(screen.getByText('镜 3')).toBeInTheDocument();
+    expect((screen.getByLabelText('第 1 镜台词') as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByLabelText('第 1 镜拍摄要求') as HTMLInputElement).value).toBe('近景拍脸');
+    expect((screen.getByLabelText('第 1 镜时长（秒）') as HTMLInputElement).value).toBe('4');
+    expect((screen.getByLabelText('第 2 镜段落') as HTMLSelectElement).value).toBe('卖点强化');
+    expect((screen.getByLabelText('第 2 镜时长（秒）') as HTMLInputElement).value).toBe('3');
+    expect((screen.getByLabelText('第 3 镜拍摄要求') as HTMLInputElement).value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: /保存/ }));
+    const [payload] = spies.updateMutate.mock.calls[0] as [
+      {
+        body: {
+          body: {
+            shots: {
+              segment: string;
+              voiceover: string;
+              visualPrompt: string;
+              durationSec: number;
+            }[];
+          };
+        };
+      },
+    ];
+    const saved = payload.body.body.shots;
+    expect(saved).toHaveLength(3);
+    expect(saved[0]).toMatchObject({
+      segment: '痛点共情',
+      voiceover: '',
+      visualPrompt: '近景拍脸',
+      durationSec: 4,
+    });
+    expect(saved[1]).toMatchObject({ segment: '卖点强化', voiceover: '', durationSec: 3 });
+  });
+
+  it('已有台词时套用骨架先确认，点仍然套用后才清空', () => {
+    spies.formulas.current = {
+      items: [formulaSample()],
+      total: 1,
+      sort: 'cost',
+      startDate: '2026-12-01',
+      endDate: '2026-12-30',
+    };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: '套用骨架' }));
+    expect(screen.getByText('套用骨架会清空现有台词')).toBeInTheDocument();
+    expect(screen.queryByText('镜 2')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '仍然套用' }));
+    expect(screen.getByText('镜 2')).toBeInTheDocument();
+    expect((screen.getByLabelText('第 1 镜台词') as HTMLTextAreaElement).value).toBe('');
   });
 
   it('加一个分镜并删除分镜', () => {

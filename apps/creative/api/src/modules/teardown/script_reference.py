@@ -24,9 +24,12 @@ from modules.teardown.models import (
 )
 from modules.teardown.performance import DEFAULT_THRESHOLD
 from modules.teardown.performance_math import pass_of
-from modules.teardown.script_library import _aggregate, _resolve_range
+from modules.teardown.script_library import _aggregate, _resolve_range, _weighted_rate
 from modules.teardown.script_reference_schema import (
     ReferenceSort,
+    ScriptFormulaListOut,
+    ScriptFormulaOut,
+    ScriptFormulaSegmentOut,
     ScriptReferenceFacetsOut,
     ScriptReferencePatternGroupOut,
     ScriptReferencePatternsOut,
@@ -39,6 +42,9 @@ from modules.teardown.speech_features import (
     extract_speech_features,
     sentence_function,
 )
+
+#: 未标段落的段落名在公式里的占位（与写作台「未标段落」同文案）
+UNLABELED_SEGMENT = "未标段落"
 
 #: 整条手法标签组（报告 video_tags 的组名，与 features.TAG_GROUP_COLUMNS 同源）
 TECHNIQUE_GROUPS: tuple[str, ...] = ("手法·开头", "手法·中段", "手法·结尾")
@@ -429,6 +435,114 @@ async def sample_sentences_by_function(
             )
         )
     return ScriptReferencePatternsOut(groups=groups, start_date=start, end_date=end)
+
+
+async def list_formulas(
+    session: AsyncSession,
+    *,
+    sort: ReferenceSort = "cost",
+    start_date: str | None = None,
+    end_date: str | None = None,
+    limit: int = 30,
+) -> ScriptFormulaListOut:
+    """结构公式列表：段落序列相同的报告成一组，按区间效果排序并带池内条数。"""
+    from modules.teardown.review import DEFAULT_MIN_COST
+
+    start, end = _resolve_range(start_date, end_date)
+    seg_rows = list(
+        await session.scalars(
+            select(TeardownScriptSegment).order_by(
+                TeardownScriptSegment.report_id, TeardownScriptSegment.segment_index
+            )
+        )
+    )
+    by_report: dict[str, list[TeardownScriptSegment]] = {}
+    for seg in seg_rows:
+        by_report.setdefault(seg.report_id, []).append(seg)
+    groups: dict[str, list[tuple[str, list[TeardownScriptSegment]]]] = {}
+    report_item: dict[str, str] = {}
+    for report_id, segs in by_report.items():
+        segs.sort(key=lambda s: s.segment_index)
+        report_item[report_id] = segs[0].item_id
+        key = " → ".join(s.label or UNLABELED_SEGMENT for s in segs)
+        groups.setdefault(key, []).append((report_id, segs))
+
+    item_ids = set(report_item.values())
+    items: dict[str, TeardownItem] = {}
+    if item_ids:
+        items = {
+            it.id: it
+            for it in await session.scalars(
+                select(TeardownItem).where(TeardownItem.id.in_(list(item_ids)))
+            )
+        }
+    video_ids = [it.yyt_video_id for it in items.values() if it.yyt_video_id]
+    metrics = await _aggregate(video_ids, start, end)
+    by_item: dict[str, Any] = {
+        it.id: metrics[it.yyt_video_id]
+        for it in items.values()
+        if it.yyt_video_id and it.yyt_video_id in metrics
+    }
+
+    out: list[ScriptFormulaOut] = []
+    for formula, members in groups.items():
+        member_item_ids = list(dict.fromkeys(report_item[rid] for rid, _ in members))
+        matched = [by_item[iid] for iid in member_item_ids if iid in by_item]
+        cost = round(sum(float(m.cost) for m in matched), 2)
+        passed = 0
+        base = 0
+        for metric in matched:
+            verdict = pass_of({"cost": metric.cost, "pay": metric.pay}, DEFAULT_THRESHOLD)
+            if verdict is None:
+                continue
+            base += 1
+            if verdict:
+                passed += 1
+        segments_out: list[ScriptFormulaSegmentOut] = []
+        for pos in range(len(members[0][1])):
+            at_pos = [segs[pos] for _, segs in members]
+            durations = [s.end_sec - s.start_sec for s in at_pos if s.end_sec > s.start_sec]
+            segments_out.append(
+                ScriptFormulaSegmentOut(
+                    label=at_pos[0].label or UNLABELED_SEGMENT,
+                    stage=next((s.stage for s in at_pos if s.stage), ""),
+                    avg_duration_sec=(
+                        round(sum(durations) / len(durations), 1) if durations else 0.0
+                    ),
+                    avg_shot_count=round(sum(s.shot_count for s in at_pos) / len(at_pos), 1),
+                )
+            )
+        out.append(
+            ScriptFormulaOut(
+                formula=formula,
+                segments=segments_out,
+                video_count=len(members),
+                matched_count=len(matched),
+                cost=cost,
+                rate_3s=_weighted_rate(matched, "rate_3s"),
+                rate_5s=_weighted_rate(matched, "rate_5s"),
+                rate_10s=_weighted_rate(matched, "rate_10s"),
+                passed=passed,
+                pass_base=base,
+                verified=bool(matched) and cost >= DEFAULT_MIN_COST,
+            )
+        )
+
+    attr = _SORT_ATTR.get(sort, "cost")
+
+    def rank_key(formula: ScriptFormulaOut) -> tuple[int, float]:
+        if formula.matched_count == 0:
+            return (0, 0.0)
+        value = getattr(formula, attr)
+        if value is None:
+            return (1, -1.0)
+        return (1, float(value))
+
+    out.sort(key=lambda f: f.formula)
+    out.sort(key=rank_key, reverse=True)
+    return ScriptFormulaListOut(
+        items=out[:limit], total=len(out), sort=sort, start_date=start, end_date=end
+    )
 
 
 async def sentence_facets(session: AsyncSession) -> ScriptReferenceFacetsOut:

@@ -8438,6 +8438,113 @@
         }
       }
     },
+    "/api/v1/teardown/script-reference/formulas": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "写作参考：结构公式（按消耗 / 前链路播放率排序，带池内条数与段落骨架数据）",
+        "operationId": "list_script_reference_formulas_api_v1_teardown_script_reference_formulas_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "cost",
+                "rate3s",
+                "rate5s",
+                "rate10s"
+              ],
+              "type": "string",
+              "description": "排序（降序）：cost 消耗 / rate3s|5s|10s 前链路播放率",
+              "default": "cost",
+              "title": "Sort"
+            },
+            "description": "排序（降序）：cost 消耗 / rate3s|5s|10s 前链路播放率"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "最多几条（默认 30）",
+              "default": 30,
+              "title": "Limit"
+            },
+            "description": "最多几条（默认 30）"
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ScriptFormulaListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/script-reference/facets": {
       "get": {
         "tags": [
@@ -29952,6 +30059,33 @@
         "type": "object",
         "title": "ApiResponse[RoleOut]"
       },
+      "ApiResponse_ScriptFormulaListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScriptFormulaListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ScriptFormulaListOut]"
+      },
       "ApiResponse_ScriptReferenceFacetsOut_": {
         "properties": {
           "code": {
@@ -49004,6 +49138,150 @@
           "createdAt"
         ],
         "title": "ScriptCommentOut"
+      },
+      "ScriptFormulaListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptFormulaOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "sort": {
+            "type": "string",
+            "title": "Sort",
+            "default": "cost"
+          },
+          "startDate": {
+            "type": "string",
+            "title": "Startdate",
+            "default": ""
+          },
+          "endDate": {
+            "type": "string",
+            "title": "Enddate",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ScriptFormulaListOut"
+      },
+      "ScriptFormulaOut": {
+        "properties": {
+          "formula": {
+            "type": "string",
+            "title": "Formula"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptFormulaSegmentOut"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "videoCount": {
+            "type": "integer",
+            "title": "Videocount",
+            "default": 0
+          },
+          "matchedCount": {
+            "type": "integer",
+            "title": "Matchedcount",
+            "default": 0
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "default": 0.0
+          },
+          "rate3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate3S"
+          },
+          "rate5s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate5S"
+          },
+          "rate10s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate10S"
+          },
+          "passed": {
+            "type": "integer",
+            "title": "Passed",
+            "default": 0
+          },
+          "passBase": {
+            "type": "integer",
+            "title": "Passbase",
+            "default": 0
+          },
+          "verified": {
+            "type": "boolean",
+            "title": "Verified",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "formula"
+        ],
+        "title": "ScriptFormulaOut",
+        "description": "结构公式：段落序列相同的一组报告，带池内条数与区间内的效果聚合。"
+      },
+      "ScriptFormulaSegmentOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": ""
+          },
+          "avgDurationSec": {
+            "type": "number",
+            "title": "Avgdurationsec",
+            "default": 0.0
+          },
+          "avgShotCount": {
+            "type": "number",
+            "title": "Avgshotcount",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "title": "ScriptFormulaSegmentOut",
+        "description": "公式里的一段：段落名、阶段、池内平均时长与平均镜头数（套用骨架时用）。"
       },
       "ScriptReferenceFacetsOut": {
         "properties": {

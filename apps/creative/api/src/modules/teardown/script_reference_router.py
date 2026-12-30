@@ -15,11 +15,13 @@ from api.deps import SessionDep, require
 from core.context import CurrentUser
 from core.response import ApiResponse
 from modules.teardown.script_reference import (
+    list_formulas,
     sample_sentences_by_function,
     search_sentences,
     sentence_facets,
 )
 from modules.teardown.script_reference_schema import (
+    ScriptFormulaListOut,
     ScriptReferenceFacetsOut,
     ScriptReferencePatternsOut,
     ScriptReferenceSentenceListOut,
@@ -122,6 +124,38 @@ async def list_script_reference_patterns(
     return ApiResponse.ok(
         await sample_sentences_by_function(
             session, start_date=start_date, end_date=end_date, limit=limit
+        )
+    )
+
+
+@router.get(
+    "/script-reference/formulas",
+    summary="写作参考：结构公式（按消耗 / 前链路播放率排序，带池内条数与段落骨架数据）",
+)
+async def list_script_reference_formulas(
+    session: SessionDep,
+    actor: RefReadDep,
+    sort: Annotated[
+        Literal["cost", "rate3s", "rate5s", "rate10s"],
+        Query(description="排序（降序）：cost 消耗 / rate3s|5s|10s 前链路播放率"),
+    ] = "cost",
+    limit: Annotated[int, Query(ge=1, le=100, description="最多几条（默认 30）")] = 30,
+    start_date: Annotated[
+        str | None,
+        Query(alias="startDate", description="统计开始日期 YYYY-MM-DD（默认最近 30 天）"),
+    ] = None,
+    end_date: Annotated[
+        str | None,
+        Query(alias="endDate", description="统计结束日期 YYYY-MM-DD（默认最近 30 天）"),
+    ] = None,
+) -> ApiResponse[ScriptFormulaListOut]:
+    return ApiResponse.ok(
+        await list_formulas(
+            session,
+            sort=sort,
+            start_date=start_date,
+            end_date=end_date,
+            limit=limit,
         )
     )
 

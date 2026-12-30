@@ -28,10 +28,12 @@ import {
 import { formatDateTime } from '@app/entities/teardown/model/format';
 import type {
   CreativeScriptOut,
+  ScriptFormulaOut,
   ScriptReferenceSentenceOut,
 } from '@/shared/api/schema';
 import FunctionSamplesPanel from './FunctionSamplesPanel';
 import ReferenceSearchPanel from './ReferenceSearchPanel';
+import StructureFormulaPanel from './StructureFormulaPanel';
 import { defaultRange, money, pct } from './scriptFormat';
 
 const FALLBACK_SEGMENTS = [
@@ -191,6 +193,7 @@ export default function ScriptDeskPage() {
   const [taskDue, setTaskDue] = useState('');
   const [taskNote, setTaskNote] = useState('');
   const [confirmRef, setConfirmRef] = useState(false);
+  const [pendingFormula, setPendingFormula] = useState<ScriptFormulaOut | null>(null);
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
@@ -308,6 +311,52 @@ export default function ScriptDeskPage() {
       return;
     }
     await submitReview();
+  };
+
+  const applyFormula = (formula: ScriptFormulaOut) => {
+    const preserved: Record<string, string[]> = {};
+    shots.forEach((s) => {
+      const prompt = s.visualPrompt.trim();
+      if (!prompt) return;
+      const key = s.segment || '';
+      (preserved[key] ||= []).push(prompt);
+    });
+    const next: ShotDraft[] = [];
+    for (const seg of formula.segments ?? []) {
+      const label = seg.label ?? '';
+      const segmentName = label === '未标段落' ? '' : label;
+      const count = Math.max(1, Math.round(seg.avgShotCount ?? 1));
+      const total = (seg.avgDurationSec ?? 0) > 0 ? (seg.avgDurationSec ?? 0) : count * 3;
+      const per = Math.round((total / count) * 10) / 10;
+      for (let k = 0; k < count; k += 1) {
+        const poolBySeg = preserved[segmentName];
+        const visualPrompt =
+          poolBySeg && poolBySeg.length > 0 ? (poolBySeg.shift() as string) : '';
+        next.push({
+          index: next.length + 1,
+          segment: segmentName,
+          durationSec: per > 0 ? per : 3,
+          speaker: '',
+          voiceover: '',
+          visualPrompt,
+          reference: false,
+        });
+      }
+    }
+    if (next.length === 0) return;
+    setShots(next);
+    setDirty(true);
+    setPendingFormula(null);
+    toast('已套用骨架，台词已清空', 'success');
+  };
+
+  const requestFormula = (formula: ScriptFormulaOut) => {
+    // 已有台词会被清空：先确认一次；没有台词直接套用
+    if (shots.some((s) => s.voiceover.trim())) {
+      setPendingFormula(formula);
+      return;
+    }
+    applyFormula(formula);
   };
 
   const insertSample = (sample: ScriptReferenceSentenceOut) => {
@@ -447,6 +496,7 @@ export default function ScriptDeskPage() {
           <div className="flex flex-col gap-3">
             <ReferenceSearchPanel />
             <FunctionSamplesPanel onInsert={insertSample} />
+            <StructureFormulaPanel onApply={requestFormula} />
           </div>
         </aside>
         <div className="flex min-w-0 flex-col gap-4">
@@ -464,6 +514,20 @@ export default function ScriptDeskPage() {
             </Button>
             <Button size="sm" onClick={() => setConfirmRef(false)}>
               返回修改
+            </Button>
+          </div>
+        </Notice>
+      )}
+
+      {pendingFormula && (
+        <Notice tone="warning" title="套用骨架会清空现有台词">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>按「{pendingFormula.formula}」重排分镜，已写的拍摄要求会按段落保留。</span>
+            <Button size="sm" variant="primary" onClick={() => applyFormula(pendingFormula)}>
+              仍然套用
+            </Button>
+            <Button size="sm" onClick={() => setPendingFormula(null)}>
+              取消
             </Button>
           </div>
         </Notice>
