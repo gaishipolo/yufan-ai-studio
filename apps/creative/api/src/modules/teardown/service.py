@@ -44,6 +44,7 @@ from modules.teardown.capture import (
 from modules.teardown.clips import ClipError, cut_clip
 from modules.teardown.compare import result_fingerprint
 from modules.teardown.evidence import EVIDENCE_VERSION
+from modules.teardown.features import refresh_item_feature_for_report
 from modules.teardown.insights import (
     aggregate_insights,
     generate_insight,
@@ -75,6 +76,7 @@ from modules.teardown.models import (
     TeardownCompetitor,
     TeardownInsight,
     TeardownItem,
+    TeardownItemFeature,
     TeardownMetricSnapshot,
     TeardownProduct,
     TeardownRemakeItem,
@@ -2137,6 +2139,9 @@ class TeardownService:
         await self.session.execute(delete(TeardownReport).where(TeardownReport.item_id == item_id))
         await self.session.execute(
             delete(TeardownRemakeItem).where(TeardownRemakeItem.creative_item_id == item_id)
+        )
+        await self.session.execute(
+            delete(TeardownItemFeature).where(TeardownItemFeature.item_id == item_id)
         )
         await self.session.delete(row)
         await self.session.commit()
@@ -4796,6 +4801,13 @@ class TeardownService:
         sync_warnings(result)
         row.result = result
         row.warnings = list(result.get("warnings") or [])
+        await refresh_item_feature_for_report(
+            self.session,
+            item_id=row.item_id,
+            report_id=row.id,
+            template_revision=int(row.template_revision or 0),
+            result=result,
+        )
         await rebuild_report_index(
             self.session, report_id=row.id, item_id=row.item_id, result=result
         )
@@ -5059,6 +5071,13 @@ class TeardownService:
         sync_warnings(result)
         row.result = result
         row.warnings = list(result.get("warnings") or [])
+        await refresh_item_feature_for_report(
+            self.session,
+            item_id=row.item_id,
+            report_id=row.id,
+            template_revision=int(row.template_revision or 0),
+            result=result,
+        )
         await rebuild_report_index(
             self.session, report_id=row.id, item_id=row.item_id, result=result
         )
@@ -5382,6 +5401,13 @@ class TeardownService:
         sync_warnings(result)
         row.result = result
         row.warnings = list(result.get("warnings") or [])
+        await refresh_item_feature_for_report(
+            self.session,
+            item_id=row.item_id,
+            report_id=row.id,
+            template_revision=int(row.template_revision or 0),
+            result=result,
+        )
         await rebuild_report_index(
             self.session, report_id=row.id, item_id=row.item_id, result=result
         )

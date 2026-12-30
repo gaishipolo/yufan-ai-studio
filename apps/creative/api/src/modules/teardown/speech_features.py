@@ -127,11 +127,15 @@ def _find_emotions(text: str) -> tuple[str, ...]:
     return tuple(words)
 
 
+#: 句末标点（切句保留标点，判「句末语气词」前要先剥掉它们）
+_TRAILING_PUNCT = "。！？!?；;，,、.…~～ 	　"
+
+
 def is_question(text: str) -> bool:
     stripped = text.strip()
     if stripped.endswith(("？", "?")):
         return True
-    if stripped.endswith(_QUESTION_PARTICLES):
+    if stripped.rstrip(_TRAILING_PUNCT).endswith(_QUESTION_PARTICLES):
         return True
     return any(word in stripped for word in _QUESTION_WORDS)
 

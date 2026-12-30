@@ -229,21 +229,31 @@ def validate_alignment(dimension: str, metric: str) -> None:
 
 
 def dimension_terms(entry: ReviewEntry, dimension: str) -> tuple[str, ...]:
-    """一条成片在某个维度上的取值（多值；无取值返回空元组）。"""
+    """一条成片在某个维度上的取值（多值、去重保序；无取值返回空元组）。
+
+    同一取值只算一次：标签/段落可能有重名，带重复值进分组会把同一条成片
+    在同一格里计两次（n、消耗、分子分母全虚高）。
+    """
     if dimension == "open":
-        return entry.open_tags
+        return tuple(dict.fromkeys(entry.open_tags))
     if dimension == "form":
-        return entry.form_tags
+        return tuple(dict.fromkeys(entry.form_tags))
     if dimension == "mid":
-        return entry.mid_tags
+        return tuple(dict.fromkeys(entry.mid_tags))
     if dimension == "end":
-        return entry.end_tags
+        return tuple(dict.fromkeys(entry.end_tags))
     if dimension == "segment_opening":
-        return tuple(label for label, stage in entry.segments if stage == "opening")
+        return tuple(
+            dict.fromkeys(label for label, stage in entry.segments if stage == "opening")
+        )
     if dimension == "segment_middle":
-        return tuple(label for label, stage in entry.segments if stage == "middle")
+        return tuple(
+            dict.fromkeys(label for label, stage in entry.segments if stage == "middle")
+        )
     if dimension == "segment_ending":
-        return tuple(label for label, stage in entry.segments if stage == "ending")
+        return tuple(
+            dict.fromkeys(label for label, stage in entry.segments if stage == "ending")
+        )
     raise BadRequest(f"维度不支持：{dimension}")
 
 
@@ -314,28 +324,35 @@ def bootstrap_lift_ci(
 ) -> tuple[float, float] | None:
     """成片级 bootstrap 的 lift 95% 区间；样本不足或算不出时返回 None。
 
-    pool 与 group 各自有放回重采样，分子分母同步重算。**seed 固定**：
-    同一时间范围重复打开，结论必须完全一致（可复现是验收口径）。
+    对**整个池**做有放回重采样（一次抽 n 条），组内指标取自同一份重采样中
+    属于 group 的条目：group 是 pool 的子集，两者不独立，分别重采样会把组的
+    随机占比当成额外方差（group == pool 时真实 lift 恒为 1、区间应为 [1, 1]，
+    分别重采样却会展开成一段区间）。**seed 固定**：同一时间范围重复打开，
+    结论必须完全一致（可复现是验收口径）。
     """
     if len(pool) < MIN_SAMPLE or len(group) < MIN_SAMPLE:
         return None
-    pool_pairs = [p for p in (metric_components(e, metric) for e in pool) if p is not None]
-    group_pairs = [p for p in (metric_components(e, metric) for e in group) if p is not None]
-    if len(pool_pairs) < MIN_SAMPLE or len(group_pairs) < MIN_SAMPLE:
+    group_ids = {id(entry) for entry in group}
+    rows: list[tuple[float, float, bool]] = []
+    for entry in pool:
+        pair = metric_components(entry, metric)
+        if pair is not None:
+            rows.append((pair[0], pair[1], id(entry) in group_ids))
+    if len(rows) < MIN_SAMPLE or sum(1 for row in rows if row[2]) < MIN_SAMPLE:
         return None
     rng = random.Random(seed)
     values: list[float] = []
+    total = len(rows)
     for _ in range(iterations):
         base_num = base_den = 0.0
-        for _ in range(len(pool_pairs)):
-            num, den = pool_pairs[rng.randrange(len(pool_pairs))]
+        hit_num = hit_den = 0.0
+        for _ in range(total):
+            num, den, in_group = rows[rng.randrange(total)]
             base_num += num
             base_den += den
-        hit_num = hit_den = 0.0
-        for _ in range(len(group_pairs)):
-            num, den = group_pairs[rng.randrange(len(group_pairs))]
-            hit_num += num
-            hit_den += den
+            if in_group:
+                hit_num += num
+                hit_den += den
         if base_den <= 0 or hit_den <= 0:
             continue
         base = base_num / base_den

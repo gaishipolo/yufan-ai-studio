@@ -258,11 +258,25 @@ class DuplicateCheckOut(CamelModel):
     items: list[DuplicateLineResultOut] = Field(default_factory=list)
 
 
+class AssembleBriefIn(ScriptBriefIn):
+    """拼装生成入参的 brief：限长，避免任意长的文本原样进付费模型提示词。
+
+    不直接给 `ScriptBriefIn` 加约束：读取历史 brief 也要 `model_validate`，
+    旧数据里的长文本不能把读路径打 500；给入参单独收紧即可。
+    """
+
+    product_name: str = Field(default="", max_length=80)
+    selling_points: str = Field(default="", max_length=1000)
+    audience: str = Field(default="", max_length=500)
+    extra: str = Field(default="", max_length=1000)
+    insight_notes: list[str] = Field(default_factory=list, max_length=20)
+
+
 class CreativeScriptAssembleIn(CamelModel):
     """拼装生成：选中的段落模块（可跨成片）+ 产品 brief。"""
 
     module_ids: list[str] = Field(min_length=1, max_length=20)
-    brief: ScriptBriefIn = Field(default_factory=ScriptBriefIn)
+    brief: AssembleBriefIn = Field(default_factory=AssembleBriefIn)
 
 
 class ScriptComparisonWinnerOut(CamelModel):

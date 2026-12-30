@@ -174,6 +174,9 @@ class ConfigField:
     validate: Callable[[str], str] = _validate_any
     hint: str = ""
     required: bool = False
+    #: 可选非密钥项置空时，是否当作**合法空值**存库（而不是删行回落默认）。
+    #: 目前只有 GENERATION_THROTTLE_DELAYS 用：留空 = 不排队直接失败是有效取值。
+    allow_empty: bool = False
     #: 前端控件类型：文本输入 / 布尔开关 / 整数输入。布尔项的值统一存 `true`/`false`。
     input_type: str = "text"
     #: 没有数据库行、也没有环境变量时生效的值。页面要能展示「默认值是多少」，
@@ -355,6 +358,7 @@ _GENERATION_FIELDS: tuple[ConfigField, ...] = (
             "上游限流/账号忙时重新排队提交的等待序列（逗号分隔，"
             "默认 10,20,30,60,90,120,180,240 ≈ 12.5 分钟）；留空 = 不排队直接失败"
         ),
+        allow_empty=True,
         default="10,20,30,60,90,120,180,240",
     ),
 )
@@ -1083,7 +1087,8 @@ async def apply_updates(
             continue
         # 可选非密钥置空 = 删除行，回落默认值。判断放在校验之前：开关
         # （`true/false` 校验）与地址一样，清空是「用默认值」而不是格式错误。
-        if not field.required and not field.secret and not raw.strip():
+        # `allow_empty` 的字段例外：空串本身就是有效值（如限流等待表留空 = 不排队）。
+        if not field.required and not field.secret and not field.allow_empty and not raw.strip():
             removals.add(key)
             continue
         value = _validate_value(field, raw)

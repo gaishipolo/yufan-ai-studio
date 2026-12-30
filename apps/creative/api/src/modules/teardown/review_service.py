@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
@@ -105,7 +106,7 @@ def _funnel(entry: ReviewEntry) -> list[dict[str, Any]]:
     return out
 
 
-def _term_payload(
+async def _term_payload(
     *,
     term: str,
     group: list[ReviewEntry],
@@ -114,7 +115,8 @@ def _term_payload(
     sliced: dict[str, list[ReviewEntry]] | None,
     dimension: str,
 ) -> dict[str, Any]:
-    ci = bootstrap_lift_ci(pool, group, metric)
+    # bootstrap 是纯 Python 的 1000 次重采样：放线程里跑，别把事件循环卡住。
+    ci = await asyncio.to_thread(bootstrap_lift_ci, pool, group, metric)
     series = lift_series(sliced, dimension, term, metric) if sliced is not None else ()
     same, total = consistency(series)
     return {
@@ -178,7 +180,7 @@ class ReviewService:
                 for term, group in group_by_dimension(pool, dimension).items():
                     if len(group) < MIN_SAMPLE:
                         continue
-                    payload = _term_payload(
+                    payload = await _term_payload(
                         term=term,
                         group=group,
                         pool=pool,
@@ -243,7 +245,7 @@ class ReviewService:
         pool = bundle.pool
         sliced = bundle.sliced
         terms = [
-            _term_payload(
+            await _term_payload(
                 term=term,
                 group=group,
                 pool=pool,

@@ -202,6 +202,7 @@ async def review_creative_script(
 @router.post(
     "/creative-scripts/duplicate-check",
     summary="实时查重：台词与库内脚本分镜 / 拆解报告句子比相似（字符二元组 Jaccard ≥ 0.45）",
+    dependencies=[Depends(rate_limit("teardown.creative_script.duplicate_check", limit=120))],
 )
 async def duplicate_check_creative_script(
     payload: DuplicateCheckIn,

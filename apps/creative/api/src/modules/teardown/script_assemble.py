@@ -83,7 +83,9 @@ def _brief_payload(brief: Any) -> dict[str, Any]:
         "audience": str(brief.audience or "").strip(),
         "extra": str(brief.extra or "").strip(),
         "durationSec": float(brief.duration_sec or 0.0),
-        "insightNotes": [str(n).strip() for n in (brief.insight_notes or []) if str(n).strip()],
+        "insightNotes": [
+            str(n).strip()[:500] for n in (brief.insight_notes or []) if str(n).strip()
+        ],
     }
 
 
@@ -220,8 +222,10 @@ def _creative_body(
                 "segment": segment,
                 "durationSec": round(duration, 1),
                 "speaker": str(shot.get("speaker") or "")[:40],
-                "voiceover": str(shot.get("voiceover") or ""),
-                "visualPrompt": str(shot.get("visual_prompt") or ""),
+                # 与 CreativeScriptShotIn 的上限一致：超长会让 _build_out 的
+                # model_validate 抛 ValidationError（提交后又回读失败 = 500）。
+                "voiceover": str(shot.get("voiceover") or "")[:2000],
+                "visualPrompt": str(shot.get("visual_prompt") or "")[:2000],
             }
         )
     return {"shots": shots}

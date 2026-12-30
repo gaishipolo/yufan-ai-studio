@@ -44,6 +44,8 @@ def fingerprint(entry: ReviewEntry, *, exclude: str = "open") -> frozenset[tuple
     out: set[tuple[str, str]] = set()
     for label, _stage in _norm_segments(entry.segments):
         out.add(("seg", label))
+    if exclude != "open":
+        out.update(("open", t) for t in _norm(entry.open_tags))
     if exclude != "form":
         out.update(("form", t) for t in _norm(entry.form_tags))
     out.update(("mid", t) for t in _norm(entry.mid_tags))

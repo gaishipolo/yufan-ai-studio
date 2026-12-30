@@ -509,13 +509,17 @@ async def update_script(
         row.title = _clean_title(payload.title)
     if "category" in fields and payload.category is not None:
         row.category = payload.category.strip()[:40]
+    body_changed = False
     if "body" in fields and payload.body is not None:
-        row.body = _body_json(payload.body)
+        next_body = _body_json(payload.body)
+        body_changed = next_body != (row.body or {})
+        row.body = next_body
     if "references" in fields and payload.references is not None:
         row.references = [ref.model_dump(by_alias=True) for ref in payload.references]
     row.updated_at = utcnow()
     # 通过之后再改正文：自动退回待审（审核意见针对的是旧文本，必须重新过一遍）。
-    if row.status == "approved":
+    # 只改标题 / 分类 / 追加引用不算改正文，不该推翻已通过的审核状态。
+    if row.status == "approved" and body_changed:
         row.status = "pending_review"
         session.add(
             TeardownScriptStatusLog(

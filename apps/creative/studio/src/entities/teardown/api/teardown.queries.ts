@@ -1579,9 +1579,10 @@ export function useUpdateCreativeScript() {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: CreativeScriptUpdateIn }) =>
       teardownApi.creativeScripts.update(id, body),
-    onSuccess: (data) => {
+    onSuccess: () => {
+      // 详情 key 带日期区间参数（[...item(id), params]），写不进；列表与详情都靠
+      // invalidate 重新拉取，不再往 item(id) 写一个缺字段的 CreativeScriptOut。
       void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
-      qc.setQueryData(creativeScriptKeys.item(data.id), data);
     },
   });
 }

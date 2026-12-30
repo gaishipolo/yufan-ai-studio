@@ -41,6 +41,7 @@ from infra.queue.base import Job
 from modules.teardown import performance_math  # noqa: F401  (保持模块导入顺序稳定)
 from modules.teardown.batches import TeardownBatchesService
 from modules.teardown.contracts import batch_contract_digest, snapshot_contract_digest
+from modules.teardown.features import sync_item_feature_video_ids
 from modules.teardown.limits import get_limits
 from modules.teardown.metrics import LINK_HEADER, TeardownMetricsService
 from modules.teardown.models import (
@@ -882,6 +883,7 @@ class TeardownYouyouService:
                 item.author_name = author
             item.yyt_video_id = vid
             item.match_status = "manual"
+            await sync_item_feature_video_ids(self.session, {item.id: vid})
         meta = dict(item.source_meta or {}) if isinstance(item.source_meta, dict) else {}
         meta.update(
             {

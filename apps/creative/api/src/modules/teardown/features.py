@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from modules.teardown.models import TeardownItem, TeardownItemFeature, TeardownReport
@@ -114,7 +114,7 @@ def build_item_feature(
             for tag in (group.get("tags") or [])
             if isinstance(tag, Mapping)
         ]
-        payload[tag_column] = [name for name in names if name]
+        payload[tag_column] = _as_str_list(names)
 
     for field in result.get("video_fields") or []:
         if not isinstance(field, Mapping):
@@ -165,6 +165,48 @@ def build_item_feature(
 async def upsert_item_feature(session: AsyncSession, payload: Mapping[str, Any]) -> None:
     """幂等写入一行特征（存在则整体覆盖）。不 commit，由调用方决定事务边界。"""
     await session.merge(TeardownItemFeature(**payload))
+
+
+async def sync_item_feature_video_ids(
+    session: AsyncSession, mapping: Mapping[str, str]
+) -> None:
+    """投放关联变化后同步已有特征行的 `yyt_video_id`（没有特征行不新建）。
+
+    复盘池按特征行的 `yyt_video_id` 取投放指标与档案；自动匹配 / 手动关联 / 解绑
+    只改 `TeardownItem` 时，这里不跟着改就会继续按旧视频统计。
+    """
+    for item_id, video_id in mapping.items():
+        await session.execute(
+            update(TeardownItemFeature)
+            .where(TeardownItemFeature.item_id == item_id)
+            .values(yyt_video_id=(video_id or "")[:100])
+        )
+
+
+async def refresh_item_feature_for_report(
+    session: AsyncSession,
+    *,
+    item_id: str,
+    report_id: str,
+    template_revision: int,
+    result: Mapping[str, Any] | None,
+) -> None:
+    """按报告当前 `result` 重建该条目的特征行（重拆 / 补跑 / 人工改报告后调用）。
+
+    与普通成功路径 `worker._succeed` 同一口径：取条目现行的 `yyt_video_id` 与时长。
+    """
+    item = await session.get(TeardownItem, item_id)
+    if item is None:
+        return
+    payload = build_item_feature(
+        item_id=item_id,
+        yyt_video_id=item.yyt_video_id or "",
+        report_id=report_id,
+        template_revision=int(template_revision or 0),
+        duration_sec=float(item.duration_sec or 0.0),
+        result=result,
+    )
+    await upsert_item_feature(session, payload)
 
 
 async def rebuild_all_features(session: AsyncSession) -> int:

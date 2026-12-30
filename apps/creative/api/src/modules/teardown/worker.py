@@ -33,7 +33,11 @@ from infra.queue.base import Job
 from modules.teardown.compare import generate_conclusion
 from modules.teardown.contracts import report_contract_digest
 from modules.teardown.evidence import EVIDENCE_VERSION, build_evidence
-from modules.teardown.features import build_item_feature, upsert_item_feature
+from modules.teardown.features import (
+    build_item_feature,
+    refresh_item_feature_for_report,
+    upsert_item_feature,
+)
 from modules.teardown.insights_agent import (
     limit_error_message,
     load_agent_scope,
@@ -678,6 +682,14 @@ async def _succeed_resplit(report_id: str, item_id: str, outcome: ResplitOutcome
                 )
             )
         await delete_report_checkpoints(session, [report_id])
+        if row is not None:
+            await refresh_item_feature_for_report(
+                session,
+                item_id=item_id,
+                report_id=report_id,
+                template_revision=int(row.template_revision or 0),
+                result=result,
+            )
         await rebuild_report_index(
             session, report_id=report_id, item_id=item_id, result=result
         )
@@ -754,6 +766,14 @@ async def _succeed_repair(
                 .where(TeardownReportOriginal.id == row_id)
                 .values(**values)
                 .execution_options(synchronize_session=False)
+            )
+        if row is not None:
+            await refresh_item_feature_for_report(
+                session,
+                item_id=item_id,
+                report_id=report_id,
+                template_revision=int(row.template_revision or 0),
+                result=result,
             )
         await rebuild_report_index(
             session, report_id=report_id, item_id=item_id, result=result

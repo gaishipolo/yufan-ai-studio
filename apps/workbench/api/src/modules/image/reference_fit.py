@@ -29,7 +29,7 @@ import hashlib
 import io
 from collections import OrderedDict
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from core.exceptions import BadRequest
 from core.logging import get_logger
@@ -84,7 +84,9 @@ def compress_image_bytes(data: bytes, *, max_bytes: int) -> bytes:
     try:
         with Image.open(io.BytesIO(data)) as image:
             image.load()
-            base = _flatten_rgb(image)
+            # 先按 EXIF Orientation 把像素转正：Pillow 打开时不会自动旋转，
+            # 而重编码成 JPEG 时不会带上原图的 EXIF 方向，不转正参考图就歪了。
+            base = _flatten_rgb(ImageOps.exif_transpose(image))
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise BadRequest(f"参考图无法自动压缩（图片读不出来）：{exc}") from exc
     except Image.DecompressionBombError as exc:  # 像素炸弹：不展开

@@ -36,6 +36,7 @@ from core.ports.yyt_materials import get_yyt_materials_source
 from db.base import utcnow
 from infra import get_storage
 from modules.teardown.contracts import batch_contract_digest, snapshot_contract_digest
+from modules.teardown.features import sync_item_feature_video_ids
 from modules.teardown.models import (
     TeardownBatch,
     TeardownBatchEvent,
@@ -1043,6 +1044,7 @@ class TeardownMetricsService:
                 title_videos.setdefault(normalized, set()).add(snap.video_id)
         items = list(await self.session.scalars(select(TeardownItem)))
         matched = manual = unmatched = 0
+        feature_sync: dict[str, str] = {}
         id_keys = ("videoId", "video_id", "awemeId", "aweme_id", "materialId", "material_id")
         for item in items:
             if item.match_status == "manual" and item.yyt_video_id:
@@ -1057,15 +1059,22 @@ class TeardownMetricsService:
                 if hits and len(hits) == 1:
                     target = next(iter(hits))
             if target:
-                item.yyt_video_id = target[:100]
+                new_video_id = target[:100]
+                if item.yyt_video_id != new_video_id:
+                    feature_sync[item.id] = new_video_id
+                item.yyt_video_id = new_video_id
                 item.match_status = "matched"
                 item.period = self._latest_period(by_video.get(target, []))[:80]
                 matched += 1
             else:
+                if item.yyt_video_id:
+                    feature_sync[item.id] = ""
                 item.yyt_video_id = ""
                 item.match_status = "unmatched"
                 item.period = ""
                 unmatched += 1
+        if feature_sync:
+            await sync_item_feature_video_ids(self.session, feature_sync)
         await self.session.commit()
         return TeardownMetricMatchOut(
             total=len(items), matched=matched, manual=manual, unmatched=unmatched
@@ -1100,11 +1109,13 @@ class TeardownMetricsService:
             item.yyt_video_id = video_id[:100]
             item.match_status = "manual"
             item.period = self._latest_period(snapshots)[:80]
+            await sync_item_feature_video_ids(self.session, {item.id: item.yyt_video_id})
             await self.session.commit()
         else:
             item.yyt_video_id = ""
             item.match_status = ""
             item.period = ""
+            await sync_item_feature_video_ids(self.session, {item.id: ""})
             await self.session.commit()
             await self.match_items()
         return await self.item_metrics(item_id)

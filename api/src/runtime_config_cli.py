@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import os
 import secrets
 from collections.abc import Callable, Mapping
@@ -75,7 +76,7 @@ from infra.llm.providers.source import (
 )
 from infra.runtime_settings import store
 from infra.runtime_settings.crypto import decrypt_secret
-from infra.runtime_settings.resolve import get_resolver
+from infra.runtime_settings.resolve import ConfigUnavailable, get_resolver
 from modules.llm_config.store import (
     encode_models,
     parse_models,
@@ -317,8 +318,17 @@ async def import_env(*, dry_run: bool, overwrite: bool) -> ImportReport:
         {key: value for key, value in wanted.items() if key not in os.environ}
     )
     # 生成编排的三项互相约束（超时 / 轮询次数 / 间隔）：逐键校验管不到，
-    # 导入路径与运维页保存走同一口径，免得导入一份不自洽的组合。
-    validate_generation_budget({**{field.key: field.default for field in FIELDS}, **clean})
+    # 导入路径与运维页保存走同一口径（库里已有 / 环境变量提供的值也算数，
+    # 只看默认值会误判：例如库里 polls=100 时只导入 timeout=3600 会被放行）。
+    resolver = get_resolver()
+    # CLI 进程里快照通常还没加载过：先读一遍现有的生效值（env > 库 > 默认），
+    # 下面的校验才看得到「库里已存的轮询次数 / 间隔」。
+    with contextlib.suppress(ConfigUnavailable):
+        await resolver.refresh(force=True)
+    current_generation = {
+        field.key: resolver.effective(field.key, field.default)[0] for field in FIELDS
+    }
+    validate_generation_budget({**current_generation, **clean})
     # 链的成员校验要读库（「库里已有的模型」也算数），所以放在纯校验之后。
     await _check_chain_members(clean)
     secret_keys = _secret_keys(clean)

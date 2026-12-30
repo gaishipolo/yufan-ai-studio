@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const spies = vi.hoisted(() => ({
@@ -55,6 +56,14 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
 }));
 
 import ReviewPage from './ReviewPage';
+
+function renderPage() {
+  return render(
+    <AccessProvider subject={{ ...GUEST_SUBJECT, permissions: ['*'] }}>
+      <ReviewPage />
+    </AccessProvider>,
+  );
+}
 
 const OVERVIEW = {
   pool: { startDate: '2026-12-01', endDate: '2026-12-27', minCost: 500, n: 194, cost: 408230 },
@@ -143,7 +152,7 @@ describe('内容复盘页', () => {
   });
 
   it('渲染结论条与维度行，点开后能看单片诊断', () => {
-    render(<ReviewPage />);
+    renderPage();
     expect(screen.getByText('内容复盘')).toBeTruthy();
     // 结论条 + 维度行都带「新鲜猎奇」
     expect(screen.getAllByText('新鲜猎奇').length).toBeGreaterThanOrEqual(2);
@@ -160,7 +169,7 @@ describe('内容复盘页', () => {
   it('没有显著结论时给出提示，不渲染空卡片', () => {
     spies.overview.current = { ...OVERVIEW, findings: [] };
     spies.dimension.current = { ...DIMENSION, terms: [] };
-    render(<ReviewPage />);
+    renderPage();
     expect(screen.getByText(/没有任何|没有统计上显著/)).toBeTruthy();
   });
 
@@ -186,7 +195,7 @@ describe('内容复盘页', () => {
         result: { n: 1, cost: 1000, metrics: { rate_3s: 45.2, roi: 5.1 } },
       },
     ];
-    render(<ReviewPage />);
+    renderPage();
     expect(screen.getByText('内容实验台账')).toBeTruthy();
     expect(screen.getByText('开头改用新鲜猎奇')).toBeTruthy();
     expect(screen.getByText('已采纳')).toBeTruthy();

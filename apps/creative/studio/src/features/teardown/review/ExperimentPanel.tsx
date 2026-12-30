@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
+import { useCan } from '@/shared/access';
 import {
   Button,
   Chip,
@@ -90,6 +91,7 @@ export function ExperimentPanel({
   endDate: string;
   source: ExperimentSource | null;
 }) {
+  const canManage = useCan('teardown:manage');
   const params = useMemo(() => ({ startDate, endDate }), [startDate, endDate]);
   const listQ = useReviewExperiments(params);
   const createM = useCreateReviewExperiment();
@@ -208,10 +210,12 @@ export function ExperimentPanel({
             建议 → 采纳 → 结果 · 结果按当前日期区间实时聚合
           </span>
         </div>
-        <Button size="sm" variant="primary" onClick={openCreate}>
-          <Plus className="h-3.5 w-3.5" />
-          新建建议
-        </Button>
+        {canManage ? (
+          <Button size="sm" variant="primary" onClick={openCreate}>
+            <Plus className="h-3.5 w-3.5" />
+            新建建议
+          </Button>
+        ) : null}
       </div>
 
       {actionError ? (
@@ -230,7 +234,9 @@ export function ExperimentPanel({
         />
       ) : rows.length === 0 ? (
         <p className="text-micro text-ink-mute">
-          还没有实验记录。看到一条值得试的结论后点「新建建议」记下来，采纳后关联成片就能看到结果。
+          {canManage
+            ? '还没有实验记录。看到一条值得试的结论后点「新建建议」记下来，采纳后关联成片就能看到结果。'
+            : '还没有实验记录。'}
         </p>
       ) : (
         <div className="flex flex-col gap-2">
@@ -255,6 +261,8 @@ export function ExperimentPanel({
                     <span className="text-micro text-ink-mute">负责人 {row.owner}</span>
                   ) : null}
                   <span className="ml-auto flex flex-wrap items-center gap-1.5">
+                    {canManage ? (
+                      <>
                     {row.status === 'suggested' ? (
                       <>
                         <Button
@@ -297,6 +305,8 @@ export function ExperimentPanel({
                     <Button size="sm" variant="ghost" onClick={() => setConfirm(row)}>
                       删除
                     </Button>
+                      </>
+                    ) : null}
                   </span>
                 </div>
                 {row.hypothesis ? (

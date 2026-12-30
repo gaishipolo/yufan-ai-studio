@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -76,43 +77,12 @@ def _matches_line(
     return round(sim, 4)
 
 
-async def check_duplicates(
-    session: AsyncSession, payload: DuplicateCheckIn
-) -> DuplicateCheckOut:
-    lines = list(payload.lines or [])
-    if not lines:
-        return DuplicateCheckOut()
-    valid = [
-        (line, _cleaned_len(line.voiceover))
-        for line in lines
-        if _cleaned_len(line.voiceover) >= MIN_CHECK_CHARS
-    ]
-    if not valid:
-        return DuplicateCheckOut(
-            items=[
-                DuplicateLineResultOut(shot_index=line.shot_index, matches=[]) for line in lines
-            ]
-        )
-    min_len = min(n for _, n in valid)
-    max_len = max(n for _, n in valid)
-    sql_low = max(0, int(min_len * LENGTH_RATIO_LOW))
-    sql_high = int(max_len * LENGTH_RATIO_HIGH) + 1
-
-    # 候选：拆解报告句子（SQL length 先裁剪，再按单行字数二次裁剪）
-    sentence_rows = (
-        await session.execute(
-            select(
-                TeardownScriptSentence.report_id,
-                TeardownScriptSentence.item_id,
-                TeardownScriptSentence.segment_label,
-                TeardownScriptSentence.sentence_index,
-                TeardownScriptSentence.text,
-            ).where(
-                func.length(TeardownScriptSentence.text) >= sql_low,
-                func.length(TeardownScriptSentence.text) <= sql_high,
-            )
-        )
-    ).all()
+def _match_candidates(
+    line_inputs: Sequence[tuple[int, str]],
+    sentence_rows: Sequence[Any],
+    script_rows: Sequence[Any],
+) -> list[DuplicateLineResultOut]:
+    """候选构建 + 逐行比对（纯 CPU，调用方放线程里跑，避免卡事件循环）。"""
     sentence_candidates: list[dict[str, Any]] = []
     for report_id, item_id, segment_label, sentence_index, text in sentence_rows:
         text_str = str(text or "")
@@ -131,17 +101,6 @@ async def check_duplicates(
             }
         )
 
-    # 候选：库内其他脚本的分镜台词（排除自己）
-    own_id = (payload.script_id or "").strip()
-    script_rows = (
-        await session.execute(
-            select(
-                TeardownCreativeScript.id,
-                TeardownCreativeScript.title,
-                TeardownCreativeScript.body,
-            ).where(TeardownCreativeScript.id != own_id)
-        )
-    ).all()
     script_candidates: list[dict[str, Any]] = []
     for script_id, title, body in script_rows:
         shots = body.get("shots") if isinstance(body, Mapping) else None
@@ -167,11 +126,11 @@ async def check_duplicates(
             )
 
     results: list[DuplicateLineResultOut] = []
-    for line in lines:
-        text = line.voiceover.strip()
+    for shot_index, raw_voiceover in line_inputs:
+        text = str(raw_voiceover or "").strip()
         n = _cleaned_len(text)
         if n < MIN_CHECK_CHARS:
-            results.append(DuplicateLineResultOut(shot_index=line.shot_index, matches=[]))
+            results.append(DuplicateLineResultOut(shot_index=shot_index, matches=[]))
             continue
         fp = _fp(text)
         matches: list[DuplicateMatchOut] = []
@@ -213,10 +172,66 @@ async def check_duplicates(
                 deduped[key] = match
         results.append(
             DuplicateLineResultOut(
-                shot_index=line.shot_index,
+                shot_index=shot_index,
                 matches=list(deduped.values())[:MAX_MATCHES_PER_LINE],
             )
         )
+    return results
+
+
+async def check_duplicates(
+    session: AsyncSession, payload: DuplicateCheckIn
+) -> DuplicateCheckOut:
+    lines = list(payload.lines or [])
+    if not lines:
+        return DuplicateCheckOut()
+    valid = [
+        (line, _cleaned_len(line.voiceover))
+        for line in lines
+        if _cleaned_len(line.voiceover) >= MIN_CHECK_CHARS
+    ]
+    if not valid:
+        return DuplicateCheckOut(
+            items=[
+                DuplicateLineResultOut(shot_index=line.shot_index, matches=[]) for line in lines
+            ]
+        )
+    min_len = min(n for _, n in valid)
+    max_len = max(n for _, n in valid)
+    sql_low = max(0, int(min_len * LENGTH_RATIO_LOW))
+    sql_high = int(max_len * LENGTH_RATIO_HIGH) + 1
+
+    # 候选：拆解报告句子（SQL length 先裁剪，再按单行字数二次裁剪）
+    sentence_rows = (
+        await session.execute(
+            select(
+                TeardownScriptSentence.report_id,
+                TeardownScriptSentence.item_id,
+                TeardownScriptSentence.segment_label,
+                TeardownScriptSentence.sentence_index,
+                TeardownScriptSentence.text,
+            ).where(
+                func.length(TeardownScriptSentence.text) >= sql_low,
+                func.length(TeardownScriptSentence.text) <= sql_high,
+            )
+        )
+    ).all()
+    # 候选：库内其他脚本的分镜台词（排除自己）
+    own_id = (payload.script_id or "").strip()
+    script_rows = (
+        await session.execute(
+            select(
+                TeardownCreativeScript.id,
+                TeardownCreativeScript.title,
+                TeardownCreativeScript.body,
+            ).where(TeardownCreativeScript.id != own_id)
+        )
+    ).all()
+    line_inputs = [(line.shot_index, line.voiceover or "") for line in lines]
+    # 构建候选 + Jaccard 比对是纯 CPU：放线程里跑，500ms 防抖触发时不阻塞事件循环。
+    results = await asyncio.to_thread(
+        _match_candidates, line_inputs, sentence_rows, script_rows
+    )
 
     item_ids = {
         m.item_id

@@ -255,6 +255,8 @@ export default function ScriptDeskPage() {
 
   const data = scriptQ.data;
   const isOwner = Boolean(data && subject.id === data.ownerId);
+  // 后端 update_script 只允许作者本人改（管理权也不行）：前端编辑控件同口径。
+  const canEdit = canManage && isOwner;
 
   const patchShot = (i: number, patch: Partial<ShotDraft>) => {
     setShots((prev) => prev.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
@@ -512,8 +514,8 @@ export default function ScriptDeskPage() {
               variant="primary"
               icon={<Save size={13} />}
               loading={update.isPending}
-              disabled={!canManage || !dirty}
-              title={!canManage ? '需要管理权限' : undefined}
+              disabled={!canEdit || !dirty}
+              title={!canEdit ? (canManage ? '只能编辑自己的脚本' : '需要管理权限') : undefined}
               onClick={save}
             >
               保存
@@ -522,8 +524,12 @@ export default function ScriptDeskPage() {
         }
       />
 
-      {!canManage && (
-        <Notice tone="warning">只读：修改脚本需要「管理权限」（teardown:manage）。</Notice>
+      {!canEdit && (
+        <Notice tone="warning">
+          {canManage
+            ? '只读：只能编辑自己的脚本（后端仅允许作者本人保存）。'
+            : '只读：修改脚本需要「管理权限」（teardown:manage）。'}
+        </Notice>
       )}
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[320px_minmax(0,1fr)] xl:items-start">
@@ -652,7 +658,7 @@ export default function ScriptDeskPage() {
               }}
               maxLength={160}
               placeholder="未命名脚本"
-              disabled={!canManage}
+              disabled={!canEdit}
               className="w-full rounded-lg border border-line bg-panel px-3 py-2 text-title font-semibold text-ink outline-none transition-colors placeholder:text-ink-mute hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/70"
             />
           </div>
@@ -662,7 +668,7 @@ export default function ScriptDeskPage() {
               aria-label="分类"
               block
               value={category}
-              disabled={!canManage}
+              disabled={!canEdit}
               onChange={(e) => {
                 setCategory(e.target.value);
                 setDirty(true);
@@ -695,7 +701,7 @@ export default function ScriptDeskPage() {
                       size="sm"
                       variant="ghost"
                       aria-label={`第 ${i + 1} 镜已改写`}
-                      disabled={!canManage}
+                      disabled={!canEdit}
                       onClick={() => patchShot(i, { reference: false })}
                     >
                       已改写
@@ -705,7 +711,7 @@ export default function ScriptDeskPage() {
                 <Select
                   aria-label={`第 ${i + 1} 镜段落`}
                   value={shot.segment}
-                  disabled={!canManage}
+                  disabled={!canEdit}
                   onChange={(e) => patchShot(i, { segment: e.target.value })}
                   options={segmentOptions}
                 />
@@ -715,7 +721,7 @@ export default function ScriptDeskPage() {
                     min={0}
                     step={0.5}
                     value={shot.durationSec}
-                    disabled={!canManage}
+                    disabled={!canEdit}
                     onChange={(e) => patchShot(i, { durationSec: Number(e.target.value) || 0 })}
                     aria-label={`第 ${i + 1} 镜时长（秒）`}
                     className="w-16 rounded-lg border border-line bg-panel px-2 py-1 text-meta text-ink outline-none focus:border-primary focus:ring-2 focus:ring-primary/70"
@@ -724,7 +730,7 @@ export default function ScriptDeskPage() {
                 </label>
                 <TextInput
                   value={shot.speaker}
-                  disabled={!canManage}
+                  disabled={!canEdit}
                   onChange={(e) => patchShot(i, { speaker: e.target.value })}
                   placeholder="说话人"
                   aria-label={`第 ${i + 1} 镜说话人`}
@@ -735,7 +741,7 @@ export default function ScriptDeskPage() {
                   size="sm"
                   variant="ghost"
                   icon={<Trash2 size={13} />}
-                  disabled={!canManage || shots.length <= 1}
+                  disabled={!canEdit || shots.length <= 1}
                   onClick={() => removeShot(i)}
                 >
                   删除
@@ -744,7 +750,7 @@ export default function ScriptDeskPage() {
               <textarea
                 rows={2}
                 value={shot.voiceover}
-                disabled={!canManage}
+                disabled={!canEdit}
                 onChange={(e) => patchShot(i, { voiceover: e.target.value })}
                 placeholder="台词（口播）"
                 aria-label={`第 ${i + 1} 镜台词`}
@@ -767,7 +773,7 @@ export default function ScriptDeskPage() {
               )}
               <input
                 value={shot.visualPrompt}
-                disabled={!canManage}
+                disabled={!canEdit}
                 onChange={(e) => patchShot(i, { visualPrompt: e.target.value })}
                 placeholder="拍摄要求 / 画面"
                 aria-label={`第 ${i + 1} 镜拍摄要求`}
@@ -779,7 +785,7 @@ export default function ScriptDeskPage() {
         </div>
 
         <div>
-          <Button size="sm" icon={<Plus size={13} />} disabled={!canManage} onClick={addShot}>
+          <Button size="sm" icon={<Plus size={13} />} disabled={!canEdit} onClick={addShot}>
             加一个分镜
           </Button>
         </div>

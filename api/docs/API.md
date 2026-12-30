@@ -4968,7 +4968,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `moduleIds` | `string[]` | 是 |  |
-| `brief` | `ScriptBriefIn` | 否 |  |
+| `brief` | `AssembleBriefIn` | 否 |  |
 
 **响应** `ApiResponse<CreativeScriptDetailOut>`（前端取 `res.data`）
 
@@ -12935,6 +12935,24 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `language` | `string` | 否 |  |
 | `chain` | `string[]` | 否 |  |
 
+### `AssembleBriefIn`
+
+拼装生成入参的 brief：限长，避免任意长的文本原样进付费模型提示词。
+
+不直接给 `ScriptBriefIn` 加约束：读取历史 brief 也要 `model_validate`，
+旧数据里的长文本不能把读路径打 500；给入参单独收紧即可。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `productName` | `string` | 否 |  |
+| `sellingPoints` | `string` | 否 |  |
+| `audience` | `string` | 否 |  |
+| `extra` | `string` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `shotIndices` | `number[]` | 否 | 复刻的连续镜头序号（1 起） |
+| `shotIds` | `string[]` | 否 | 复刻的镜头稳定编号 |
+| `insightNotes` | `string[]` | 否 |  |
+
 ### `AssetPatchIn`
 
 改名 / 换标签。**不含可见性**：共享必须走申请单，否则审批就没有意义了。
@@ -13318,7 +13336,7 @@ select 项的一个互斥选项。
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `moduleIds` | `string[]` | 是 |  |
-| `brief` | `ScriptBriefIn` | 否 |  |
+| `brief` | `AssembleBriefIn` | 否 |  |
 
 ### `CreativeScriptBodyIn`
 

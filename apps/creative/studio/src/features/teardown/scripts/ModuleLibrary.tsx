@@ -157,6 +157,10 @@ export default function ModuleLibrary() {
                   type="checkbox"
                   aria-label={`选择模块 ${m.label || '未标段落'} ${m.itemTitle || ''}`.trim()}
                   checked={Boolean(selected[m.id])}
+                  disabled={!selected[m.id] && chosen.length >= 20}
+                  title={
+                    !selected[m.id] && chosen.length >= 20 ? '一次最多拼装 20 个模块' : undefined
+                  }
                   onChange={(e) => toggle(m, e.target.checked)}
                 />
                 {m.unlabeled ? <Chip tone="warn">未标段落</Chip> : <Chip>{m.label}</Chip>}

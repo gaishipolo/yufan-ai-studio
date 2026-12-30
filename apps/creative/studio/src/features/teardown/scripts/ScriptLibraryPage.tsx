@@ -99,11 +99,13 @@ function ScriptRow({
   onOpen,
   onCopy,
   copying,
+  canCopy,
 }: {
   item: CreativeScriptOut;
   onOpen: () => void;
   onCopy: () => void;
   copying: boolean;
+  canCopy: boolean;
 }) {
   const meta = statusMeta(item.status);
   const line = firstLine(item);
@@ -149,6 +151,8 @@ function ScriptRow({
           variant="ghost"
           icon={<CopyPlus size={13} />}
           loading={copying}
+          disabled={!canCopy}
+          title={!canCopy ? '需要拆解权限' : undefined}
           onClick={onCopy}
         >
           复制改写
@@ -386,6 +390,7 @@ export default function ScriptLibraryPage() {
               onOpen={() => openScript(item.id)}
               onCopy={() => void copyScript(item.id)}
               copying={copyingId === item.id}
+              canCopy={canAnalyze}
             />
           ))}
         </Panel>
