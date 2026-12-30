@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import type {
   CreativeScriptAssembleIn,
   CreativeScriptCreateIn,
+  DuplicateCheckIn,
   CreativeScriptUpdateIn,
   ReviewExperimentCreateIn,
   ScriptReferenceSentenceListOut,
@@ -1466,6 +1467,15 @@ export function useScriptReferencePatterns(limit = 5) {
     queryKey: scriptReferenceKeys.patterns(limit),
     queryFn: () => teardownApi.scriptReference.patterns({ limit }),
     staleTime: 300_000,
+  });
+}
+
+export function useScriptDuplicateCheck(body: DuplicateCheckIn | null) {
+  return useQuery({
+    queryKey: ['teardown', 'creative-scripts', 'duplicate-check', body] as const,
+    queryFn: () => teardownApi.creativeScripts.duplicateCheck(body as DuplicateCheckIn),
+    enabled: Boolean(body && (body.lines?.length ?? 0) > 0),
+    retry: false,
   });
 }
 

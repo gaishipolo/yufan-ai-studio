@@ -217,6 +217,47 @@ class CreativeScriptDetailOut(CreativeScriptOut):
     tasks: list[ScriptTaskOut] = Field(default_factory=list)
 
 
+class DuplicateCheckLineIn(CamelModel):
+    """实时查重的一行台词（写作台分镜）。"""
+
+    shot_index: int = Field(default=0, ge=0, le=999)
+    segment: str = Field(default="", max_length=40)
+    voiceover: str = Field(default="", max_length=2000)
+
+
+class DuplicateCheckIn(CamelModel):
+    """实时查重入参：当前脚本 id（排除自己）+ 待查的台词行。"""
+
+    script_id: str = Field(default="", max_length=32)
+    lines: list[DuplicateCheckLineIn] = Field(default_factory=list, max_length=100)
+
+
+class DuplicateMatchOut(CamelModel):
+    """一条撞车候选：库内脚本分镜（script）或拆解报告句子（sentence）。"""
+
+    kind: str = "sentence"
+    similarity: float = 0.0
+    text: str = ""
+    script_id: str = ""
+    script_title: str = ""
+    shot_index: int = 0
+    segment: str = ""
+    report_id: str = ""
+    item_id: str = ""
+    item_title: str = ""
+    segment_label: str = ""
+    sentence_index: int = 0
+
+
+class DuplicateLineResultOut(CamelModel):
+    shot_index: int = 0
+    matches: list[DuplicateMatchOut] = Field(default_factory=list)
+
+
+class DuplicateCheckOut(CamelModel):
+    items: list[DuplicateLineResultOut] = Field(default_factory=list)
+
+
 class CreativeScriptAssembleIn(CamelModel):
     """拼装生成：选中的段落模块（可跨成片）+ 产品 brief。"""
 

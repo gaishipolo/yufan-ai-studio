@@ -23,6 +23,7 @@ from core.context import CurrentUser
 from core.response import ApiResponse
 from modules.teardown.script_assemble import assemble_script
 from modules.teardown.script_comparison import compare_script_opening
+from modules.teardown.script_duplicate import check_duplicates
 from modules.teardown.script_library import (
     copy_script,
     create_script,
@@ -45,6 +46,8 @@ from modules.teardown.script_library_schema import (
     CreativeScriptOut,
     CreativeScriptUpdateIn,
     CreativeScriptVideoIn,
+    DuplicateCheckIn,
+    DuplicateCheckOut,
     ScriptComparisonOut,
     ScriptReviewIn,
     ScriptTaskCreateIn,
@@ -194,6 +197,18 @@ async def review_creative_script(
     actor: ScriptManageDep,
 ) -> ApiResponse[CreativeScriptDetailOut]:
     return ApiResponse.ok(await review_script(session, actor, script_id, payload))
+
+
+@router.post(
+    "/creative-scripts/duplicate-check",
+    summary="实时查重：台词与库内脚本分镜 / 拆解报告句子比相似（字符二元组 Jaccard ≥ 0.45）",
+)
+async def duplicate_check_creative_script(
+    payload: DuplicateCheckIn,
+    session: SessionDep,
+    actor: ScriptReadDep,
+) -> ApiResponse[DuplicateCheckOut]:
+    return ApiResponse.ok(await check_duplicates(session, payload))
 
 
 @router.post(

@@ -19,6 +19,7 @@ import {
   useCreativeScript,
   useLinkScriptVideos,
   useReviewCreativeScript,
+  useScriptDuplicateCheck,
   useSubmitCreativeScript,
   useTagGroups,
   useUnlinkScriptVideo,
@@ -28,6 +29,7 @@ import {
 import { formatDateTime } from '@app/entities/teardown/model/format';
 import type {
   CreativeScriptOut,
+  DuplicateMatchOut,
   ScriptFormulaOut,
   ScriptReferenceSentenceOut,
 } from '@/shared/api/schema';
@@ -200,6 +202,9 @@ export default function ScriptDeskPage() {
   const [category, setCategory] = useState('');
   const [shots, setShots] = useState<ShotDraft[]>([blankShot(1)]);
   const [dirty, setDirty] = useState(false);
+  const [dupLines, setDupLines] = useState<
+    { shotIndex: number; segment: string; voiceover: string }[]
+  >([]);
   const [videoInput, setVideoInput] = useState('');
   const [linking, setLinking] = useState(false);
   const loadedForRef = useRef('');
@@ -213,6 +218,30 @@ export default function ScriptDeskPage() {
     setShots(fromData(data));
     setDirty(false);
   }, [scriptQ.data]);
+
+  // 实时查重：台词改完防抖 500ms 再查，避免每敲一个字都请求
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const lines = shots
+        .map((s, idx) => ({
+          shotIndex: idx + 1,
+          segment: s.segment,
+          voiceover: s.voiceover.trim(),
+        }))
+        .filter((line) => line.voiceover.length >= 4);
+      setDupLines(lines);
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [shots]);
+
+  const dupBody = useMemo(
+    () =>
+      scriptQ.data?.id && dupLines.length > 0
+        ? { scriptId: scriptQ.data.id, lines: dupLines }
+        : null,
+    [scriptQ.data?.id, dupLines],
+  );
+  const dupQ = useScriptDuplicateCheck(dupBody);
 
   const segmentOptions = useMemo(() => {
     const names = groupNames(groupsQ.data, '结构段落名', FALLBACK_SEGMENTS);
@@ -441,6 +470,11 @@ export default function ScriptDeskPage() {
   const comments = data.comments ?? [];
   const statusLogs = data.statusLogs ?? [];
   const references = data.references ?? [];
+  const dupMatches: Record<number, DuplicateMatchOut[]> = {};
+  for (const row of dupQ.data?.items ?? []) {
+    const ms = row.matches ?? [];
+    if (ms.length > 0) dupMatches[row.shotIndex ?? 0] = ms;
+  }
   const tasks = data.tasks ?? [];
   const canDispatch = canManage && data.status === 'approved';
   const canSubmit =
@@ -717,6 +751,20 @@ export default function ScriptDeskPage() {
                 maxLength={2000}
                 className={inputCls}
               />
+              {(dupMatches[i + 1] ?? []).length > 0 && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-meta text-ink-mute">
+                  <span>相似</span>
+                  {(dupMatches[i + 1] ?? []).map((m, mi) => (
+                    <Chip key={mi} tone="warn">
+                      {m.kind === 'script'
+                        ? `库内脚本《${m.scriptTitle || '未命名'}》第 ${m.shotIndex ?? 0} 镜`
+                        : `拆解报告《${m.itemTitle || '参考视频'}》${m.segmentLabel || '未标段落'}`}
+                      {' · '}
+                      {Math.round((m.similarity ?? 0) * 100)}%
+                    </Chip>
+                  ))}
+                </div>
+              )}
               <input
                 value={shot.visualPrompt}
                 disabled={!canManage}

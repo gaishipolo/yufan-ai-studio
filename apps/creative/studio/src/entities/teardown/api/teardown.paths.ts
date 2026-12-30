@@ -162,6 +162,7 @@ export const teardownPaths = {
       P + '/creative-scripts/' + enc(id) + '/tasks/' + enc(taskId),
     comparison: (id: string) => P + '/creative-scripts/' + enc(id) + '/comparison',
     assemble: P + '/creative-scripts/assemble',
+    duplicateCheck: P + '/creative-scripts/duplicate-check',
   },
   /* 脚本库写作参考（段落句子索引） */
   scriptReference: {

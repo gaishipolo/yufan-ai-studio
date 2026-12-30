@@ -7816,6 +7816,53 @@
         }
       }
     },
+    "/api/v1/teardown/creative-scripts/duplicate-check": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "实时查重：台词与库内脚本分镜 / 拆解报告句子比相似（字符二元组 Jaccard ≥ 0.45）",
+        "operationId": "duplicate_check_creative_script_api_v1_teardown_creative_scripts_duplicate_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateCheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DuplicateCheckOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/teardown/creative-scripts/assemble": {
       "post": {
         "tags": [
@@ -28075,6 +28122,33 @@
         "type": "object",
         "title": "ApiResponse[DriverListOut]"
       },
+      "ApiResponse_DuplicateCheckOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DuplicateCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[DuplicateCheckOut]"
+      },
       "ApiResponse_EffectivePermissionsOut_": {
         "properties": {
           "code": {
@@ -37652,6 +37726,151 @@
           "path"
         ],
         "title": "DriverOut"
+      },
+      "DuplicateCheckIn": {
+        "properties": {
+          "scriptId": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Scriptid",
+            "default": ""
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicateCheckLineIn"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Lines"
+          }
+        },
+        "type": "object",
+        "title": "DuplicateCheckIn",
+        "description": "实时查重入参：当前脚本 id（排除自己）+ 待查的台词行。"
+      },
+      "DuplicateCheckLineIn": {
+        "properties": {
+          "shotIndex": {
+            "type": "integer",
+            "maximum": 999.0,
+            "minimum": 0.0,
+            "title": "Shotindex",
+            "default": 0
+          },
+          "segment": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Segment",
+            "default": ""
+          },
+          "voiceover": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Voiceover",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "DuplicateCheckLineIn",
+        "description": "实时查重的一行台词（写作台分镜）。"
+      },
+      "DuplicateCheckOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicateLineResultOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "title": "DuplicateCheckOut"
+      },
+      "DuplicateLineResultOut": {
+        "properties": {
+          "shotIndex": {
+            "type": "integer",
+            "title": "Shotindex",
+            "default": 0
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicateMatchOut"
+            },
+            "type": "array",
+            "title": "Matches"
+          }
+        },
+        "type": "object",
+        "title": "DuplicateLineResultOut"
+      },
+      "DuplicateMatchOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "default": "sentence"
+          },
+          "similarity": {
+            "type": "number",
+            "title": "Similarity",
+            "default": 0.0
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "default": ""
+          },
+          "scriptId": {
+            "type": "string",
+            "title": "Scriptid",
+            "default": ""
+          },
+          "scriptTitle": {
+            "type": "string",
+            "title": "Scripttitle",
+            "default": ""
+          },
+          "shotIndex": {
+            "type": "integer",
+            "title": "Shotindex",
+            "default": 0
+          },
+          "segment": {
+            "type": "string",
+            "title": "Segment",
+            "default": ""
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid",
+            "default": ""
+          },
+          "itemId": {
+            "type": "string",
+            "title": "Itemid",
+            "default": ""
+          },
+          "itemTitle": {
+            "type": "string",
+            "title": "Itemtitle",
+            "default": ""
+          },
+          "segmentLabel": {
+            "type": "string",
+            "title": "Segmentlabel",
+            "default": ""
+          },
+          "sentenceIndex": {
+            "type": "integer",
+            "title": "Sentenceindex",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "DuplicateMatchOut",
+        "description": "一条撞车候选：库内脚本分镜（script）或拆解报告句子（sentence）。"
       },
       "EffectivePermissionsOut": {
         "properties": {

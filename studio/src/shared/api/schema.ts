@@ -931,6 +931,46 @@ export interface DriverOut {
   error?: string;
 }
 
+/** 实时查重入参：当前脚本 id（排除自己）+ 待查的台词行。 */
+export interface DuplicateCheckIn {
+  scriptId?: string;
+  lines?: DuplicateCheckLineIn[];
+}
+
+/** 实时查重的一行台词（写作台分镜）。 */
+export interface DuplicateCheckLineIn {
+  shotIndex?: number;
+  segment?: string;
+  voiceover?: string;
+}
+
+/** DuplicateCheckOut */
+export interface DuplicateCheckOut {
+  items?: DuplicateLineResultOut[];
+}
+
+/** DuplicateLineResultOut */
+export interface DuplicateLineResultOut {
+  shotIndex?: number;
+  matches?: DuplicateMatchOut[];
+}
+
+/** 一条撞车候选：库内脚本分镜（script）或拆解报告句子（sentence）。 */
+export interface DuplicateMatchOut {
+  kind?: string;
+  similarity?: number;
+  text?: string;
+  scriptId?: string;
+  scriptTitle?: string;
+  shotIndex?: number;
+  segment?: string;
+  reportId?: string;
+  itemId?: string;
+  itemTitle?: string;
+  segmentLabel?: string;
+  sentenceIndex?: number;
+}
+
 /** 某用户的权限来源。前端只读展示，**判定永远走 effective**。 */
 export interface EffectivePermissionsOut {
   /** 团队基础权限（全体启用账号） */
@@ -8060,6 +8100,8 @@ export interface EndpointData {
   "POST /api/v1/teardown/creative-scripts": CreativeScriptOut;
   /** 拼装生成：选段落模块 + brief 生成完整脚本草稿（脱敏、语速校验、卡审规则重试一次） */
   "POST /api/v1/teardown/creative-scripts/assemble": CreativeScriptDetailOut;
+  /** 实时查重：台词与库内脚本分镜 / 拆解报告句子比相似（字符二元组 Jaccard ≥ 0.45） */
+  "POST /api/v1/teardown/creative-scripts/duplicate-check": DuplicateCheckOut;
   /** 脚本详情（含关联成片与脚本级效果） */
   "GET /api/v1/teardown/creative-scripts/{script_id}": CreativeScriptDetailOut;
   /** 保存脚本（标题 / 分类 / 分镜 / 引用，仅作者） */

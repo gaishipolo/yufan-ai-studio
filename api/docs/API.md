@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **465** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **466** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -365,7 +365,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 191 | 见下方 `4.8` |
+| 创意拆解 | 192 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3495,7 +3495,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（191 个）
+### 4.8 创意拆解（192 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3548,6 +3548,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/creative-scripts` | 脚本库列表（需改优先 / 筛选 / 搜索 / 效果排序） | 🔒 |
 | `POST` | `/api/v1/teardown/creative-scripts` | 新建脚本（草稿） | 🔒 |
 | `POST` | `/api/v1/teardown/creative-scripts/assemble` | 拼装生成：选段落模块 + brief 生成完整脚本草稿（脱敏、语速校验、卡审规则重试一次） | 🔒 |
+| `POST` | `/api/v1/teardown/creative-scripts/duplicate-check` | 实时查重：台词与库内脚本分镜 / 拆解报告句子比相似（字符二元组 Jaccard ≥ 0.45） | 🔒 |
 | `GET` | `/api/v1/teardown/creative-scripts/{script_id}` | 脚本详情（含关联成片与脚本级效果） | 🔒 |
 | `PUT` | `/api/v1/teardown/creative-scripts/{script_id}` | 保存脚本（标题 / 分类 / 分镜 / 引用，仅作者） | 🔒 |
 | `GET` | `/api/v1/teardown/creative-scripts/{script_id}/comparison` | 同结构对照（我的开头 vs 同结构赢家 + 前 3 秒播放率差值） | 🔒 |
@@ -4988,6 +4989,23 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `comments` | `ScriptCommentOut[]` | 否 |  |
 | `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
 | `tasks` | `ScriptTaskOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/creative-scripts/duplicate-check`
+
+**实时查重：台词与库内脚本分镜 / 拆解报告句子比相似（字符二元组 Jaccard ≥ 0.45）**
+
+**请求体** `DuplicateCheckIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `scriptId` | `string` | 否 |  |
+| `lines` | `DuplicateCheckLineIn[]` | 否 |  |
+
+**响应** `ApiResponse<DuplicateCheckOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `DuplicateLineResultOut[]` | 否 |  |
 
 #### `GET /api/v1/teardown/creative-scripts/{script_id}`
 
@@ -13568,6 +13586,57 @@ speaker / durationSec），另加「段落」—— 段落名来自结构段落�
 | `supportsPoll` | `boolean` | 否 |  |
 | `loaded` | `boolean` | 否 |  |
 | `error` | `string` | 否 |  |
+
+### `DuplicateCheckIn`
+
+实时查重入参：当前脚本 id（排除自己）+ 待查的台词行。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `scriptId` | `string` | 否 |  |
+| `lines` | `DuplicateCheckLineIn[]` | 否 |  |
+
+### `DuplicateCheckLineIn`
+
+实时查重的一行台词（写作台分镜）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `shotIndex` | `number` | 否 |  |
+| `segment` | `string` | 否 |  |
+| `voiceover` | `string` | 否 |  |
+
+### `DuplicateCheckOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `DuplicateLineResultOut[]` | 否 |  |
+
+### `DuplicateLineResultOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `shotIndex` | `number` | 否 |  |
+| `matches` | `DuplicateMatchOut[]` | 否 |  |
+
+### `DuplicateMatchOut`
+
+一条撞车候选：库内脚本分镜（script）或拆解报告句子（sentence）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `kind` | `string` | 否 |  |
+| `similarity` | `number` | 否 |  |
+| `text` | `string` | 否 |  |
+| `scriptId` | `string` | 否 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `shotIndex` | `number` | 否 |  |
+| `segment` | `string` | 否 |  |
+| `reportId` | `string` | 否 |  |
+| `itemId` | `string` | 否 |  |
+| `itemTitle` | `string` | 否 |  |
+| `segmentLabel` | `string` | 否 |  |
+| `sentenceIndex` | `number` | 否 |  |
 
 ### `EffectivePermissionsOut`
 

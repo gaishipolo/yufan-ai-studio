@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type * as RouterDom from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   CreativeScriptDetailOut,
+  DuplicateCheckOut,
   ScriptFormulaListOut,
   ScriptFormulaOut,
   ScriptReferencePatternsOut,
@@ -21,6 +22,8 @@ const spies = vi.hoisted(() => ({
   updateTaskMutateAsync: vi.fn(),
   patterns: { current: null as ScriptReferencePatternsOut | null },
   formulas: { current: null as ScriptFormulaListOut | null },
+  dup: { current: null as DuplicateCheckOut | null },
+  dupBody: { current: null as Record<string, unknown> | null },
   navigate: vi.fn(),
   toast: vi.fn(),
 }));
@@ -43,6 +46,10 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useScriptReferencePatterns: () => ({ data: spies.patterns.current, isLoading: false }),
   useScriptReferenceFormulas: () => ({ data: spies.formulas.current, isLoading: false }),
   useScriptComparison: () => ({ data: null, isLoading: false }),
+  useScriptDuplicateCheck: (body: Record<string, unknown> | null) => {
+    spies.dupBody.current = body;
+    return { data: spies.dup.current };
+  },
   useScriptReferenceSentences: () => ({
     data: { items: [], total: 0, page: 1, pageSize: 20, startDate: '2026-12-01', endDate: '2026-12-30' },
     isLoading: false,
@@ -114,6 +121,8 @@ beforeEach(() => {
   spies.toast.mockReset();
   spies.patterns.current = { groups: [] };
   spies.formulas.current = { items: [], total: 0, sort: 'cost', startDate: '', endDate: '' };
+  spies.dup.current = null;
+  spies.dupBody.current = null;
 });
 
 function formulaSample(): ScriptFormulaOut {
@@ -441,6 +450,42 @@ describe('写作台', () => {
     fireEvent.click(screen.getByRole('button', { name: '仍然套用' }));
     expect(screen.getByText('镜 2')).toBeInTheDocument();
     expect((screen.getByLabelText('第 1 镜台词') as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('台词防抖后查重，在分镜行下提示相似脚本与拆解报告', () => {
+    spies.dup.current = {
+      items: [
+        {
+          shotIndex: 1,
+          matches: [
+            { kind: 'script', similarity: 0.8, scriptTitle: '撞车脚本', shotIndex: 2 },
+            {
+              kind: 'sentence',
+              similarity: 0.55,
+              itemTitle: '参考视频',
+              segmentLabel: '痛点共情',
+            },
+          ],
+        },
+      ],
+    };
+    vi.useFakeTimers();
+    try {
+      renderPage();
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(spies.dupBody.current).toMatchObject({
+        scriptId: 's-1',
+        lines: [{ shotIndex: 1, voiceover: '喂完奶胸型回不去' }],
+      });
+      expect(screen.getByText(/库内脚本《撞车脚本》第 2 镜/)).toBeInTheDocument();
+      expect(screen.getByText(/· 80%/)).toBeInTheDocument();
+      expect(screen.getByText(/拆解报告《参考视频》痛点共情/)).toBeInTheDocument();
+      expect(screen.getByText(/· 55%/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('加一个分镜并删除分镜', () => {
