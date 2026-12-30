@@ -52,6 +52,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useScriptModuleFacets: () => ({
     data: { segments: ['痛点共情'], stages: ['opening'], techniques: ['悬念'] },
   }),
+  useAssembleCreativeScript: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useCreateCreativeScript: () => ({ mutateAsync: spies.createMutateAsync, isPending: false }),
   useCopyCreativeScript: () => ({ mutateAsync: spies.copyMutateAsync, isPending: false }),
   // TeardownShell 的弹窗依赖

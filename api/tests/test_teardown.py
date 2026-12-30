@@ -3382,6 +3382,7 @@ def test_teardown_llm_settings_defaults_save_and_runtime(
                     "insight_agent",
                     "script",
                     "prompt",
+                    "assemble",
                 ]
                 assert all(not s.customized and s.settings.model == "" for s in states.values())
                 assert states["translate"].settings.system_prompt.startswith("你是翻译助手")

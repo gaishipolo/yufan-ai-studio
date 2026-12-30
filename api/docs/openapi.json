@@ -7816,6 +7816,53 @@
         }
       }
     },
+    "/api/v1/teardown/creative-scripts/assemble": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "拼装生成：选段落模块 + brief 生成完整脚本草稿（脱敏、语速校验、卡审规则重试一次）",
+        "operationId": "assemble_creative_script_api_v1_teardown_creative_scripts_assemble_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreativeScriptAssembleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/teardown/creative-scripts/{script_id}/comparison": {
       "get": {
         "tags": [
@@ -36552,6 +36599,28 @@
         },
         "type": "object",
         "title": "CreativeOwnerCountsOut"
+      },
+      "CreativeScriptAssembleIn": {
+        "properties": {
+          "moduleIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Moduleids"
+          },
+          "brief": {
+            "$ref": "#/components/schemas/ScriptBriefIn"
+          }
+        },
+        "type": "object",
+        "required": [
+          "moduleIds"
+        ],
+        "title": "CreativeScriptAssembleIn",
+        "description": "拼装生成：选中的段落模块（可跨成片）+ 产品 brief。"
       },
       "CreativeScriptBodyIn": {
         "properties": {

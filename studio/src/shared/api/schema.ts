@@ -678,6 +678,12 @@ export interface CreativeOwnerCountsOut {
   users?: CreativeOwnerCountOut[];
 }
 
+/** 拼装生成：选中的段落模块（可跨成片）+ 产品 brief。 */
+export interface CreativeScriptAssembleIn {
+  moduleIds: string[];
+  brief?: ScriptBriefIn;
+}
+
 /** CreativeScriptBodyIn */
 export interface CreativeScriptBodyIn {
   shots?: CreativeScriptShotIn[];
@@ -8052,6 +8058,8 @@ export interface EndpointData {
   "GET /api/v1/teardown/creative-scripts": CreativeScriptListOut;
   /** 新建脚本（草稿） */
   "POST /api/v1/teardown/creative-scripts": CreativeScriptOut;
+  /** 拼装生成：选段落模块 + brief 生成完整脚本草稿（脱敏、语速校验、卡审规则重试一次） */
+  "POST /api/v1/teardown/creative-scripts/assemble": CreativeScriptDetailOut;
   /** 脚本详情（含关联成片与脚本级效果） */
   "GET /api/v1/teardown/creative-scripts/{script_id}": CreativeScriptDetailOut;
   /** 保存脚本（标题 / 分类 / 分镜 / 引用，仅作者） */

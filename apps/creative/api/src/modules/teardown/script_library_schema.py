@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import Field
 
 from core.schema import CamelModel, UtcDateTime
+from modules.teardown.schema import ScriptBriefIn
 
 ScriptStatus = Literal["draft", "pending_review", "changes_requested", "approved"]
 
@@ -214,6 +215,13 @@ class CreativeScriptDetailOut(CreativeScriptOut):
     comments: list[ScriptCommentOut] = Field(default_factory=list)
     status_logs: list[ScriptStatusLogOut] = Field(default_factory=list)
     tasks: list[ScriptTaskOut] = Field(default_factory=list)
+
+
+class CreativeScriptAssembleIn(CamelModel):
+    """拼装生成：选中的段落模块（可跨成片）+ 产品 brief。"""
+
+    module_ids: list[str] = Field(min_length=1, max_length=20)
+    brief: ScriptBriefIn = Field(default_factory=ScriptBriefIn)
 
 
 class ScriptComparisonWinnerOut(CamelModel):

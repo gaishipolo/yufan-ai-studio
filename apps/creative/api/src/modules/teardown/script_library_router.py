@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, Query
 from api.deps import SessionDep, rate_limit, require
 from core.context import CurrentUser
 from core.response import ApiResponse
+from modules.teardown.script_assemble import assemble_script
 from modules.teardown.script_comparison import compare_script_opening
 from modules.teardown.script_library import (
     copy_script,
@@ -36,6 +37,7 @@ from modules.teardown.script_library import (
     update_task,
 )
 from modules.teardown.script_library_schema import (
+    CreativeScriptAssembleIn,
     CreativeScriptCopyIn,
     CreativeScriptCreateIn,
     CreativeScriptDetailOut,
@@ -192,6 +194,20 @@ async def review_creative_script(
     actor: ScriptManageDep,
 ) -> ApiResponse[CreativeScriptDetailOut]:
     return ApiResponse.ok(await review_script(session, actor, script_id, payload))
+
+
+@router.post(
+    "/creative-scripts/assemble",
+    summary="拼装生成：选段落模块 + brief 生成完整脚本草稿（脱敏、语速校验、卡审规则重试一次）",
+    status_code=201,
+    dependencies=[Depends(rate_limit("teardown.creative_script.assemble", limit=10))],
+)
+async def assemble_creative_script(
+    payload: CreativeScriptAssembleIn,
+    session: SessionDep,
+    actor: ScriptAnalyzeDep,
+) -> ApiResponse[CreativeScriptDetailOut]:
+    return ApiResponse.ok(await assemble_script(session, actor, payload))
 
 
 @router.get(

@@ -26,6 +26,7 @@ TEARDOWN_LLM_META_KEYS: tuple[str, ...] = (
     "teardown.llm.insight_agent",
     "teardown.llm.script",
     "teardown.llm.prompt",
+    "teardown.llm.assemble",
 )
 
 #: (app_meta 键, 存模型 id 的字段)。新增一份「存模型 id 的配置」只在这里加一行，

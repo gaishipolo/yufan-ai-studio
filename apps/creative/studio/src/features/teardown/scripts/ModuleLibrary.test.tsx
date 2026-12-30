@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScriptSegmentModuleOut } from '@/shared/api/schema';
 import ModuleLibrary from './ModuleLibrary';
@@ -7,12 +7,18 @@ const spies = vi.hoisted(() => ({
   params: null as Record<string, unknown> | null,
   items: [] as ScriptSegmentModuleOut[],
   navigate: vi.fn(),
+  assembleMutateAsync: vi.fn(),
 }));
 
 vi.mock('react-router-dom', () => ({ useNavigate: () => spies.navigate }));
+vi.mock('@/shared/access', () => ({ useCan: () => true }));
 vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useScriptModuleFacets: () => ({
     data: { segments: ['痛点共情', '卖点强化'], stages: ['opening'], techniques: ['悬念'] },
+  }),
+  useAssembleCreativeScript: () => ({
+    mutateAsync: spies.assembleMutateAsync,
+    isPending: false,
   }),
   useScriptModules: (params: Record<string, unknown>) => {
     spies.params = params;
@@ -59,6 +65,7 @@ function mod(over: Partial<ScriptSegmentModuleOut> = {}): ScriptSegmentModuleOut
 beforeEach(() => {
   spies.params = null;
   spies.navigate.mockReset();
+  spies.assembleMutateAsync.mockReset();
   spies.items = [mod()];
 });
 
@@ -101,6 +108,41 @@ describe('段落模块库', () => {
     expect(spies.params?.page).toBe(1);
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     expect(spies.params?.page).toBe(2);
+  });
+
+  it('勾选模块后打开拼装生成弹窗并提交 brief，成功后跳写作台', async () => {
+    spies.items = [
+      mod({ id: 'm-1', label: '痛点共情' }),
+      mod({ id: 'm-2', label: '卖点强化' }),
+    ];
+    spies.assembleMutateAsync.mockResolvedValue({ id: 's-new' });
+    render(<ModuleLibrary />);
+    fireEvent.click(screen.getByLabelText('选择模块 痛点共情 模块A'));
+    fireEvent.click(screen.getByLabelText('选择模块 卖点强化 模块A'));
+    expect(screen.getByText('已选 2 个模块')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '拼装生成' }));
+    expect(screen.getByRole('dialog', { name: '拼装生成' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('产品名'), { target: { value: '暖暖杯' } });
+    fireEvent.change(screen.getByLabelText('卖点'), { target: { value: '轻巧\n保温' } });
+    fireEvent.change(screen.getByLabelText('人群'), { target: { value: '上班族' } });
+    fireEvent.change(screen.getByLabelText('目标时长'), { target: { value: '30' } });
+    fireEvent.change(screen.getByLabelText('补充要求'), { target: { value: '口语化' } });
+    fireEvent.click(screen.getByRole('button', { name: '生成草稿' }));
+    await waitFor(() =>
+      expect(spies.assembleMutateAsync).toHaveBeenCalledWith({
+        moduleIds: ['m-1', 'm-2'],
+        brief: {
+          productName: '暖暖杯',
+          sellingPoints: '轻巧\n保温',
+          audience: '上班族',
+          extra: '口语化',
+          durationSec: 30,
+        },
+      }),
+    );
+    await waitFor(() =>
+      expect(spies.navigate).toHaveBeenCalledWith('/teardown/scripts/s-new'),
+    );
   });
 
   it('没有模块时给出空态', () => {

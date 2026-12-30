@@ -1,6 +1,7 @@
 import { api } from '@/shared/api/http';
 import { uploadBlobChunked } from './chunkUpload';
 import type {
+  CreativeScriptAssembleIn,
   CreativeScriptCreateIn,
   CreativeScriptDetailOut,
   CreativeScriptListOut,
@@ -528,6 +529,8 @@ export const teardownApi = {
       api.patch<CreativeScriptDetailOut>(p.creativeScripts.updateTask(id, taskId), body),
     comparison: (id: string, params?: Record<string, unknown>) =>
       api.get<ScriptComparisonOut>(p.creativeScripts.comparison(id), params),
+    assemble: (body: CreativeScriptAssembleIn) =>
+      api.post<CreativeScriptDetailOut>(p.creativeScripts.assemble, body),
     linkVideos: (id: string, videoIds: string[]) =>
       api.post<CreativeScriptDetailOut>(p.creativeScripts.videos(id), { videoIds }),
     unlinkVideo: (id: string, videoId: string) =>

@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  CreativeScriptAssembleIn,
   CreativeScriptCreateIn,
   CreativeScriptUpdateIn,
   ReviewExperimentCreateIn,
@@ -1465,6 +1466,16 @@ export function useScriptReferencePatterns(limit = 5) {
     queryKey: scriptReferenceKeys.patterns(limit),
     queryFn: () => teardownApi.scriptReference.patterns({ limit }),
     staleTime: 300_000,
+  });
+}
+
+export function useAssembleCreativeScript() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreativeScriptAssembleIn) => teardownApi.creativeScripts.assemble(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
+    },
   });
 }
 

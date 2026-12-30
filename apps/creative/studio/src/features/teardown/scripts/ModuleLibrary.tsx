@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Chip, Panel, Select, Skeleton } from '@/shared/ui';
+import { useCan } from '@/shared/access';
 import {
   useScriptModuleFacets,
   useScriptModules,
 } from '@app/entities/teardown/api/teardown.queries';
+import type { ScriptSegmentModuleOut } from '@/shared/api/schema';
+import AssembleModal from './AssembleModal';
 import { money, pct } from './scriptFormat';
 
 const PAGE_SIZE = 20;
@@ -36,6 +39,7 @@ const SORT_OPTIONS = [
 
 export default function ModuleLibrary() {
   const navigate = useNavigate();
+  const canAnalyze = useCan('teardown:analyze');
   const facetsQ = useScriptModuleFacets();
   const [segment, setSegment] = useState('');
   const [stage, setStage] = useState('');
@@ -43,6 +47,8 @@ export default function ModuleLibrary() {
   const [unlabeled, setUnlabeled] = useState('');
   const [sort, setSort] = useState('cost');
   const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<Record<string, ScriptSegmentModuleOut>>({});
+  const [assembleOpen, setAssembleOpen] = useState(false);
 
   const params = useMemo(() => {
     const out: Record<string, unknown> = { sort, page, pageSize: PAGE_SIZE };
@@ -65,6 +71,16 @@ export default function ModuleLibrary() {
     setter(value);
     setPage(1);
   };
+
+  const toggle = (m: ScriptSegmentModuleOut, checked: boolean) => {
+    setSelected((prev) => {
+      const next = { ...prev };
+      if (checked) next[m.id] = m;
+      else delete next[m.id];
+      return next;
+    });
+  };
+  const chosen = Object.values(selected);
 
   return (
     <div className="flex flex-col gap-3">
@@ -109,6 +125,21 @@ export default function ModuleLibrary() {
         </div>
       </Panel>
 
+      {chosen.length > 0 && (
+        <Panel className="flex items-center justify-between gap-2 p-3">
+          <span className="text-meta text-ink-soft">已选 {chosen.length} 个模块</span>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={!canAnalyze}
+            title={!canAnalyze ? '需要拆解权限' : undefined}
+            onClick={() => setAssembleOpen(true)}
+          >
+            拼装生成
+          </Button>
+        </Panel>
+      )}
+
       {q.isLoading ? (
         <div className="flex flex-col gap-2.5">
           {Array.from({ length: 3 }).map((_, i) => (
@@ -122,6 +153,12 @@ export default function ModuleLibrary() {
           {items.map((m) => (
             <article key={m.id} className="rounded-xl border border-line bg-panel p-3">
               <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  aria-label={`选择模块 ${m.label || '未标段落'} ${m.itemTitle || ''}`.trim()}
+                  checked={Boolean(selected[m.id])}
+                  onChange={(e) => toggle(m, e.target.checked)}
+                />
                 {m.unlabeled ? <Chip tone="warn">未标段落</Chip> : <Chip>{m.label}</Chip>}
                 {m.stage && <Chip>{STAGE_LABEL[m.stage] ?? m.stage}</Chip>}
                 {(m.techniques ?? []).map((t) => (
@@ -208,6 +245,17 @@ export default function ModuleLibrary() {
             </span>
           )}
         </div>
+      )}
+
+      {assembleOpen && (
+        <AssembleModal
+          modules={chosen}
+          onClose={() => setAssembleOpen(false)}
+          onDone={(id) => {
+            setAssembleOpen(false);
+            navigate('/teardown/scripts/' + encodeURIComponent(id));
+          }}
+        />
       )}
     </div>
   );
