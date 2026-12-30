@@ -20,6 +20,7 @@ from modules.teardown.review_math import (
     lift_of,
     lift_series,
     validate_alignment,
+    validate_range,
 )
 
 
@@ -248,6 +249,36 @@ def test_lift_series_and_consistency() -> None:
     assert series[2][1] == pytest.approx(30.0 / 35.0)
     assert consistency(series) == (2, 3)
     assert consistency([]) == (0, 0)
+
+
+
+def test_lift_series_skips_small_slices() -> None:
+    """某一周只有 1-2 条成片时，它的 lift 是噪声，不能进分周一致性。"""
+
+    def pool(term: str, rate: float, n: int) -> list[ReviewEntry]:
+        return [
+            _entry(f"{term}-{i}", open_tags=(term,), rate_3s=rate, plays=1000) for i in range(n)
+        ]
+
+    sliced = {
+        "w1": pool("新鲜猎奇", 50.0, 10) + pool("痛点提问", 40.0, 10),
+        "w2": pool("新鲜猎奇", 50.0, 10) + pool("痛点提问", 40.0, 10),
+        # 这一周该取值只有 1 条成片
+        "w3": pool("新鲜猎奇", 30.0, 1) + pool("痛点提问", 40.0, 10),
+    }
+    series = lift_series(sliced, "open", "新鲜猎奇", "rate_3s")
+    assert [key for key, _ in series] == ["w1", "w2"]
+
+
+def test_validate_range_rejects_bad_input() -> None:
+    validate_range("2026-12-01", "2026-12-27")
+    for bad in ("2026-13-45", "2026/12/01", "20261201", "", "2026-12-1"):
+        with pytest.raises(BadRequest):
+            validate_range(bad, "2026-12-27")
+        with pytest.raises(BadRequest):
+            validate_range("2026-12-01", bad)
+    with pytest.raises(BadRequest):
+        validate_range("2026-12-27", "2026-12-01")
 
 
 def test_small_sample_gives_no_interval() -> None:

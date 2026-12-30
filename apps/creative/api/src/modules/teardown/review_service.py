@@ -10,12 +10,13 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.exceptions import NotFound
 from core.ports.yyt_metrics import YytVideoMetrics, get_yyt_metrics_source
 from modules.teardown.models import TeardownItemFeature
-from modules.teardown.review import DEFAULT_MIN_COST, build_pool, build_pool_sliced
+from modules.teardown.review import DEFAULT_MIN_COST, build_pool_with_slices
 from modules.teardown.review_math import (
     MIN_SAMPLE,
     REVIEW_DIMENSIONS,
@@ -29,6 +30,7 @@ from modules.teardown.review_math import (
     lift_of,
     lift_series,
     validate_alignment,
+    validate_range,
 )
 
 #: 概览缓存：键含区间、门槛与池版本，池子变了自动失效。
@@ -39,13 +41,21 @@ _OVERVIEW_CACHE: dict[str, Any] = {"key": None, "expires": 0.0, "data": None}
 OVERVIEW_METRICS = ("rate_3s", "roi")
 
 
-def _pool_stamp(entries: list[ReviewEntry]) -> tuple[Any, ...]:
-    """池版本键：样本量 + 消耗合计 + 前几个成片 id（池子变了就变）。"""
-    return (
-        len(entries),
-        round(sum(entry.metrics.cost for entry in entries), 2),
-        tuple(sorted(entry.item_id for entry in entries)[:5]),
-    )
+async def _features_stamp(session: AsyncSession) -> tuple[int, str]:
+    """特征表版本戳（行数 + 最新更新时间），比先建一遍整池便宜得多。
+
+    日明细变化靠 TTL 兜底：缓存 300 秒，到期自然重建。
+    """
+    row = (
+        await session.execute(
+            select(
+                func.count(TeardownItemFeature.item_id),
+                func.max(TeardownItemFeature.updated_at),
+            )
+        )
+    ).one()
+    count, latest = row
+    return (int(count or 0), latest.isoformat() if latest else "")
 
 
 def _metric_map(entries: list[ReviewEntry]) -> dict[str, float | None]:
@@ -132,30 +142,30 @@ class ReviewService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def _pool(
-        self, *, start_date: str, end_date: str, min_cost: float
-    ) -> list[ReviewEntry]:
-        return await build_pool(
-            self.session, start_date=start_date, end_date=end_date, min_cost=min_cost
-        )
-
     async def overview(
         self, *, start_date: str, end_date: str, min_cost: float = DEFAULT_MIN_COST
     ) -> dict[str, Any]:
-        pool = await self._pool(start_date=start_date, end_date=end_date, min_cost=min_cost)
-        cache_key = (start_date, end_date, min_cost, _pool_stamp(pool))
+        validate_range(start_date, end_date)
+        cache_key = (
+            start_date,
+            end_date,
+            min_cost,
+            await _features_stamp(self.session),
+        )
         now = time.monotonic()
         cached = _OVERVIEW_CACHE
         if cached["key"] == cache_key and now < cached["expires"]:
             return cached["data"]
 
-        sliced = await build_pool_sliced(
+        bundle = await build_pool_with_slices(
             self.session,
             start_date=start_date,
             end_date=end_date,
             min_cost=min_cost,
             slice_by="week",
         )
+        pool = bundle.pool
+        sliced = bundle.sliced
         findings: list[dict[str, Any]] = []
         finding_dimensions: list[str] = []
         for dimension, (_name, allowed) in REVIEW_DIMENSIONS.items():
@@ -190,10 +200,17 @@ class ReviewService:
             },
             "findings": findings,
             "finding_dimensions": finding_dimensions,
-            "alignment": {
-                key: [REVIEW_METRICS[m] for m in sorted(spec[1])]
+            "alignment": [
+                {
+                    "key": key,
+                    "name": spec[0],
+                    "metrics": [
+                        {"key": metric_key, "label": REVIEW_METRICS[metric_key]}
+                        for metric_key in sorted(spec[1])
+                    ],
+                }
                 for key, spec in REVIEW_DIMENSIONS.items()
-            },
+            ],
             "notices": [
                 "结论只保留置信区间不含 1.0 的组合；区间缺失说明样本不足。",
                 "同一条成片会命中多个取值，格子之间重叠、不可相加。",
@@ -213,14 +230,15 @@ class ReviewService:
         min_cost: float = DEFAULT_MIN_COST,
     ) -> dict[str, Any]:
         validate_alignment(dimension, metric)
-        pool = await self._pool(start_date=start_date, end_date=end_date, min_cost=min_cost)
-        sliced = await build_pool_sliced(
+        bundle = await build_pool_with_slices(
             self.session,
             start_date=start_date,
             end_date=end_date,
             min_cost=min_cost,
             slice_by="week",
         )
+        pool = bundle.pool
+        sliced = bundle.sliced
         terms = [
             _term_payload(
                 term=term,
@@ -248,6 +266,7 @@ class ReviewService:
         }
 
     async def item(self, *, item_id: str, start_date: str, end_date: str) -> dict[str, Any]:
+        validate_range(start_date, end_date)
         row = await self.session.get(TeardownItemFeature, item_id)
         if row is None:
             raise NotFound("这条创意还没有成片级内容特征")

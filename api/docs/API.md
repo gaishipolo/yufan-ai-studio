@@ -7213,7 +7213,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `pool` | `ReviewPoolOut` | 是 |  |
 | `findings` | `ReviewTermOut[]` | 否 |  |
 | `findingDimensions` | `string[]` | 否 |  |
-| `alignment` | `Record<string, string[]>` | 否 |  |
+| `alignment` | `ReviewAlignmentOut[]` | 否 |  |
 | `notices` | `string[]` | 否 |  |
 
 #### `GET /api/v1/teardown/rule-bindings`
@@ -15299,6 +15299,28 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 |---|---|---|---|
 | `newPassword` | `string` | 是 | 管理员设置的新密码；至少 10 位，不能是纯数字 |
 
+### `ReviewAlignOptionOut`
+
+一个可选的指标：键（调 /dimension 用）与展示名。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `label` | `string` | 是 |  |
+
+### `ReviewAlignmentOut`
+
+一个维度 + 它允许对齐的指标。
+
+必须带**指标键**：像「手法·中段」的指标从不进 findings，前端只能从这里拿到
+`metric` 参数，否则拼不出 /review/dimension 的请求。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+| `metrics` | `ReviewAlignOptionOut[]` | 否 |  |
+
 ### `ReviewDailyPointOut`
 
 单片逐日：消耗与前 3 秒留存。
@@ -15384,7 +15406,7 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `pool` | `ReviewPoolOut` | 是 |  |
 | `findings` | `ReviewTermOut[]` | 否 |  |
 | `findingDimensions` | `string[]` | 否 |  |
-| `alignment` | `Record<string, string[]>` | 否 |  |
+| `alignment` | `ReviewAlignmentOut[]` | 否 |  |
 | `notices` | `string[]` | 否 |  |
 
 ### `ReviewPoolOut`

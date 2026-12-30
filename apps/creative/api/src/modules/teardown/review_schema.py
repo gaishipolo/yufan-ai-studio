@@ -58,14 +58,33 @@ class ReviewDimensionOut(CamelModel):
     terms: list[ReviewTermOut] = Field(default_factory=list)
 
 
+class ReviewAlignOptionOut(CamelModel):
+    """一个可选的指标：键（调 /dimension 用）与展示名。"""
+
+    key: str
+    label: str
+
+
+class ReviewAlignmentOut(CamelModel):
+    """一个维度 + 它允许对齐的指标。
+
+    必须带**指标键**：像「手法·中段」的指标从不进 findings，前端只能从这里拿到
+    `metric` 参数，否则拼不出 /review/dimension 的请求。
+    """
+
+    key: str
+    name: str
+    metrics: list[ReviewAlignOptionOut] = Field(default_factory=list)
+
+
 class ReviewOverviewOut(CamelModel):
     """概览：池基线 + 显著结论（只含置信区间不含 1.0 的）。"""
 
     pool: ReviewPoolOut
     findings: list[ReviewTermOut] = Field(default_factory=list)
     finding_dimensions: list[str] = Field(default_factory=list)
-    #: 维度 → 允许对齐的指标展示名，前端据此渲染可选组合
-    alignment: dict[str, list[str]] = Field(default_factory=dict)
+    #: 可选的「维度 × 指标」组合（键 + 展示名），前端据此渲染选择器
+    alignment: list[ReviewAlignmentOut] = Field(default_factory=list)
     notices: list[str] = Field(default_factory=list)
 
 

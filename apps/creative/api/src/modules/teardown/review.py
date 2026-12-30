@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date, timedelta
 
 from sqlalchemy import select
@@ -26,6 +27,7 @@ from modules.teardown.review_math import (
     ReviewEntry,
     aggregate_daily,
     lifecycle_bucket,
+    validate_range,
 )
 
 #: 最小消耗门槛（元）。实测：门槛后 194 条仍占池内消耗 91.1%；不设门槛时低消耗
@@ -107,6 +109,7 @@ async def build_pool(
     池子是「有内容特征 × 有投放数据」的交集：特征表里 `yyt_video_id` 为空的条目
     （未匹配投放数据）与区间内没有投放记录的成片都不进池。
     """
+    validate_range(start_date, end_date)
     features = list(await session.scalars(select(TeardownItemFeature)))
     video_ids = [row.yyt_video_id for row in features if row.yyt_video_id]
     if not video_ids:
@@ -128,33 +131,45 @@ async def build_pool(
     return entries
 
 
-async def build_pool_sliced(
+@dataclass(frozen=True, slots=True)
+class PoolBundle:
+    """一次取数得到的「全区间池 + 时间片池」。"""
+
+    pool: list[ReviewEntry]
+    sliced: dict[str, list[ReviewEntry]]
+
+
+async def build_pool_with_slices(
     session: AsyncSession,
     *,
     start_date: str,
     end_date: str,
     min_cost: float = DEFAULT_MIN_COST,
     slice_by: str = "week",
-) -> dict[str, list[ReviewEntry]]:
-    """按时间片分别建池，每片里成片的指标按该片重新聚合。
+) -> PoolBundle:
+    """一次取数同时建出全区间池与时间片池。
+
+    特征表、区间聚合、成片档案、逐日序列各只读一次 —— 分开调 build_pool 与
+    build_pool_sliced 会把聚合与档案查询各做两遍。
 
     - `week`：自然周（周一为界），用于分周一致性检验。
     - `lifecycle`：按投放第几天分桶（day1_3 / day4_7 / day8_plus），用于消除
       生命周期效应 —— ROI 第 1 天 7.13 → 第 10+ 天 4.55，比任何标签效应都大。
 
-    池子成员用**全区间**消耗门槛判定（与 `build_pool` 一致），只是指标按片重算，
-    这样各片的成员集合相同、只有指标不同，片与片之间可比。
+    池子成员用**全区间**消耗门槛判定（与 `build_pool` 一致），只是片内指标按片重算，
+    这样各片成员集合相同、只有指标不同，片与片之间可比。
 
     生命周期的「第 1 天」按**区间内首次出现**算：对区间开始前就在投的成片，这个
     起点会被截断。补齐一年日明细后该偏差才消失（见技术方案 §8 补数清单）。
     """
+    validate_range(start_date, end_date)
     if slice_by not in SLICE_BY:
         raise BadRequest(f"切片方式不支持：{slice_by}（允许：{'、'.join(SLICE_BY)}）")
 
     features = list(await session.scalars(select(TeardownItemFeature)))
     video_ids = [row.yyt_video_id for row in features if row.yyt_video_id]
     if not video_ids:
-        return {}
+        return PoolBundle(pool=[], sliced={})
 
     source = get_yyt_metrics_source()
     totals = await source.aggregate_videos(
@@ -165,11 +180,14 @@ async def build_pool_sliced(
         video_ids=video_ids, start_date=start_date, end_date=end_date
     )
 
+    pool: list[ReviewEntry] = []
     sliced: dict[str, list[ReviewEntry]] = {}
     for row in features:
         total = totals.get(row.yyt_video_id)
         if total is None or total.cost < min_cost:
             continue
+        profile = profiles.get(row.yyt_video_id)
+        pool.append(_make_entry(row, total, profile))
         points: Sequence[YytDailyPoint] = series.get(row.yyt_video_id) or ()
         if not points:
             continue
@@ -188,9 +206,27 @@ async def build_pool_sliced(
             metrics = aggregate_daily(row.yyt_video_id, bucket_points)
             if metrics is None:
                 continue
-            sliced.setdefault(key, []).append(
-                _make_entry(row, metrics, profiles.get(row.yyt_video_id))
-            )
+            sliced.setdefault(key, []).append(_make_entry(row, metrics, profile))
+    pool.sort(key=lambda entry: -entry.metrics.cost)
     for entries in sliced.values():
         entries.sort(key=lambda entry: -entry.metrics.cost)
-    return sliced
+    return PoolBundle(pool=pool, sliced=sliced)
+
+
+async def build_pool_sliced(
+    session: AsyncSession,
+    *,
+    start_date: str,
+    end_date: str,
+    min_cost: float = DEFAULT_MIN_COST,
+    slice_by: str = "week",
+) -> dict[str, list[ReviewEntry]]:
+    """只要时间片池时的薄封装。"""
+    bundle = await build_pool_with_slices(
+        session,
+        start_date=start_date,
+        end_date=end_date,
+        min_cost=min_cost,
+        slice_by=slice_by,
+    )
+    return bundle.sliced

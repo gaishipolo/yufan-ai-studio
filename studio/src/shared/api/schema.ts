@@ -3212,6 +3212,22 @@ export interface ResetPasswordIn {
   newPassword: string;
 }
 
+/** 一个可选的指标：键（调 /dimension 用）与展示名。 */
+export interface ReviewAlignOptionOut {
+  key: string;
+  label: string;
+}
+
+/** 一个维度 + 它允许对齐的指标。
+
+必须带**指标键**：像「手法·中段」的指标从不进 findings，前端只能从这里拿到
+`metric` 参数，否则拼不出 /review/dimension 的请求。 */
+export interface ReviewAlignmentOut {
+  key: string;
+  name: string;
+  metrics?: ReviewAlignOptionOut[];
+}
+
 /** 单片逐日：消耗与前 3 秒留存。 */
 export interface ReviewDailyPointOut {
   statDate: string;
@@ -3281,7 +3297,7 @@ export interface ReviewOverviewOut {
   pool: ReviewPoolOut;
   findings?: ReviewTermOut[];
   findingDimensions?: string[];
-  alignment?: Record<string, string[]>;
+  alignment?: ReviewAlignmentOut[];
   notices?: string[];
 }
 

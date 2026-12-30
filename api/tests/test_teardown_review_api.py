@@ -136,6 +136,7 @@ def _feature(item_id: str, video_id: str, open_tag: str, rate_3s: float) -> Tear
 
 class _FakeSource:
     def __init__(self) -> None:
+        self.calls = {"aggregate": 0, "profiles": 0, "series": 0}
         self._metrics: dict[str, YytVideoMetrics] = {}
         self._profiles: dict[str, YytVideoProfile] = {}
         self._daily: dict[str, list[YytDailyPoint]] = {}
@@ -152,24 +153,27 @@ class _FakeSource:
     async def aggregate_videos(
         self, *, video_ids: Sequence[str], start_date: str, end_date: str
     ) -> Mapping[str, YytVideoMetrics]:
+        self.calls["aggregate"] += 1
         wanted = set(video_ids)
         return {k: v for k, v in self._metrics.items() if k in wanted}
 
     async def get_profiles(
         self, *, video_ids: Sequence[str]
     ) -> Mapping[str, YytVideoProfile]:
+        self.calls["profiles"] += 1
         wanted = set(video_ids)
         return {k: v for k, v in self._profiles.items() if k in wanted}
 
     async def get_daily_series(
         self, *, video_ids: Sequence[str], start_date: str, end_date: str
     ) -> Mapping[str, Sequence[YytDailyPoint]]:
+        self.calls["series"] += 1
         wanted = set(video_ids)
         return {k: v for k, v in self._daily.items() if k in wanted}
 
 
 @pytest.fixture
-def _review_env() -> Iterator[None]:
+def _review_env() -> Iterator[_FakeSource]:
     async def wipe() -> None:
         async with get_session_factory()() as session:
             await session.execute(
@@ -187,7 +191,8 @@ def _review_env() -> Iterator[None]:
     except Exception:  # noqa: BLE001 - 未装配时没有可还原的实现
         original = None
     reset_yyt_metrics_source()
-    register_yyt_metrics_source(_FakeSource())
+    source = _FakeSource()
+    register_yyt_metrics_source(source)
 
     async def seed() -> None:
         async with get_session_factory()() as session:
@@ -196,7 +201,7 @@ def _review_env() -> Iterator[None]:
 
     asyncio.run(seed())
     try:
-        yield
+        yield source
     finally:
         reset_yyt_metrics_source()
         if original is not None:
@@ -215,6 +220,7 @@ def test_overview_returns_pool_and_significant_findings(
     )
     assert resp.status_code == 200, resp.text
     data = resp.json()["data"]
+    align = {item["key"]: item for item in data["alignment"]}
     assert data["pool"]["n"] == 20
     assert data["pool"]["cost"] == 20000.0
     # 指标键保持 snake_case：dict 的键不走 CamelModel 转换
@@ -225,9 +231,10 @@ def test_overview_returns_pool_and_significant_findings(
     for finding in data["findings"]:
         assert finding["significant"] is True
         assert finding["ciLow"] > 1.0 or finding["ciHigh"] < 1.0
-        assert finding["dimension"] in data["alignment"]
+        assert finding["dimension"] in align
         assert finding["dimensionName"]
-        assert finding["metricName"] in data["alignment"][finding["dimension"]]
+        labels = [m["label"] for m in align[finding["dimension"]]["metrics"]]
+        assert finding["metricName"] in labels
     # 新鲜猎奇的前 3 秒留存显著高于大盘，应出现在结论里
     assert any(
         f["term"] == "新鲜猎奇" and f["metric"] == "rate_3s" for f in data["findings"]
@@ -237,9 +244,9 @@ def test_overview_returns_pool_and_significant_findings(
         not (f["dimension"] == "end" and f["metric"] == "rate_3s")
         for f in data["findings"]
     )
-    assert "open" in data["alignment"]
-    assert "前 3 秒播放率" in data["alignment"]["open"]
-    assert "ROI" not in data["alignment"]["open"]
+    open_labels = [m["label"] for m in align["open"]["metrics"]]
+    assert "前 3 秒播放率" in open_labels
+    assert "ROI" not in open_labels
     assert data["notices"]
 
 
@@ -282,6 +289,65 @@ def test_dimension_returns_terms_and_rejects_illegal_alignment(
         headers=headers,
     )
     assert unknown.status_code == 400
+
+
+def test_overview_alignment_exposes_metric_keys(
+    client: TestClient, api: str, _review_env
+) -> None:
+    """alignment 要带指标键与展示名，前端才能拼出 /dimension 的 metric。"""
+    headers = admin_headers(client)
+    resp = client.get(
+        api + f"/teardown/review/overview?startDate={START}&endDate={END}",
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+    align = {item["key"]: item for item in data["alignment"]}
+    assert align["open"]["name"] == "手法·开头"
+    open_metrics = {m["key"]: m["label"] for m in align["open"]["metrics"]}
+    assert open_metrics["rate_3s"] == "前 3 秒播放率"
+    # 手法·中段的指标从不进 findings，只能从 alignment 拿到键
+    mid_metrics = {m["key"] for m in align["mid"]["metrics"]}
+    assert mid_metrics == {"rate_10s", "play_over_rate", "ctr"}
+
+
+def test_bad_date_range_is_rejected(client: TestClient, api: str, _review_env) -> None:
+    headers = admin_headers(client)
+    for query in (
+        f"startDate=2026-13-45&endDate={END}",
+        "startDate=2026-12-27&endDate=2026-12-01",
+        f"startDate=2026/12/01&endDate={END}",
+    ):
+        resp = client.get(api + "/teardown/review/overview?" + query, headers=headers)
+        assert resp.status_code == 400, query + " -> " + resp.text
+    bad_dim = client.get(
+        api + "/teardown/review/dimension?dimension=open&metric=rate_3s"
+        + "&startDate=2026-12-27&endDate=2026-12-01",
+        headers=headers,
+    )
+    assert bad_dim.status_code == 400
+    bad_item = client.get(
+        api + "/teardown/review/item/review-api-新鲜猎奇-0?startDate=2026-13-45&endDate=" + END,
+        headers=headers,
+    )
+    assert bad_item.status_code == 400
+
+
+def test_dimension_builds_pool_once(client: TestClient, api: str, _review_env) -> None:
+    """一次 dimension 请求只允许走一遍聚合/档案/逐日查询，不能建两次池子。"""
+    source = _review_env
+    source.calls.update(aggregate=0, profiles=0, series=0)
+    headers = admin_headers(client)
+    resp = client.get(
+        api
+        + f"/teardown/review/dimension?dimension=open&metric=rate_3s"
+        f"&startDate={START}&endDate={END}",
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    assert source.calls["aggregate"] == 1
+    assert source.calls["profiles"] == 1
+    assert source.calls["series"] == 1
 
 
 def test_item_diagnosis(client: TestClient, api: str, _review_env) -> None:

@@ -6,8 +6,10 @@
 from __future__ import annotations
 
 import random
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 
 from core.exceptions import BadRequest
 from core.ports.yyt_metrics import YytDailyPoint, YytVideoMetrics
@@ -164,6 +166,10 @@ def lift_series(
     for key in sorted(sliced):
         pool = sliced[key]
         group = [e for e in pool if term in dimension_terms(e, dimension)]
+        # 样本量不足的片是噪声，不算进分周一致性：一个周里只有 1–2 条成片的
+        # lift 谈不上「同向」，放进来会把 4/4 这道护栏稀释成假象。
+        if len(pool) < MIN_SAMPLE or len(group) < MIN_SAMPLE:
+            continue
         value = lift_of(pool, group, metric)
         if value is not None:
             out.append((key, value))
@@ -180,6 +186,27 @@ def consistency(series: Sequence[tuple[str, float]]) -> tuple[int, int]:
     ups = sum(1 for _key, value in series if value > 1.0)
     downs = sum(1 for _key, value in series if value < 1.0)
     return (max(ups, downs), len(series))
+
+
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def validate_range(start_date: str, end_date: str) -> None:
+    """校验统计区间：YYYY-MM-DD 且 start ≤ end，非法直接 400。
+
+    `stat_date` 是 String(10)，不校验的话非法日期或倒序只会静默返回空池，
+    前端会把它读成「这段时间没数据」。
+    """
+    for name, value in (("startDate", start_date), ("endDate", end_date)):
+        text = value or ""
+        if not _DATE_RE.match(text):
+            raise BadRequest(f"{name} 需要 YYYY-MM-DD 格式")
+        try:
+            date.fromisoformat(text)
+        except ValueError as exc:
+            raise BadRequest(f"{name} 不是合法日期：{text}") from exc
+    if date.fromisoformat(start_date) > date.fromisoformat(end_date):
+        raise BadRequest("startDate 不能晚于 endDate")
 
 
 def validate_alignment(dimension: str, metric: str) -> None:

@@ -45022,6 +45022,51 @@
         ],
         "title": "ResetPasswordIn"
       },
+      "ReviewAlignOptionOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "ReviewAlignOptionOut",
+        "description": "一个可选的指标：键（调 /dimension 用）与展示名。"
+      },
+      "ReviewAlignmentOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewAlignOptionOut"
+            },
+            "type": "array",
+            "title": "Metrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "name"
+        ],
+        "title": "ReviewAlignmentOut",
+        "description": "一个维度 + 它允许对齐的指标。\n\n必须带**指标键**：像「手法·中段」的指标从不进 findings，前端只能从这里拿到\n`metric` 参数，否则拼不出 /review/dimension 的请求。"
+      },
       "ReviewDailyPointOut": {
         "properties": {
           "statDate": {
@@ -45369,13 +45414,10 @@
             "title": "Findingdimensions"
           },
           "alignment": {
-            "additionalProperties": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
+            "items": {
+              "$ref": "#/components/schemas/ReviewAlignmentOut"
             },
-            "type": "object",
+            "type": "array",
             "title": "Alignment"
           },
           "notices": {
