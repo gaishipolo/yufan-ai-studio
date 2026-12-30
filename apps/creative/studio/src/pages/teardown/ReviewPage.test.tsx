@@ -50,7 +50,7 @@ const OVERVIEW = {
       significant: true,
       consistentSlices: 4,
       totalSlices: 4,
-      itemIds: ['item-1'],
+      items: [{ id: 'item-1', name: '1204 成片A' }],
     },
   ],
   alignment: [
@@ -80,13 +80,14 @@ const DIMENSION = {
       significant: true,
       consistentSlices: 4,
       totalSlices: 4,
-      itemIds: ['item-1'],
+      items: [{ id: 'item-1', name: '1204 成片A' }],
     },
   ],
 };
 
 const ITEM = {
   itemId: 'item-1',
+  videoName: '1204 成片A',
   cate2: '官方号',
   cate3: '2611（紫霞仙子）',
   authorName: '丁丽楠',
@@ -122,7 +123,7 @@ describe('内容复盘页', () => {
     expect(screen.getAllByText('+16.1%').length).toBeGreaterThanOrEqual(1);
     // 点结论卡 → 带出成片列表
     fireEvent.click(screen.getAllByRole('button', { name: /新鲜猎奇/ })[0]);
-    const itemButton = screen.getByRole('button', { name: 'item-1' });
+    const itemButton = screen.getByRole('button', { name: '1204 成片A' });
     fireEvent.click(itemButton);
     expect(screen.getByText('两位主播手持内衣展示')).toBeTruthy();
     expect(screen.getByText('漏斗')).toBeTruthy();

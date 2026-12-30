@@ -57,6 +57,8 @@ class ReviewEntry:
 
     item_id: str
     yyt_video_id: str
+    #: 可读的成片名（来自柚柚兔成片档案 file_name）；裸 item_id 内容人认不出是哪条片子
+    video_name: str
     report_id: str
     template_revision: int
     duration_sec: float

@@ -134,7 +134,10 @@ def _term_payload(
         "consistent_slices": same,
         "total_slices": total,
         "weekly_lift": [round(value, 4) for _key, value in series],
-        "item_ids": [entry.item_id for entry in group],
+        "items": [
+            {"id": entry.item_id, "name": entry.video_name or entry.item_id}
+            for entry in group
+        ],
     }
 
 
@@ -286,6 +289,7 @@ class ReviewService:
         entry = ReviewEntry(
             item_id=row.item_id,
             yyt_video_id=row.yyt_video_id,
+            video_name=profile.file_name if profile else "",
             report_id=row.report_id,
             template_revision=int(row.template_revision or 0),
             duration_sec=float(row.duration_sec or 0.0),
@@ -325,6 +329,7 @@ class ReviewService:
         return {
             "item_id": entry.item_id,
             "yyt_video_id": entry.yyt_video_id,
+            "video_name": entry.video_name,
             "report_id": entry.report_id,
             "template_revision": entry.template_revision,
             "duration_sec": entry.duration_sec,

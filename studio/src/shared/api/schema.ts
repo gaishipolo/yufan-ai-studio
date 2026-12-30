@@ -3265,6 +3265,7 @@ export interface ReviewFunnelStepOut {
 export interface ReviewItemOut {
   itemId: string;
   yytVideoId?: string;
+  videoName?: string;
   reportId?: string;
   templateRevision?: number;
   durationSec?: number;
@@ -3290,6 +3291,12 @@ export interface ReviewItemOut {
   funnel?: ReviewFunnelStepOut[];
   segments?: ReviewSegmentOut[];
   daily?: ReviewDailyPointOut[];
+}
+
+/** 成片引用：id 用于调单片诊断，name 是可读的成片名（内容人认得出）。 */
+export interface ReviewItemRefOut {
+  id: string;
+  name: string;
 }
 
 /** 概览：池基线 + 显著结论（只含置信区间不含 1.0 的）。 */
@@ -3337,7 +3344,7 @@ export interface ReviewTermOut {
   consistentSlices?: number;
   totalSlices?: number;
   weeklyLift?: number[];
-  itemIds?: string[];
+  items?: ReviewItemRefOut[];
 }
 
 /** 吊销会话的结果。两个「踢下线」类接口都返回这个形状。 */

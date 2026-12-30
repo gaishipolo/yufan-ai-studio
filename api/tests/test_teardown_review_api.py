@@ -271,7 +271,8 @@ def test_dimension_returns_terms_and_rejects_illegal_alignment(
     assert terms["新鲜猎奇"]["lift"] > 1.0
     assert terms["痛点提问"]["lift"] < 1.0
     assert terms["新鲜猎奇"]["ciLow"] is not None
-    assert terms["新鲜猎奇"]["itemIds"]
+    assert terms["新鲜猎奇"]["items"]
+    assert terms["新鲜猎奇"]["items"][0]["name"] == "v-新鲜猎奇-0.mp4"
 
     # 非法对齐：结尾手法 × 前 3 秒播放率
     bad = client.get(

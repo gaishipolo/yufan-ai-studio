@@ -7171,6 +7171,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `itemId` | `string` | 是 |  |
 | `yytVideoId` | `string` | 否 |  |
+| `videoName` | `string` | 否 |  |
 | `reportId` | `string` | 否 |  |
 | `templateRevision` | `number` | 否 |  |
 | `durationSec` | `number` | 否 |  |
@@ -15372,6 +15373,7 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 |---|---|---|---|
 | `itemId` | `string` | 是 |  |
 | `yytVideoId` | `string` | 否 |  |
+| `videoName` | `string` | 否 |  |
 | `reportId` | `string` | 否 |  |
 | `templateRevision` | `number` | 否 |  |
 | `durationSec` | `number` | 否 |  |
@@ -15397,6 +15399,15 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `funnel` | `ReviewFunnelStepOut[]` | 否 |  |
 | `segments` | `ReviewSegmentOut[]` | 否 |  |
 | `daily` | `ReviewDailyPointOut[]` | 否 |  |
+
+### `ReviewItemRefOut`
+
+成片引用：id 用于调单片诊断，name 是可读的成片名（内容人认得出）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
 
 ### `ReviewOverviewOut`
 
@@ -15456,7 +15467,7 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `consistentSlices` | `number` | 否 |  |
 | `totalSlices` | `number` | 否 |  |
 | `weeklyLift` | `number[]` | 否 |  |
-| `itemIds` | `string[]` | 否 |  |
+| `items` | `ReviewItemRefOut[]` | 否 |  |
 
 ### `RevokedSessionsOut`
 

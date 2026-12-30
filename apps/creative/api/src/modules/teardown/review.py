@@ -72,6 +72,7 @@ def _make_entry(
     return ReviewEntry(
         item_id=row.item_id,
         yyt_video_id=row.yyt_video_id,
+        video_name=profile.file_name if profile else "",
         report_id=row.report_id,
         template_revision=int(row.template_revision or 0),
         duration_sec=float(row.duration_sec or 0.0),

@@ -71,6 +71,7 @@ def _entry(
     return ReviewEntry(
         item_id=item_id,
         yyt_video_id=f"v-{item_id}",
+        video_name=f"name-{item_id}",
         report_id=f"r-{item_id}",
         template_revision=5,
         duration_sec=60.0,

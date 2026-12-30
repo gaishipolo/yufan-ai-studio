@@ -238,6 +238,9 @@ function ItemDetail({ item }: { item: ReviewItemOut }) {
   const hostTags = tags.filter((t) => t[0] === '口播').map((t) => t[1]);
   return (
     <div className="flex flex-col gap-4">
+      {item.videoName ? (
+        <div className="break-words text-sm font-medium text-ink">{item.videoName}</div>
+      ) : null}
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="text-xs text-ink">
           {[item.cate2, item.cate3, item.authorName].filter(Boolean).join(' · ') || '未归属'}
@@ -370,7 +373,7 @@ export default function ReviewPage() {
   const terms = useMemo(() => dimQ.data?.terms ?? [], [dimQ.data]);
   const bounds = useMemo(() => barBounds(terms), [terms]);
   const picked = terms.find((t) => t.term === term);
-  const itemIds = picked?.itemIds ?? [];
+  const items = picked?.items ?? [];
 
   const pickFinding = (row: ReviewTermOut) => {
     setDim(row.dimension ?? '');
@@ -491,20 +494,20 @@ export default function ReviewPage() {
         <div className="grid gap-4 xl:grid-cols-[280px_1fr]">
           <Panel className="flex max-h-[520px] flex-col gap-1 overflow-y-auto p-3">
             <div className="px-1 pb-1 text-micro text-ink-mute">
-              {term} · {itemIds.length} 条
+              {term} · {items.length} 条
             </div>
-            {itemIds.map((id) => (
+            {items.map((it) => (
               <button
                 type="button"
-                key={id}
-                onClick={() => setItemId(id)}
+                key={it.id}
+                onClick={() => setItemId(it.id)}
                 className={
                   'truncate rounded-lg px-2 py-1.5 text-left text-micro text-ink-soft transition-colors hover:bg-panel-soft ' +
-                  (id === itemId ? 'bg-panel-soft text-ink' : '')
+                  (it.id === itemId ? 'bg-panel-soft text-ink' : '')
                 }
-                title={id}
+                title={it.name}
               >
-                {id}
+                {it.name}
               </button>
             ))}
           </Panel>

@@ -18,6 +18,13 @@ class ReviewPoolOut(CamelModel):
     metrics: dict[str, float | None] = Field(default_factory=dict)
 
 
+class ReviewItemRefOut(CamelModel):
+    """成片引用：id 用于调单片诊断，name 是可读的成片名（内容人认得出）。"""
+
+    id: str
+    name: str
+
+
 class ReviewTermOut(CamelModel):
     """某个维度取值在一个指标上的表现。"""
 
@@ -39,7 +46,7 @@ class ReviewTermOut(CamelModel):
     consistent_slices: int = 0
     total_slices: int = 0
     weekly_lift: list[float] = Field(default_factory=list)
-    item_ids: list[str] = Field(default_factory=list)
+    items: list[ReviewItemRefOut] = Field(default_factory=list)
 
 
 class ReviewDimensionOut(CamelModel):
@@ -122,6 +129,7 @@ class ReviewItemOut(CamelModel):
 
     item_id: str
     yyt_video_id: str = ""
+    video_name: str = ""
     report_id: str = ""
     template_revision: int = 0
     duration_sec: float = 0.0
