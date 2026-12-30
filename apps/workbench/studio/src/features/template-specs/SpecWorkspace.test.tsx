@@ -22,7 +22,7 @@ import { SpecWorkspace } from './SpecWorkspace';
  * **没有任何入口** —— 死胡同。
  */
 
-const { specs, trashedSpecs, listState, mutations, canState, templateTags, specFilterCalls, specTagCalls, modelsState } = vi.hoisted(() => ({
+const { specs, trashedSpecs, listState, mutations, canState, templateTags, specFilterCalls, specListCalls, specTagCalls, modelsState } = vi.hoisted(() => ({
   modelsState: { current: [] as ModelSpec[] },
   canState: { caseWrite: true, templateTagCreate: true },
   specs: { current: [] as TemplateSpecOut[] },
@@ -30,6 +30,8 @@ const { specs, trashedSpecs, listState, mutations, canState, templateTags, specF
   templateTags: { current: [] as TagOut[] },
   /** 每次 useSpecs 收到的 tagIds：断言标签筛选真的进了查询键。 */
   specFilterCalls: [] as string[][],
+  /** 每次 useSpecs 的 (status, tagIds, options)：断言名称/状态/排序/日期筛选真进了查询。 */
+  specListCalls: [] as {status: string; tagIds: string[]; options: Record<string, unknown>}[],
   /** 每次打标提交的参数。 */
   specTagCalls: [] as { key: string; tagIds: string[] }[],
   listState: { isError: false, error: null as unknown, refetch: vi.fn() },
@@ -62,8 +64,9 @@ vi.mock('@/shared/access/use-access', () => ({
 vi.mock('@app/entities/template-spec/api/spec.queries', () => ({
   /* 上限来自后端：两个数说的是不同的事（存草稿 / 能不能发布）。 */
   useSpecLimits: () => ({data: {promptMax: 20000, promptExecutionLimit: 7000}}),
-  useSpecs: (_status: string, tagIds: string[] = []) => {
+  useSpecs: (status = '', tagIds: string[] = [], options: Record<string, unknown> = {}) => {
     specFilterCalls.push(tagIds);
+    specListCalls.push({status, tagIds, options});
     return {
       data: listState.isError ? undefined : { items: specs.current, total: specs.current.length, page: 1, pageSize: 100 },
       isLoading: false,
@@ -196,6 +199,7 @@ beforeEach(() => {
     value: vi.fn(),
   });
   specFilterCalls.length = 0;
+  specListCalls.length = 0;
   specTagCalls.length = 0;
   /* 图片插槽预设存在 localStorage；不清的话上一个用例改的预设会漏到下一个。 */
   localStorage.clear();
@@ -2465,5 +2469,73 @@ describe('模板封装 · 深链自动打开（?key=）', () => {
       await screen.findByText(/找不到要打开的模板（missing-key）/),
     ).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: '提示词' })).not.toBeInTheDocument();
+  });
+});
+
+describe('模板封装 · 列表筛选（名称 / 状态 / 排序 / 时间范围）', () => {
+  it('按名称筛选：输入的关键词进 useSpecs 的 keyword', async () => {
+    const user = userEvent.setup();
+    renderWorkspace([specOf()]);
+
+    await user.type(screen.getByLabelText('搜索模板'), '商品');
+
+    expect(specListCalls.at(-1)?.options.keyword).toBe('商品');
+  });
+
+  it('状态筛选：选中的状态作为 useSpecs 的 status 参数', async () => {
+    const user = userEvent.setup();
+    renderWorkspace([specOf()]);
+
+    const select = screen.getByLabelText('模板状态');
+    expect(select).toHaveValue('');
+    await user.selectOptions(select, 'testing');
+    expect(specListCalls.at(-1)?.status).toBe('testing');
+    await user.selectOptions(select, 'disabled');
+    expect(specListCalls.at(-1)?.status).toBe('disabled');
+  });
+
+  it('排序与日期字段：选择结果进 options（默认 -updatedAt / updatedAt）', async () => {
+    const user = userEvent.setup();
+    renderWorkspace([specOf()]);
+    expect(specListCalls.at(-1)?.options.sort).toBe('-updatedAt');
+
+    await user.selectOptions(screen.getByLabelText('排序'), '-firstPublishedAt');
+    expect(specListCalls.at(-1)?.options.sort).toBe('-firstPublishedAt');
+
+    await user.selectOptions(screen.getByLabelText('日期字段'), 'firstPublishedAt');
+    expect(specListCalls.at(-1)?.options.dateField).toBe('firstPublishedAt');
+  });
+
+  it('时间范围：起止日期转成 UTC 半开区间进 options', async () => {
+    renderWorkspace([specOf()]);
+
+    fireEvent.change(screen.getByLabelText('起始日期'), {target: {value: '2026-12-01'}});
+    fireEvent.change(screen.getByLabelText('结束日期'), {target: {value: '2026-12-15'}});
+
+    const options = specListCalls.at(-1)?.options;
+    expect(options?.dateField).toBe('updatedAt');
+    expect(options?.dateFrom).toBe(new Date(2026, 11, 1, 0, 0, 0, 0).toISOString());
+    expect(options?.dateTo).toBe(new Date(2026, 11, 16, 0, 0, 0, 0).toISOString());
+  });
+
+  it('起始晚于结束：页面提示且不发日期参数', async () => {
+    renderWorkspace([specOf()]);
+
+    fireEvent.change(screen.getByLabelText('起始日期'), {target: {value: '2026-12-15'}});
+    fireEvent.change(screen.getByLabelText('结束日期'), {target: {value: '2026-12-01'}});
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('起始日期不能晚于结束日期');
+    const options = specListCalls.at(-1)?.options ?? {};
+    expect(options).not.toHaveProperty('dateFrom');
+    expect(options).not.toHaveProperty('dateTo');
+  });
+
+  it('筛选后无结果显示「没有符合筛选条件的模板」，不沿用「还没有模板」', async () => {
+    const user = userEvent.setup();
+    renderWorkspace([]);
+
+    expect(screen.getByText('还没有模板')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('搜索模板'), '不存在');
+    expect(screen.getByText('没有符合筛选条件的模板')).toBeInTheDocument();
   });
 });

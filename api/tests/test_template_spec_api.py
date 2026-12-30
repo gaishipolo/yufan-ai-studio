@@ -3264,3 +3264,88 @@ def test_frame_template_random_compile_is_rejected(client: TestClient) -> None:
     )
     assert response.status_code == 400, response.text
     assert "含帧插槽的模板不支持随机档" in response.json()["message"]
+
+
+# --------------------------------------------------------------------------- #
+# 模板封装（本人列表）：名称 / 状态 / 排序 / 日期范围（与模板库同一套参数）
+# --------------------------------------------------------------------------- #
+def test_mine_list_filters_by_keyword_and_status(client: TestClient) -> None:
+    """模板封装页的按名称 / 状态筛选：服务端过滤，total 与 items 同口径。"""
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    token = suffix()
+    draft = _draft(video, first, second, name=f"封装筛选-{token}-草稿")
+    _save(client, headers, draft)
+    published = _draft(video, first, second, name=f"封装筛选-{token}-已发")
+    _save(client, headers, published)
+    assert client.post(f"{API}/{published['key']}/publish", headers=headers).status_code == 200
+
+    by_name = client.get(
+        f"{API}", params={"keyword": f"封装筛选-{token}-草稿", "pageSize": 100}, headers=headers
+    )
+    assert by_name.status_code == 200, by_name.text
+    data = by_name.json()["data"]
+    assert [item["key"] for item in data["items"]] == [draft["key"]]
+    assert data["total"] == 1
+
+    drafts = client.get(
+        f"{API}", params={"keyword": token, "status": "draft", "pageSize": 100}, headers=headers
+    ).json()["data"]
+    assert [item["key"] for item in drafts["items"]] == [draft["key"]]
+    assert drafts["total"] == 1
+
+    pubs = client.get(
+        f"{API}", params={"keyword": token, "status": "published", "pageSize": 100}, headers=headers
+    ).json()["data"]
+    assert [item["key"] for item in pubs["items"]] == [published["key"]]
+
+
+def test_mine_list_sorts_and_filters_by_date_range(client: TestClient) -> None:
+    """模板封装页的排序 / 时间范围：默认按更新时间倒序，日期是半开区间。"""
+    headers = _headers(client)
+    video, first, second = _media(client, headers)
+    token = suffix()
+    drafts = [_draft(video, first, second, name=f"封装排序-{token}-{i}") for i in range(3)]
+    for item in drafts:
+        _save(client, headers, item)
+    keys = [item["key"] for item in drafts]
+    _set_spec_fields(keys[0], updated_at=_utc("2031-01-01T00:00:00Z"))
+    _set_spec_fields(keys[1], updated_at=_utc("2031-01-02T00:00:00Z"))
+    _set_spec_fields(keys[2], updated_at=_utc("2031-01-03T00:00:00Z"))
+
+    desc = client.get(
+        f"{API}", params={"keyword": token, "pageSize": 100}, headers=headers
+    ).json()["data"]
+    assert [item["key"] for item in desc["items"]] == [keys[2], keys[1], keys[0]]
+
+    asc = client.get(
+        f"{API}", params={"keyword": token, "pageSize": 100, "sort": "updatedAt"}, headers=headers
+    ).json()["data"]
+    assert [item["key"] for item in asc["items"]] == [keys[0], keys[1], keys[2]]
+
+    window = client.get(
+        f"{API}",
+        params={
+            "keyword": token,
+            "pageSize": 100,
+            "dateField": "updatedAt",
+            "dateFrom": "2031-01-02T00:00:00Z",
+            "dateTo": "2031-01-03T00:00:00Z",
+        },
+        headers=headers,
+    ).json()["data"]
+    assert [item["key"] for item in window["items"]] == [keys[1]]
+    assert window["total"] == 1
+
+    # 草稿没有首次发布时间：按 firstPublishedAt 筛选时被排除（与模板库同一口径）
+    none = client.get(
+        f"{API}",
+        params={
+            "keyword": token,
+            "pageSize": 100,
+            "dateField": "firstPublishedAt",
+            "dateFrom": "2020-01-01T00:00:00Z",
+        },
+        headers=headers,
+    ).json()["data"]
+    assert none["total"] == 0

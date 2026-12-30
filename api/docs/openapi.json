@@ -24338,6 +24338,7 @@
           "模板规格"
         ],
         "summary": "本人可见的规格列表",
+        "description": "模板封装（本人列表）：status / keyword / 标签 / 排序 / 日期范围均走服务端。\n\n筛选与排序参数与模板库 `/published` 同名同义（`list_out` 同一份实现），\n模板封装页的「按名称 / 状态 / 排序 / 时间范围」直接复用。",
         "operationId": "list_specs_api_v1_template_specs_get",
         "security": [
           {
@@ -24385,6 +24386,73 @@
               ],
               "title": "Tagids"
             }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SpecSort",
+              "description": "排序：-updatedAt（默认）/ updatedAt / -firstPublishedAt / firstPublishedAt",
+              "default": "-updatedAt"
+            },
+            "description": "排序：-updatedAt（默认）/ updatedAt / -firstPublishedAt / firstPublishedAt"
+          },
+          {
+            "name": "dateField",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SpecDateField"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "日期筛选字段：updatedAt（缺省）/ firstPublishedAt",
+              "title": "Datefield"
+            },
+            "description": "日期筛选字段：updatedAt（缺省）/ firstPublishedAt"
+          },
+          {
+            "name": "dateFrom",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "起始时间（含），ISO 8601；本地自然日零点转 UTC",
+              "title": "Datefrom"
+            },
+            "description": "起始时间（含），ISO 8601；本地自然日零点转 UTC"
+          },
+          {
+            "name": "dateTo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "结束时间（不含），ISO 8601；结束日次日零点转 UTC",
+              "title": "Dateto"
+            },
+            "description": "结束时间（不含），ISO 8601；结束日次日零点转 UTC"
           },
           {
             "name": "page",

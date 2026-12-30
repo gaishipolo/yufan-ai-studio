@@ -227,9 +227,30 @@ async def list_specs(
     status_filter: str = Query(default="", alias="status", max_length=16),
     keyword: str = Query(default="", max_length=80),
     tag_ids: Annotated[list[str] | None, Query(alias="tagIds")] = None,
+    sort: SpecSort = Query(
+        default=SpecSort.UPDATED_DESC,
+        description="排序：-updatedAt（默认）/ updatedAt / -firstPublishedAt / firstPublishedAt",
+    ),
+    date_field: Annotated[
+        SpecDateField | None,
+        Query(alias="dateField", description="日期筛选字段：updatedAt（缺省）/ firstPublishedAt"),
+    ] = None,
+    date_from: Annotated[
+        datetime | None,
+        Query(alias="dateFrom", description="起始时间（含），ISO 8601；本地自然日零点转 UTC"),
+    ] = None,
+    date_to: Annotated[
+        datetime | None,
+        Query(alias="dateTo", description="结束时间（不含），ISO 8601；结束日次日零点转 UTC"),
+    ] = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100, alias="pageSize"),
 ) -> ApiResponse[TemplateSpecListOut]:
+    """模板封装（本人列表）：status / keyword / 标签 / 排序 / 日期范围均走服务端。
+
+    筛选与排序参数与模板库 `/published` 同名同义（`list_out` 同一份实现），
+    模板封装页的「按名称 / 状态 / 排序 / 时间范围」直接复用。
+    """
     return ApiResponse.ok(
         await list_out(
             session,
@@ -237,6 +258,10 @@ async def list_specs(
             tag_ids=tuple(tag_ids or ()),
             status=status_filter,
             keyword=keyword,
+            sort=sort,
+            date_field=date_field,
+            date_from=date_from,
+            date_to=date_to,
             page=page,
             page_size=page_size,
         )

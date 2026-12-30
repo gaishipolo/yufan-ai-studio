@@ -33,6 +33,13 @@ import {
   tagsAtDepth,
 } from '@/entities/library/model/tagTree';
 import { tagRequestIds } from '@/shared/lib/tagSelection';
+import {
+  localDateRangeToUtc,
+  SPEC_DATE_FIELD_OPTIONS,
+  SPEC_SORT_OPTIONS,
+  type SpecDateField,
+  type SpecSortKey,
+} from '@app/entities/template-spec/model/specFilters';
 import { CaseCover } from '@/entities/library/ui/CaseCover';
 import { AssetPreview } from '@/entities/library/ui/AssetPreview';
 import {
@@ -64,6 +71,8 @@ import {
   Notice,
   PageHeader,
   Pager,
+  SearchInput,
+  Select,
   TextInput,
 } from '@/shared/ui';
 import { cn } from '@/shared/lib/cn';
@@ -216,7 +225,30 @@ export function SpecWorkspace() {
     () => tagRequestIds(templateTags.data ?? [], selectedTagIds),
     [templateTags.data, selectedTagIds],
   );
-  const list = useSpecs('', effectiveTagIds);
+  /* 按名称 / 状态 / 排序 / 时间范围：与模板库同一套字段，全部进 queryKey 走服务端。 */
+  const [listKeyword, setListKeyword] = useState('');
+  const [listStatus, setListStatus] = useState('');
+  const [listSort, setListSort] = useState<SpecSortKey>('-updatedAt');
+  const [listDateField, setListDateField] = useState<SpecDateField>('updatedAt');
+  const [listDateFrom, setListDateFrom] = useState('');
+  const [listDateTo, setListDateTo] = useState('');
+  const listDateRange = useMemo(
+    () => localDateRangeToUtc(listDateFrom, listDateTo),
+    [listDateFrom, listDateTo],
+  );
+  /* 起止颠倒 / 非法串时不发日期参数（页面提示，不撞后端 400）。 */
+  const listDateParams = listDateRange.invalid
+    ? {}
+    : {dateField: listDateField, dateFrom: listDateRange.dateFrom, dateTo: listDateRange.dateTo};
+  /* 编辑中那份模板的版本 / 线上状态从**未筛选**的列表里找：筛选把当前模板挡在
+     列表外时回退成 draft/0，会让「已发布」模板的编辑器又长出「测试发布」按钮。
+     没有筛选/标签时与下面的 list 是同一个 queryKey，不额外发请求。 */
+  const allList = useSpecs();
+  const list = useSpecs(listStatus, effectiveTagIds, {
+    keyword: listKeyword,
+    sort: listSort,
+    ...listDateParams,
+  });
   const trash = useTrashedSpecs();
   const specTagMutation = useSpecTagMutations();
   const {
@@ -434,17 +466,17 @@ export function SpecWorkspace() {
   const autoOpenTried = useRef<string | null>(null);
   useEffect(() => {
     if (!autoOpenKey || draft) return;
-    if (!list.data) return;
+    if (!allList.data) return;
     if (autoOpenTried.current === autoOpenKey) return;
     autoOpenTried.current = autoOpenKey;
-    const item = (list.data.items ?? []).find(entry => entry.key === autoOpenKey);
+    const item = (allList.data.items ?? []).find(entry => entry.key === autoOpenKey);
     if (item) {
       openDraft(fromSpecOut(item));
       clear();
     } else {
       setError(`找不到要打开的模板（${autoOpenKey}）：可能已删除或不属于当前账号`);
     }
-  }, [autoOpenKey, draft, list.data, openDraft, clear]);
+  }, [autoOpenKey, draft, allList.data, openDraft, clear]);
 
   const fail = (reason: unknown) =>
     setError(reason instanceof Error ? reason.message : String(reason));
@@ -634,7 +666,16 @@ export function SpecWorkspace() {
   const [listPageSize, setListPageSize] = useState(10);
   useEffect(() => {
     setListPage(1);
-  }, [view, selectedTagIds]);
+  }, [
+    view,
+    selectedTagIds,
+    listKeyword,
+    listStatus,
+    listSort,
+    listDateField,
+    listDateFrom,
+    listDateTo,
+  ]);
   /** 模板标签词表管理弹窗。 */
   const [tagManagerOpen, setTagManagerOpen] = useState(false);
   /** 「从案例库复用」的案例选择器。 */
@@ -653,16 +694,16 @@ export function SpecWorkspace() {
   /* 当前这份模板的发布版本：从模板列表缓存里找。找不到（刚建的）就是 0 ——
      案例上记的版本由后端定，这里只是给作者一个「我发的是哪一版」的提示。 */
   const draftVersion = useMemo(
-    () => (list.data?.items ?? []).find(item => item.key === draft?.key)?.currentVersion ?? 0,
-    [list.data, draft?.key],
+    () => (allList.data?.items ?? []).find(item => item.key === draft?.key)?.currentVersion ?? 0,
+    [allList.data, draft?.key],
   );
   /* 编辑器里当前这份模板**线上是什么状态**：同样从列表缓存里找。
      找不到（刚新建、还没进列表）按草稿算 —— 那时「测试发布」本来就该在。
      用它藏掉已发布模板的「测试发布」：已发布的要下线只能走卡片的
      「转测试」（带确认框），编辑器里那颗点了会**无声地**把模板撤成测试中。 */
   const draftStatus = useMemo(
-    () => (list.data?.items ?? []).find(item => item.key === draft?.key)?.status ?? 'draft',
-    [list.data, draft?.key],
+    () => (allList.data?.items ?? []).find(item => item.key === draft?.key)?.status ?? 'draft',
+    [allList.data, draft?.key],
   );
   const [error, setError] = useState('');
   const [hint, setHint] = useState('');
@@ -1063,6 +1104,13 @@ export function SpecWorkspace() {
   if (!draft) {
     const trashed = view === 'trash';
     const rows = (trashed ? trash.data?.items : list.data?.items) ?? [];
+    const hasListFilter = Boolean(
+      listKeyword.trim().length > 0 ||
+        listStatus ||
+        selectedTagIds.length > 0 ||
+        listDateRange.dateFrom ||
+        listDateRange.dateTo,
+    );
     const listTotalPages = Math.max(1, Math.ceil(rows.length / listPageSize));
     const safeListPage = Math.min(listPage, listTotalPages);
     const pagedRows = rows.slice(
@@ -1132,6 +1180,70 @@ export function SpecWorkspace() {
           )}
         </div>
 
+        {/* 筛选栏：与模板库同一套（按名称 / 状态 / 排序 / 时间范围），全部走服务端。 */}
+        {!trashed && view === 'list' && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <SearchInput
+              value={listKeyword}
+              onChange={event => setListKeyword(event.target.value)}
+              aria-label="搜索模板"
+              placeholder="按名称筛选"
+              wrapperClassName="w-56"
+            />
+            <span className="inline-flex w-[120px]">
+              <Select
+                aria-label="模板状态"
+                options={[
+                  {value: '', label: '全部状态'},
+                  {value: 'draft', label: '草稿'},
+                  {value: 'testing', label: '测试中'},
+                  {value: 'published', label: '已发布'},
+                  {value: 'disabled', label: '已停用'},
+                ]}
+                value={listStatus}
+                onChange={event => setListStatus(event.target.value)}
+                className="h-[30px] w-full"
+              />
+            </span>
+            <span className="inline-flex w-[120px]">
+              <Select
+                aria-label="排序"
+                options={SPEC_SORT_OPTIONS.map(o => ({value: o.value, label: o.label}))}
+                value={listSort}
+                onChange={event => setListSort(event.target.value as SpecSortKey)}
+                className="h-[30px] w-full"
+              />
+            </span>
+            <span className="inline-flex w-[120px]">
+              <Select
+                aria-label="日期字段"
+                options={SPEC_DATE_FIELD_OPTIONS.map(o => ({value: o.value, label: o.label}))}
+                value={listDateField}
+                onChange={event => setListDateField(event.target.value as SpecDateField)}
+                className="h-[30px] w-full"
+              />
+            </span>
+            <TextInput
+              type="date"
+              aria-label="起始日期"
+              value={listDateFrom}
+              onChange={event => setListDateFrom(event.target.value)}
+              className="h-[30px] w-[136px]"
+            />
+            <TextInput
+              type="date"
+              aria-label="结束日期"
+              value={listDateTo}
+              onChange={event => setListDateTo(event.target.value)}
+              className="h-[30px] w-[136px]"
+            />
+          </div>
+        )}
+        {!trashed && view === 'list' && listDateRange.invalid && (
+          <p role="alert" className="text-micro text-warn-deep">
+            起始日期不能晚于结束日期
+          </p>
+        )}
         {/* 标签筛选条只在模板列表那档出现：案例库、回收站有自己的口径。 */}
         {!trashed && view === 'list' && (
           <SpecTagBar
@@ -1159,7 +1271,15 @@ export function SpecWorkspace() {
               />
             ) : rows.length === 0 ? (
               /* 「新建模板」按钮就在上方，不用来一段话再说一遍怎么新建 */
-              <EmptyState title={trashed ? '回收站是空的' : '还没有模板'} />
+              <EmptyState
+                title={
+                  trashed
+                    ? '回收站是空的'
+                    : hasListFilter
+                      ? '没有符合筛选条件的模板'
+                      : '还没有模板'
+                }
+              />
             ) : (
           /* 卡片而不是表格行：一张模板的"长相"是它的案例封面，列表里也该看得见。
              操作放在卡片脚上，扫一眼就知道哪张能发布、哪张已停用。

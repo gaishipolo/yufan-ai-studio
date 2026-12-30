@@ -2,7 +2,7 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {api} from '@/shared/api/http';
 import {REPEATED_ARRAY} from '@/shared/api/query-params';
 import {COMPILE_TIMEOUT_MS, specApi} from './spec.api';
-import {useFrameBatch, usePublishedSpecs} from './spec.queries';
+import {useFrameBatch, usePublishedSpecs, useSpecs} from './spec.queries';
 
 const queryMock = vi.hoisted(() => ({
   options: null as unknown,
@@ -450,5 +450,60 @@ describe('template spec api · 帧候选批次', () => {
       at({status: 'queued', expiresAt: '2020-01-01T00:00:00Z'}),
     ).toBe(false);
     expect(at(undefined)).toBe(false);
+  });
+
+  it('useSpecs 把关键词 / 状态 / 排序 / 日期范围带进查询键与请求', async () => {
+    useSpecs('testing', ['t1'], {
+      keyword: ' 商品 ',
+      sort: 'firstPublishedAt',
+      dateField: 'firstPublishedAt',
+      dateFrom: '2026-12-01T00:00:00.000Z',
+      dateTo: '2026-12-16T00:00:00.000Z',
+    });
+    const options = lastQuery();
+    expect(options.queryKey).toEqual([
+      'template-specs',
+      'u_owner',
+      'list',
+      'testing',
+      'tags',
+      ['t1'],
+      'firstPublishedAt',
+      'firstPublishedAt',
+      '2026-12-01T00:00:00.000Z',
+      '2026-12-16T00:00:00.000Z',
+      '商品',
+      1,
+      100,
+    ]);
+    await options.queryFn();
+    expect(api.get).toHaveBeenCalledWith(
+      '/template-specs',
+      {
+        status: 'testing',
+        tagIds: ['t1'],
+        sort: 'firstPublishedAt',
+        keyword: '商品',
+        dateField: 'firstPublishedAt',
+        dateFrom: '2026-12-01T00:00:00.000Z',
+        dateTo: '2026-12-16T00:00:00.000Z',
+        page: 1,
+        pageSize: 100,
+      },
+      {paramsSerializer: REPEATED_ARRAY},
+    );
+  });
+
+  it('useSpecs 默认按 -updatedAt、不发日期参数也不带 keyword', async () => {
+    useSpecs();
+    const options = lastQuery();
+    await options.queryFn();
+    const params = vi.mocked(api.get).mock.calls.at(-1)?.[1] as Record<string, unknown>;
+    expect(params.sort).toBe('-updatedAt');
+    expect(params.keyword).toBeUndefined();
+    expect(params).not.toHaveProperty('dateField');
+    expect(params).not.toHaveProperty('dateFrom');
+    expect(params).not.toHaveProperty('dateTo');
+    expect(params.pageSize).toBe(100);
   });
 });

@@ -24,16 +24,62 @@ export const specKeys = {
   detail: (owner: string, key: string) => [...specKeys.all(owner), 'detail', key] as const,
 };
 
-/** 标签筛选必须进 queryKey：否则从「产品」切到「角色」会读到上一组缓存。 */
-export function useSpecs(status = '', tagIds: string[] = []) {
+export interface SpecsListOptions {
+  /** 按模板名称 / key 关键词筛（服务端过滤，翻页不会漏）。 */
+  keyword?: string;
+  sort?: SpecSortKey;
+  dateField?: SpecDateField;
+  dateFrom?: string;
+  dateTo?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+/**
+ * 模板封装（本人列表）。
+ *
+ * 标签 / 关键词 / 状态 / 排序 / 日期范围全部进 queryKey 并走服务端过滤：
+ * 缺一个都会「改了筛选却读到上一组缓存」或在分页里漏数据。
+ */
+export function useSpecs(
+  status = '',
+  tagIds: string[] = [],
+  options: SpecsListOptions = {},
+) {
   const owner = useSessionStore(s => s.subject.id);
+  const sort = options.sort ?? '-updatedAt';
+  const dateFrom = options.dateFrom ?? '';
+  const dateTo = options.dateTo ?? '';
+  const hasRange = Boolean(dateFrom || dateTo);
+  const rangeField: SpecDateField = options.dateField ?? 'updatedAt';
+  const dateField = hasRange ? rangeField : '';
+  const keyword = options.keyword?.trim() ?? '';
+  const page = Math.max(1, options.page ?? 1);
+  const pageSize = options.pageSize ?? 100;
   return useQuery({
-    queryKey: [...specKeys.list(owner, status), 'tags', tagIds],
+    queryKey: [
+      ...specKeys.list(owner, status),
+      'tags',
+      tagIds,
+      sort,
+      dateField,
+      dateFrom,
+      dateTo,
+      keyword,
+      page,
+      pageSize,
+    ],
     queryFn: () =>
       specApi.list({
         status: status || undefined,
         tagIds: tagIds.length ? tagIds : undefined,
-        pageSize: 100,
+        sort,
+        keyword: keyword || undefined,
+        ...(hasRange
+          ? {dateField: rangeField, dateFrom: dateFrom || undefined, dateTo: dateTo || undefined}
+          : {}),
+        page,
+        pageSize,
       }),
   });
 }

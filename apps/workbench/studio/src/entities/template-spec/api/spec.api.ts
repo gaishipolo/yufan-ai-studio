@@ -61,7 +61,17 @@ export function frameBatchPollInterval(
 }
 
 export const specApi = {
-  list: (params: {status?: string; keyword?: string; tagIds?: string[]; page?: number; pageSize?: number}) =>
+  list: (params: {
+    status?: string;
+    keyword?: string;
+    tagIds?: string[];
+    sort?: SpecSortKey;
+    dateField?: SpecDateField;
+    dateFrom?: string;
+    dateTo?: string;
+    page?: number;
+    pageSize?: number;
+  }) =>
     api.get<TemplateSpecListOut>('/template-specs', params, { paramsSerializer: REPEATED_ARRAY }),
   published: (params: {
     status?: 'published' | 'testing';

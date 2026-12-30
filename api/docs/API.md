@@ -11620,11 +11620,20 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 
 **本人可见的规格列表**
 
+模板封装（本人列表）：status / keyword / 标签 / 排序 / 日期范围均走服务端。
+
+筛选与排序参数与模板库 `/published` 同名同义（`list_out` 同一份实现），
+模板封装页的「按名称 / 状态 / 排序 / 时间范围」直接复用。
+
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `status` | query | `string` | 否 |  |
 | `keyword` | query | `string` | 否 |  |
 | `tagIds` | query | `string[] | null` | 否 |  |
+| `sort` | query | `SpecSort` | 否 | 排序：-updatedAt（默认）/ updatedAt / -firstPublishedAt / firstPublishedAt |
+| `dateField` | query | `SpecDateField | null` | 否 | 日期筛选字段：updatedAt（缺省）/ firstPublishedAt |
+| `dateFrom` | query | `string | null` | 否 | 起始时间（含），ISO 8601；本地自然日零点转 UTC |
+| `dateTo` | query | `string | null` | 否 | 结束时间（不含），ISO 8601；结束日次日零点转 UTC |
 | `page` | query | `number` | 否 |  |
 | `pageSize` | query | `number` | 否 |  |
 
