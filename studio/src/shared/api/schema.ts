@@ -696,6 +696,43 @@ export interface CreativeScriptCreateIn {
   references?: CreativeScriptReferenceIn[];
 }
 
+/** 详情 = 列表项 + 关联成片清单。 */
+export interface CreativeScriptDetailOut {
+  id: string;
+  ownerId?: string;
+  ownerName?: string;
+  title?: string;
+  category?: string;
+  body?: CreativeScriptBodyIn;
+  status?: "draft" | "pending_review" | "changes_requested" | "approved";
+  references?: CreativeScriptReferenceIn[];
+  videoCount?: number;
+  effect?: CreativeScriptEffectOut;
+  createdAt: string;
+  updatedAt: string;
+  videos?: CreativeScriptVideoOut[];
+}
+
+/** 脚本级效果：关联成片在区间内的聚合（口径与复盘一致，不落指标列）。
+
+`matched_count < video_count` 表示有关联成片没匹配上投放数据 —— 界面必须标注
+「关联 n 条，不代表全部投放」。ROI 只展示、不参与排序（实测 ROI 检不出差异）。 */
+export interface CreativeScriptEffectOut {
+  videoCount?: number;
+  matchedCount?: number;
+  cost?: number;
+  pay?: number;
+  roi?: number | null;
+  plays?: number;
+  rate3s?: number | null;
+  rate5s?: number | null;
+  rate10s?: number | null;
+  passed?: number;
+  passBase?: number;
+  startDate?: string;
+  endDate?: string;
+}
+
 /** CreativeScriptListOut */
 export interface CreativeScriptListOut {
   items?: CreativeScriptOut[];
@@ -713,6 +750,7 @@ export interface CreativeScriptOut {
   status?: "draft" | "pending_review" | "changes_requested" | "approved";
   references?: CreativeScriptReferenceIn[];
   videoCount?: number;
+  effect?: CreativeScriptEffectOut;
   createdAt: string;
   updatedAt: string;
 }
@@ -745,6 +783,25 @@ export interface CreativeScriptUpdateIn {
   category?: string | null;
   body?: CreativeScriptBodyIn | null;
   references?: CreativeScriptReferenceIn[] | null;
+}
+
+/** 把成片关联到脚本（成片用柚柚兔 videoId）。 */
+export interface CreativeScriptVideoIn {
+  videoIds?: string[];
+}
+
+/** 脚本关联的一条成片（含档案名与区间内指标）。 */
+export interface CreativeScriptVideoOut {
+  videoId: string;
+  fileName?: string;
+  authorName?: string;
+  launchStatusText?: string;
+  cost?: number;
+  pay?: number;
+  roi?: number | null;
+  rate3s?: number | null;
+  passed?: boolean | null;
+  matched?: boolean;
 }
 
 /** CreativeTagSummaryOut */
@@ -7702,16 +7759,20 @@ export interface EndpointData {
   "PUT /api/v1/teardown/competitors/{competitor_id}": TeardownCompetitorOut;
   /** 收录创意到竞品 */
   "POST /api/v1/teardown/competitors/{competitor_id}/collect": TeardownUpdatedOut;
-  /** 脚本库列表（需改优先 / 筛选 / 搜索） */
+  /** 脚本库列表（需改优先 / 筛选 / 搜索 / 效果排序） */
   "GET /api/v1/teardown/creative-scripts": CreativeScriptListOut;
   /** 新建脚本（草稿） */
   "POST /api/v1/teardown/creative-scripts": CreativeScriptOut;
-  /** 脚本详情 */
-  "GET /api/v1/teardown/creative-scripts/{script_id}": CreativeScriptOut;
+  /** 脚本详情（含关联成片与脚本级效果） */
+  "GET /api/v1/teardown/creative-scripts/{script_id}": CreativeScriptDetailOut;
   /** 保存脚本（标题 / 分类 / 分镜 / 引用，仅作者） */
   "PUT /api/v1/teardown/creative-scripts/{script_id}": CreativeScriptOut;
   /** 复制改写为新草稿 */
   "POST /api/v1/teardown/creative-scripts/{script_id}/copy": CreativeScriptOut;
+  /** 关联成片（柚柚兔 videoId） */
+  "POST /api/v1/teardown/creative-scripts/{script_id}/videos": CreativeScriptDetailOut;
+  /** 解除成片关联 */
+  "DELETE /api/v1/teardown/creative-scripts/{script_id}/videos/{video_id}": CreativeScriptDetailOut;
   /** 创意库列表 */
   "GET /api/v1/teardown/creative/items": CreativeItemOut[];
   /** 批量更新创意视频归类（1–200 条，乐观锁） */

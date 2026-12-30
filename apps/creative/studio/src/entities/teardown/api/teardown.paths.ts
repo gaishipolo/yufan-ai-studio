@@ -152,6 +152,9 @@ export const teardownPaths = {
     create: P + '/creative-scripts',
     item: (id: string) => P + '/creative-scripts/' + enc(id),
     copy: (id: string) => P + '/creative-scripts/' + enc(id) + '/copy',
+    videos: (id: string) => P + '/creative-scripts/' + enc(id) + '/videos',
+    video: (id: string, videoId: string) =>
+      P + '/creative-scripts/' + enc(id) + '/videos/' + enc(videoId),
   },
   shareLinks: P + '/share-links',
   shareLink: (id: string) => P + '/share-links/' + enc(id),

@@ -1,10 +1,12 @@
 """脚本库（编导成稿）接口：/api/v1/teardown/creative-scripts/*
 
-- GET    /creative-scripts            列表（默认需改优先；状态 / 我的 / 有无结果 / 搜索）
-- POST   /creative-scripts            新建脚本（草稿）
-- GET    /creative-scripts/{id}       详情
-- PUT    /creative-scripts/{id}       保存标题 / 分类 / 分镜 / 引用（仅作者）
-- POST   /creative-scripts/{id}/copy  复制改写为新草稿
+- GET    /creative-scripts                    列表（默认需改优先；状态 / 我的 / 有无结果 / 搜索；效果排序）
+- POST   /creative-scripts                    新建脚本（草稿）
+- GET    /creative-scripts/{id}               详情（含关联成片清单与脚本级效果）
+- PUT    /creative-scripts/{id}               保存标题 / 分类 / 分镜 / 引用（仅作者）
+- POST   /creative-scripts/{id}/copy          复制改写为新草稿
+- POST   /creative-scripts/{id}/videos        关联成片（柚柚兔 videoId）
+- DELETE /creative-scripts/{id}/videos/{vid}  解除关联
 
 路径用 `creative-scripts` 而不是 `scripts`：`/teardown/scripts` 是翻拍片单的
 片段复刻脚本（`teardown_scripts` 表），两者不是一回事。
@@ -23,15 +25,19 @@ from modules.teardown.script_library import (
     copy_script,
     create_script,
     get_script,
+    link_videos,
     list_scripts,
+    unlink_video,
     update_script,
 )
 from modules.teardown.script_library_schema import (
     CreativeScriptCopyIn,
     CreativeScriptCreateIn,
+    CreativeScriptDetailOut,
     CreativeScriptListOut,
     CreativeScriptOut,
     CreativeScriptUpdateIn,
+    CreativeScriptVideoIn,
 )
 
 router = APIRouter(tags=["创意拆解·脚本库"])
@@ -40,8 +46,17 @@ ScriptReadDep = Annotated[CurrentUser, Depends(require("teardown:read"))]
 ScriptAnalyzeDep = Annotated[CurrentUser, Depends(require("teardown:analyze"))]
 ScriptManageDep = Annotated[CurrentUser, Depends(require("teardown:manage"))]
 
+OptStartDate = Annotated[
+    str | None,
+    Query(alias="startDate", description="统计开始日期 YYYY-MM-DD（默认最近 30 天）"),
+]
+OptEndDate = Annotated[
+    str | None,
+    Query(alias="endDate", description="统计结束日期 YYYY-MM-DD（默认最近 30 天）"),
+]
 
-@router.get("/creative-scripts", summary="脚本库列表（需改优先 / 筛选 / 搜索）")
+
+@router.get("/creative-scripts", summary="脚本库列表（需改优先 / 筛选 / 搜索 / 效果排序）")
 async def list_creative_scripts(
     session: SessionDep,
     actor: ScriptReadDep,
@@ -53,8 +68,11 @@ async def list_creative_scripts(
     has_videos: Annotated[bool | None, Query(alias="hasVideos", description="有无关联成片")] = None,
     q: Annotated[str, Query(max_length=80, description="搜标题或台词")] = "",
     sort: Annotated[
-        Literal["fix", "time"], Query(description="fix=需改优先（默认）/ time=最近更新")
+        Literal["fix", "time", "cost", "rate3s", "rate5s", "rate10s"],
+        Query(description="fix=需改优先（默认）/ time=最近更新 / cost=消耗 / rate3s|5s|10s=前链路播放率（ROI 不参与排序）"),
     ] = "fix",
+    start_date: OptStartDate = None,
+    end_date: OptEndDate = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(alias="pageSize", ge=1, le=100)] = 20,
 ) -> ApiResponse[CreativeScriptListOut]:
@@ -67,6 +85,8 @@ async def list_creative_scripts(
             has_videos=has_videos,
             q=q,
             sort=sort,
+            start_date=start_date,
+            end_date=end_date,
             page=page,
             page_size=page_size,
         )
@@ -87,13 +107,19 @@ async def create_creative_script(
     return ApiResponse.ok(await create_script(session, actor, payload))
 
 
-@router.get("/creative-scripts/{script_id}", summary="脚本详情")
+@router.get("/creative-scripts/{script_id}", summary="脚本详情（含关联成片与脚本级效果）")
 async def get_creative_script(
     script_id: str,
     session: SessionDep,
     actor: ScriptReadDep,
-) -> ApiResponse[CreativeScriptOut]:
-    return ApiResponse.ok(await get_script(session, actor, script_id))
+    start_date: OptStartDate = None,
+    end_date: OptEndDate = None,
+) -> ApiResponse[CreativeScriptDetailOut]:
+    return ApiResponse.ok(
+        await get_script(
+            session, actor, script_id, start_date=start_date, end_date=end_date
+        )
+    )
 
 
 @router.put(
@@ -125,3 +151,31 @@ async def copy_creative_script(
     return ApiResponse.ok(
         await copy_script(session, actor, script_id, title=payload.title)
     )
+
+
+@router.post(
+    "/creative-scripts/{script_id}/videos",
+    summary="关联成片（柚柚兔 videoId）",
+    dependencies=[Depends(rate_limit("teardown.creative_script.write", limit=120))],
+)
+async def link_creative_script_videos(
+    script_id: str,
+    payload: CreativeScriptVideoIn,
+    session: SessionDep,
+    actor: ScriptManageDep,
+) -> ApiResponse[CreativeScriptDetailOut]:
+    return ApiResponse.ok(await link_videos(session, actor, script_id, payload.video_ids))
+
+
+@router.delete(
+    "/creative-scripts/{script_id}/videos/{video_id}",
+    summary="解除成片关联",
+    dependencies=[Depends(rate_limit("teardown.creative_script.write", limit=120))],
+)
+async def unlink_creative_script_video(
+    script_id: str,
+    video_id: str,
+    session: SessionDep,
+    actor: ScriptManageDep,
+) -> ApiResponse[CreativeScriptDetailOut]:
+    return ApiResponse.ok(await unlink_video(session, actor, script_id, video_id))

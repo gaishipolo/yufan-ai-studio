@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type * as RouterDom from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreativeScriptOut } from '@/shared/api/schema';
@@ -7,18 +8,22 @@ import ScriptDeskPage from './ScriptDeskPage';
 const spies = vi.hoisted(() => ({
   script: { current: null as CreativeScriptOut | null },
   updateMutate: vi.fn(),
+  linkMutateAsync: vi.fn(),
+  unlinkMutateAsync: vi.fn(),
   navigate: vi.fn(),
   toast: vi.fn(),
 }));
 
 vi.mock('react-router-dom', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-router-dom')>();
+  const actual = await importOriginal<typeof RouterDom>();
   return { ...actual, useNavigate: () => spies.navigate, useParams: () => ({ scriptId: 's-1' }) };
 });
 vi.mock('@/shared/lib/toast', () => ({ toast: spies.toast }));
 vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useCreativeScript: () => ({ data: spies.script.current, isLoading: false, isError: false }),
   useUpdateCreativeScript: () => ({ mutate: spies.updateMutate, isPending: false }),
+  useLinkScriptVideos: () => ({ mutateAsync: spies.linkMutateAsync, isPending: false }),
+  useUnlinkScriptVideo: () => ({ mutateAsync: spies.unlinkMutateAsync, isPending: false }),
   useTagGroups: () => ({
     data: [
       {
@@ -73,6 +78,8 @@ function renderPage() {
 beforeEach(() => {
   spies.script.current = script();
   spies.updateMutate.mockReset();
+  spies.linkMutateAsync.mockReset();
+  spies.unlinkMutateAsync.mockReset();
   spies.navigate.mockReset();
   spies.toast.mockReset();
 });
@@ -93,6 +100,16 @@ describe('写作台', () => {
     ];
     expect(payload.id).toBe('s-1');
     expect(payload.body.body.shots[0].voiceover).toBe('哺乳期胸型变了，你是不是也这样？');
+  });
+
+  it('填成片 ID 关联会调用关联接口', async () => {
+    spies.linkMutateAsync.mockResolvedValue(script());
+    renderPage();
+    fireEvent.change(screen.getByLabelText('要关联的成片 ID'), { target: { value: 'v-1' } });
+    fireEvent.click(screen.getByRole('button', { name: /关联成片/ }));
+    await waitFor(() =>
+      expect(spies.linkMutateAsync).toHaveBeenCalledWith({ id: 's-1', videoIds: ['v-1'] }),
+    );
   });
 
   it('加一个分镜并删除分镜', () => {

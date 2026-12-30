@@ -7295,7 +7295,7 @@
           "创意拆解",
           "创意拆解·脚本库"
         ],
-        "summary": "脚本库列表（需改优先 / 筛选 / 搜索）",
+        "summary": "脚本库列表（需改优先 / 筛选 / 搜索 / 效果排序）",
         "operationId": "list_creative_scripts_api_v1_teardown_creative_scripts_get",
         "security": [
           {
@@ -7370,14 +7370,54 @@
             "schema": {
               "enum": [
                 "fix",
-                "time"
+                "time",
+                "cost",
+                "rate3s",
+                "rate5s",
+                "rate10s"
               ],
               "type": "string",
-              "description": "fix=需改优先（默认）/ time=最近更新",
+              "description": "fix=需改优先（默认）/ time=最近更新 / cost=消耗 / rate3s|5s|10s=前链路播放率（ROI 不参与排序）",
               "default": "fix",
               "title": "Sort"
             },
-            "description": "fix=需改优先（默认）/ time=最近更新"
+            "description": "fix=需改优先（默认）/ time=最近更新 / cost=消耗 / rate3s|5s|10s=前链路播放率（ROI 不参与排序）"
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
           },
           {
             "name": "page",
@@ -7478,7 +7518,7 @@
           "创意拆解",
           "创意拆解·脚本库"
         ],
-        "summary": "脚本详情",
+        "summary": "脚本详情（含关联成片与脚本级效果）",
         "operationId": "get_creative_script_api_v1_teardown_creative_scripts__script_id__get",
         "security": [
           {
@@ -7494,6 +7534,42 @@
               "type": "string",
               "title": "Script Id"
             }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
           }
         ],
         "responses": {
@@ -7502,7 +7578,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptOut_"
+                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
                 }
               }
             }
@@ -7617,6 +7693,121 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_CreativeScriptOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/creative-scripts/{script_id}/videos": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "关联成片（柚柚兔 videoId）",
+        "operationId": "link_creative_script_videos_api_v1_teardown_creative_scripts__script_id__videos_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "script_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Script Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreativeScriptVideoIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/creative-scripts/{script_id}/videos/{video_id}": {
+      "delete": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "解除成片关联",
+        "operationId": "unlink_creative_script_video_api_v1_teardown_creative_scripts__script_id__videos__video_id__delete",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "script_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Script Id"
+            }
+          },
+          {
+            "name": "video_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Video Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
                 }
               }
             }
@@ -26535,6 +26726,33 @@
         "type": "object",
         "title": "ApiResponse[CreativeLibraryPageOut]"
       },
+      "ApiResponse_CreativeScriptDetailOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreativeScriptDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[CreativeScriptDetailOut]"
+      },
       "ApiResponse_CreativeScriptListOut_": {
         "properties": {
           "code": {
@@ -35094,6 +35312,184 @@
         "type": "object",
         "title": "CreativeScriptCreateIn"
       },
+      "CreativeScriptDetailOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid",
+            "default": ""
+          },
+          "ownerName": {
+            "type": "string",
+            "title": "Ownername",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": ""
+          },
+          "body": {
+            "$ref": "#/components/schemas/CreativeScriptBodyIn"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "pending_review",
+              "changes_requested",
+              "approved"
+            ],
+            "title": "Status",
+            "default": "draft"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeScriptReferenceIn"
+            },
+            "type": "array",
+            "title": "References"
+          },
+          "videoCount": {
+            "type": "integer",
+            "title": "Videocount",
+            "default": 0
+          },
+          "effect": {
+            "$ref": "#/components/schemas/CreativeScriptEffectOut"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "videos": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeScriptVideoOut"
+            },
+            "type": "array",
+            "title": "Videos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "CreativeScriptDetailOut",
+        "description": "详情 = 列表项 + 关联成片清单。"
+      },
+      "CreativeScriptEffectOut": {
+        "properties": {
+          "videoCount": {
+            "type": "integer",
+            "title": "Videocount",
+            "default": 0
+          },
+          "matchedCount": {
+            "type": "integer",
+            "title": "Matchedcount",
+            "default": 0
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "default": 0.0
+          },
+          "pay": {
+            "type": "number",
+            "title": "Pay",
+            "default": 0.0
+          },
+          "roi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roi"
+          },
+          "plays": {
+            "type": "integer",
+            "title": "Plays",
+            "default": 0
+          },
+          "rate3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate3S"
+          },
+          "rate5s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate5S"
+          },
+          "rate10s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate10S"
+          },
+          "passed": {
+            "type": "integer",
+            "title": "Passed",
+            "default": 0
+          },
+          "passBase": {
+            "type": "integer",
+            "title": "Passbase",
+            "default": 0
+          },
+          "startDate": {
+            "type": "string",
+            "title": "Startdate",
+            "default": ""
+          },
+          "endDate": {
+            "type": "string",
+            "title": "Enddate",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "CreativeScriptEffectOut",
+        "description": "脚本级效果：关联成片在区间内的聚合（口径与复盘一致，不落指标列）。\n\n`matched_count < video_count` 表示有关联成片没匹配上投放数据 —— 界面必须标注\n「关联 n 条，不代表全部投放」。ROI 只展示、不参与排序（实测 ROI 检不出差异）。"
+      },
       "CreativeScriptListOut": {
         "properties": {
           "items": {
@@ -35163,6 +35559,9 @@
             "type": "integer",
             "title": "Videocount",
             "default": 0
+          },
+          "effect": {
+            "$ref": "#/components/schemas/CreativeScriptEffectOut"
           },
           "createdAt": {
             "type": "string",
@@ -35334,6 +35733,98 @@
         },
         "type": "object",
         "title": "CreativeScriptUpdateIn"
+      },
+      "CreativeScriptVideoIn": {
+        "properties": {
+          "videoIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Videoids"
+          }
+        },
+        "type": "object",
+        "title": "CreativeScriptVideoIn",
+        "description": "把成片关联到脚本（成片用柚柚兔 videoId）。"
+      },
+      "CreativeScriptVideoOut": {
+        "properties": {
+          "videoId": {
+            "type": "string",
+            "title": "Videoid"
+          },
+          "fileName": {
+            "type": "string",
+            "title": "Filename",
+            "default": ""
+          },
+          "authorName": {
+            "type": "string",
+            "title": "Authorname",
+            "default": ""
+          },
+          "launchStatusText": {
+            "type": "string",
+            "title": "Launchstatustext",
+            "default": ""
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "default": 0.0
+          },
+          "pay": {
+            "type": "number",
+            "title": "Pay",
+            "default": 0.0
+          },
+          "roi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roi"
+          },
+          "rate3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate3S"
+          },
+          "passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passed"
+          },
+          "matched": {
+            "type": "boolean",
+            "title": "Matched",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "videoId"
+        ],
+        "title": "CreativeScriptVideoOut",
+        "description": "脚本关联的一条成片（含档案名与区间内指标）。"
       },
       "CreativeTagSummaryOut": {
         "properties": {

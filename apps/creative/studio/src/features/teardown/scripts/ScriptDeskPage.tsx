@@ -16,10 +16,13 @@ import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
 import {
   useCreativeScript,
+  useLinkScriptVideos,
   useTagGroups,
+  useUnlinkScriptVideo,
   useUpdateCreativeScript,
 } from '@app/entities/teardown/api/teardown.queries';
 import type { CreativeScriptOut } from '@/shared/api/schema';
+import { defaultRange, money, pct } from './scriptFormat';
 
 const FALLBACK_SEGMENTS = [
   '场景钩子',
@@ -59,6 +62,8 @@ interface ShotDraft {
 
 const inputCls =
   'w-full min-w-0 rounded-lg border border-line bg-panel px-3 py-2 text-body text-ink outline-none transition-colors placeholder:text-ink-mute hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/70';
+const dateCls =
+  'rounded-lg border border-line bg-panel px-2 py-1 text-meta text-ink outline-none focus:border-primary focus:ring-2 focus:ring-primary/70';
 
 const STATUS_LABEL: Record<string, string> = {
   draft: '草稿',
@@ -67,14 +72,17 @@ const STATUS_LABEL: Record<string, string> = {
   approved: '通过',
 };
 
-function shotFromApi(shot: {
-  index?: number;
-  segment?: string;
-  durationSec?: number;
-  speaker?: string;
-  voiceover?: string;
-  visualPrompt?: string;
-}, fallbackIndex: number): ShotDraft {
+function shotFromApi(
+  shot: {
+    index?: number;
+    segment?: string;
+    durationSec?: number;
+    speaker?: string;
+    voiceover?: string;
+    visualPrompt?: string;
+  },
+  fallbackIndex: number,
+): ShotDraft {
   return {
     index: shot.index ?? fallbackIndex,
     segment: shot.segment ?? '',
@@ -95,7 +103,9 @@ function fromData(data: CreativeScriptOut): ShotDraft[] {
 }
 
 function groupNames(
-  groups: { name: string; tags?: { name: string; active?: boolean; sortOrder?: number }[] }[] | undefined,
+  groups:
+    | { name: string; tags?: { name: string; active?: boolean; sortOrder?: number }[] }[]
+    | undefined,
   groupName: string,
   fallback: string[],
 ): string[] {
@@ -113,14 +123,23 @@ export default function ScriptDeskPage() {
   const { scriptId } = useParams();
   const navigate = useNavigate();
   const canManage = useCan('teardown:manage');
-  const scriptQ = useCreativeScript(scriptId);
+  const [range, setRange] = useState(() => defaultRange());
+  const rangeParams = useMemo<Record<string, unknown>>(
+    () => ({ startDate: range.startDate, endDate: range.endDate }),
+    [range],
+  );
+  const scriptQ = useCreativeScript(scriptId, rangeParams);
   const groupsQ = useTagGroups();
   const update = useUpdateCreativeScript();
+  const link = useLinkScriptVideos();
+  const unlink = useUnlinkScriptVideo();
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
   const [shots, setShots] = useState<ShotDraft[]>([blankShot(1)]);
   const [dirty, setDirty] = useState(false);
+  const [videoInput, setVideoInput] = useState('');
+  const [linking, setLinking] = useState(false);
   const loadedForRef = useRef('');
 
   useEffect(() => {
@@ -143,6 +162,8 @@ export default function ScriptDeskPage() {
     return [{ value: '', label: '未分类' }, ...names.map((n) => ({ value: n, label: n }))];
   }, [groupsQ.data]);
 
+  const data = scriptQ.data;
+
   const patchShot = (i: number, patch: Partial<ShotDraft>) => {
     setShots((prev) => prev.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
     setDirty(true);
@@ -153,12 +174,15 @@ export default function ScriptDeskPage() {
   };
   const removeShot = (i: number) => {
     if (shots.length <= 1) return;
-    setShots((prev) => prev.filter((_, idx) => idx !== i).map((s, idx) => ({ ...s, index: idx + 1 })));
+    setShots((prev) =>
+      prev
+        .filter((_, idx) => idx !== i)
+        .map((s, idx) => ({ ...s, index: idx + 1 })),
+    );
     setDirty(true);
   };
 
   const save = () => {
-    const data = scriptQ.data;
     if (!data) return;
     update.mutate(
       {
@@ -179,6 +203,31 @@ export default function ScriptDeskPage() {
     );
   };
 
+  const linkVideo = async () => {
+    const vid = videoInput.trim();
+    if (!vid || !data) return;
+    setLinking(true);
+    try {
+      await link.mutateAsync({ id: data.id, videoIds: [vid] });
+      setVideoInput('');
+      toast('已关联成片', 'success');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '关联失败', 'error');
+    } finally {
+      setLinking(false);
+    }
+  };
+
+  const unlinkVideo = async (videoId: string) => {
+    if (!data) return;
+    try {
+      await unlink.mutateAsync({ id: data.id, videoId });
+      toast('已解除关联', 'success');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '解除失败', 'error');
+    }
+  };
+
   if (scriptQ.isLoading) {
     return (
       <div className="flex flex-col gap-3">
@@ -196,8 +245,10 @@ export default function ScriptDeskPage() {
       />
     );
   }
-  const data = scriptQ.data;
   if (!data) return null;
+
+  const effect = data.effect;
+  const videos = data.videos ?? [];
 
   return (
     <div className="flex flex-col gap-4">
@@ -229,7 +280,9 @@ export default function ScriptDeskPage() {
         }
       />
 
-      {!canManage && <Notice tone="warning">只读：修改脚本需要「管理权限」（teardown:manage）。</Notice>}
+      {!canManage && (
+        <Notice tone="warning">只读：修改脚本需要「管理权限」（teardown:manage）。</Notice>
+      )}
 
       <Panel className="flex flex-col gap-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_180px]">
@@ -339,6 +392,124 @@ export default function ScriptDeskPage() {
             加一个分镜
           </Button>
         </div>
+      </Panel>
+
+      <Panel className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium text-ink">脚本级效果</h2>
+          <div className="flex flex-wrap items-center gap-2 text-meta text-ink-mute">
+            <span>关联成片聚合</span>
+            <input
+              type="date"
+              aria-label="统计开始日期"
+              value={range.startDate}
+              onChange={(e) => setRange((r) => ({ ...r, startDate: e.target.value }))}
+              className={dateCls}
+            />
+            <span>~</span>
+            <input
+              type="date"
+              aria-label="统计结束日期"
+              value={range.endDate}
+              onChange={(e) => setRange((r) => ({ ...r, endDate: e.target.value }))}
+              className={dateCls}
+            />
+          </div>
+        </div>
+
+        {effect && (effect.videoCount ?? 0) > 0 ? (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-meta text-ink-soft">
+            <span>
+              关联 <b className="text-ink">{effect.videoCount}</b> 条
+            </span>
+            <span>
+              消耗 <b className="text-ink">{money(effect.cost)}</b>
+            </span>
+            <span>
+              3s 播放率 <b className="text-ink">{pct(effect.rate3s)}</b>
+            </span>
+            <span>
+              5s {pct(effect.rate5s)} · 10s {pct(effect.rate10s)}
+            </span>
+            <span>
+              达标{' '}
+              <b className="text-ink">
+                {effect.passed}/{effect.passBase}
+              </b>
+            </span>
+            <span>
+              ROI {effect.roi == null ? '—' : effect.roi.toFixed(2)}（仅展示，不参与排序）
+            </span>
+          </div>
+        ) : (
+          <p className="text-meta text-ink-mute">
+            还没有关联成片：在下面填一个成片 ID 关联后，这里按区间聚合消耗、播放率与达标。
+          </p>
+        )}
+
+        {effect && (effect.videoCount ?? 0) > 0 && (effect.matchedCount ?? 0) < (effect.videoCount ?? 0) && (
+          <Notice tone="warning">
+            关联 {effect.videoCount} 条，不代表全部投放（其中{' '}
+            {(effect.videoCount ?? 0) - (effect.matchedCount ?? 0)} 条没有投放数据）。
+          </Notice>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <TextInput
+            value={videoInput}
+            onChange={(e) => setVideoInput(e.target.value)}
+            placeholder="填柚柚兔成片 ID"
+            aria-label="要关联的成片 ID"
+            disabled={!canManage}
+            className="w-64"
+          />
+          <Button
+            size="sm"
+            loading={linking}
+            disabled={!canManage || !videoInput.trim()}
+            onClick={() => void linkVideo()}
+          >
+            关联成片
+          </Button>
+          {videos.length > 0 && (
+            <span className="text-meta text-ink-mute">区间 {effect?.startDate} ~ {effect?.endDate}</span>
+          )}
+        </div>
+
+        {videos.length > 0 && (
+          <div className="flex flex-col">
+            {videos.map((v) => (
+              <div
+                key={v.videoId}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line-soft py-2 text-meta first:border-t-0"
+              >
+                <span className="font-medium text-ink">{v.fileName || v.videoId}</span>
+                <span className="font-mono text-ink-mute">{v.videoId}</span>
+                {v.authorName && <span className="text-ink-mute">{v.authorName}</span>}
+                {v.launchStatusText && <span className="text-ink-mute">{v.launchStatusText}</span>}
+                {v.matched ? (
+                  <>
+                    <span>消耗 {money(v.cost)}</span>
+                    <span>3s {pct(v.rate3s)}</span>
+                    <Chip tone={v.passed === true ? 'ok' : v.passed === false ? 'warn' : 'default'}>
+                      {v.passed === true ? '达标' : v.passed === false ? '未达标' : '无消耗'}
+                    </Chip>
+                  </>
+                ) : (
+                  <Chip>无投放数据</Chip>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={!canManage || unlink.isPending}
+                  onClick={() => void unlinkVideo(v.videoId)}
+                >
+                  解除
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
       </Panel>
     </div>
   );

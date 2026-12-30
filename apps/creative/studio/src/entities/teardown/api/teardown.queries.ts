@@ -1440,10 +1440,14 @@ export function useCreativeScripts(params: Record<string, unknown>, enabled = tr
   });
 }
 
-export function useCreativeScript(id: string | undefined) {
+export function useCreativeScript(
+  id: string | undefined,
+  params?: Record<string, unknown>,
+) {
+  const p = params ?? {};
   return useQuery({
-    queryKey: creativeScriptKeys.item(id ?? ''),
-    queryFn: () => teardownApi.creativeScripts.get(id as string),
+    queryKey: [...creativeScriptKeys.item(id ?? ''), p] as const,
+    queryFn: () => teardownApi.creativeScripts.get(id as string, p),
     enabled: Boolean(id),
   });
 }
@@ -1476,6 +1480,30 @@ export function useCopyCreativeScript() {
     mutationFn: (id: string) => teardownApi.creativeScripts.copy(id, {}),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
+    },
+  });
+}
+
+export function useLinkScriptVideos() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, videoIds }: { id: string; videoIds: string[] }) =>
+      teardownApi.creativeScripts.linkVideos(id, videoIds),
+    onSuccess: (data) => {
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.item(data.id) });
+    },
+  });
+}
+
+export function useUnlinkScriptVideo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, videoId }: { id: string; videoId: string }) =>
+      teardownApi.creativeScripts.unlinkVideo(id, videoId),
+    onSuccess: (data) => {
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.item(data.id) });
     },
   });
 }

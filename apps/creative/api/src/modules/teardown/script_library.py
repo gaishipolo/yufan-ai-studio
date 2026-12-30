@@ -1,11 +1,15 @@
-"""脚本库（编导成稿）服务：列表筛选排序、增改、复制改写（ADR-0030）。
+"""脚本库（编导成稿）服务：列表筛选排序、增改、复制改写、关联成片与脚本级效果（ADR-0030）。
 
-与翻拍片单的 `teardown_scripts` 分开：那是「报告镜头 ≤15 秒复刻」；这里是编导
-自己写的整条脚本，带审核状态、批注（03）、派发（05）与脚本级效果（02）。
+脚本级效果 = 关联成片在区间内的聚合（不落指标列，读时经 yyt 注入口批量聚合）：
+- 可加项求和；播放率按播放量加权；ROI = 成交 ÷ 消耗（只展示，不参与排序）；
+- 达标用 `performance_math.pass_of` + 默认底线（与表现分析同口径）；
+- 没匹配到投放数据的成片只列名单、不计入聚合（matchedCount < videoCount 时界面要标注）。
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from datetime import date, timedelta
 from typing import Any, Literal
 
 from sqlalchemy import func, select
@@ -14,19 +18,52 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.context import CurrentUser
 from core.exceptions import BadRequest, Forbidden, NotFound
 from core.ports.org_directory import user_names
+from core.ports.yyt_metrics import (
+    YytVideoMetrics,
+    get_yyt_metrics_source,
+    has_yyt_metrics_source,
+)
 from db.base import utcnow
 from modules.teardown.models import TeardownCreativeScript, TeardownScriptVideo
+from modules.teardown.performance import DEFAULT_THRESHOLD
+from modules.teardown.performance_math import pass_of
+from modules.teardown.review_math import validate_range
 from modules.teardown.script_library_schema import (
     CreativeScriptBodyIn,
     CreativeScriptCreateIn,
+    CreativeScriptDetailOut,
+    CreativeScriptEffectOut,
     CreativeScriptListOut,
     CreativeScriptOut,
     CreativeScriptUpdateIn,
+    CreativeScriptVideoOut,
 )
 
 STATUSES: tuple[str, ...] = ("draft", "pending_review", "changes_requested", "approved")
-SORTS: tuple[str, ...] = ("fix", "time")
+EFFECT_SORTS: tuple[str, ...] = ("cost", "rate3s", "rate5s", "rate10s")
+SORTS: tuple[str, ...] = ("fix", "time", *EFFECT_SORTS)
 DEFAULT_TITLE = "未命名脚本"
+_SORT_ATTR = {
+    "cost": "cost",
+    "rate3s": "rate_3s",
+    "rate5s": "rate_5s",
+    "rate10s": "rate_10s",
+}
+
+
+def default_range() -> tuple[str, str]:
+    """默认统计区间：最近 30 天、结束日 = 昨天（播放数据 T-1 回填，与复盘页默认一致）。"""
+    end = date.today() - timedelta(days=1)
+    return (end - timedelta(days=29)).isoformat(), end.isoformat()
+
+
+def _resolve_range(start_date: str | None, end_date: str | None) -> tuple[str, str]:
+    if start_date or end_date:
+        start, end = start_date or "", end_date or ""
+    else:
+        start, end = default_range()
+    validate_range(start, end)
+    return start, end
 
 
 def _body_json(body: CreativeScriptBodyIn) -> dict[str, Any]:
@@ -38,17 +75,6 @@ def _clean_title(value: str | None) -> str:
     return (value or "").strip()[:160] or DEFAULT_TITLE
 
 
-async def _video_counts(session: AsyncSession, script_ids: list[str]) -> dict[str, int]:
-    if not script_ids:
-        return {}
-    rows = await session.execute(
-        select(TeardownScriptVideo.script_id, func.count())
-        .where(TeardownScriptVideo.script_id.in_(script_ids))
-        .group_by(TeardownScriptVideo.script_id)
-    )
-    return {str(sid): int(count) for sid, count in rows.all()}
-
-
 def _matches(row: TeardownCreativeScript, keyword: str) -> bool:
     """搜索命中：标题或任一分镜的段落 / 说话人 / 台词 / 画面。"""
     if keyword in (row.title or "").lower():
@@ -58,30 +84,168 @@ def _matches(row: TeardownCreativeScript, keyword: str) -> bool:
         if not isinstance(shot, dict):
             continue
         text = " ".join(
-            str(shot.get(key) or "")
-            for key in ("segment", "speaker", "voiceover", "visualPrompt")
+            str(shot.get(key) or "") for key in ("segment", "speaker", "voiceover", "visualPrompt")
         )
         if keyword in text.lower():
             return True
     return False
 
 
-async def _out(session: AsyncSession, row: TeardownCreativeScript) -> CreativeScriptOut:
-    names = await user_names(session, [row.owner_id]) if row.owner_id else {}
-    counts = await _video_counts(session, [row.id])
+def _weighted_rate(metrics: Sequence[YytVideoMetrics], attr: str) -> float | None:
+    num = 0.0
+    den = 0
+    for m in metrics:
+        value = getattr(m, attr)
+        if value is not None and m.plays > 0:
+            num += float(value) * m.plays
+            den += m.plays
+    return round(num / den, 4) if den > 0 else None
+
+
+def _verdict(m: YytVideoMetrics) -> bool | None:
+    return pass_of({"cost": m.cost, "pay": m.pay}, DEFAULT_THRESHOLD)
+
+
+def _effect(
+    video_ids: Sequence[str],
+    metrics: Mapping[str, YytVideoMetrics],
+    *,
+    start_date: str,
+    end_date: str,
+) -> CreativeScriptEffectOut:
+    matched = [metrics[vid] for vid in video_ids if vid in metrics]
+    cost = round(sum(m.cost for m in matched), 2)
+    pay = round(sum(m.pay for m in matched), 2)
+    passed = 0
+    base = 0
+    for m in matched:
+        verdict = _verdict(m)
+        if verdict is None:
+            continue
+        base += 1
+        if verdict:
+            passed += 1
+    return CreativeScriptEffectOut(
+        video_count=len(video_ids),
+        matched_count=len(matched),
+        cost=cost,
+        pay=pay,
+        roi=round(pay / cost, 4) if cost > 0 else None,
+        plays=sum(m.plays for m in matched),
+        rate_3s=_weighted_rate(matched, "rate_3s"),
+        rate_5s=_weighted_rate(matched, "rate_5s"),
+        rate_10s=_weighted_rate(matched, "rate_10s"),
+        passed=passed,
+        pass_base=base,
+        start_date=start_date,
+        end_date=end_date,
+    )
+
+
+async def _aggregate(
+    video_ids: Sequence[str], start_date: str, end_date: str
+) -> dict[str, YytVideoMetrics]:
+    """经 yyt 注入口按区间聚合；未装配 / 没 ID 时返回空（列表照样能打开）。"""
+    ids = [vid for vid in video_ids if vid]
+    if not ids or not has_yyt_metrics_source():
+        return {}
+    source = get_yyt_metrics_source()
+    result = await source.aggregate_videos(video_ids=ids, start_date=start_date, end_date=end_date)
+    return dict(result)
+
+
+async def _script_video_ids(
+    session: AsyncSession, script_ids: Sequence[str]
+) -> dict[str, list[str]]:
+    if not script_ids:
+        return {}
+    rows = await session.execute(
+        select(TeardownScriptVideo.script_id, TeardownScriptVideo.video_id)
+        .where(TeardownScriptVideo.script_id.in_(list(script_ids)))
+        .order_by(TeardownScriptVideo.created_at, TeardownScriptVideo.video_id)
+    )
+    out: dict[str, list[str]] = {}
+    for script_id, video_id in rows.all():
+        out.setdefault(str(script_id), []).append(str(video_id))
+    return out
+
+
+def _build_out(
+    row: TeardownCreativeScript,
+    *,
+    owner_name: str,
+    video_count: int,
+    effect: CreativeScriptEffectOut,
+) -> CreativeScriptOut:
     return CreativeScriptOut(
         id=row.id,
         owner_id=row.owner_id,
-        owner_name=names.get(row.owner_id, ""),
+        owner_name=owner_name,
         title=row.title,
         category=row.category,
         body=CreativeScriptBodyIn.model_validate(row.body or {}),
         status=row.status,  # type: ignore[arg-type]
         references=row.references or [],
-        video_count=counts.get(row.id, 0),
+        video_count=video_count,
+        effect=effect,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
+
+
+async def _out(session: AsyncSession, row: TeardownCreativeScript) -> CreativeScriptOut:
+    names = await user_names(session, [row.owner_id]) if row.owner_id else {}
+    vids = (await _script_video_ids(session, [row.id])).get(row.id, [])
+    start, end = default_range()
+    metrics = await _aggregate(vids, start, end)
+    return _build_out(
+        row,
+        owner_name=names.get(row.owner_id, ""),
+        video_count=len(vids),
+        effect=_effect(vids, metrics, start_date=start, end_date=end),
+    )
+
+
+async def _detail(
+    session: AsyncSession,
+    row: TeardownCreativeScript,
+    *,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> CreativeScriptDetailOut:
+    start, end = _resolve_range(start_date, end_date)
+    vids = (await _script_video_ids(session, [row.id])).get(row.id, [])
+    names = await user_names(session, [row.owner_id]) if row.owner_id else {}
+    metrics = await _aggregate(vids, start, end)
+    effect = _effect(vids, metrics, start_date=start, end_date=end)
+    profiles: Mapping[str, Any] = {}
+    if vids and has_yyt_metrics_source():
+        profiles = await get_yyt_metrics_source().get_profiles(video_ids=vids)
+    videos: list[CreativeScriptVideoOut] = []
+    for vid in vids:
+        m = metrics.get(vid)
+        profile = profiles.get(vid)
+        videos.append(
+            CreativeScriptVideoOut(
+                video_id=vid,
+                file_name=str(getattr(profile, "file_name", "") or ""),
+                author_name=str(getattr(profile, "author_name", "") or ""),
+                launch_status_text=str(getattr(profile, "launch_status_text", "") or ""),
+                cost=round(m.cost, 2) if m else 0.0,
+                pay=round(m.pay, 2) if m else 0.0,
+                roi=round(m.pay / m.cost, 4) if m and m.cost > 0 else None,
+                rate_3s=m.rate_3s if m else None,
+                passed=_verdict(m) if m else None,
+                matched=m is not None,
+            )
+        )
+    base = _build_out(
+        row,
+        owner_name=names.get(row.owner_id, ""),
+        video_count=len(vids),
+        effect=effect,
+    )
+    return CreativeScriptDetailOut(**base.model_dump(), videos=videos)
 
 
 async def list_scripts(
@@ -93,14 +257,17 @@ async def list_scripts(
     has_videos: bool | None = None,
     q: str = "",
     sort: str = "fix",
+    start_date: str | None = None,
+    end_date: str | None = None,
     page: int = 1,
     page_size: int = 20,
 ) -> CreativeScriptListOut:
-    """列表：默认「需改优先」，其次最近更新；支持状态 / 我的 / 有无结果 / 搜标题或台词。"""
+    """列表：默认「需改优先」，其次最近更新；效果排序只认消耗 / 前链路播放率（ROI 不排）。"""
     if status and status not in STATUSES:
         raise BadRequest(f"未知的脚本状态：{status}")
     if sort not in SORTS:
         raise BadRequest(f"不支持的排序：{sort}")
+    start, end = _resolve_range(start_date, end_date)
     stmt = select(TeardownCreativeScript)
     if status:
         stmt = stmt.where(TeardownCreativeScript.status == status)
@@ -130,35 +297,55 @@ async def list_scripts(
     if keyword:
         rows = [r for r in rows if _matches(r, keyword)]
     total = len(rows)
+
+    videos_map = await _script_video_ids(session, [r.id for r in rows])
+    metrics = await _aggregate(
+        [vid for vids in videos_map.values() for vid in vids], start, end
+    )
+    effects = {
+        r.id: _effect(videos_map.get(r.id, []), metrics, start_date=start, end_date=end)
+        for r in rows
+    }
+    if sort in EFFECT_SORTS:
+        attr = _SORT_ATTR[sort]
+
+        def _sort_key(r: TeardownCreativeScript) -> tuple[int, float]:
+            value = getattr(effects[r.id], attr)
+            if value is None:
+                return (1, 0.0)
+            return (0, -float(value))
+
+        # Python 的 sort 是稳定的：同值保持 SQL 已排好的「最近更新在前」
+        rows.sort(key=_sort_key)
+
     page = max(1, page)
     page_size = min(max(1, page_size), 100)
     rows = rows[(page - 1) * page_size : page * page_size]
     names = await user_names(session, [r.owner_id for r in rows]) if rows else {}
-    counts = await _video_counts(session, [r.id for r in rows])
     items = [
-        CreativeScriptOut(
-            id=r.id,
-            owner_id=r.owner_id,
+        _build_out(
+            r,
             owner_name=names.get(r.owner_id, ""),
-            title=r.title,
-            category=r.category,
-            body=CreativeScriptBodyIn.model_validate(r.body or {}),
-            status=r.status,  # type: ignore[arg-type]
-            references=r.references or [],
-            video_count=counts.get(r.id, 0),
-            created_at=r.created_at,
-            updated_at=r.updated_at,
+            video_count=len(videos_map.get(r.id, [])),
+            effect=effects[r.id],
         )
         for r in rows
     ]
     return CreativeScriptListOut(items=items, total=total)
 
 
-async def get_script(session: AsyncSession, actor: CurrentUser, script_id: str) -> CreativeScriptOut:
+async def get_script(
+    session: AsyncSession,
+    actor: CurrentUser,
+    script_id: str,
+    *,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> CreativeScriptDetailOut:
     row = await session.get(TeardownCreativeScript, script_id)
     if row is None:
         raise NotFound(f"脚本不存在：{script_id}")
-    return await _out(session, row)
+    return await _detail(session, row, start_date=start_date, end_date=end_date)
 
 
 async def create_script(
@@ -227,3 +414,48 @@ async def copy_script(
     out = await _out(session, row)
     await session.commit()
     return out
+
+
+async def link_videos(
+    session: AsyncSession,
+    actor: CurrentUser,
+    script_id: str,
+    video_ids: Sequence[str],
+) -> CreativeScriptDetailOut:
+    """人工关联成片（成片 ID 是柚柚兔的 videoId，需在成片档案里存在）。"""
+    row = await session.get(TeardownCreativeScript, script_id)
+    if row is None:
+        raise NotFound(f"脚本不存在：{script_id}")
+    wanted = list(dict.fromkeys(vid.strip() for vid in video_ids if vid and vid.strip()))
+    if not wanted:
+        raise BadRequest("请提供要关联的成片 ID")
+    source = get_yyt_metrics_source()
+    profiles = await source.get_profiles(video_ids=wanted)
+    missing = [vid for vid in wanted if vid not in profiles]
+    if missing:
+        raise BadRequest("找不到成片：" + "、".join(missing[:5]))
+    existing = set(
+        await session.scalars(
+            select(TeardownScriptVideo.video_id).where(TeardownScriptVideo.script_id == script_id)
+        )
+    )
+    for vid in wanted:
+        if vid in existing:
+            continue
+        session.add(TeardownScriptVideo(script_id=script_id, video_id=vid, created_by=actor.id))
+    await session.commit()
+    return await _detail(session, row)
+
+
+async def unlink_video(
+    session: AsyncSession, actor: CurrentUser, script_id: str, video_id: str
+) -> CreativeScriptDetailOut:
+    row = await session.get(TeardownCreativeScript, script_id)
+    if row is None:
+        raise NotFound(f"脚本不存在：{script_id}")
+    link = await session.get(TeardownScriptVideo, (script_id, video_id))
+    if link is None:
+        raise NotFound("该成片没有关联到这条脚本")
+    await session.delete(link)
+    await session.commit()
+    return await _detail(session, row)

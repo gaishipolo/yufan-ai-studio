@@ -10,6 +10,14 @@ from auth_support import admin_headers, login, suffix
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 
+from core.ports.yyt_metrics import (
+    YytDailyPoint,
+    YytVideoMetrics,
+    YytVideoProfile,
+    get_yyt_metrics_source,
+    register_yyt_metrics_source,
+    reset_yyt_metrics_source,
+)
 from db.session import get_session_factory
 from modules.teardown.models import TeardownCreativeScript, TeardownScriptVideo
 
@@ -58,6 +66,86 @@ def clean_scripts() -> Iterator[None]:
         yield
     finally:
         asyncio.run(wipe())
+
+
+def _metrics(video_id: str, cost: float, pay: float, rate_3s: float, plays: int = 1000) -> YytVideoMetrics:
+    return YytVideoMetrics(
+        video_id=video_id,
+        days=10,
+        cost=cost,
+        pay=pay,
+        orders=10,
+        shows=1000,
+        clicks=50,
+        converts=10,
+        plays=plays,
+        play_over=5,
+        likes=1,
+        comments=1,
+        follows=1,
+        rate_2s=rate_3s + 5.0,
+        rate_3s=rate_3s,
+        rate_5s=rate_3s - 8.0,
+        rate_10s=rate_3s - 15.0,
+    )
+
+
+def _profile(video_id: str) -> YytVideoProfile:
+    return YytVideoProfile(
+        video_id=video_id,
+        file_name=f"{video_id}.mp4",
+        team_id="63",
+        team_name="内容团队",
+        group_id="154",
+        group_name="A 中台组",
+        author_id="2523",
+        author_name="丁丽楠",
+        cate1="成片",
+        cate2="官方号",
+        cate3="2611（紫霞仙子）",
+        launch_status_text="投放中",
+        first_seen_date="2026-12-01",
+        last_seen_date="2026-12-27",
+        tags=(("口播", "丁慧"),),
+    )
+
+
+class _FakeSource:
+    def __init__(self) -> None:
+        self.metrics: dict[str, YytVideoMetrics] = {}
+        self.profiles: dict[str, YytVideoProfile] = {}
+
+    async def aggregate_videos(
+        self, *, video_ids: list[str], start_date: str, end_date: str
+    ) -> dict[str, YytVideoMetrics]:
+        wanted = set(video_ids)
+        return {k: v for k, v in self.metrics.items() if k in wanted}
+
+    async def get_profiles(self, *, video_ids: list[str]) -> dict[str, YytVideoProfile]:
+        wanted = set(video_ids)
+        return {k: v for k, v in self.profiles.items() if k in wanted}
+
+    async def get_daily_series(
+        self, *, video_ids: list[str], start_date: str, end_date: str
+    ) -> dict[str, list[YytDailyPoint]]:
+        return {}
+
+
+@pytest.fixture()
+def fake_yyt() -> Iterator[_FakeSource]:
+    src = _FakeSource()
+    try:
+        original = get_yyt_metrics_source()
+    except Exception:  # noqa: BLE001 - 未装配时没有可还原的实现
+        original = None
+    reset_yyt_metrics_source()
+    register_yyt_metrics_source(src)
+    try:
+        yield src
+    finally:
+        reset_yyt_metrics_source()
+        if original is not None:
+            register_yyt_metrics_source(original)
 
 
 def _user_headers(client: TestClient, admin: dict[str, str], perms: list[str]) -> dict[str, str]:
@@ -234,3 +322,88 @@ def test_permissions_and_owner_edit(client: TestClient, clean_scripts: None) -> 
 
     no_page = _user_headers(client, admin, ["teardown:read"])
     assert client.get(API, params={"q": TITLE_PREFIX}, headers=no_page).status_code in (401, 403)
+
+def test_link_videos_aggregate_effect_and_sort(
+    client: TestClient, clean_scripts: None, fake_yyt: _FakeSource
+) -> None:
+    admin = admin_headers(client)
+    fake_yyt.metrics = {
+        "v-1": _metrics("v-1", 1000.0, 6000.0, 58.0),   # 达标
+        "v-2": _metrics("v-2", 1000.0, 2000.0, 42.0),   # 不达标
+    }
+    fake_yyt.profiles = {v: _profile(v) for v in ("v-1", "v-2", "v-3")}  # v-3 无投放数据
+
+    a = client.post(
+        API, json={"title": TITLE_PREFIX + "A", "body": _body("a")}, headers=admin
+    ).json()["data"]
+    b = client.post(
+        API, json={"title": TITLE_PREFIX + "B", "body": _body("b")}, headers=admin
+    ).json()["data"]
+
+    linked = client.post(
+        f"{API}/{a['id']}/videos", json={"videoIds": ["v-1", "v-2", "v-3"]}, headers=admin
+    )
+    assert linked.status_code == 200, linked.text
+    detail = linked.json()["data"]
+    eff = detail["effect"]
+    assert eff["videoCount"] == 3
+    assert eff["matchedCount"] == 2
+    assert eff["cost"] == 2000.0
+    assert eff["pay"] == 8000.0
+    assert eff["roi"] == 4.0
+    assert eff["rate3s"] == 50.0
+    assert eff["passed"] == 1 and eff["passBase"] == 2
+    assert eff["startDate"] and eff["endDate"]
+    vids = {v["videoId"]: v for v in detail["videos"]}
+    assert vids["v-1"]["passed"] is True
+    assert vids["v-1"]["fileName"] == "v-1.mp4"
+    assert vids["v-2"]["passed"] is False
+    assert vids["v-3"]["matched"] is False
+
+    # 重复关联幂等
+    again = client.post(f"{API}/{a['id']}/videos", json={"videoIds": ["v-1"]}, headers=admin)
+    assert again.status_code == 200
+    assert again.json()["data"]["effect"]["videoCount"] == 3
+
+    client.post(f"{API}/{b['id']}/videos", json={"videoIds": ["v-2"]}, headers=admin)
+
+    # 效果排序：消耗降序 A(2000) 在 B(1000) 前；3s 播放率 A(50) 在 B(42) 前
+    window = {"q": TITLE_PREFIX, "startDate": "2026-12-01", "endDate": "2026-12-27"}
+    by_cost = client.get(API, params={**window, "sort": "cost"}, headers=admin).json()["data"]
+    assert [it["id"] for it in by_cost["items"]] == [a["id"], b["id"]]
+    by_rate = client.get(API, params={**window, "sort": "rate3s"}, headers=admin).json()["data"]
+    assert [it["id"] for it in by_rate["items"]] == [a["id"], b["id"]]
+
+    # 解除关联
+    unlinked = client.delete(f"{API}/{a['id']}/videos/v-3", headers=admin)
+    assert unlinked.status_code == 200
+    assert unlinked.json()["data"]["effect"]["videoCount"] == 2
+    assert client.delete(f"{API}/{a['id']}/videos/v-3", headers=admin).status_code == 404
+
+    # 找不到的成片 / 非法区间
+    assert (
+        client.post(f"{API}/{a['id']}/videos", json={"videoIds": ["nope"]}, headers=admin).status_code
+        == 400
+    )
+    assert (
+        client.get(API, params={"startDate": "2026-12-27", "endDate": "2026-12-01"}, headers=admin).status_code
+        == 400
+    )
+
+    # 无管理权限不能关联
+    reader = _user_headers(client, admin, ["teardown:read", "page:teardown-scripts"])
+    assert (
+        client.post(f"{API}/{a['id']}/videos", json={"videoIds": ["v-1"]}, headers=reader).status_code
+        == 403
+    )
+
+
+def test_effect_defaults_when_no_videos(client: TestClient, clean_scripts: None) -> None:
+    admin = admin_headers(client)
+    made = client.post(
+        API, json={"title": TITLE_PREFIX + "空效果", "body": _body("句")}, headers=admin
+    ).json()["data"]
+    eff = made["effect"]
+    assert eff["videoCount"] == 0 and eff["matchedCount"] == 0 and eff["cost"] == 0.0
+    assert eff["startDate"] and eff["endDate"] and eff["startDate"] <= eff["endDate"]
+

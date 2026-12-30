@@ -60,6 +60,50 @@ class CreativeScriptCopyIn(CamelModel):
     title: str | None = Field(default=None, max_length=160)
 
 
+class CreativeScriptVideoIn(CamelModel):
+    """把成片关联到脚本（成片用柚柚兔 videoId）。"""
+
+    video_ids: list[str] = Field(default_factory=list, max_length=50)
+
+
+class CreativeScriptEffectOut(CamelModel):
+    """脚本级效果：关联成片在区间内的聚合（口径与复盘一致，不落指标列）。
+
+    `matched_count < video_count` 表示有关联成片没匹配上投放数据 —— 界面必须标注
+    「关联 n 条，不代表全部投放」。ROI 只展示、不参与排序（实测 ROI 检不出差异）。
+    """
+
+    video_count: int = 0
+    matched_count: int = 0
+    cost: float = 0.0
+    pay: float = 0.0
+    roi: float | None = None
+    plays: int = 0
+    rate_3s: float | None = None
+    rate_5s: float | None = None
+    rate_10s: float | None = None
+    passed: int = 0
+    pass_base: int = 0
+    start_date: str = ""
+    end_date: str = ""
+
+
+class CreativeScriptVideoOut(CamelModel):
+    """脚本关联的一条成片（含档案名与区间内指标）。"""
+
+    video_id: str
+    file_name: str = ""
+    author_name: str = ""
+    launch_status_text: str = ""
+    cost: float = 0.0
+    pay: float = 0.0
+    roi: float | None = None
+    rate_3s: float | None = None
+    passed: bool | None = None
+    #: 是否匹配到投放数据（没有的成片不计入聚合，只列名单）
+    matched: bool = True
+
+
 class CreativeScriptOut(CamelModel):
     id: str
     owner_id: str = ""
@@ -69,10 +113,17 @@ class CreativeScriptOut(CamelModel):
     body: CreativeScriptBodyIn = Field(default_factory=CreativeScriptBodyIn)
     status: ScriptStatus = "draft"
     references: list[CreativeScriptReferenceIn] = Field(default_factory=list)
-    #: 已关联成片数（脚本级效果聚合在 02 接入）
+    #: 已关联成片数
     video_count: int = 0
+    effect: CreativeScriptEffectOut = Field(default_factory=CreativeScriptEffectOut)
     created_at: UtcDateTime
     updated_at: UtcDateTime
+
+
+class CreativeScriptDetailOut(CreativeScriptOut):
+    """详情 = 列表项 + 关联成片清单。"""
+
+    videos: list[CreativeScriptVideoOut] = Field(default_factory=list)
 
 
 class CreativeScriptListOut(CamelModel):

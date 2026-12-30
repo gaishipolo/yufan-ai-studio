@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import type * as RouterDom from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreativeScriptOut } from '@/shared/api/schema';
@@ -15,7 +16,7 @@ const spies = vi.hoisted(() => ({
 }));
 
 vi.mock('react-router-dom', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-router-dom')>();
+  const actual = await importOriginal<typeof RouterDom>();
   return { ...actual, useNavigate: () => spies.navigate };
 });
 vi.mock('@/shared/lib/toast', () => ({ toast: spies.toast }));
@@ -102,6 +103,21 @@ describe('脚本库列表', () => {
         title: '剧情-10',
         status: 'changes_requested',
         videoCount: 2,
+        effect: {
+          videoCount: 2,
+          matchedCount: 2,
+          cost: 24000,
+          pay: 0,
+          roi: 1.9,
+          plays: 0,
+          rate3s: 36.4,
+          rate5s: null,
+          rate10s: null,
+          passed: 1,
+          passBase: 2,
+          startDate: '2026-12-01',
+          endDate: '2026-12-30',
+        },
         body: { shots: [{ index: 1, segment: '场景钩子', voiceover: '她盯着我看了三秒' }] },
       }),
     ];
@@ -110,7 +126,8 @@ describe('脚本库列表', () => {
     // 状态页签里也有「需改」：行里的状态徽章 + 页签至少 2 处
     expect(screen.getAllByText('需改').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('喂完奶胸型回不去')).toBeInTheDocument();
-    expect(screen.getByText('关联 2 条成片')).toBeInTheDocument();
+    expect(screen.getByText('¥24,000 · 3s 36.4% · 达标 1/2')).toBeInTheDocument();
+    expect(screen.getByText('关联 2 条 · 2026-12-01 ~ 2026-12-30')).toBeInTheDocument();
     fireEvent.click(screen.getByText('剧情-10'));
     expect(spies.navigate).toHaveBeenCalledWith('/teardown/scripts/s-2');
   });

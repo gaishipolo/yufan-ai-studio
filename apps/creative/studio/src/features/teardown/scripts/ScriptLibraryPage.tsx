@@ -22,6 +22,7 @@ import {
 import { formatDateTime } from '@app/entities/teardown/model/format';
 import type { CreativeScriptOut } from '@/shared/api/schema';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
+import { defaultRange, money, pct } from './scriptFormat';
 
 type StatusKey = 'draft' | 'pending_review' | 'changes_requested' | 'approved';
 type Tone = 'default' | 'primary' | 'warn' | 'ok';
@@ -40,6 +41,15 @@ const STATUS_META: Record<StatusKey, { label: string; tone: Tone }> = {
   changes_requested: { label: '需改', tone: 'warn' },
   approved: { label: '通过', tone: 'ok' },
 };
+
+const SORT_OPTIONS = [
+  { value: 'fix', label: '需改优先' },
+  { value: 'time', label: '最近更新' },
+  { value: 'cost', label: '消耗' },
+  { value: 'rate3s', label: '3s 播放率' },
+  { value: 'rate5s', label: '5s 播放率' },
+  { value: 'rate10s', label: '10s 播放率' },
+];
 
 const PAGE_SIZE = 20;
 
@@ -64,6 +74,25 @@ function segmentsOf(item: CreativeScriptOut): string[] {
   return out;
 }
 
+/** 脚本级效果文案：没有关联成片 / 有数据 / 部分关联（标注「关联 n 条，不代表全部投放」）。 */
+function effectLines(item: CreativeScriptOut): { primary: string; note: string } {
+  const e = item.effect;
+  const count = item.videoCount ?? 0;
+  if (count === 0 || !e) return { primary: '未关联成片', note: '' };
+  const matched = e.matchedCount ?? 0;
+  if (matched === 0) {
+    return { primary: '关联成片暂无投放数据', note: '关联 ' + count + ' 条，不代表全部投放' };
+  }
+  const parts = [money(e.cost)];
+  if (e.rate3s != null) parts.push('3s ' + pct(e.rate3s));
+  if (e.passBase) parts.push('达标 ' + e.passed + '/' + e.passBase);
+  const note =
+    matched < count
+      ? '关联 ' + count + ' 条，不代表全部投放'
+      : '关联 ' + count + ' 条 · ' + e.startDate + ' ~ ' + e.endDate;
+  return { primary: parts.join(' · '), note };
+}
+
 function ScriptRow({
   item,
   onOpen,
@@ -78,7 +107,7 @@ function ScriptRow({
   const meta = statusMeta(item.status);
   const line = firstLine(item);
   const segs = segmentsOf(item);
-  const videoCount = item.videoCount ?? 0;
+  const eff = effectLines(item);
   return (
     <article className="flex items-start gap-3 border-b border-line-soft p-3.5 last:border-b-0">
       <div className="min-w-0 flex-1">
@@ -94,10 +123,13 @@ function ScriptRow({
           <span>{item.category || '未分类'}</span>
           <span>{item.ownerName || '—'}</span>
           <span>更新 {formatDateTime(item.updatedAt)}</span>
-          <span>{videoCount > 0 ? `关联 ${videoCount} 条成片` : '未关联成片'}</span>
         </p>
         <p className="mt-1.5 line-clamp-1 text-meta text-ink-soft">
           {line || '（还没写台词）'}
+        </p>
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-meta">
+          <span className={item.videoCount ? 'text-ink-soft' : 'text-ink-mute'}>{eff.primary}</span>
+          {eff.note && <span className="text-ink-mute">{eff.note}</span>}
         </p>
         {segs.length > 0 && (
           <div className="mt-1.5 flex flex-wrap gap-1">
@@ -131,10 +163,11 @@ export default function ScriptLibraryPage() {
   const [status, setStatus] = useState('');
   const [scope, setScope] = useState<'all' | 'mine'>('all');
   const [hasVideos, setHasVideos] = useState('');
-  const [sort, setSort] = useState<'fix' | 'time'>('fix');
+  const [sort, setSort] = useState('fix');
   const [keyword, setKeyword] = useState('');
   const [appliedQ, setAppliedQ] = useState('');
   const [page, setPage] = useState(1);
+  const range = useMemo(() => defaultRange(), []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setAppliedQ(keyword.trim()), 250);
@@ -142,13 +175,19 @@ export default function ScriptLibraryPage() {
   }, [keyword]);
 
   const params = useMemo<Record<string, unknown>>(() => {
-    const p: Record<string, unknown> = { sort, page, pageSize: PAGE_SIZE };
+    const p: Record<string, unknown> = {
+      sort,
+      page,
+      pageSize: PAGE_SIZE,
+      startDate: range.startDate,
+      endDate: range.endDate,
+    };
     if (status) p.status = status;
     if (scope === 'mine') p.scope = 'mine';
     if (hasVideos) p.hasVideos = hasVideos === 'true';
     if (appliedQ) p.q = appliedQ;
     return p;
-  }, [status, scope, hasVideos, sort, page, appliedQ]);
+  }, [status, scope, hasVideos, sort, page, appliedQ, range]);
 
   const listQ = useCreativeScripts(params);
   const create = useCreateCreativeScript();
@@ -259,13 +298,10 @@ export default function ScriptLibraryPage() {
             aria-label="排序"
             value={sort}
             onChange={(e) => {
-              setSort(e.target.value === 'time' ? 'time' : 'fix');
+              setSort(e.target.value);
               setPage(1);
             }}
-            options={[
-              { value: 'fix', label: '需改优先' },
-              { value: 'time', label: '最近更新' },
-            ]}
+            options={SORT_OPTIONS}
           />
           <SearchInput
             aria-label="搜标题或台词"
