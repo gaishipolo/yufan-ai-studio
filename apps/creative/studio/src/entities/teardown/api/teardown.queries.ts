@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CreativeScriptCreateIn,
   CreativeScriptUpdateIn,
   ReviewExperimentCreateIn,
+  ScriptReferenceSentenceListOut,
   ScriptReviewIn,
   ScriptTaskCreateIn,
   ScriptTaskUpdateIn,
@@ -1423,6 +1424,34 @@ export function useDeleteReviewExperiment() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: reviewKeys.root });
     },
+  });
+}
+
+/* ---------------- 脚本库写作参考（段落句子索引） ---------------- */
+
+export const scriptReferenceKeys = {
+  root: ['teardown', 'script-reference'] as const,
+  sentences: (params: Record<string, unknown>) =>
+    ['teardown', 'script-reference', 'sentences', params] as const,
+  facets: ['teardown', 'script-reference', 'facets'] as const,
+};
+
+export function useScriptReferenceSentences(params: Record<string, unknown>, enabled = true) {
+  return useQuery({
+    queryKey: scriptReferenceKeys.sentences(params),
+    queryFn: () => teardownApi.scriptReference.sentences(params),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export type ScriptReferenceSentencesData = ScriptReferenceSentenceListOut;
+
+export function useScriptReferenceFacets() {
+  return useQuery({
+    queryKey: scriptReferenceKeys.facets,
+    queryFn: () => teardownApi.scriptReference.facets(),
+    staleTime: 300_000,
   });
 }
 

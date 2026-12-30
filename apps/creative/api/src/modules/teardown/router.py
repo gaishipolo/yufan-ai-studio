@@ -111,6 +111,7 @@ from modules.teardown.schema import (
     TemplateOut,
 )
 from modules.teardown.script_library_router import router as script_library_router
+from modules.teardown.script_reference_router import router as script_reference_router
 from modules.teardown.service import TeardownService
 from modules.teardown.share_router import router as share_router
 from modules.teardown.upload_router import router as upload_router
@@ -126,6 +127,7 @@ router.include_router(batch_router)
 router.include_router(performance_router)
 router.include_router(review_router)
 router.include_router(script_library_router)
+router.include_router(script_reference_router)
 router.include_router(capture_batch_router)
 router.include_router(upload_router)
 router.include_router(youyou_router)

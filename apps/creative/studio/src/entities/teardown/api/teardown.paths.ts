@@ -161,6 +161,11 @@ export const teardownPaths = {
     updateTask: (id: string, taskId: string) =>
       P + '/creative-scripts/' + enc(id) + '/tasks/' + enc(taskId),
   },
+  /* 脚本库写作参考（段落句子索引） */
+  scriptReference: {
+    sentences: P + '/script-reference/sentences',
+    facets: P + '/script-reference/facets',
+  },
   shareLinks: P + '/share-links',
   shareLink: (id: string) => P + '/share-links/' + enc(id),
   shareLinkRevoke: (id: string) => P + '/share-links/' + enc(id) + '/revoke',

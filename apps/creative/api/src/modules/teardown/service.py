@@ -84,6 +84,8 @@ from modules.teardown.models import (
     TeardownReportOriginal,
     TeardownRuleBinding,
     TeardownScript,
+    TeardownScriptSegment,
+    TeardownScriptSentence,
     TeardownTag,
     TeardownTagGroup,
     TeardownTemplate,
@@ -220,6 +222,7 @@ from modules.teardown.script_gen import (
     split_points,
     validate_shot_selection,
 )
+from modules.teardown.script_reference import rebuild_report_index
 from modules.teardown.search import (
     escape_like,
     refresh_item_search_text,
@@ -2118,6 +2121,12 @@ class TeardownService:
                     TeardownReportEvidence.report_id.in_(report_ids)
                 )
             )
+        await self.session.execute(
+            delete(TeardownScriptSegment).where(TeardownScriptSegment.item_id == item_id)
+        )
+        await self.session.execute(
+            delete(TeardownScriptSentence).where(TeardownScriptSentence.item_id == item_id)
+        )
         await self.session.execute(
             delete(TeardownReportFeedback).where(TeardownReportFeedback.item_id == item_id)
         )
@@ -4783,6 +4792,9 @@ class TeardownService:
         sync_warnings(result)
         row.result = result
         row.warnings = list(result.get("warnings") or [])
+        await rebuild_report_index(
+            self.session, report_id=row.id, item_id=row.item_id, result=result
+        )
         await self.session.commit()
         await self.session.refresh(row)
         return await _report_out(row)
@@ -5043,6 +5055,9 @@ class TeardownService:
         sync_warnings(result)
         row.result = result
         row.warnings = list(result.get("warnings") or [])
+        await rebuild_report_index(
+            self.session, report_id=row.id, item_id=row.item_id, result=result
+        )
         await self.session.commit()
         await self.session.refresh(row)
         return await _report_out(row)
@@ -5363,6 +5378,9 @@ class TeardownService:
         sync_warnings(result)
         row.result = result
         row.warnings = list(result.get("warnings") or [])
+        await rebuild_report_index(
+            self.session, report_id=row.id, item_id=row.item_id, result=result
+        )
         await self.session.commit()
         await self.session.refresh(row)
         return await _report_out(row)

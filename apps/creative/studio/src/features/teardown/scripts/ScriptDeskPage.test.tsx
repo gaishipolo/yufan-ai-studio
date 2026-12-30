@@ -32,6 +32,11 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useReviewCreativeScript: () => ({ mutateAsync: spies.reviewMutateAsync, isPending: false }),
   useCreateScriptTask: () => ({ mutateAsync: spies.createTaskMutateAsync, isPending: false }),
   useUpdateScriptTask: () => ({ mutateAsync: spies.updateTaskMutateAsync, isPending: false }),
+  useScriptReferenceFacets: () => ({ data: { segments: [], stages: [], techniques: [], functionTags: [], emotions: [] } }),
+  useScriptReferenceSentences: () => ({
+    data: { items: [], total: 0, page: 1, pageSize: 20, startDate: '2026-12-01', endDate: '2026-12-30' },
+    isLoading: false,
+  }),
   useTagGroups: () => ({
     data: [
       {

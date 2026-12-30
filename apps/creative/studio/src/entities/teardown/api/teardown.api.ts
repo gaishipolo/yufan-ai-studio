@@ -6,6 +6,8 @@ import type {
   CreativeScriptListOut,
   CreativeScriptOut,
   CreativeScriptUpdateIn,
+  ScriptReferenceFacetsOut,
+  ScriptReferenceSentenceListOut,
   ScriptReviewIn,
   ScriptTaskCreateIn,
   ScriptTaskUpdateIn,
@@ -523,6 +525,11 @@ export const teardownApi = {
       api.post<CreativeScriptDetailOut>(p.creativeScripts.videos(id), { videoIds }),
     unlinkVideo: (id: string, videoId: string) =>
       api.delete<CreativeScriptDetailOut>(p.creativeScripts.video(id, videoId)),
+  },
+  scriptReference: {
+    sentences: (params?: Record<string, unknown>) =>
+      api.get<ScriptReferenceSentenceListOut>(p.scriptReference.sentences, params),
+    facets: () => api.get<ScriptReferenceFacetsOut>(p.scriptReference.facets),
   },
   exports: {
     reportXlsx: (reportId: string) =>

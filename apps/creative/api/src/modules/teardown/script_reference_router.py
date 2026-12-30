@@ -1,0 +1,103 @@
+"""脚本库写作参考（段落句子索引）接口：/api/v1/teardown/script-reference/*
+
+- GET /script-reference/sentences  检索段落句子（段落 / 阶段 / 手法 / 句式 / 提问 / 价格 / 情绪词）
+                                    结果带所属成片效果，可按消耗或前链路播放率排序
+- GET /script-reference/facets     筛选项（取自索引当前内容，不写死词表）
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Query
+
+from api.deps import SessionDep, require
+from core.context import CurrentUser
+from core.response import ApiResponse
+from modules.teardown.script_reference import search_sentences, sentence_facets
+from modules.teardown.script_reference_schema import (
+    ScriptReferenceFacetsOut,
+    ScriptReferenceSentenceListOut,
+)
+
+router = APIRouter(tags=["创意拆解·脚本库"])
+
+RefReadDep = Annotated[CurrentUser, Depends(require("teardown:read"))]
+
+
+@router.get(
+    "/script-reference/sentences",
+    summary="写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序）",
+)
+async def list_script_reference_sentences(
+    session: SessionDep,
+    actor: RefReadDep,
+    q: Annotated[str, Query(max_length=100, description="句子关键词")] = "",
+    segment: Annotated[str, Query(max_length=80, description="段落名（精确，空 = 不限）")] = "",
+    stage: Annotated[
+        Literal["opening", "middle", "ending"] | None,
+        Query(description="阶段：opening 开头 / middle 中段 / ending 结尾"),
+    ] = None,
+    technique: Annotated[
+        str, Query(max_length=40, description="整条手法标签（手法·开头 / 中段 / 结尾）")
+    ] = "",
+    function_tag: Annotated[
+        str, Query(alias="functionTag", max_length=40, description="所在镜头的功能标签")
+    ] = "",
+    sentence_type: Annotated[
+        Literal["question", "exclamation", "imperative", "statement"] | None,
+        Query(alias="sentenceType", description="句式：疑问 / 感叹 / 祈使 / 陈述"),
+    ] = None,
+    is_question: Annotated[bool | None, Query(alias="isQuestion", description="是否提问")] = None,
+    has_price: Annotated[bool | None, Query(alias="hasPrice", description="是否含价格")] = None,
+    emotion: Annotated[str, Query(max_length=20, description="情绪词")] = "",
+    sort: Annotated[
+        Literal["cost", "rate3s", "rate5s", "rate10s"],
+        Query(
+            description=(
+                "排序（降序）：cost 消耗 / rate3s|5s|10s 前链路播放率；未匹配投放数据的排最后"
+            )
+        ),
+    ] = "cost",
+    start_date: Annotated[
+        str | None,
+        Query(alias="startDate", description="统计开始日期 YYYY-MM-DD（默认最近 30 天）"),
+    ] = None,
+    end_date: Annotated[
+        str | None, Query(alias="endDate", description="统计结束日期 YYYY-MM-DD（默认最近 30 天）")
+    ] = None,
+    page: Annotated[int, Query(ge=1, description="页码（1 起）")] = 1,
+    page_size: Annotated[
+        int, Query(alias="pageSize", ge=1, le=100, description="每页条数（默认 20，最多 100）")
+    ] = 20,
+) -> ApiResponse[ScriptReferenceSentenceListOut]:
+    return ApiResponse.ok(
+        await search_sentences(
+            session,
+            q=q,
+            segment=segment,
+            stage=stage or "",
+            technique=technique,
+            function_tag=function_tag,
+            sentence_type=sentence_type or "",
+            is_question=is_question,
+            has_price=has_price,
+            emotion=emotion,
+            sort=sort,
+            start_date=start_date,
+            end_date=end_date,
+            page=page,
+            page_size=page_size,
+        )
+    )
+
+
+@router.get(
+    "/script-reference/facets",
+    summary="写作参考：筛选项（段落名 / 阶段 / 手法 / 功能标签 / 句式 / 情绪词）",
+)
+async def get_script_reference_facets(
+    session: SessionDep,
+    actor: RefReadDep,
+) -> ApiResponse[ScriptReferenceFacetsOut]:
+    return ApiResponse.ok(await sentence_facets(session))

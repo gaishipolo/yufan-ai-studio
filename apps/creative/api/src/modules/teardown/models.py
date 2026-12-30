@@ -977,3 +977,67 @@ class TeardownScriptTaskLog(Base, UUIDMixin, TimestampMixin):
     actor_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     note: Mapped[str] = mapped_column(String(200), default="", nullable=False)
 
+
+class TeardownScriptSegment(Base, UUIDMixin, TimestampMixin):
+    """脚本库参考索引 · 结构段落：每份成功报告各自建索引，一份报告一段落一行。
+
+    拆解成功 / 重拆 / 改标签 / 修订后按 report_id 重建这一份报告；索引只做检索素材来源，
+    不落效果指标 —— 效果读时按 item 的 yyt_video_id 聚合。
+    """
+
+    __tablename__ = "teardown_script_segments"
+    __table_args__ = (
+        Index("ix_teardown_script_segments_report", "report_id"),
+        Index("ix_teardown_script_segments_item", "item_id"),
+    )
+
+    report_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    item_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    segment_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    label: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    #: opening / middle / ending；空 = 未标阶段
+    stage: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    start_sec: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    end_sec: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    shot_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class TeardownScriptSentence(Base, UUIDMixin, TimestampMixin):
+    """脚本库参考索引 · 口播句子：句子 + speech_features 五项特征 + 段落/镜头定位。
+
+    整条手法标签与所在镜头的功能标签随报告快照冗余在此，检索时按名字过滤；
+    报告重拆或人工改标签/修订后按条目重建，所以不会和报告打架。
+    """
+
+    __tablename__ = "teardown_script_sentences"
+    __table_args__ = (
+        Index("ix_teardown_script_sentences_report", "report_id"),
+        Index("ix_teardown_script_sentences_item", "item_id"),
+        Index("ix_teardown_script_sentences_label", "segment_label"),
+        Index("ix_teardown_script_sentences_type", "sentence_type"),
+    )
+
+    report_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    item_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    segment_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    segment_label: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    stage: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    shot_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    shot_id: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    #: 全报告内序号（0 起，与 speech_features 同口径）
+    sentence_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    #: 镜头内序号（0 起）
+    shot_sentence_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    chars: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    #: question | exclamation | imperative | statement
+    sentence_type: Mapped[str] = mapped_column(String(16), default="statement", nullable=False)
+    is_question: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    has_price: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    #: 命中的情绪词（词表见 speech_features.EMOTION_LEXICON）
+    emotion_words: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    #: 整条手法标签（手法·开头 / 中段 / 结尾）
+    techniques: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    #: 所在镜头的功能标签
+    function_tags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+

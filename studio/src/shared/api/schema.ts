@@ -3749,6 +3749,55 @@ export interface ScriptCommentOut {
   createdAt: string;
 }
 
+/** 检索筛选项：全部取自索引当前内容，不写死词表。 */
+export interface ScriptReferenceFacetsOut {
+  segments?: string[];
+  stages?: string[];
+  techniques?: string[];
+  functionTags?: string[];
+  sentenceTypes?: string[];
+  emotions?: string[];
+}
+
+/** ScriptReferenceSentenceListOut */
+export interface ScriptReferenceSentenceListOut {
+  items?: ScriptReferenceSentenceOut[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  sort?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
+/** 一条可引用的口播句子：定位信息 + 话术特征 + 所属成片在区间内的效果。 */
+export interface ScriptReferenceSentenceOut {
+  reportId: string;
+  itemId: string;
+  itemTitle?: string;
+  segmentIndex?: number;
+  segmentLabel?: string;
+  stage?: string;
+  shotIndex?: number;
+  shotId?: string;
+  sentenceIndex?: number;
+  shotSentenceIndex?: number;
+  text?: string;
+  chars?: number;
+  sentenceType?: string;
+  isQuestion?: boolean;
+  hasPrice?: boolean;
+  emotionWords?: string[];
+  techniques?: string[];
+  functionTags?: string[];
+  matched?: boolean;
+  cost?: number;
+  rate3s?: number | null;
+  rate5s?: number | null;
+  rate10s?: number | null;
+  passed?: boolean | null;
+}
+
 /** ScriptReferenceSlotIn */
 export interface ScriptReferenceSlotIn {
   index?: number;
@@ -8058,6 +8107,10 @@ export interface EndpointData {
   "GET /api/v1/teardown/rule-bindings": TeardownRuleBindingsOut;
   /** 设置规则绑定（productId 为空串 = 公司默认） */
   "PUT /api/v1/teardown/rule-bindings": TeardownRuleBindingsOut;
+  /** 写作参考：筛选项（段落名 / 阶段 / 手法 / 功能标签 / 句式 / 情绪词） */
+  "GET /api/v1/teardown/script-reference/facets": ScriptReferenceFacetsOut;
+  /** 写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序） */
+  "GET /api/v1/teardown/script-reference/sentences": ScriptReferenceSentenceListOut;
   /** 复刻任务列表（翻拍清单，最新在前） */
   "GET /api/v1/teardown/scripts": TeardownScriptTaskOut[];
   /** 同款脚本草稿详情 */

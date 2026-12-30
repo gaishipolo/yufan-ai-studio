@@ -8056,6 +8056,301 @@
         }
       }
     },
+    "/api/v1/teardown/script-reference/sentences": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序）",
+        "operationId": "list_script_reference_sentences_api_v1_teardown_script_reference_sentences_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "句子关键词",
+              "default": "",
+              "title": "Q"
+            },
+            "description": "句子关键词"
+          },
+          {
+            "name": "segment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "description": "段落名（精确，空 = 不限）",
+              "default": "",
+              "title": "Segment"
+            },
+            "description": "段落名（精确，空 = 不限）"
+          },
+          {
+            "name": "stage",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "opening",
+                    "middle",
+                    "ending"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "阶段：opening 开头 / middle 中段 / ending 结尾",
+              "title": "Stage"
+            },
+            "description": "阶段：opening 开头 / middle 中段 / ending 结尾"
+          },
+          {
+            "name": "technique",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "整条手法标签（手法·开头 / 中段 / 结尾）",
+              "default": "",
+              "title": "Technique"
+            },
+            "description": "整条手法标签（手法·开头 / 中段 / 结尾）"
+          },
+          {
+            "name": "functionTag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "所在镜头的功能标签",
+              "default": "",
+              "title": "Functiontag"
+            },
+            "description": "所在镜头的功能标签"
+          },
+          {
+            "name": "sentenceType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "question",
+                    "exclamation",
+                    "imperative",
+                    "statement"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "句式：疑问 / 感叹 / 祈使 / 陈述",
+              "title": "Sentencetype"
+            },
+            "description": "句式：疑问 / 感叹 / 祈使 / 陈述"
+          },
+          {
+            "name": "isQuestion",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "是否提问",
+              "title": "Isquestion"
+            },
+            "description": "是否提问"
+          },
+          {
+            "name": "hasPrice",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "是否含价格",
+              "title": "Hasprice"
+            },
+            "description": "是否含价格"
+          },
+          {
+            "name": "emotion",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 20,
+              "description": "情绪词",
+              "default": "",
+              "title": "Emotion"
+            },
+            "description": "情绪词"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "cost",
+                "rate3s",
+                "rate5s",
+                "rate10s"
+              ],
+              "type": "string",
+              "description": "排序（降序）：cost 消耗 / rate3s|5s|10s 前链路播放率；未匹配投放数据的排最后",
+              "default": "cost",
+              "title": "Sort"
+            },
+            "description": "排序（降序）：cost 消耗 / rate3s|5s|10s 前链路播放率；未匹配投放数据的排最后"
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "页码（1 起）",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "页码（1 起）"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "每页条数（默认 20，最多 100）",
+              "default": 20,
+              "title": "Pagesize"
+            },
+            "description": "每页条数（默认 20，最多 100）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ScriptReferenceSentenceListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/script-reference/facets": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "写作参考：筛选项（段落名 / 阶段 / 手法 / 功能标签 / 句式 / 情绪词）",
+        "operationId": "get_script_reference_facets_api_v1_teardown_script_reference_facets_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ScriptReferenceFacetsOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/teardown/capture/batches": {
       "get": {
         "tags": [
@@ -29543,6 +29838,60 @@
         "type": "object",
         "title": "ApiResponse[RoleOut]"
       },
+      "ApiResponse_ScriptReferenceFacetsOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScriptReferenceFacetsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ScriptReferenceFacetsOut]"
+      },
+      "ApiResponse_ScriptReferenceSentenceListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScriptReferenceSentenceListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ScriptReferenceSentenceListOut]"
+      },
       "ApiResponse_ShareRequestOut_": {
         "properties": {
           "code": {
@@ -48509,6 +48858,257 @@
           "createdAt"
         ],
         "title": "ScriptCommentOut"
+      },
+      "ScriptReferenceFacetsOut": {
+        "properties": {
+          "segments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "stages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Stages"
+          },
+          "techniques": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Techniques"
+          },
+          "functionTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Functiontags"
+          },
+          "sentenceTypes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sentencetypes"
+          },
+          "emotions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Emotions"
+          }
+        },
+        "type": "object",
+        "title": "ScriptReferenceFacetsOut",
+        "description": "检索筛选项：全部取自索引当前内容，不写死词表。"
+      },
+      "ScriptReferenceSentenceListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptReferenceSentenceOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 20
+          },
+          "sort": {
+            "type": "string",
+            "title": "Sort",
+            "default": "cost"
+          },
+          "startDate": {
+            "type": "string",
+            "title": "Startdate",
+            "default": ""
+          },
+          "endDate": {
+            "type": "string",
+            "title": "Enddate",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ScriptReferenceSentenceListOut"
+      },
+      "ScriptReferenceSentenceOut": {
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "itemId": {
+            "type": "string",
+            "title": "Itemid"
+          },
+          "itemTitle": {
+            "type": "string",
+            "title": "Itemtitle",
+            "default": ""
+          },
+          "segmentIndex": {
+            "type": "integer",
+            "title": "Segmentindex",
+            "default": 0
+          },
+          "segmentLabel": {
+            "type": "string",
+            "title": "Segmentlabel",
+            "default": ""
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": ""
+          },
+          "shotIndex": {
+            "type": "integer",
+            "title": "Shotindex",
+            "default": 0
+          },
+          "shotId": {
+            "type": "string",
+            "title": "Shotid",
+            "default": ""
+          },
+          "sentenceIndex": {
+            "type": "integer",
+            "title": "Sentenceindex",
+            "default": 0
+          },
+          "shotSentenceIndex": {
+            "type": "integer",
+            "title": "Shotsentenceindex",
+            "default": 0
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "default": ""
+          },
+          "chars": {
+            "type": "integer",
+            "title": "Chars",
+            "default": 0
+          },
+          "sentenceType": {
+            "type": "string",
+            "title": "Sentencetype",
+            "default": "statement"
+          },
+          "isQuestion": {
+            "type": "boolean",
+            "title": "Isquestion",
+            "default": false
+          },
+          "hasPrice": {
+            "type": "boolean",
+            "title": "Hasprice",
+            "default": false
+          },
+          "emotionWords": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Emotionwords"
+          },
+          "techniques": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Techniques"
+          },
+          "functionTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Functiontags"
+          },
+          "matched": {
+            "type": "boolean",
+            "title": "Matched",
+            "default": false
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "default": 0.0
+          },
+          "rate3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate3S"
+          },
+          "rate5s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate5S"
+          },
+          "rate10s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate10S"
+          },
+          "passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reportId",
+          "itemId"
+        ],
+        "title": "ScriptReferenceSentenceOut",
+        "description": "一条可引用的口播句子：定位信息 + 话术特征 + 所属成片在区间内的效果。"
       },
       "ScriptReferenceSlotIn": {
         "properties": {

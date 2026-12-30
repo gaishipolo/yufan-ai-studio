@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **457** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **459** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -365,7 +365,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 183 | 见下方 `4.8` |
+| 创意拆解 | 185 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3495,7 +3495,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（183 个）
+### 4.8 创意拆解（185 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3650,6 +3650,8 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/rule-bindings` | 拆解规则绑定（公司默认 / 按商品默认） | 🔒 |
 | `PUT` | `/api/v1/teardown/rule-bindings` | 设置规则绑定（productId 为空串 = 公司默认） | 🔒 |
 | `DELETE` | `/api/v1/teardown/rule-bindings` | 取消规则绑定（productId 为空串 = 公司默认） | 🔒 |
+| `GET` | `/api/v1/teardown/script-reference/facets` | 写作参考：筛选项（段落名 / 阶段 / 手法 / 功能标签 / 句式 / 情绪词） | 🔒 |
+| `GET` | `/api/v1/teardown/script-reference/sentences` | 写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序） | 🔒 |
 | `GET` | `/api/v1/teardown/scripts` | 复刻任务列表（翻拍清单，最新在前） | 🔒 |
 | `GET` | `/api/v1/teardown/scripts/{script_id}` | 同款脚本草稿详情 | 🔒 |
 | `PUT` | `/api/v1/teardown/scripts/{script_id}` | 保存同款脚本草稿 | 🔒 |
@@ -7760,6 +7762,54 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `company` | `TeardownRuleBindingItemOut \| null` | 否 |  |
 | `products` | `TeardownRuleBindingItemOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/script-reference/facets`
+
+**写作参考：筛选项（段落名 / 阶段 / 手法 / 功能标签 / 句式 / 情绪词）**
+
+**响应** `ApiResponse<ScriptReferenceFacetsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `segments` | `string[]` | 否 |  |
+| `stages` | `string[]` | 否 |  |
+| `techniques` | `string[]` | 否 |  |
+| `functionTags` | `string[]` | 否 |  |
+| `sentenceTypes` | `string[]` | 否 |  |
+| `emotions` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/script-reference/sentences`
+
+**写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `q` | query | `string` | 否 | 句子关键词 |
+| `segment` | query | `string` | 否 | 段落名（精确，空 = 不限） |
+| `stage` | query | `"opening" | "middle" | "ending" | null` | 否 | 阶段：opening 开头 / middle 中段 / ending 结尾 |
+| `technique` | query | `string` | 否 | 整条手法标签（手法·开头 / 中段 / 结尾） |
+| `functionTag` | query | `string` | 否 | 所在镜头的功能标签 |
+| `sentenceType` | query | `"question" | "exclamation" | "imperative" | "statement" | null` | 否 | 句式：疑问 / 感叹 / 祈使 / 陈述 |
+| `isQuestion` | query | `boolean | null` | 否 | 是否提问 |
+| `hasPrice` | query | `boolean | null` | 否 | 是否含价格 |
+| `emotion` | query | `string` | 否 | 情绪词 |
+| `sort` | query | `"cost" | "rate3s" | "rate5s" | "rate10s"` | 否 | 排序（降序）：cost 消耗 / rate3s\|5s\|10s 前链路播放率；未匹配投放数据的排最后 |
+| `startDate` | query | `string | null` | 否 | 统计开始日期 YYYY-MM-DD（默认最近 30 天） |
+| `endDate` | query | `string | null` | 否 | 统计结束日期 YYYY-MM-DD（默认最近 30 天） |
+| `page` | query | `number` | 否 | 页码（1 起） |
+| `pageSize` | query | `number` | 否 | 每页条数（默认 20，最多 100） |
+
+**响应** `ApiResponse<ScriptReferenceSentenceListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ScriptReferenceSentenceOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `sort` | `string` | 否 |  |
+| `startDate` | `string` | 否 |  |
+| `endDate` | `string` | 否 |  |
 
 #### `GET /api/v1/teardown/scripts`
 
@@ -16404,6 +16454,62 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `authorId` | `string` | 否 |  |
 | `authorName` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+
+### `ScriptReferenceFacetsOut`
+
+检索筛选项：全部取自索引当前内容，不写死词表。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `segments` | `string[]` | 否 |  |
+| `stages` | `string[]` | 否 |  |
+| `techniques` | `string[]` | 否 |  |
+| `functionTags` | `string[]` | 否 |  |
+| `sentenceTypes` | `string[]` | 否 |  |
+| `emotions` | `string[]` | 否 |  |
+
+### `ScriptReferenceSentenceListOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ScriptReferenceSentenceOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `sort` | `string` | 否 |  |
+| `startDate` | `string` | 否 |  |
+| `endDate` | `string` | 否 |  |
+
+### `ScriptReferenceSentenceOut`
+
+一条可引用的口播句子：定位信息 + 话术特征 + 所属成片在区间内的效果。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reportId` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `itemTitle` | `string` | 否 |  |
+| `segmentIndex` | `number` | 否 |  |
+| `segmentLabel` | `string` | 否 |  |
+| `stage` | `string` | 否 |  |
+| `shotIndex` | `number` | 否 |  |
+| `shotId` | `string` | 否 |  |
+| `sentenceIndex` | `number` | 否 |  |
+| `shotSentenceIndex` | `number` | 否 |  |
+| `text` | `string` | 否 |  |
+| `chars` | `number` | 否 |  |
+| `sentenceType` | `string` | 否 |  |
+| `isQuestion` | `boolean` | 否 |  |
+| `hasPrice` | `boolean` | 否 |  |
+| `emotionWords` | `string[]` | 否 |  |
+| `techniques` | `string[]` | 否 |  |
+| `functionTags` | `string[]` | 否 |  |
+| `matched` | `boolean` | 否 |  |
+| `cost` | `number` | 否 |  |
+| `rate3s` | `number \| null` | 否 |  |
+| `rate5s` | `number \| null` | 否 |  |
+| `rate10s` | `number \| null` | 否 |  |
+| `passed` | `boolean \| null` | 否 |  |
 
 ### `ScriptReferenceSlotIn`
 

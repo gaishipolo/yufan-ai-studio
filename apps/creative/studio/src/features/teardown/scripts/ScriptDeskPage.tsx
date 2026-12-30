@@ -27,6 +27,7 @@ import {
 } from '@app/entities/teardown/api/teardown.queries';
 import { formatDateTime } from '@app/entities/teardown/model/format';
 import type { CreativeScriptOut } from '@/shared/api/schema';
+import ReferenceSearchPanel from './ReferenceSearchPanel';
 import { defaultRange, money, pct } from './scriptFormat';
 
 const FALLBACK_SEGMENTS = [
@@ -397,6 +398,11 @@ export default function ScriptDeskPage() {
         <Notice tone="warning">只读：修改脚本需要「管理权限」（teardown:manage）。</Notice>
       )}
 
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[320px_minmax(0,1fr)] xl:items-start">
+        <aside className="xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
+          <ReferenceSearchPanel />
+        </aside>
+        <div className="flex min-w-0 flex-col gap-4">
       {canReview && (
         <Panel className="flex flex-col gap-2">
           <h2 className="text-sm font-medium text-ink">审核</h2>
@@ -831,6 +837,8 @@ export default function ScriptDeskPage() {
           </div>
         )}
       </Panel>
+        </div>
+      </div>
     </div>
   );
 }
