@@ -143,6 +143,8 @@ export const teardownPaths = {
     overview: P + '/review/overview',
     dimension: P + '/review/dimension',
     item: (itemId: string) => P + '/review/item/' + enc(itemId),
+    experiments: P + '/review/experiments',
+    experiment: (experimentId: string) => P + '/review/experiments/' + enc(experimentId),
   },
   shareLinks: P + '/share-links',
   shareLink: (id: string) => P + '/share-links/' + enc(id),

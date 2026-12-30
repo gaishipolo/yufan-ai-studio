@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from core.schema import CamelModel
+from core.schema import CamelModel, UtcDateTime
 
 
 class ReviewPoolOut(CamelModel):
@@ -155,3 +155,66 @@ class ReviewItemOut(CamelModel):
     funnel: list[ReviewFunnelStepOut] = Field(default_factory=list)
     segments: list[ReviewSegmentOut] = Field(default_factory=list)
     daily: list[ReviewDailyPointOut] = Field(default_factory=list)
+
+
+class ReviewExperimentItemOut(CamelModel):
+    """实验关联的成片引用。"""
+
+    id: str
+    name: str
+
+
+class ReviewExperimentResultOut(CamelModel):
+    """关联成片在日期区间内的聚合表现（口径与复盘一致）。"""
+
+    n: int = 0
+    cost: float = 0.0
+    metrics: dict[str, float | None] = Field(default_factory=dict)
+
+
+class ReviewExperimentOut(CamelModel):
+    """内容实验台账一条：建议 → 采纳 → 结果。"""
+
+    id: str
+    title: str
+    hypothesis: str = ""
+    status: str
+    owner: str = ""
+    source_dimension: str = ""
+    source_dimension_name: str = ""
+    source_term: str = ""
+    source_metric: str = ""
+    source_metric_name: str = ""
+    source_lift: float | None = None
+    adopted_at: UtcDateTime | None = None
+    result_note: str = ""
+    created_by: str = ""
+    created_at: UtcDateTime
+    updated_at: UtcDateTime
+    items: list[ReviewExperimentItemOut] = Field(default_factory=list)
+    result: ReviewExperimentResultOut = Field(default_factory=ReviewExperimentResultOut)
+
+
+class ReviewExperimentCreateIn(CamelModel):
+    """新建一条实验建议。"""
+
+    title: str = Field(min_length=1, max_length=120)
+    hypothesis: str = Field(default="", max_length=2000)
+    source_dimension: str = Field(default="", max_length=32)
+    source_term: str = Field(default="", max_length=120)
+    source_metric: str = Field(default="", max_length=32)
+    source_lift: float | None = None
+    owner: str = Field(default="", max_length=60)
+    item_ids: list[str] = Field(default_factory=list)
+
+
+class ReviewExperimentUpdateIn(CamelModel):
+    """修改实验：只传要改的字段（itemIds 传了就整体替换关联成片）。"""
+
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    hypothesis: str | None = Field(default=None, max_length=2000)
+    status: str | None = None
+    owner: str | None = Field(default=None, max_length=60)
+    result_note: str | None = Field(default=None, max_length=2000)
+    item_ids: list[str] | None = None
+

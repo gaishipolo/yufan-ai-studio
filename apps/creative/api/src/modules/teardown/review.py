@@ -64,7 +64,7 @@ def _week_key(stat_date: str) -> str:
     return (day - timedelta(days=day.weekday())).isoformat()
 
 
-def _make_entry(
+def make_entry(
     row: TeardownItemFeature,
     metrics: YytVideoMetrics,
     profile: YytVideoProfile | None,
@@ -128,7 +128,7 @@ async def build_pool(
         metrics = metrics_map.get(row.yyt_video_id)
         if metrics is None or metrics.cost < min_cost:
             continue
-        entries.append(_make_entry(row, metrics, profiles.get(row.yyt_video_id)))
+        entries.append(make_entry(row, metrics, profiles.get(row.yyt_video_id)))
     entries.sort(key=lambda entry: -entry.metrics.cost)
     return entries
 
@@ -189,7 +189,7 @@ async def build_pool_with_slices(
         if total is None or total.cost < min_cost:
             continue
         profile = profiles.get(row.yyt_video_id)
-        pool.append(_make_entry(row, total, profile))
+        pool.append(make_entry(row, total, profile))
         points: Sequence[YytDailyPoint] = series.get(row.yyt_video_id) or ()
         if not points:
             continue
@@ -208,7 +208,7 @@ async def build_pool_with_slices(
             metrics = aggregate_daily(row.yyt_video_id, bucket_points)
             if metrics is None:
                 continue
-            sliced.setdefault(key, []).append(_make_entry(row, metrics, profile))
+            sliced.setdefault(key, []).append(make_entry(row, metrics, profile))
     pool.sort(key=lambda entry: -entry.metrics.cost)
     for entries in sliced.values():
         entries.sort(key=lambda entry: -entry.metrics.cost)

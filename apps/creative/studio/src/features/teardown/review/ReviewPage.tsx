@@ -7,6 +7,7 @@ import {
   useReviewItem,
   useReviewOverview,
 } from '@app/entities/teardown/api/teardown.queries';
+import { ExperimentPanel } from './ExperimentPanel';
 
 /** 与后端 `review.DEFAULT_MIN_COST` 一致：低于 500 元的成片不进池。 */
 const DEFAULT_MIN_COST = 500;
@@ -374,6 +375,18 @@ export default function ReviewPage() {
   const bounds = useMemo(() => barBounds(terms), [terms]);
   const picked = terms.find((t) => t.term === term);
   const items = picked?.items ?? [];
+  const experimentSource =
+    picked && dimQ.data
+      ? {
+          dimension: dimQ.data.dimension,
+          dimensionName: dimQ.data.dimensionName,
+          term: picked.term,
+          metric: dimQ.data.metric,
+          metricName: dimQ.data.metricName,
+          lift: picked.lift ?? null,
+          items,
+        }
+      : null;
 
   const pickFinding = (row: ReviewTermOut) => {
     setDim(row.dimension ?? '');
@@ -528,6 +541,12 @@ export default function ReviewPage() {
           </Panel>
         </div>
       ) : null}
+
+      <ExperimentPanel
+        startDate={startDate}
+        endDate={endDate}
+        source={experimentSource}
+      />
 
       <p className="text-micro text-ink-mute">
         {activeMetricLabel ? '当前指标：' + activeMetricLabel + ' · ' : ''}

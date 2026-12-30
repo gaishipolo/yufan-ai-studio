@@ -2,6 +2,9 @@ import { api } from '@/shared/api/http';
 import { uploadBlobChunked } from './chunkUpload';
 import type {
   ReviewDimensionOut,
+  ReviewExperimentCreateIn,
+  ReviewExperimentOut,
+  ReviewExperimentUpdateIn,
   ReviewItemOut,
   ReviewOverviewOut,
   TeardownBatchDetailOut,
@@ -481,6 +484,14 @@ export const teardownApi = {
       api.get<ReviewDimensionOut>(p.review.dimension, params),
     item: (itemId: string, params: Record<string, unknown>) =>
       api.get<ReviewItemOut>(p.review.item(itemId), params),
+    experiments: (params?: Record<string, unknown>) =>
+      api.get<ReviewExperimentOut[]>(p.review.experiments, params),
+    createExperiment: (body: ReviewExperimentCreateIn) =>
+      api.post<ReviewExperimentOut>(p.review.experiments, body),
+    updateExperiment: (experimentId: string, body: ReviewExperimentUpdateIn) =>
+      api.patch<ReviewExperimentOut>(p.review.experiment(experimentId), body),
+    deleteExperiment: (experimentId: string) =>
+      api.delete<{ ok: boolean }>(p.review.experiment(experimentId)),
   },
   exports: {
     reportXlsx: (reportId: string) =>

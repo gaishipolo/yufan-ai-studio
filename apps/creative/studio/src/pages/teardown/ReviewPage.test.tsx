@@ -1,10 +1,14 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const spies = vi.hoisted(() => ({
   overview: { current: null as unknown },
   dimension: { current: null as unknown },
   item: { current: null as unknown },
+  experiments: { current: [] as unknown },
+  create: { current: vi.fn() },
+  update: { current: vi.fn() },
+  remove: { current: vi.fn() },
 }));
 
 vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
@@ -28,6 +32,25 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
     isError: false,
     error: null,
     refetch: vi.fn(),
+  }),
+  useReviewExperiments: () => ({
+    data: spies.experiments.current,
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useCreateReviewExperiment: () => ({
+    mutateAsync: spies.create.current,
+    isPending: false,
+  }),
+  useUpdateReviewExperiment: () => ({
+    mutateAsync: spies.update.current,
+    isPending: false,
+  }),
+  useDeleteReviewExperiment: () => ({
+    mutateAsync: spies.remove.current,
+    isPending: false,
   }),
 }));
 
@@ -113,6 +136,10 @@ describe('内容复盘页', () => {
     spies.overview.current = OVERVIEW;
     spies.dimension.current = DIMENSION;
     spies.item.current = ITEM;
+    spies.experiments.current = [];
+    spies.create.current = vi.fn().mockResolvedValue({});
+    spies.update.current = vi.fn().mockResolvedValue({});
+    spies.remove.current = vi.fn().mockResolvedValue({ ok: true });
   });
 
   it('渲染结论条与维度行，点开后能看单片诊断', () => {
@@ -135,5 +162,50 @@ describe('内容复盘页', () => {
     spies.dimension.current = { ...DIMENSION, terms: [] };
     render(<ReviewPage />);
     expect(screen.getByText(/没有任何|没有统计上显著/)).toBeTruthy();
+  });
+
+  it('实验台账：展示已有实验，新建建议时带入当前结论的依据', async () => {
+    spies.experiments.current = [
+      {
+        id: 'exp-1',
+        title: '开头改用新鲜猎奇',
+        hypothesis: '前 3 秒换钩子',
+        status: 'adopted',
+        owner: '丁丽楠',
+        sourceDimension: 'open',
+        sourceDimensionName: '手法·开头',
+        sourceTerm: '新鲜猎奇',
+        sourceMetric: 'rate_3s',
+        sourceMetricName: '前 3 秒播放率',
+        sourceLift: 1.161,
+        adoptedAt: '2026-12-29T08:00:00Z',
+        resultNote: '',
+        createdAt: '2026-12-28T08:00:00Z',
+        updatedAt: '2026-12-29T08:00:00Z',
+        items: [{ id: 'item-1', name: '1204 成片A' }],
+        result: { n: 1, cost: 1000, metrics: { rate_3s: 45.2, roi: 5.1 } },
+      },
+    ];
+    render(<ReviewPage />);
+    expect(screen.getByText('内容实验台账')).toBeTruthy();
+    expect(screen.getByText('开头改用新鲜猎奇')).toBeTruthy();
+    expect(screen.getByText('已采纳')).toBeTruthy();
+    expect(screen.getByText(/结果：1 条 · 消耗 ¥1,000/)).toBeTruthy();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /新鲜猎奇/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: /新建建议/ }));
+    expect(screen.getByText(/依据：手法·开头.*（lift/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/建议标题/), {
+      target: { value: '试试新鲜猎奇钩子' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(spies.create.current).toHaveBeenCalled());
+    expect(spies.create.current.mock.calls[0][0]).toMatchObject({
+      title: '试试新鲜猎奇钩子',
+      sourceDimension: 'open',
+      sourceTerm: '新鲜猎奇',
+      sourceMetric: 'rate_3s',
+      sourceLift: 1.161,
+    });
   });
 });

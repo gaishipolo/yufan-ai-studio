@@ -7065,6 +7065,230 @@
         }
       }
     },
+    "/api/v1/teardown/review/experiments": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·内容复盘"
+        ],
+        "summary": "内容实验台账：建议 → 采纳 → 结果",
+        "operationId": "list_review_experiments_api_v1_teardown_review_experiments_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_ReviewExperimentOut__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·内容复盘"
+        ],
+        "summary": "新建内容实验建议",
+        "operationId": "create_review_experiment_api_v1_teardown_review_experiments_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewExperimentCreateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReviewExperimentOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/review/experiments/{experiment_id}": {
+      "patch": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·内容复盘"
+        ],
+        "summary": "更新内容实验（状态 / 结果备注 / 关联成片）",
+        "operationId": "update_review_experiment_api_v1_teardown_review_experiments__experiment_id__patch",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "experiment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Experiment Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewExperimentUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReviewExperimentOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·内容复盘"
+        ],
+        "summary": "删除内容实验",
+        "operationId": "delete_review_experiment_api_v1_teardown_review_experiments__experiment_id__delete",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "experiment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Experiment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OkOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/capture/batches": {
       "get": {
         "tags": [
@@ -28282,6 +28506,33 @@
         "type": "object",
         "title": "ApiResponse[ReviewDimensionOut]"
       },
+      "ApiResponse_ReviewExperimentOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewExperimentOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ReviewExperimentOut]"
+      },
       "ApiResponse_ReviewItemOut_": {
         "properties": {
           "code": {
@@ -31731,6 +31982,37 @@
         },
         "type": "object",
         "title": "ApiResponse[list[ReportOut]]"
+      },
+      "ApiResponse_list_ReviewExperimentOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReviewExperimentOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[ReviewExperimentOut]]"
       },
       "ApiResponse_list_RoleOut__": {
         "properties": {
@@ -45189,6 +45471,315 @@
         ],
         "title": "ReviewDimensionOut",
         "description": "一个维度 × 一个指标的全部取值。"
+      },
+      "ReviewExperimentCreateIn": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "hypothesis": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Hypothesis",
+            "default": ""
+          },
+          "sourceDimension": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Sourcedimension",
+            "default": ""
+          },
+          "sourceTerm": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Sourceterm",
+            "default": ""
+          },
+          "sourceMetric": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Sourcemetric",
+            "default": ""
+          },
+          "sourceLift": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcelift"
+          },
+          "owner": {
+            "type": "string",
+            "maxLength": 60,
+            "title": "Owner",
+            "default": ""
+          },
+          "itemIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Itemids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "ReviewExperimentCreateIn",
+        "description": "新建一条实验建议。"
+      },
+      "ReviewExperimentItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ReviewExperimentItemOut",
+        "description": "实验关联的成片引用。"
+      },
+      "ReviewExperimentOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "hypothesis": {
+            "type": "string",
+            "title": "Hypothesis",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "owner": {
+            "type": "string",
+            "title": "Owner",
+            "default": ""
+          },
+          "sourceDimension": {
+            "type": "string",
+            "title": "Sourcedimension",
+            "default": ""
+          },
+          "sourceDimensionName": {
+            "type": "string",
+            "title": "Sourcedimensionname",
+            "default": ""
+          },
+          "sourceTerm": {
+            "type": "string",
+            "title": "Sourceterm",
+            "default": ""
+          },
+          "sourceMetric": {
+            "type": "string",
+            "title": "Sourcemetric",
+            "default": ""
+          },
+          "sourceMetricName": {
+            "type": "string",
+            "title": "Sourcemetricname",
+            "default": ""
+          },
+          "sourceLift": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcelift"
+          },
+          "adoptedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adoptedat"
+          },
+          "resultNote": {
+            "type": "string",
+            "title": "Resultnote",
+            "default": ""
+          },
+          "createdBy": {
+            "type": "string",
+            "title": "Createdby",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewExperimentItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ReviewExperimentResultOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "ReviewExperimentOut",
+        "description": "内容实验台账一条：建议 → 采纳 → 结果。"
+      },
+      "ReviewExperimentResultOut": {
+        "properties": {
+          "n": {
+            "type": "integer",
+            "title": "N",
+            "default": 0
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "default": 0.0
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Metrics"
+          }
+        },
+        "type": "object",
+        "title": "ReviewExperimentResultOut",
+        "description": "关联成片在日期区间内的聚合表现（口径与复盘一致）。"
+      },
+      "ReviewExperimentUpdateIn": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "hypothesis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hypothesis"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 60
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "resultNote": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resultnote"
+          },
+          "itemIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Itemids"
+          }
+        },
+        "type": "object",
+        "title": "ReviewExperimentUpdateIn",
+        "description": "修改实验：只传要改的字段（itemIds 传了就整体替换关联成片）。"
       },
       "ReviewFunnelStepOut": {
         "properties": {

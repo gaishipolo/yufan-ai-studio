@@ -3253,6 +3253,63 @@ export interface ReviewDimensionOut {
   terms?: ReviewTermOut[];
 }
 
+/** 新建一条实验建议。 */
+export interface ReviewExperimentCreateIn {
+  title: string;
+  hypothesis?: string;
+  sourceDimension?: string;
+  sourceTerm?: string;
+  sourceMetric?: string;
+  sourceLift?: number | null;
+  owner?: string;
+  itemIds?: string[];
+}
+
+/** 实验关联的成片引用。 */
+export interface ReviewExperimentItemOut {
+  id: string;
+  name: string;
+}
+
+/** 内容实验台账一条：建议 → 采纳 → 结果。 */
+export interface ReviewExperimentOut {
+  id: string;
+  title: string;
+  hypothesis?: string;
+  status: string;
+  owner?: string;
+  sourceDimension?: string;
+  sourceDimensionName?: string;
+  sourceTerm?: string;
+  sourceMetric?: string;
+  sourceMetricName?: string;
+  sourceLift?: number | null;
+  adoptedAt?: string | null;
+  resultNote?: string;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+  items?: ReviewExperimentItemOut[];
+  result?: ReviewExperimentResultOut;
+}
+
+/** 关联成片在日期区间内的聚合表现（口径与复盘一致）。 */
+export interface ReviewExperimentResultOut {
+  n?: number;
+  cost?: number;
+  metrics?: Record<string, number | null>;
+}
+
+/** 修改实验：只传要改的字段（itemIds 传了就整体替换关联成片）。 */
+export interface ReviewExperimentUpdateIn {
+  title?: string | null;
+  hypothesis?: string | null;
+  status?: string | null;
+  owner?: string | null;
+  resultNote?: string | null;
+  itemIds?: string[] | null;
+}
+
 /** 漏斗一环：绝对量 + 相对上一环的留存。 */
 export interface ReviewFunnelStepOut {
   key: string;
@@ -7746,6 +7803,14 @@ export interface EndpointData {
   "PUT /api/v1/teardown/reports/{report_id}/tags": ReportOut;
   /** 内容复盘：维度 × 指标的提升度与置信区间 */
   "GET /api/v1/teardown/review/dimension": ReviewDimensionOut;
+  /** 内容实验台账：建议 → 采纳 → 结果 */
+  "GET /api/v1/teardown/review/experiments": ReviewExperimentOut[];
+  /** 新建内容实验建议 */
+  "POST /api/v1/teardown/review/experiments": ReviewExperimentOut;
+  /** 删除内容实验 */
+  "DELETE /api/v1/teardown/review/experiments/{experiment_id}": OkOut;
+  /** 更新内容实验（状态 / 结果备注 / 关联成片） */
+  "PATCH /api/v1/teardown/review/experiments/{experiment_id}": ReviewExperimentOut;
   /** 内容复盘：单片诊断 */
   "GET /api/v1/teardown/review/item/{item_id}": ReviewItemOut;
   /** 内容复盘概览：池基线与显著结论 */

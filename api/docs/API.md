@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **442** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **446** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -364,7 +364,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 168 | 见下方 `4.8` |
+| 创意拆解 | 172 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3494,7 +3494,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（168 个）
+### 4.8 创意拆解（172 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3629,6 +3629,10 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/reports/{report_id}/scripts` | 生成同款脚本草稿 | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/tags` | 修改报告标签（整条 / 逐镜头 / 结构段落） | 🔒 |
 | `GET` | `/api/v1/teardown/review/dimension` | 内容复盘：维度 × 指标的提升度与置信区间 | 🔒 |
+| `GET` | `/api/v1/teardown/review/experiments` | 内容实验台账：建议 → 采纳 → 结果 | 🔒 |
+| `POST` | `/api/v1/teardown/review/experiments` | 新建内容实验建议 | 🔒 |
+| `PATCH` | `/api/v1/teardown/review/experiments/{experiment_id}` | 更新内容实验（状态 / 结果备注 / 关联成片） | 🔒 |
+| `DELETE` | `/api/v1/teardown/review/experiments/{experiment_id}` | 删除内容实验 | 🔒 |
 | `GET` | `/api/v1/teardown/review/item/{item_id}` | 内容复盘：单片诊断 | 🔒 |
 | `GET` | `/api/v1/teardown/review/overview` | 内容复盘概览：池基线与显著结论 | 🔒 |
 | `GET` | `/api/v1/teardown/rule-bindings` | 拆解规则绑定（公司默认 / 按商品默认） | 🔒 |
@@ -7154,6 +7158,134 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `poolCost` | `number` | 否 |  |
 | `base` | `number \| null` | 否 |  |
 | `terms` | `ReviewTermOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/review/experiments`
+
+**内容实验台账：建议 → 采纳 → 结果**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `startDate` | query | `string | null` | 否 | 统计开始日期 YYYY-MM-DD（默认最近 30 天） |
+| `endDate` | query | `string | null` | 否 | 统计结束日期 YYYY-MM-DD（默认最近 30 天） |
+
+**响应** `ApiResponse<ReviewExperimentOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 |  |
+| `[].title` | `string` | 是 |  |
+| `[].hypothesis` | `string` | 否 |  |
+| `[].status` | `string` | 是 |  |
+| `[].owner` | `string` | 否 |  |
+| `[].sourceDimension` | `string` | 否 |  |
+| `[].sourceDimensionName` | `string` | 否 |  |
+| `[].sourceTerm` | `string` | 否 |  |
+| `[].sourceMetric` | `string` | 否 |  |
+| `[].sourceMetricName` | `string` | 否 |  |
+| `[].sourceLift` | `number \| null` | 否 |  |
+| `[].adoptedAt` | `string \| null` | 否 |  |
+| `[].resultNote` | `string` | 否 |  |
+| `[].createdBy` | `string` | 否 |  |
+| `[].createdAt` | `string` | 是 |  |
+| `[].updatedAt` | `string` | 是 |  |
+| `[].items` | `ReviewExperimentItemOut[]` | 否 |  |
+| `[].result` | `ReviewExperimentResultOut` | 否 |  |
+
+#### `POST /api/v1/teardown/review/experiments`
+
+**新建内容实验建议**
+
+**请求体** `ReviewExperimentCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string` | 是 |  |
+| `hypothesis` | `string` | 否 |  |
+| `sourceDimension` | `string` | 否 |  |
+| `sourceTerm` | `string` | 否 |  |
+| `sourceMetric` | `string` | 否 |  |
+| `sourceLift` | `number \| null` | 否 |  |
+| `owner` | `string` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+
+**响应** `ApiResponse<ReviewExperimentOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `hypothesis` | `string` | 否 |  |
+| `status` | `string` | 是 |  |
+| `owner` | `string` | 否 |  |
+| `sourceDimension` | `string` | 否 |  |
+| `sourceDimensionName` | `string` | 否 |  |
+| `sourceTerm` | `string` | 否 |  |
+| `sourceMetric` | `string` | 否 |  |
+| `sourceMetricName` | `string` | 否 |  |
+| `sourceLift` | `number \| null` | 否 |  |
+| `adoptedAt` | `string \| null` | 否 |  |
+| `resultNote` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `items` | `ReviewExperimentItemOut[]` | 否 |  |
+| `result` | `ReviewExperimentResultOut` | 否 |  |
+
+#### `PATCH /api/v1/teardown/review/experiments/{experiment_id}`
+
+**更新内容实验（状态 / 结果备注 / 关联成片）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `experiment_id` | path | `string` | 是 |  |
+
+**请求体** `ReviewExperimentUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string \| null` | 否 |  |
+| `hypothesis` | `string \| null` | 否 |  |
+| `status` | `string \| null` | 否 |  |
+| `owner` | `string \| null` | 否 |  |
+| `resultNote` | `string \| null` | 否 |  |
+| `itemIds` | `string[] \| null` | 否 |  |
+
+**响应** `ApiResponse<ReviewExperimentOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `hypothesis` | `string` | 否 |  |
+| `status` | `string` | 是 |  |
+| `owner` | `string` | 否 |  |
+| `sourceDimension` | `string` | 否 |  |
+| `sourceDimensionName` | `string` | 否 |  |
+| `sourceTerm` | `string` | 否 |  |
+| `sourceMetric` | `string` | 否 |  |
+| `sourceMetricName` | `string` | 否 |  |
+| `sourceLift` | `number \| null` | 否 |  |
+| `adoptedAt` | `string \| null` | 否 |  |
+| `resultNote` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `items` | `ReviewExperimentItemOut[]` | 否 |  |
+| `result` | `ReviewExperimentResultOut` | 否 |  |
+
+#### `DELETE /api/v1/teardown/review/experiments/{experiment_id}`
+
+**删除内容实验**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `experiment_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<OkOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean` | 否 |  |
 
 #### `GET /api/v1/teardown/review/item/{item_id}`
 
@@ -15353,6 +15485,78 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `poolCost` | `number` | 否 |  |
 | `base` | `number \| null` | 否 |  |
 | `terms` | `ReviewTermOut[]` | 否 |  |
+
+### `ReviewExperimentCreateIn`
+
+新建一条实验建议。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string` | 是 |  |
+| `hypothesis` | `string` | 否 |  |
+| `sourceDimension` | `string` | 否 |  |
+| `sourceTerm` | `string` | 否 |  |
+| `sourceMetric` | `string` | 否 |  |
+| `sourceLift` | `number \| null` | 否 |  |
+| `owner` | `string` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
+
+### `ReviewExperimentItemOut`
+
+实验关联的成片引用。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `name` | `string` | 是 |  |
+
+### `ReviewExperimentOut`
+
+内容实验台账一条：建议 → 采纳 → 结果。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `hypothesis` | `string` | 否 |  |
+| `status` | `string` | 是 |  |
+| `owner` | `string` | 否 |  |
+| `sourceDimension` | `string` | 否 |  |
+| `sourceDimensionName` | `string` | 否 |  |
+| `sourceTerm` | `string` | 否 |  |
+| `sourceMetric` | `string` | 否 |  |
+| `sourceMetricName` | `string` | 否 |  |
+| `sourceLift` | `number \| null` | 否 |  |
+| `adoptedAt` | `string \| null` | 否 |  |
+| `resultNote` | `string` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `items` | `ReviewExperimentItemOut[]` | 否 |  |
+| `result` | `ReviewExperimentResultOut` | 否 |  |
+
+### `ReviewExperimentResultOut`
+
+关联成片在日期区间内的聚合表现（口径与复盘一致）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `n` | `number` | 否 |  |
+| `cost` | `number` | 否 |  |
+| `metrics` | `Record<string, number \| null>` | 否 |  |
+
+### `ReviewExperimentUpdateIn`
+
+修改实验：只传要改的字段（itemIds 传了就整体替换关联成片）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string \| null` | 否 |  |
+| `hypothesis` | `string \| null` | 否 |  |
+| `status` | `string \| null` | 否 |  |
+| `owner` | `string \| null` | 否 |  |
+| `resultNote` | `string \| null` | 否 |  |
+| `itemIds` | `string[] \| null` | 否 |  |
 
 ### `ReviewFunnelStepOut`
 

@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  ReviewExperimentCreateIn,
+  ReviewExperimentUpdateIn,
   TeardownMetricPullYytIn,
   TeardownPerformanceReviewIn,
   TeardownPerformanceVocabIn,
@@ -1347,6 +1349,8 @@ export const reviewKeys = {
     ['teardown', 'review', 'dimension', params] as const,
   item: (itemId: string, params: Record<string, unknown>) =>
     ['teardown', 'review', 'item', itemId, params] as const,
+  experiments: (params: Record<string, unknown>) =>
+    ['teardown', 'review', 'experiments', params] as const,
 };
 
 export function useReviewOverview(params: Record<string, unknown>, enabled = true) {
@@ -1374,5 +1378,45 @@ export function useReviewItem(
     queryKey: reviewKeys.item(itemId, params),
     queryFn: () => teardownApi.review.item(itemId, params),
     enabled,
+  });
+}
+
+export function useReviewExperiments(params: Record<string, unknown>, enabled = true) {
+  return useQuery({
+    queryKey: reviewKeys.experiments(params),
+    queryFn: () => teardownApi.review.experiments(params),
+    enabled,
+  });
+}
+
+export function useCreateReviewExperiment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ReviewExperimentCreateIn) =>
+      teardownApi.review.createExperiment(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: reviewKeys.root });
+    },
+  });
+}
+
+export function useUpdateReviewExperiment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ReviewExperimentUpdateIn }) =>
+      teardownApi.review.updateExperiment(id, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: reviewKeys.root });
+    },
+  });
+}
+
+export function useDeleteReviewExperiment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => teardownApi.review.deleteExperiment(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: reviewKeys.root });
+    },
   });
 }

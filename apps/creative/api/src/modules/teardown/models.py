@@ -842,3 +842,40 @@ class TeardownEntryTicket(Base, UUIDMixin, TimestampMixin):
     @property
     def active(self) -> bool:
         return self.used_at is None
+
+
+class TeardownExperiment(Base, UUIDMixin, TimestampMixin):
+    """内容实验台账：记录「采纳哪条建议 → 关联哪些成片 → 结果如何」。
+
+    建议来自复盘结论（维度 × 取值 × 指标 + 当时的 lift），也可手工新建；
+    结果指标不落表：读取时按关联成片实时聚合（口径与复盘同源），
+    指标回填后看到的始终是最新数字，不会留一份过期快照。
+    """
+
+    __tablename__ = "teardown_experiments"
+    __table_args__ = (Index("ix_teardown_experiments_status", "status"),)
+
+    title: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    hypothesis: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    #: 来源结论：复盘里的 维度 × 取值 × 指标（手工新建时可空）
+    source_dimension: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    source_term: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    source_metric: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    source_lift: Mapped[float | None] = mapped_column(Float, nullable=True)
+    #: suggested（待采纳）| adopted（已采纳）| done（有结果）| dropped（已放弃）
+    status: Mapped[str] = mapped_column(String(16), default="suggested", nullable=False)
+    owner: Mapped[str] = mapped_column(String(60), default="", nullable=False)
+    adopted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    result_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+
+
+class TeardownExperimentItem(Base, TimestampMixin):
+    """实验关联的成片（引用 teardown_items.id，不建外键）。"""
+
+    __tablename__ = "teardown_experiment_items"
+    __table_args__ = (Index("ix_teardown_experiment_items_item_id", "item_id"),)
+
+    experiment_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    item_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+
