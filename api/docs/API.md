@@ -4941,7 +4941,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `category` | `string` | 否 |  |
 | `body` | `CreativeScriptBodyIn` | 否 |  |
 | `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
 | `videoCount` | `number` | 否 |  |
 | `effect` | `CreativeScriptEffectOut` | 否 |  |
 | `createdAt` | `string` | 是 |  |
@@ -4968,7 +4968,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `category` | `string` | 否 |  |
 | `body` | `CreativeScriptBodyIn` | 否 |  |
 | `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
 | `videoCount` | `number` | 否 |  |
 | `effect` | `CreativeScriptEffectOut` | 否 |  |
 | `createdAt` | `string` | 是 |  |
@@ -5005,7 +5005,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `category` | `string` | 否 |  |
 | `body` | `CreativeScriptBodyIn` | 否 |  |
 | `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
 | `videoCount` | `number` | 否 |  |
 | `effect` | `CreativeScriptEffectOut` | 否 |  |
 | `createdAt` | `string` | 是 |  |
@@ -5036,7 +5036,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `category` | `string` | 否 |  |
 | `body` | `CreativeScriptBodyIn` | 否 |  |
 | `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
 | `videoCount` | `number` | 否 |  |
 | `effect` | `CreativeScriptEffectOut` | 否 |  |
 | `createdAt` | `string` | 是 |  |
@@ -5069,7 +5069,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `category` | `string` | 否 |  |
 | `body` | `CreativeScriptBodyIn` | 否 |  |
 | `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
 | `videoCount` | `number` | 否 |  |
 | `effect` | `CreativeScriptEffectOut` | 否 |  |
 | `createdAt` | `string` | 是 |  |
@@ -5097,7 +5097,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `category` | `string` | 否 |  |
 | `body` | `CreativeScriptBodyIn` | 否 |  |
 | `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
 | `videoCount` | `number` | 否 |  |
 | `effect` | `CreativeScriptEffectOut` | 否 |  |
 | `createdAt` | `string` | 是 |  |
@@ -5131,7 +5131,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `category` | `string` | 否 |  |
 | `body` | `CreativeScriptBodyIn` | 否 |  |
 | `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
 | `videoCount` | `number` | 否 |  |
 | `effect` | `CreativeScriptEffectOut` | 否 |  |
 | `createdAt` | `string` | 是 |  |
@@ -5160,7 +5160,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `category` | `string` | 否 |  |
 | `body` | `CreativeScriptBodyIn` | 否 |  |
 | `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
 | `videoCount` | `number` | 否 |  |
 | `effect` | `CreativeScriptEffectOut` | 否 |  |
 | `createdAt` | `string` | 是 |  |
@@ -13023,7 +13023,7 @@ select 项的一个互斥选项。
 | `category` | `string` | 否 |  |
 | `body` | `CreativeScriptBodyIn` | 否 |  |
 | `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
 | `videoCount` | `number` | 否 |  |
 | `effect` | `CreativeScriptEffectOut` | 否 |  |
 | `createdAt` | `string` | 是 |  |
@@ -13073,7 +13073,7 @@ select 项的一个互斥选项。
 | `category` | `string` | 否 |  |
 | `body` | `CreativeScriptBodyIn` | 否 |  |
 | `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
 | `videoCount` | `number` | 否 |  |
 | `effect` | `CreativeScriptEffectOut` | 否 |  |
 | `createdAt` | `string` | 是 |  |
@@ -13092,6 +13092,22 @@ select 项的一个互斥选项。
 | `segmentIndex` | `number` | 否 |  |
 | `label` | `string` | 否 |  |
 | `excerpt` | `string` | 否 |  |
+
+### `CreativeScriptReferenceOut`
+
+引用出参：多两个派生字段 —— 来源视频标题、是否已因报告重拆而失效。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reportId` | `string` | 否 |  |
+| `itemId` | `string` | 否 |  |
+| `kind` | `"segment" \| "shot"` | 否 |  |
+| `shotId` | `string` | 否 |  |
+| `segmentIndex` | `number` | 否 |  |
+| `label` | `string` | 否 |  |
+| `excerpt` | `string` | 否 |  |
+| `itemTitle` | `string` | 否 |  |
+| `stale` | `boolean` | 否 |  |
 
 ### `CreativeScriptShotIn`
 

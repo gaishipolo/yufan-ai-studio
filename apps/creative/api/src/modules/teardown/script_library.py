@@ -26,6 +26,8 @@ from core.ports.yyt_metrics import (
 from db.base import utcnow
 from modules.teardown.models import (
     TeardownCreativeScript,
+    TeardownItem,
+    TeardownReport,
     TeardownScriptComment,
     TeardownScriptStatusLog,
     TeardownScriptVideo,
@@ -40,6 +42,7 @@ from modules.teardown.script_library_schema import (
     CreativeScriptEffectOut,
     CreativeScriptListOut,
     CreativeScriptOut,
+    CreativeScriptReferenceOut,
     CreativeScriptUpdateIn,
     CreativeScriptVideoOut,
     ScriptCommentOut,
@@ -178,6 +181,65 @@ async def _script_video_ids(
     return out
 
 
+async def _references_out(
+    session: AsyncSession, row: TeardownCreativeScript
+) -> list[CreativeScriptReferenceOut]:
+    """引用出参：补来源视频标题；报告重拆后对不上的标 stale（界面提示重新选）。"""
+    refs = [CreativeScriptReferenceOut.model_validate(item) for item in (row.references or [])]
+    if not refs:
+        return []
+    report_ids = {ref.report_id for ref in refs if ref.report_id}
+    item_ids = {ref.item_id for ref in refs if ref.item_id}
+    reports = (
+        {
+            rep.id: rep
+            for rep in await session.scalars(
+                select(TeardownReport).where(TeardownReport.id.in_(list(report_ids)))
+            )
+        }
+        if report_ids
+        else {}
+    )
+    titles = (
+        {
+            it.id: it.title
+            for it in await session.scalars(
+                select(TeardownItem).where(TeardownItem.id.in_(list(item_ids)))
+            )
+        }
+        if item_ids
+        else {}
+    )
+    out: list[CreativeScriptReferenceOut] = []
+    for ref in refs:
+        stale = False
+        if ref.report_id:
+            report = reports.get(ref.report_id)
+            result = getattr(report, "result", None)
+            if report is None or report.status != "succeeded" or not isinstance(result, dict):
+                stale = True
+            elif ref.kind == "segment":
+                segs = result.get("structure_segments") or []
+                stale = not (0 <= ref.segment_index < len(segs))
+            else:
+                shots = result.get("shots") or []
+                if ref.shot_id:
+                    stale = not any(
+                        isinstance(s, dict) and s.get("shot_id") == ref.shot_id for s in shots
+                    )
+                else:
+                    stale = not any(
+                        isinstance(s, dict) and int(s.get("index") or 0) == ref.segment_index
+                        for s in shots
+                    )
+        out.append(
+            ref.model_copy(
+                update={"stale": stale, "item_title": titles.get(ref.item_id, "")}
+            )
+        )
+    return out
+
+
 def _build_out(
     row: TeardownCreativeScript,
     *,
@@ -298,8 +360,11 @@ async def _detail(
         )
         for lg in log_rows
     ]
+    refs = await _references_out(session, row)
+    base_dict = base.model_dump()
+    base_dict["references"] = refs
     return CreativeScriptDetailOut(
-        **base.model_dump(), videos=videos, comments=comments, status_logs=logs
+        **base_dict, videos=videos, comments=comments, status_logs=logs
     )
 
 

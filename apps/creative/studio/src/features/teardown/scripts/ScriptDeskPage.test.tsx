@@ -108,6 +108,30 @@ describe('写作台', () => {
     expect(payload.body.body.shots[0].voiceover).toBe('哺乳期胸型变了，你是不是也这样？');
   });
 
+  it('引用失效时提示并给出原报告入口', () => {
+    spies.script.current = {
+      ...script(),
+      references: [
+        {
+          reportId: 'r-1',
+          itemId: 'i-1',
+          kind: 'shot',
+          shotId: 'shot-a',
+          segmentIndex: 1,
+          label: '镜 1',
+          excerpt: '第一句',
+          itemTitle: '菜菜开箱原视频静',
+          stale: true,
+        },
+      ],
+    };
+    renderPage();
+    expect(screen.getByText('已失效')).toBeInTheDocument();
+    expect(screen.getByText(/报告已重拆，引用失效，请重新选择/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看原报告' }));
+    expect(spies.navigate).toHaveBeenCalledWith('/teardown/items/i-1?report=r-1');
+  });
+
   it('草稿时作者能看到提交审核并调用接口', async () => {
     spies.submitMutateAsync.mockResolvedValue(script());
     renderPage();

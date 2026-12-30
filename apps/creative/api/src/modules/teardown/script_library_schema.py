@@ -42,6 +42,13 @@ class CreativeScriptReferenceIn(CamelModel):
     excerpt: str = Field(default="", max_length=500)
 
 
+class CreativeScriptReferenceOut(CreativeScriptReferenceIn):
+    """引用出参：多两个派生字段 —— 来源视频标题、是否已因报告重拆而失效。"""
+
+    item_title: str = ""
+    stale: bool = False
+
+
 class CreativeScriptCreateIn(CamelModel):
     title: str = Field(default="", max_length=160)
     category: str = Field(default="", max_length=40)
@@ -112,7 +119,7 @@ class CreativeScriptOut(CamelModel):
     category: str = ""
     body: CreativeScriptBodyIn = Field(default_factory=CreativeScriptBodyIn)
     status: ScriptStatus = "draft"
-    references: list[CreativeScriptReferenceIn] = Field(default_factory=list)
+    references: list[CreativeScriptReferenceOut] = Field(default_factory=list)
     #: 已关联成片数
     video_count: int = 0
     effect: CreativeScriptEffectOut = Field(default_factory=CreativeScriptEffectOut)

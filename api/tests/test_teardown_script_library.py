@@ -19,7 +19,12 @@ from core.ports.yyt_metrics import (
     reset_yyt_metrics_source,
 )
 from db.session import get_session_factory
-from modules.teardown.models import TeardownCreativeScript, TeardownScriptVideo
+from modules.teardown.models import (
+    TeardownCreativeScript,
+    TeardownItem,
+    TeardownReport,
+    TeardownScriptVideo,
+)
 
 API = "/api/v1/teardown/creative-scripts"
 TITLE_PREFIX = "sl-test-"
@@ -480,5 +485,99 @@ def test_submit_and_review_permissions(client: TestClient, clean_scripts: None) 
         client.post(f"{API}/{sid}/review", json={"action": "approve"}, headers=other).status_code
         == 200
     )
+
+def test_reference_stale_and_item_title(client: TestClient, clean_scripts: None) -> None:
+    admin = admin_headers(client)
+    item_id = "sl-item-" + suffix()
+    report_id = "sl-rep-" + suffix()
+
+    async def seed() -> None:
+        async with get_session_factory()() as session:
+            session.add(TeardownItem(id=item_id, title="菜菜开箱原视频静"))
+            session.add(
+                TeardownReport(
+                    id=report_id,
+                    item_id=item_id,
+                    template_id="builtin",
+                    template_snapshot={},
+                    status="succeeded",
+                    result={
+                        "shots": [
+                            {"index": 1, "shot_id": "shot-a", "start_sec": 0, "end_sec": 4},
+                            {"index": 2, "shot_id": "shot-b", "start_sec": 4, "end_sec": 9},
+                        ],
+                        "structure_segments": [
+                            {"index": 0, "label": "痛点共情", "start_sec": 0, "end_sec": 4},
+                            {"index": 1, "label": "卖点强化", "start_sec": 4, "end_sec": 9},
+                        ],
+                    },
+                )
+            )
+            await session.commit()
+
+    asyncio.run(seed())
+    try:
+        created = client.post(
+            API,
+            json={
+                "title": TITLE_PREFIX + "引用",
+                "body": _body("句"),
+                "references": [
+                    {
+                        "reportId": report_id,
+                        "itemId": item_id,
+                        "kind": "shot",
+                        "shotId": "shot-a",
+                        "segmentIndex": 1,
+                        "label": "镜 1",
+                        "excerpt": "第一句",
+                    },
+                    {
+                        "reportId": report_id,
+                        "itemId": item_id,
+                        "kind": "segment",
+                        "segmentIndex": 1,
+                        "label": "卖点强化",
+                    },
+                    {"reportId": "nope-report", "itemId": item_id, "kind": "shot", "shotId": "x"},
+                ],
+            },
+            headers=admin,
+        ).json()["data"]
+        datum = client.get(f"{API}/{created['id']}", headers=admin).json()["data"]
+        refs = datum["references"]
+        assert refs[0]["stale"] is False
+        assert refs[0]["itemTitle"] == "菜菜开箱原视频静"
+        assert refs[1]["stale"] is False
+        assert refs[2]["stale"] is True
+
+        async def resplit() -> None:
+            async with get_session_factory()() as session:
+                rep = await session.get(TeardownReport, report_id)
+                assert rep is not None
+                rep.result = {
+                    "shots": [{"index": 1, "shot_id": "shot-new", "start_sec": 0, "end_sec": 9}],
+                    "structure_segments": [{"index": 0, "label": "痛点共情"}],
+                }
+                await session.commit()
+
+        # 报告重拆后镜头编号对不上 → 引用失效
+        asyncio.run(resplit())
+        after = client.get(f"{API}/{created['id']}", headers=admin).json()["data"]
+        assert after["references"][0]["stale"] is True
+        assert after["references"][1]["stale"] is True
+    finally:
+        async def cleanup() -> None:
+            async with get_session_factory()() as session:
+                rep = await session.get(TeardownReport, report_id)
+                if rep is not None:
+                    await session.delete(rep)
+                it = await session.get(TeardownItem, item_id)
+                if it is not None:
+                    await session.delete(it)
+                await session.commit()
+
+        asyncio.run(cleanup())
+
 
 

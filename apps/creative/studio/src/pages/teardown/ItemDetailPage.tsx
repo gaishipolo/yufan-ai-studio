@@ -13,6 +13,7 @@ import {
   GitCompareArrows,
   Layers,
   Link2,
+  NotebookPen,
   Pause,
   Pencil,
   Play,
@@ -42,12 +43,14 @@ import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
 import { saveBlob } from '@/shared/lib/download';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
+import type { CreativeScriptReferenceIn } from '@/shared/api/schema';
 import { teardownApi } from '@app/entities/teardown/api/teardown.api';
 import {
   teardownKeys,
   useBackfillCreative,
   useClassifyCreative,
   useCompetitors,
+  useCreateCreativeScript,
   useCreateReport,
   useResumeReport,
   useRetryFailedShots,
@@ -102,6 +105,7 @@ import { ReportReviseModal } from '@app/features/teardown/ui/ReportReviseModal';
 import { ShotEditModal } from '@app/features/teardown/ui/ShotEditModal';
 import { ShotTranscriptLines } from '@app/features/teardown/ui/ShotTranscriptLines';
 import { MixcutDraftModal } from '@app/features/teardown/ui/MixcutDraftModal';
+import { QuoteToScriptModal } from '@app/features/teardown/scripts/QuoteToScriptModal';
 import { ScriptModal } from '@app/features/teardown/ui/ScriptModal';
 import { QrAddressModal } from '@app/features/teardown/ui/QrAddressModal';
 import { ReportFeedbackPanel } from '@app/features/teardown/ui/ReportFeedbackPanel';
@@ -237,6 +241,7 @@ export default function ItemDetailPage() {
   const updateTags = useUpdateReportTags();
   const restoreReport = useRestoreReport();
   const reviseReport = useReviseReport();
+  const createScript = useCreateCreativeScript();
 
   const item = itemQ.data;
   const awaitsSource = Boolean(item && awaitsCreativeSource(item));
@@ -356,6 +361,7 @@ export default function ItemDetailPage() {
   const shotPreviewArmed = useHoverPreviewArmed(shotPreview ? String(shotPreview.shot.index) : null);
   const [selectedShotIndexes, setSelectedShotIndexes] = useState<number[]>([]);
   const [shotClipBusy, setShotClipBusy] = useState('');
+  const [quoteOpen, setQuoteOpen] = useState(false);
   const [sellingOpen, setSellingOpen] = useState(false);
   const [highlightShot, setHighlightShot] = useState<number | null>(null);
   useEffect(() => {
@@ -845,6 +851,52 @@ export default function ItemDetailPage() {
         .filter(Boolean),
     );
   };
+  const createSkeletonFromReport = async () => {
+    if (!res || !activeReport) return;
+    const segs = [...reportSegs].sort((a, b) => a.index - b.index);
+    if (segs.length === 0) {
+      toast('这份报告没有结构段落，无法生成骨架', 'error');
+      return;
+    }
+    try {
+      const created = await createScript.mutateAsync({
+        title: `${item?.title ?? '未命名'} · 骨架`.slice(0, 160),
+        body: {
+          shots: segs.map((seg, i) => ({
+            index: i + 1,
+            segment: seg.label ?? '',
+            durationSec: Math.max(1, Math.round((seg.endSec - seg.startSec) * 10) / 10),
+            speaker: '',
+            voiceover: '',
+            visualPrompt: '',
+          })),
+        },
+        references: segs.map((seg, i) => ({
+          reportId: activeReport.id,
+          itemId: itemId ?? '',
+          kind: 'segment' as const,
+          segmentIndex: i,
+          label: seg.label ?? '',
+          excerpt: `${seg.label || '未命名段落'} ${seg.startSec}–${seg.endSec}s`,
+        })),
+      });
+      toast('已按结构段落生成骨架草稿', 'success');
+      navigate(`/teardown/scripts/${encodeURIComponent(created.id)}`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '生成骨架失败', 'error');
+    }
+  };
+  const quoteRefs: CreativeScriptReferenceIn[] = (res?.shots ?? [])
+    .filter((shot) => selectedShotIndexes.includes(shot.index))
+    .map((shot) => ({
+      reportId: activeReport?.id ?? '',
+      itemId: itemId ?? '',
+      kind: 'shot' as const,
+      shotId: shot.shotId ?? '',
+      segmentIndex: shot.index,
+      label: `镜 ${shot.index}`,
+      excerpt: (shot.transcriptZh || shot.transcriptOriginal || '').trim().slice(0, 120),
+    }));
   const editingShot =
     editingShotIndex !== null && res
       ? res.shots.find((shot) => shot.index === editingShotIndex) ?? null
@@ -1767,35 +1819,62 @@ export default function ItemDetailPage() {
                   title="逐镜头"
                   meta={isDesktop ? '段落、功能标签拆错了直接改；点一行视频跳到那里' : '点一行跳到对应时间'}
                   actions={
-                    selectedShotIndexes.length > 0 ? (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Button
-                          size="sm"
-                          icon={<Wand2 size={13} />}
-                          disabled={Boolean(remakeDisabledReason) || !canAnalyze}
-                          title={remakeDisabledReason || (!canAnalyze ? '需要拆解权限' : '按所选镜头生成同款脚本')}
-                          onClick={() => openScriptForIndexes(selectedShotIndexes)}
-                        >
-                          生成同款脚本（{selectedShotIndexes.length}）
-                        </Button>
-                        {selectedShotIndexes.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        icon={<Layers size={13} />}
+                        loading={createScript.isPending}
+                        disabled={!canAnalyze || reportSegs.length === 0}
+                        title={
+                          !canAnalyze
+                            ? '需要拆解权限'
+                            : reportSegs.length === 0
+                              ? '这份报告没有结构段落'
+                              : '按结构段落顺序生成一条草稿骨架（台词留空）'
+                        }
+                        onClick={() => void createSkeletonFromReport()}
+                      >
+                        按报告生成骨架
+                      </Button>
+                      {selectedShotIndexes.length > 0 && (
+                        <>
                           <Button
                             size="sm"
-                            variant="primary"
-                            icon={<Download size={13} />}
-                            loading={shotClipBusy === 'merge'}
-                            disabled={!selectedShotsConsecutive || Boolean(shotClipBusy)}
-                            title={selectedShotsConsecutive ? '合并所选连续镜头为一个视频' : '只能合并连续的镜头'}
-                            onClick={() => downloadShotClip(selectedShotIndexes)}
+                            icon={<NotebookPen size={13} />}
+                            disabled={!canAnalyze}
+                            title={!canAnalyze ? '需要拆解权限' : '把所选镜头作为参考引用进脚本'}
+                            onClick={() => setQuoteOpen(true)}
                           >
-                            合并下载（{selectedShotIndexes.length}）
+                            引用到脚本（{selectedShotIndexes.length}）
                           </Button>
-                        )}
-                        <Button size="sm" variant="ghost" onClick={() => setSelectedShotIndexes([])}>
-                          清空
-                        </Button>
-                      </div>
-                    ) : undefined
+                          <Button
+                            size="sm"
+                            icon={<Wand2 size={13} />}
+                            disabled={Boolean(remakeDisabledReason) || !canAnalyze}
+                            title={remakeDisabledReason || (!canAnalyze ? '需要拆解权限' : '按所选镜头生成同款脚本')}
+                            onClick={() => openScriptForIndexes(selectedShotIndexes)}
+                          >
+                            生成同款脚本（{selectedShotIndexes.length}）
+                          </Button>
+                          {selectedShotIndexes.length > 1 && (
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              icon={<Download size={13} />}
+                              loading={shotClipBusy === 'merge'}
+                              disabled={!selectedShotsConsecutive || Boolean(shotClipBusy)}
+                              title={selectedShotsConsecutive ? '合并所选连续镜头为一个视频' : '只能合并连续的镜头'}
+                              onClick={() => downloadShotClip(selectedShotIndexes)}
+                            >
+                              合并下载（{selectedShotIndexes.length}）
+                            </Button>
+                          )}
+                          <Button size="sm" variant="ghost" onClick={() => setSelectedShotIndexes([])}>
+                            清空
+                          </Button>
+                        </>
+                      )}
+                    </div>
                   }
                 />
                 {isDesktop ? (
@@ -2553,6 +2632,18 @@ export default function ItemDetailPage() {
             shotIndices={scriptShotIndices ?? NO_SHOT_INDICES}
             shotIds={scriptShotIds}
           />
+          {quoteOpen && (
+            <QuoteToScriptModal
+              open
+              onClose={() => setQuoteOpen(false)}
+              references={quoteRefs}
+              onDone={(id) => {
+                setQuoteOpen(false);
+                setSelectedShotIndexes([]);
+                navigate(`/teardown/scripts/${encodeURIComponent(id)}`);
+              }}
+            />
+          )}
           {mixcutOpen && (
             <MixcutDraftModal
               open={mixcutOpen}

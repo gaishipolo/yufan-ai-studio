@@ -705,7 +705,7 @@ export interface CreativeScriptDetailOut {
   category?: string;
   body?: CreativeScriptBodyIn;
   status?: "draft" | "pending_review" | "changes_requested" | "approved";
-  references?: CreativeScriptReferenceIn[];
+  references?: CreativeScriptReferenceOut[];
   videoCount?: number;
   effect?: CreativeScriptEffectOut;
   createdAt: string;
@@ -750,7 +750,7 @@ export interface CreativeScriptOut {
   category?: string;
   body?: CreativeScriptBodyIn;
   status?: "draft" | "pending_review" | "changes_requested" | "approved";
-  references?: CreativeScriptReferenceIn[];
+  references?: CreativeScriptReferenceOut[];
   videoCount?: number;
   effect?: CreativeScriptEffectOut;
   createdAt: string;
@@ -766,6 +766,19 @@ export interface CreativeScriptReferenceIn {
   segmentIndex?: number;
   label?: string;
   excerpt?: string;
+}
+
+/** 引用出参：多两个派生字段 —— 来源视频标题、是否已因报告重拆而失效。 */
+export interface CreativeScriptReferenceOut {
+  reportId?: string;
+  itemId?: string;
+  kind?: "segment" | "shot";
+  shotId?: string;
+  segmentIndex?: number;
+  label?: string;
+  excerpt?: string;
+  itemTitle?: string;
+  stale?: boolean;
 }
 
 /** 一个分镜。字段沿用翻拍脚本 `ScriptBodyIn` 的口径（voiceover / visualPrompt /

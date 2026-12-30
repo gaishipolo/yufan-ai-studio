@@ -290,6 +290,7 @@ export default function ScriptDeskPage() {
   const videos = data.videos ?? [];
   const comments = data.comments ?? [];
   const statusLogs = data.statusLogs ?? [];
+  const references = data.references ?? [];
   const canSubmit =
     isOwner && canAnalyze && (data.status === 'draft' || data.status === 'changes_requested');
   const canReview = canManage && data.status === 'pending_review';
@@ -369,6 +370,44 @@ export default function ScriptDeskPage() {
               退回修改
             </Button>
           </div>
+        </Panel>
+      )}
+
+      {references.length > 0 && (
+        <Panel className="flex flex-col gap-2">
+          <h2 className="text-sm font-medium text-ink">引用（来自拆解报告）</h2>
+          {references.map((ref, i) => (
+            <div
+              key={(ref.reportId ?? '') + '-' + i}
+              className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta"
+            >
+              <Chip tone={ref.stale ? 'warn' : 'default'}>
+                {ref.stale ? '已失效' : ref.kind === 'shot' ? '镜头' : '段落'}
+              </Chip>
+              <span className="text-ink-soft">{ref.label || '未命名'}</span>
+              {ref.excerpt && <span className="line-clamp-1 text-ink-mute">{ref.excerpt}</span>}
+              <span className="text-ink-mute">· {ref.itemTitle || '来源视频'}</span>
+              {ref.itemId && ref.reportId && (
+                <button
+                  type="button"
+                  className="text-primary-deep underline underline-offset-2"
+                  onClick={() =>
+                    navigate(
+                      '/teardown/items/' +
+                        encodeURIComponent(ref.itemId ?? '') +
+                        '?report=' +
+                        encodeURIComponent(ref.reportId ?? ''),
+                    )
+                  }
+                >
+                  查看原报告
+                </button>
+              )}
+              {ref.stale && (
+                <span className="text-warn-deep">报告已重拆，引用失效，请重新选择</span>
+              )}
+            </div>
+          ))}
         </Panel>
       )}
 

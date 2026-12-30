@@ -155,6 +155,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
     useUpdateReportTags: () => ({ mutate: spies.updateReportTagsMutate, mutateAsync: vi.fn(), isPending: false }),
     useReviseReport: () => ({ mutateAsync: spies.reviseReportMutateAsync, isPending: false }),
     useRestoreReport: () => ({ mutateAsync: spies.restoreReportMutateAsync, isPending: false }),
+    useCreateCreativeScript: () => ({ mutateAsync: vi.fn(), isPending: false }),
     useResplitReport: () => ({ mutateAsync: spies.resplitReportMutateAsync, isPending: false }),
     useReportOriginals: () => ({ data: spies.originalsState.value }),
     useMixcutDraft: () => ({

@@ -35460,7 +35460,7 @@
           },
           "references": {
             "items": {
-              "$ref": "#/components/schemas/CreativeScriptReferenceIn"
+              "$ref": "#/components/schemas/CreativeScriptReferenceOut"
             },
             "type": "array",
             "title": "References"
@@ -35670,7 +35670,7 @@
           },
           "references": {
             "items": {
-              "$ref": "#/components/schemas/CreativeScriptReferenceIn"
+              "$ref": "#/components/schemas/CreativeScriptReferenceOut"
             },
             "type": "array",
             "title": "References"
@@ -35753,6 +35753,68 @@
         "type": "object",
         "title": "CreativeScriptReferenceIn",
         "description": "从拆解报告引用的段落 / 镜头（带出处；报告重拆后由 04 标失效）。"
+      },
+      "CreativeScriptReferenceOut": {
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Reportid",
+            "default": ""
+          },
+          "itemId": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Itemid",
+            "default": ""
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "segment",
+              "shot"
+            ],
+            "title": "Kind",
+            "default": "segment"
+          },
+          "shotId": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Shotid",
+            "default": ""
+          },
+          "segmentIndex": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Segmentindex",
+            "default": 0
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Label",
+            "default": ""
+          },
+          "excerpt": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Excerpt",
+            "default": ""
+          },
+          "itemTitle": {
+            "type": "string",
+            "title": "Itemtitle",
+            "default": ""
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "CreativeScriptReferenceOut",
+        "description": "引用出参：多两个派生字段 —— 来源视频标题、是否已因报告重拆而失效。"
       },
       "CreativeScriptShotIn": {
         "properties": {
