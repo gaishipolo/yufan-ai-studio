@@ -24,6 +24,7 @@ from infra import get_queue
 from infra.queue.base import Job
 from modules.teardown import similarity
 from modules.teardown.performance import (
+    DEFAULT_THRESHOLD,
     PIVOT_METRICS,
     DataFilters,
     PivotOptions,
@@ -89,8 +90,8 @@ def pivot_options(
     col_dim: Annotated[int, Query(alias="colDim", ge=0, le=14)] = 0,
     mode: Annotated[str, Query(pattern="^(shot|video)$")] = "shot",
     metric: Annotated[str, Query(pattern=_METRIC_PATTERN)] = "qualified",
-    threshold: Annotated[float, Query(ge=0, le=999)] = 2.5,
-    basis: Annotated[str, Query(pattern="^(pay|net)$")] = "pay",
+    threshold: Annotated[float, Query(ge=0, le=999)] = DEFAULT_THRESHOLD,
+    basis: Annotated[str, Query(pattern="^pay$")] = "pay",
     min_count: Annotated[int, Query(alias="minCount", ge=1, le=1000)] = 1,
     reviewed_only: Annotated[bool, Query(alias="reviewedOnly")] = False,
     where_dim: Annotated[int, Query(alias="whereDim", ge=-1, le=14)] = -1,
@@ -127,8 +128,8 @@ async def get_performance_data(
     service: PerfServiceDep,
     actor: PerfReadDep,
     filters: FiltersDep,
-    threshold: Annotated[float, Query(ge=0, le=999)] = 2.5,
-    basis: Annotated[str, Query(pattern="^(pay|net)$")] = "pay",
+    threshold: Annotated[float, Query(ge=0, le=999)] = DEFAULT_THRESHOLD,
+    basis: Annotated[str, Query(pattern="^pay$")] = "pay",
     q: Annotated[str, Query(max_length=100)] = "",
     status: Annotated[str, Query(pattern="^(all|pass|fail|pending)$")] = "all",
     by: Annotated[str, Query(pattern="^(frame|start|mid|end)$")] = "frame",
@@ -155,8 +156,8 @@ async def get_performance_item(
     service: PerfServiceDep,
     actor: PerfReadDep,
     item_id: Annotated[str, Query(alias="itemId", min_length=1, max_length=64)],
-    threshold: Annotated[float, Query(ge=0, le=999)] = 2.5,
-    basis: Annotated[str, Query(pattern="^(pay|net)$")] = "pay",
+    threshold: Annotated[float, Query(ge=0, le=999)] = DEFAULT_THRESHOLD,
+    basis: Annotated[str, Query(pattern="^pay$")] = "pay",
 ) -> ApiResponse[TeardownPerformanceItemOut]:
     data = await service.get_item(item_id=item_id, threshold=threshold, basis=basis)
     return ApiResponse.ok(data)
@@ -169,8 +170,8 @@ async def get_performance_group(
     filters: FiltersDep,
     by: Annotated[str, Query(pattern="^(frame|start|mid|end)$")] = "frame",
     key: Annotated[str, Query(min_length=1, max_length=200)] = "",
-    threshold: Annotated[float, Query(ge=0, le=999)] = 2.5,
-    basis: Annotated[str, Query(pattern="^(pay|net)$")] = "pay",
+    threshold: Annotated[float, Query(ge=0, le=999)] = DEFAULT_THRESHOLD,
+    basis: Annotated[str, Query(pattern="^pay$")] = "pay",
 ) -> ApiResponse[TeardownPerformanceGroupDetailOut]:
     data = await service.get_group_detail(
         filters=filters, by=by, key=key, threshold=threshold, basis=basis
@@ -213,7 +214,7 @@ async def get_performance_reuse(
     service: PerfServiceDep,
     actor: PerfReadDep,
     filters: FiltersDep,
-    basis: Annotated[str, Query(pattern="^(pay|net)$")] = "pay",
+    basis: Annotated[str, Query(pattern="^pay$")] = "pay",
 ) -> ApiResponse[TeardownPerformanceReuseListOut]:
     return ApiResponse.ok(await service.get_reuse(filters=filters, basis=basis))
 

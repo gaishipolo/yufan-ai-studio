@@ -5411,7 +5411,7 @@
               "type": "number",
               "maximum": 999,
               "minimum": 0,
-              "default": 2.5,
+              "default": 5.0,
               "title": "Threshold"
             }
           },
@@ -5421,7 +5421,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "pattern": "^(pay|net)$",
+              "pattern": "^pay$",
               "default": "pay",
               "title": "Basis"
             }
@@ -5640,7 +5640,7 @@
               "type": "number",
               "maximum": 999,
               "minimum": 0,
-              "default": 2.5,
+              "default": 5.0,
               "title": "Threshold"
             }
           },
@@ -5650,7 +5650,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "pattern": "^(pay|net)$",
+              "pattern": "^pay$",
               "default": "pay",
               "title": "Basis"
             }
@@ -5725,7 +5725,7 @@
               "type": "number",
               "maximum": 999,
               "minimum": 0,
-              "default": 2.5,
+              "default": 5.0,
               "title": "Threshold"
             }
           },
@@ -5735,7 +5735,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "pattern": "^(pay|net)$",
+              "pattern": "^pay$",
               "default": "pay",
               "title": "Basis"
             }
@@ -6009,7 +6009,7 @@
               "type": "number",
               "maximum": 999,
               "minimum": 0,
-              "default": 2.5,
+              "default": 5.0,
               "title": "Threshold"
             }
           },
@@ -6019,7 +6019,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "pattern": "^(pay|net)$",
+              "pattern": "^pay$",
               "default": "pay",
               "title": "Basis"
             }
@@ -6319,7 +6319,7 @@
               "type": "number",
               "maximum": 999,
               "minimum": 0,
-              "default": 2.5,
+              "default": 5.0,
               "title": "Threshold"
             }
           },
@@ -6329,7 +6329,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "pattern": "^(pay|net)$",
+              "pattern": "^pay$",
               "default": "pay",
               "title": "Basis"
             }
@@ -6459,7 +6459,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "pattern": "^(pay|net)$",
+              "pattern": "^pay$",
               "default": "pay",
               "title": "Basis"
             }

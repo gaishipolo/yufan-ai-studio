@@ -508,15 +508,19 @@ def test_performance_data_filters_and_groups(client: TestClient, api: str) -> No
     assert data["total"] == 4
     assert data["stats"]["count"] == 4
     assert data["stats"]["valid"] == 3
-    assert data["stats"]["hits"] == 2
+    # 默认底线 5.0（按分布设定）：A/C 的 ROI 3.0 都不达标
+    assert data["stats"]["hits"] == 0
     assert len(data["items"]) == 4
     assert data["dimensions"] == list(pm.DIMENSIONS)
-    assert data["threshold"] == 2.5
+    assert data["threshold"] == 5.0
+    # 显式 2.5 时 A/C 达标
+    at_25 = client.get(api + "/teardown/performance/data?threshold=2.5", headers=headers)
+    assert at_25.json()["data"]["stats"]["hits"] == 2
     assert any(p["name"] == "perf-test-产品A" for p in data["facets"]["products"])
     assert "perf-test-竞品B" in data["facets"]["brands"]
     assert data["scanned"] is False
     by_vid = {it["vid"]: it for it in data["items"] if it["vid"]}
-    assert by_vid[vid_a]["source"] == "柚柚兔日表"
+    assert by_vid[vid_a]["source"] == "柚柚兔区间快照"
     assert by_vid[vid_a]["frame"] == ["开头演示", "含实测", "行动引导"]
 
     # 单素材复盘接口：返回完整镜头与当前口径状态
@@ -1184,18 +1188,14 @@ def test_reuse_dims_basis_filters_and_group_detail(client: TestClient, api: str)
     ).json()["data"]
     assert where["totalShots"] == 2
 
-    # 复用列表按 basis 计算 ROI，并跟随筛选
-    net_reuse = client.get(
-        api + f"/teardown/performance/reuse?productId={product_id}&basis=net", headers=headers
-    ).json()["data"]
-    assert net_reuse["total"] == 1
-    pair = net_reuse["items"][0]
-    assert pair["a"]["cost"] == 100.0 and pair["b"]["cost"] == 100.0
-    assert pair["a"]["roi"] == 1.5 and pair["b"]["roi"] == 4.0
+    # 复用列表跟随筛选（只有支付口径）
     pay_reuse = client.get(
         api + f"/teardown/performance/reuse?productId={product_id}&basis=pay", headers=headers
     ).json()["data"]
-    assert pay_reuse["items"][0]["a"]["roi"] == 3.0
+    assert pay_reuse["total"] == 1
+    pair = pay_reuse["items"][0]
+    assert pair["a"]["cost"] == 100.0 and pair["b"]["cost"] == 100.0
+    assert pair["a"]["roi"] == 3.0 and pair["b"]["roi"] == 1.5
     # 只要一边被筛掉，这一对复用就不展示
     mid_only = client.get(
         api + f"/teardown/performance/reuse?productId={product_id}&duration=mid",
@@ -1203,23 +1203,19 @@ def test_reuse_dims_basis_filters_and_group_detail(client: TestClient, api: str)
     ).json()["data"]
     assert mid_only["total"] == 0
 
-    # 净成交口径下 A 1.5 未达标、B 4.0 达标
-    data = client.get(
-        api + f"/teardown/performance/data?productId={product_id}&basis=net&threshold=2.5",
-        headers=headers,
-    ).json()["data"]
-    by_vid = {it["vid"]: it for it in data["items"]}
-    assert by_vid["perfvid-r1"]["status"] == "fail"
-    assert by_vid["perfvid-r2"]["status"] == "pass"
-    assert math.isclose(by_vid["perfvid-r1"]["roi"], 1.5)
-    assert data["stats"]["hits"] == 1
-    assert math.isclose(data["stats"]["qualified"], 100.0)
+    # 净成交口径没有数据来源：接口明确拒绝，而不是静默返回空 ROI
+    for path in (
+        f"/teardown/performance/data?productId={product_id}&basis=net&threshold=2.5",
+        f"/teardown/performance/reuse?productId={product_id}&basis=net",
+        f"/teardown/performance/group?productId={product_id}&by=start&key=开头演示&basis=net",
+    ):
+        rejected = client.get(api + path, headers=headers)
+        assert rejected.status_code == 422, rejected.text
 
-    # 分组明细：按当前口径筛选组内素材
+    # 分组明细：按当前口径筛选组内素材（支付口径下 A 3.0 达标、B 1.5 未达标）
     group = client.get(
-        api
-        + f"/teardown/performance/group?productId={product_id}"
-        + "&by=start&key=开头演示&threshold=2.5&basis=net",
+        api + f"/teardown/performance/group?productId={product_id}"
+        + "&by=start&key=开头演示&threshold=2.5",
         headers=headers,
     )
     assert group.status_code == 200, group.text
@@ -1228,10 +1224,10 @@ def test_reuse_dims_basis_filters_and_group_detail(client: TestClient, api: str)
     assert detail["stats"]["hits"] == 1
     assert len(detail["items"]) == 2
     assert {it["vid"]: it["status"] for it in detail["items"]} == {
-        "perfvid-r1": "fail",
-        "perfvid-r2": "pass",
+        "perfvid-r1": "pass",
+        "perfvid-r2": "fail",
     }
-    assert detail["stats"]["bigId"] == item_b
+    assert detail["stats"]["bigId"] == item_a
 
 
 def test_dataset_cache_invalidates_on_new_item(client: TestClient, api: str) -> None:
@@ -1249,9 +1245,13 @@ def test_dataset_cache_invalidates_on_new_item(client: TestClient, api: str) -> 
     assert {it["title"] for it in third["items"]} == {"perf-test-缓存A", "perf-test-缓存B"}
 
 
-def test_net_basis_unavailable_returns_pending_without_zero(
+def test_net_basis_is_rejected_and_net_field_stays_null(
     client: TestClient, api: str
 ) -> None:
+    """净成交口径没有数据来源：接口明确拒绝，而不是静默返回 pending 或 0。
+
+    快照里 `net` 字段仍然是 null（不臆造），但不再提供一个选中后全是空的口径。
+    """
     headers = admin_headers(client)
     asyncio.run(
         _add_item(
@@ -1266,17 +1266,13 @@ def test_net_basis_unavailable_returns_pending_without_zero(
     assert data["items"][0]["net"] is None
     assert data["items"][0]["roi"] == 2.5
 
-    net = client.get(api + "/teardown/performance/data?basis=net", headers=headers).json()[
-        "data"
-    ]
-    assert net["stats"]["valid"] == 0
-    assert net["stats"]["net"] is None
-    assert net["stats"]["all"] is None
-    assert net["items"][0]["status"] == "pending"
-    assert net["items"][0]["roi"] is None
-
-    piv = client.get(api + "/teardown/performance/pivot?basis=net", headers=headers)
-    assert piv.status_code == 200, piv.text
+    for path in (
+        "/teardown/performance/data?basis=net",
+        "/teardown/performance/pivot?basis=net",
+        "/teardown/performance/reuse?basis=net",
+    ):
+        rejected = client.get(api + path, headers=headers)
+        assert rejected.status_code == 422, rejected.text
     bad = client.get(api + "/teardown/performance/data?basis=bogus", headers=headers)
     assert bad.status_code == 422
 

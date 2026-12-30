@@ -7,7 +7,8 @@ import type {
 } from '@/shared/api/schema';
 import type { ReviewContext } from './ReviewEditorModal';
 
-export type Basis = 'pay' | 'net';
+//: 只有支付口径：净成交金额没有数据来源（快照里恒为 null），后端已拒绝该口径。
+export type Basis = 'pay';
 
 export interface ReviewTarget {
   reportId: string;

@@ -40,7 +40,7 @@ const METRIC_OPTIONS = [
   { value: 'all', label: '整组 ROI' },
   { value: 'trim', label: '去头部 ROI' },
   { value: 'median', label: '单片消耗中位数' },
-  { value: 'ratio', label: '达标头部占比' },
+  { value: 'ratio', label: '最大达标单片占比' },
   { value: 'events', label: '命中镜头数' },
   { value: 'length', label: '命中镜长' },
   { value: 'ctr', label: '点击率' },
@@ -125,7 +125,7 @@ function sideFacts(stats: TeardownPerformanceStatsOut | undefined): [string, str
     ['达标消耗', money(s.qualified)],
     ['单片达标率', s.hit == null ? '—' : fmt(s.hit * 100, 1) + '%'],
     ['整组 ROI', fmt(s.all, 3)],
-    ['最大单片占比', s.ratio == null ? '—' : fmt(s.ratio * 100, 1) + '%'],
+    ['最大达标单片占比', s.ratio == null ? '—' : fmt(s.ratio * 100, 1) + '%'],
   ];
 }
 

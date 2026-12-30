@@ -142,10 +142,9 @@ function statsFacts(
     ['整组 ROI', fmt(s.all, 3)],
     ['去头部达标消耗', cash(s.after)],
     ['去头部 ROI', fmt(s.trim, 3)],
-    ['达标最大单片占比', s.ratio == null ? '—' : fmt(s.ratio * 100, 1) + '%'],
+    ['最大达标单片占比', s.ratio == null ? '—' : fmt(s.ratio * 100, 1) + '%'],
     ['单片消耗中位数', cash(s.median)],
     ['整组点击率', s.ctr == null ? '—' : fmt(s.ctr * 100, 2) + '%'],
-    ['整组净成交 ROI', fmt(s.net, 3)],
     ['命中镜头', (events ?? 0) + ' 镜'],
     ['命中镜长', fmt(length, 1) + ' 秒'],
   ];
@@ -379,7 +378,6 @@ function ClipView({
   if (!item) return <p className="text-xs text-ink-mute">素材不存在或拆解尚未完成。</p>;
 
   const shot = shots[active];
-  const netRoi = item.net != null && item.cost ? item.net / item.cost : null;
   return (
     <div className="flex flex-col gap-3">
       <div>
@@ -496,11 +494,9 @@ function ClipView({
       <Cards
         items={[
           ['整体成交金额', cash(item.pay)],
-          ['净成交金额', cash(item.net)],
           ['成交订单', fmt(item.orders, 0)],
           ['展现', fmt(item.shows, 0)],
           ['点击', fmt(item.clicks, 0)],
-          ['净成交 ROI', fmt(netRoi, 3)],
         ]}
       />
       <a
@@ -1111,7 +1107,7 @@ function CompareView({
             ['达标率', pct(g.hits, g.valid)],
             ['整组 ROI', fmt(g.all, 3)],
             ['去头部 ROI', fmt(g.trim, 3)],
-            ['达标最大单片占比', pct(g.bigCost, g.qualified)],
+            ['最大达标单片占比', pct(g.bigCost, g.qualified)],
             ['整组点击率', g.ctr == null ? '—' : fmt(g.ctr * 100, 2) + '%'],
           ];
           const title = g.bigId ? '达标消耗最高' : g.valid ? '未达标 · 消耗最高' : '样例素材';

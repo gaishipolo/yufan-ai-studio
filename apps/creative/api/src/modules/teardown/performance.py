@@ -64,7 +64,17 @@ PERFORMANCE_VERSION = "2026-12-24"
 VOCAB_KEY = "teardown.performance.vocab"
 SCAN_META_KEY = "teardown.performance.scan"
 PRESIGN_TTL_SEC = 6 * 3600
-DEFAULT_THRESHOLD = 2.5
+#: 默认 ROI 底线。实测 350 条可算 ROI 的成片里，2.5 让 326 条（93.1%）都达标、
+#: 各元素格的达标率全落在 89–99%，没有任何区分度；5.0 对应 58.9%，接近分布中位
+#: （5.37），才分得出好坏。
+DEFAULT_THRESHOLD = 5.0
+
+#: 净成交口径没有数据来源（`yyt_metrics` / `excel_metrics` 都不产出 `net`，净成交 ROI
+#: 在 `DEFERRED_METRICS` 暂缓清单里）。给它一个明确答复，而不是静默返回 null ——
+#: 界面上曾经能选这个口径，选中后所有 ROI 都是空的。
+_BASIS_UNAVAILABLE = (
+    "净成交口径暂未提供：净成交 ROI 在暂缓清单里，当前只有支付口径可用"
+)
 #: 数据集短时缓存：透视/筛选多次请求共享同一份重计算结果，写入表变化会改版本键
 DATASET_CACHE_TTL_SEC = 20.0
 _DATASET_CACHE: dict[str, Any] = {"stamp": None, "expires": 0.0, "data": None}
@@ -203,8 +213,8 @@ def _validate_pivot(opts: PivotOptions) -> None:
         raise BadRequest("透视维度不合法")
     if opts.mode not in ("shot", "video"):
         raise BadRequest("透视关系不合法")
-    if opts.basis not in ("pay", "net"):
-        raise BadRequest("ROI 口径不合法")
+    if opts.basis != "pay":
+        raise BadRequest(_BASIS_UNAVAILABLE)
     if opts.metric not in PIVOT_METRICS:
         raise BadRequest("透视指标不合法")
     if opts.min_count < 1:
@@ -368,7 +378,7 @@ class TeardownPerformanceService:
             shows = pm._num(metric_map.get("shows"))
             clicks = pm._num(metric_map.get("clicks"))
             source_label = {
-                "yyt": "柚柚兔日表",
+                "yyt": "柚柚兔区间快照",
                 "excel": "原表",
                 "page": "页面快照",
             }.get(snap.source if snap is not None else "", "待匹配")
@@ -624,8 +634,8 @@ class TeardownPerformanceService:
             raise BadRequest("排行分组方式不合法")
         if status not in ("all", "pass", "fail", "pending"):
             raise BadRequest("达标筛选不合法")
-        if basis not in ("pay", "net"):
-            raise BadRequest("ROI 口径不合法")
+        if basis != "pay":
+            raise BadRequest(_BASIS_UNAVAILABLE)
         if min_sample < 1:
             raise BadRequest("分组样本下限不能小于 1")
         dataset = await self._dataset()
@@ -682,10 +692,13 @@ class TeardownPerformanceService:
         start = (page - 1) * page_size
         page_items = filtered[start : start + page_size]
 
-        # 底线-达标消耗曲线（2.00–3.30，步进 0.05）与底线 +0.1 预览，供总览图与阈值复盘使用
+        # 底线-达标消耗曲线（围绕当前阈值 ±1.5，步进 0.05）与底线 +0.1 预览，
+        # 供总览图与阈值复盘使用。窗口跟着阈值走：阈值调高后曲线不会把当前值甩在外面。
         curve_points: list[dict[str, Any]] = []
         curve_seen: set[float] = set()
-        for raw_step in range(40, 67):
+        low_step = max(1, int(round((threshold - 1.5) / 0.05)))
+        high_step = int(round((threshold + 1.5) / 0.05))
+        for raw_step in range(low_step, high_step + 1):
             point = round(raw_step * 0.05, 2)
             curve_seen.add(point)
             qualified_point = sum(
@@ -886,8 +899,8 @@ class TeardownPerformanceService:
     async def get_reuse(
         self, *, filters: DataFilters | None = None, basis: str = "pay"
     ) -> TeardownPerformanceReuseListOut:
-        if basis not in ("pay", "net"):
-            raise BadRequest("ROI 口径不合法")
+        if basis != "pay":
+            raise BadRequest(_BASIS_UNAVAILABLE)
         dataset = await self._dataset()
         scan = dataset["scan"]
         entries = {entry["id"]: entry for entry in dataset["items"]}
@@ -968,8 +981,8 @@ class TeardownPerformanceService:
         _validate_filters(filters)
         if by not in ("frame", "start", "mid", "end"):
             raise BadRequest("排行分组方式不合法")
-        if basis not in ("pay", "net"):
-            raise BadRequest("ROI 口径不合法")
+        if basis != "pay":
+            raise BadRequest(_BASIS_UNAVAILABLE)
         dataset = await self._dataset()
         visible = [dict(item) for item in _visible(dataset["items"], filters)]
         for item in visible:
@@ -999,8 +1012,8 @@ class TeardownPerformanceService:
         threshold: float = DEFAULT_THRESHOLD,
         basis: str = "pay",
     ) -> TeardownPerformanceItemOut:
-        if basis not in ("pay", "net"):
-            raise BadRequest("ROI 口径不合法")
+        if basis != "pay":
+            raise BadRequest(_BASIS_UNAVAILABLE)
         dataset = await self._dataset()
         item = next((x for x in dataset["items"] if x["id"] == item_id), None)
         if item is None:
@@ -1125,7 +1138,7 @@ class TeardownPerformanceService:
                     "达标 = 成交金额 ≥ ROI 底线 × 消耗。单片达标率 = 达标数 ÷ 有效片数；"
                     "达标消耗只合计过线单片；整组 ROI 含未达标素材；"
                     "去头部 ROI 剔除组内消耗最高的一条后重算；"
-                    "最大单片占比 = 最大达标片消耗 ÷ 达标消耗。"
+                    "最大达标单片占比 = 最大达标片消耗 ÷ 达标消耗。"
                 ),
             },
             {
@@ -1203,7 +1216,11 @@ class TeardownPerformanceService:
                 "label": "去头部 ROI",
                 "formula": "剔除消耗最高一条后的成交金额 ÷ 消耗",
             },
-            {"key": "ratio", "label": "最大单片占比", "formula": "最大达标片消耗 ÷ 达标消耗"},
+            {
+            "key": "ratio",
+            "label": "最大达标单片占比",
+            "formula": "最大达标片消耗 ÷ 达标消耗",
+        },
             {"key": "median", "label": "单片消耗中位数", "formula": "组内各片消耗的中位数"},
         ]
         return TeardownPerformanceMethodologyOut(

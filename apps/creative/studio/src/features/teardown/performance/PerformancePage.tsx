@@ -45,11 +45,15 @@ const SORT_COLUMNS: { key: SortKey; label: string; note: string }[] = [
   { key: 'all', label: '整组 ROI', note: '全组成交金额 ÷ 全组消耗' },
   { key: 'trim', label: '去头部 ROI', note: '剔除全组消耗最高的一条后重算' },
   { key: 'ctr', label: '点击率', note: '总点击 ÷ 总展现' },
-  { key: 'ratio', label: '最大单片占比', note: '最大达标单片消耗 ÷ 组内达标消耗' },
+  { key: 'ratio', label: '最大达标单片占比', note: '最大达标单片消耗 ÷ 组内达标消耗' },
 ];
 
+//: 默认 ROI 底线，与后端 `performance.DEFAULT_THRESHOLD` 保持一致。
+//: 2.5 会让 93% 的成片都达标、元素格的达标率全落在 89–99%，没有区分度。
+const DEFAULT_THRESHOLD = 5.0;
+
 function normalizeCut(value: number): number {
-  if (!Number.isFinite(value)) return 2.5;
+  if (!Number.isFinite(value)) return DEFAULT_THRESHOLD;
   return Math.max(0, Math.min(999, Math.round(value * 20) / 20));
 }
 
@@ -68,7 +72,7 @@ export default function PerformancePage() {
   const [lastTag, setLastTag] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [curveOpen, setCurveOpen] = useState(false);
-  const [threshold, setThreshold] = useState(2.5);
+  const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
   const [by, setBy] = useState<ByKey>('frame');
   const [minSample, setMinSample] = useState(1);
   const [sort, setSort] = useState<SortKey>('qualified');
@@ -125,8 +129,7 @@ export default function PerformancePage() {
   const facets = data?.facets;
   const pageItems = data?.items ?? [];
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / 24));
-  const netAvailable = stats?.net != null || pageItems.some((item) => item.net != null);
-  const basisLabel = basis === 'pay' ? '支付' : '净成交';
+  const basisLabel = '支付';
   const lastTagFacets = facets?.lastTags ?? [];
   const guideTag = lastTagFacets.includes('引导直播间')
     ? '引导直播间'
@@ -245,7 +248,7 @@ export default function PerformancePage() {
     setMidTag('');
     setLastTag('');
     setFiltersOpen(false);
-    setThreshold(2.5);
+    setThreshold(DEFAULT_THRESHOLD);
     setBy('frame');
     setMinSample(1);
     setSort('qualified');
@@ -419,20 +422,6 @@ export default function PerformancePage() {
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Select
-                  aria-label="ROI 口径"
-                  value={basis}
-                  title={netAvailable ? undefined : '暂无净成交金额，净成交 ROI 待核对'}
-                  onChange={(e) => {
-                    const next = e.target.value as Basis;
-                    if (next === 'net' && !netAvailable) return;
-                    setBasis(next);
-                  }}
-                  options={[
-                    { value: 'pay', label: '支付 ROI' },
-                    { value: 'net', label: netAvailable ? '净成交 ROI' : '净成交 ROI（待核对）' },
-                  ]}
-                />
                 <Select
                   aria-label="素材时长"
                   value={duration}
@@ -644,7 +633,7 @@ export default function PerformancePage() {
                 small={'全样本 ' + fmt(stats?.all, 3)}
               />
               <div className="flex min-w-0 flex-col gap-1 px-4 md:px-5">
-                <span className="text-xs text-ink-mute">达标组最大单片占比</span>
+                <span className="text-xs text-ink-mute">最大达标单片占比</span>
                 <strong
                   className={
                     'font-mono text-2xl font-semibold tabular-nums ' +
