@@ -1,6 +1,10 @@
 import { api } from '@/shared/api/http';
 import { uploadBlobChunked } from './chunkUpload';
 import type {
+  CreativeScriptCreateIn,
+  CreativeScriptListOut,
+  CreativeScriptOut,
+  CreativeScriptUpdateIn,
   ReviewDimensionOut,
   ReviewExperimentCreateIn,
   ReviewExperimentOut,
@@ -492,6 +496,17 @@ export const teardownApi = {
       api.patch<ReviewExperimentOut>(p.review.experiment(experimentId), body),
     deleteExperiment: (experimentId: string) =>
       api.delete<{ ok: boolean }>(p.review.experiment(experimentId)),
+  },
+  creativeScripts: {
+    list: (params?: Record<string, unknown>) =>
+      api.get<CreativeScriptListOut>(p.creativeScripts.list, params),
+    get: (id: string) => api.get<CreativeScriptOut>(p.creativeScripts.item(id)),
+    create: (body: CreativeScriptCreateIn) =>
+      api.post<CreativeScriptOut>(p.creativeScripts.create, body),
+    update: (id: string, body: CreativeScriptUpdateIn) =>
+      api.put<CreativeScriptOut>(p.creativeScripts.item(id), body),
+    copy: (id: string, body: {title?: string} = {}) =>
+      api.post<CreativeScriptOut>(p.creativeScripts.copy(id), body),
   },
   exports: {
     reportXlsx: (reportId: string) =>

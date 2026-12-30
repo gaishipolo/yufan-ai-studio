@@ -7289,6 +7289,351 @@
         }
       }
     },
+    "/api/v1/teardown/creative-scripts": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "脚本库列表（需改优先 / 筛选 / 搜索）",
+        "operationId": "list_creative_scripts_api_v1_teardown_creative_scripts_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 20,
+              "description": "草稿 / 待审 / 需改 / 通过（不传 = 全部）",
+              "default": "",
+              "title": "Status"
+            },
+            "description": "草稿 / 待审 / 需改 / 通过（不传 = 全部）"
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "mine"
+              ],
+              "type": "string",
+              "description": "全部 / 我的",
+              "default": "all",
+              "title": "Scope"
+            },
+            "description": "全部 / 我的"
+          },
+          {
+            "name": "hasVideos",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "有无关联成片",
+              "title": "Hasvideos"
+            },
+            "description": "有无关联成片"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "description": "搜标题或台词",
+              "default": "",
+              "title": "Q"
+            },
+            "description": "搜标题或台词"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "fix",
+                "time"
+              ],
+              "type": "string",
+              "description": "fix=需改优先（默认）/ time=最近更新",
+              "default": "fix",
+              "title": "Sort"
+            },
+            "description": "fix=需改优先（默认）/ time=最近更新"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Pagesize"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "新建脚本（草稿）",
+        "operationId": "create_creative_script_api_v1_teardown_creative_scripts_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreativeScriptCreateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/creative-scripts/{script_id}": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "脚本详情",
+        "operationId": "get_creative_script_api_v1_teardown_creative_scripts__script_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "script_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Script Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "保存脚本（标题 / 分类 / 分镜 / 引用，仅作者）",
+        "operationId": "update_creative_script_api_v1_teardown_creative_scripts__script_id__put",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "script_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Script Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreativeScriptUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/creative-scripts/{script_id}/copy": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "复制改写为新草稿",
+        "operationId": "copy_creative_script_api_v1_teardown_creative_scripts__script_id__copy_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "script_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Script Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreativeScriptCopyIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/capture/batches": {
       "get": {
         "tags": [
@@ -26190,6 +26535,60 @@
         "type": "object",
         "title": "ApiResponse[CreativeLibraryPageOut]"
       },
+      "ApiResponse_CreativeScriptListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreativeScriptListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[CreativeScriptListOut]"
+      },
+      "ApiResponse_CreativeScriptOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreativeScriptOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[CreativeScriptOut]"
+      },
       "ApiResponse_DeleteImagesOut_": {
         "properties": {
           "code": {
@@ -34633,6 +35032,308 @@
         },
         "type": "object",
         "title": "CreativeOwnerCountsOut"
+      },
+      "CreativeScriptBodyIn": {
+        "properties": {
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeScriptShotIn"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Shots"
+          }
+        },
+        "type": "object",
+        "title": "CreativeScriptBodyIn"
+      },
+      "CreativeScriptCopyIn": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "type": "object",
+        "title": "CreativeScriptCopyIn"
+      },
+      "CreativeScriptCreateIn": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 160,
+            "title": "Title",
+            "default": ""
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Category",
+            "default": ""
+          },
+          "body": {
+            "$ref": "#/components/schemas/CreativeScriptBodyIn"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeScriptReferenceIn"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "References"
+          }
+        },
+        "type": "object",
+        "title": "CreativeScriptCreateIn"
+      },
+      "CreativeScriptListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeScriptOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "CreativeScriptListOut"
+      },
+      "CreativeScriptOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid",
+            "default": ""
+          },
+          "ownerName": {
+            "type": "string",
+            "title": "Ownername",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": ""
+          },
+          "body": {
+            "$ref": "#/components/schemas/CreativeScriptBodyIn"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "pending_review",
+              "changes_requested",
+              "approved"
+            ],
+            "title": "Status",
+            "default": "draft"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/CreativeScriptReferenceIn"
+            },
+            "type": "array",
+            "title": "References"
+          },
+          "videoCount": {
+            "type": "integer",
+            "title": "Videocount",
+            "default": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "CreativeScriptOut"
+      },
+      "CreativeScriptReferenceIn": {
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Reportid",
+            "default": ""
+          },
+          "itemId": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Itemid",
+            "default": ""
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "segment",
+              "shot"
+            ],
+            "title": "Kind",
+            "default": "segment"
+          },
+          "shotId": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Shotid",
+            "default": ""
+          },
+          "segmentIndex": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Segmentindex",
+            "default": 0
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Label",
+            "default": ""
+          },
+          "excerpt": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Excerpt",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "CreativeScriptReferenceIn",
+        "description": "从拆解报告引用的段落 / 镜头（带出处；报告重拆后由 04 标失效）。"
+      },
+      "CreativeScriptShotIn": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "maximum": 999.0,
+            "minimum": 1.0,
+            "title": "Index",
+            "default": 1
+          },
+          "segment": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Segment",
+            "default": ""
+          },
+          "durationSec": {
+            "type": "number",
+            "maximum": 600.0,
+            "minimum": 0.0,
+            "title": "Durationsec",
+            "default": 3.0
+          },
+          "speaker": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Speaker",
+            "default": ""
+          },
+          "voiceover": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Voiceover",
+            "default": ""
+          },
+          "visualPrompt": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Visualprompt",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "CreativeScriptShotIn",
+        "description": "一个分镜。字段沿用翻拍脚本 `ScriptBodyIn` 的口径（voiceover / visualPrompt /\nspeaker / durationSec），另加「段落」—— 段落名来自结构段落词表。"
+      },
+      "CreativeScriptUpdateIn": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreativeScriptBodyIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "references": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CreativeScriptReferenceIn"
+                },
+                "type": "array",
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "References"
+          }
+        },
+        "type": "object",
+        "title": "CreativeScriptUpdateIn"
       },
       "CreativeTagSummaryOut": {
         "properties": {

@@ -1,0 +1,341 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { CopyPlus, Plus } from 'lucide-react';
+import {
+  Button,
+  Chip,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  Panel,
+  SearchInput,
+  Select,
+  Skeleton,
+} from '@/shared/ui';
+import { useCan } from '@/shared/access';
+import { toast } from '@/shared/lib/toast';
+import {
+  useCopyCreativeScript,
+  useCreateCreativeScript,
+  useCreativeScripts,
+} from '@app/entities/teardown/api/teardown.queries';
+import { formatDateTime } from '@app/entities/teardown/model/format';
+import type { CreativeScriptOut } from '@/shared/api/schema';
+import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
+
+type StatusKey = 'draft' | 'pending_review' | 'changes_requested' | 'approved';
+type Tone = 'default' | 'primary' | 'warn' | 'ok';
+
+const STATUS_TABS: { value: string; label: string }[] = [
+  { value: '', label: '全部' },
+  { value: 'draft', label: '草稿' },
+  { value: 'pending_review', label: '待审' },
+  { value: 'changes_requested', label: '需改' },
+  { value: 'approved', label: '通过' },
+];
+
+const STATUS_META: Record<StatusKey, { label: string; tone: Tone }> = {
+  draft: { label: '草稿', tone: 'default' },
+  pending_review: { label: '待审', tone: 'primary' },
+  changes_requested: { label: '需改', tone: 'warn' },
+  approved: { label: '通过', tone: 'ok' },
+};
+
+const PAGE_SIZE = 20;
+
+function statusMeta(status: string | undefined): { label: string; tone: Tone } {
+  return STATUS_META[(status ?? 'draft') as StatusKey] ?? STATUS_META.draft;
+}
+
+function firstLine(item: CreativeScriptOut): string {
+  for (const shot of item.body?.shots ?? []) {
+    const text = (shot.voiceover ?? '').trim();
+    if (text) return text;
+  }
+  return '';
+}
+
+function segmentsOf(item: CreativeScriptOut): string[] {
+  const out: string[] = [];
+  for (const shot of item.body?.shots ?? []) {
+    const seg = (shot.segment ?? '').trim();
+    if (seg && !out.includes(seg)) out.push(seg);
+  }
+  return out;
+}
+
+function ScriptRow({
+  item,
+  onOpen,
+  onCopy,
+  copying,
+}: {
+  item: CreativeScriptOut;
+  onOpen: () => void;
+  onCopy: () => void;
+  copying: boolean;
+}) {
+  const meta = statusMeta(item.status);
+  const line = firstLine(item);
+  const segs = segmentsOf(item);
+  const videoCount = item.videoCount ?? 0;
+  return (
+    <article className="flex items-start gap-3 border-b border-line-soft p-3.5 last:border-b-0">
+      <div className="min-w-0 flex-1">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="line-clamp-1 rounded-xs text-left text-xs font-medium text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+        >
+          {item.title || '未命名脚本'}
+        </button>
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-ink-mute">
+          <Chip tone={meta.tone}>{meta.label}</Chip>
+          <span>{item.category || '未分类'}</span>
+          <span>{item.ownerName || '—'}</span>
+          <span>更新 {formatDateTime(item.updatedAt)}</span>
+          <span>{videoCount > 0 ? `关联 ${videoCount} 条成片` : '未关联成片'}</span>
+        </p>
+        <p className="mt-1.5 line-clamp-1 text-meta text-ink-soft">
+          {line || '（还没写台词）'}
+        </p>
+        {segs.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {segs.map((seg) => (
+              <Chip key={seg}>{seg}</Chip>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button size="sm" onClick={onOpen}>
+          打开
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<CopyPlus size={13} />}
+          loading={copying}
+          onClick={onCopy}
+        >
+          复制改写
+        </Button>
+      </div>
+    </article>
+  );
+}
+
+export default function ScriptLibraryPage() {
+  const navigate = useNavigate();
+  const canAnalyze = useCan('teardown:analyze');
+  const [status, setStatus] = useState('');
+  const [scope, setScope] = useState<'all' | 'mine'>('all');
+  const [hasVideos, setHasVideos] = useState('');
+  const [sort, setSort] = useState<'fix' | 'time'>('fix');
+  const [keyword, setKeyword] = useState('');
+  const [appliedQ, setAppliedQ] = useState('');
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setAppliedQ(keyword.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [keyword]);
+
+  const params = useMemo<Record<string, unknown>>(() => {
+    const p: Record<string, unknown> = { sort, page, pageSize: PAGE_SIZE };
+    if (status) p.status = status;
+    if (scope === 'mine') p.scope = 'mine';
+    if (hasVideos) p.hasVideos = hasVideos === 'true';
+    if (appliedQ) p.q = appliedQ;
+    return p;
+  }, [status, scope, hasVideos, sort, page, appliedQ]);
+
+  const listQ = useCreativeScripts(params);
+  const create = useCreateCreativeScript();
+  const copy = useCopyCreativeScript();
+  const [copyingId, setCopyingId] = useState('');
+  const items = listQ.data?.items ?? [];
+  const total = listQ.data?.total ?? 0;
+
+  const openScript = (id: string) => navigate('/teardown/scripts/' + encodeURIComponent(id));
+
+  const createScript = async () => {
+    try {
+      const res = await create.mutateAsync({
+        title: '',
+        body: {
+          shots: [
+            { index: 1, segment: '', durationSec: 5, speaker: '', voiceover: '', visualPrompt: '' },
+          ],
+        },
+      });
+      openScript(res.id);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '新建失败', 'error');
+    }
+  };
+
+  const copyScript = async (id: string) => {
+    setCopyingId(id);
+    try {
+      const res = await copy.mutateAsync(id);
+      toast('已复制成新草稿', 'success');
+      openScript(res.id);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '复制失败', 'error');
+    } finally {
+      setCopyingId('');
+    }
+  };
+
+  return (
+    <TeardownShell>
+      <PageHeader
+        title="脚本库"
+        meta={<span>共 {total} 条</span>}
+        actions={
+          <Button
+            size="sm"
+            variant="primary"
+            icon={<Plus size={13} />}
+            loading={create.isPending}
+            disabled={!canAnalyze}
+            title={!canAnalyze ? '需要拆解权限' : undefined}
+            onClick={() => void createScript()}
+          >
+            新建脚本
+          </Button>
+        }
+      />
+
+      <Panel className="mb-3 p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1">
+            {STATUS_TABS.map((tab) => (
+              <button
+                key={tab.value || 'all'}
+                type="button"
+                onClick={() => {
+                  setStatus(tab.value);
+                  setPage(1);
+                }}
+                className={
+                  'rounded-full border px-2.5 py-1 text-meta transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ' +
+                  (status === tab.value
+                    ? 'border-ink bg-panel-soft text-ink'
+                    : 'border-line-soft text-ink-mute hover:text-ink')
+                }
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <Select
+            aria-label="范围"
+            value={scope}
+            onChange={(e) => {
+              setScope(e.target.value === 'mine' ? 'mine' : 'all');
+              setPage(1);
+            }}
+            options={[
+              { value: 'all', label: '全部人' },
+              { value: 'mine', label: '我的' },
+            ]}
+          />
+          <Select
+            aria-label="有无结果"
+            value={hasVideos}
+            onChange={(e) => {
+              setHasVideos(e.target.value);
+              setPage(1);
+            }}
+            options={[
+              { value: '', label: '有无结果' },
+              { value: 'true', label: '有结果' },
+              { value: 'false', label: '无结果' },
+            ]}
+          />
+          <Select
+            aria-label="排序"
+            value={sort}
+            onChange={(e) => {
+              setSort(e.target.value === 'time' ? 'time' : 'fix');
+              setPage(1);
+            }}
+            options={[
+              { value: 'fix', label: '需改优先' },
+              { value: 'time', label: '最近更新' },
+            ]}
+          />
+          <SearchInput
+            aria-label="搜标题或台词"
+            placeholder="搜标题或台词"
+            value={keyword}
+            onChange={(e) => {
+              setKeyword(e.target.value);
+              setPage(1);
+            }}
+            wrapperClassName="min-w-44 flex-1"
+          />
+        </div>
+      </Panel>
+
+      {listQ.isLoading ? (
+        <div className="flex flex-col gap-2.5">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Skeleton key={i} className="h-20 w-full" />
+          ))}
+        </div>
+      ) : listQ.isError ? (
+        <ErrorState title="脚本库加载失败" error={listQ.error} onRetry={() => void listQ.refetch()} />
+      ) : items.length === 0 ? (
+        <Panel>
+          <EmptyState
+            icon={<CopyPlus size={26} />}
+            title="还没有脚本"
+            description="点右上角「新建脚本」，或者到拆解报告里引用一段再来写。"
+            action={
+              canAnalyze ? (
+                <Button variant="primary" onClick={() => void createScript()}>
+                  新建脚本
+                </Button>
+              ) : undefined
+            }
+          />
+        </Panel>
+      ) : (
+        <Panel className="overflow-hidden p-0">
+          {items.map((item) => (
+            <ScriptRow
+              key={item.id}
+              item={item}
+              onOpen={() => openScript(item.id)}
+              onCopy={() => void copyScript(item.id)}
+              copying={copyingId === item.id}
+            />
+          ))}
+        </Panel>
+      )}
+
+      {total > PAGE_SIZE && (
+        <div className="mt-3 flex items-center justify-between text-meta text-ink-mute">
+          <span>
+            第 {page} / {Math.max(1, Math.ceil(total / PAGE_SIZE))} 页 · 共 {total} 条
+          </span>
+          <div className="flex items-center gap-1.5">
+            <Button size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+              上一页
+            </Button>
+            <Button
+              size="sm"
+              disabled={page >= Math.ceil(total / PAGE_SIZE)}
+              onClick={() => setPage(page + 1)}
+            >
+              下一页
+            </Button>
+          </div>
+        </div>
+      )}
+    </TeardownShell>
+  );
+}

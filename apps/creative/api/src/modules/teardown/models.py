@@ -879,3 +879,43 @@ class TeardownExperimentItem(Base, TimestampMixin):
     experiment_id: Mapped[str] = mapped_column(String(32), primary_key=True)
     item_id: Mapped[str] = mapped_column(String(32), primary_key=True)
 
+
+class TeardownCreativeScript(Base, UUIDMixin, TimestampMixin):
+    """脚本库的编导成稿（ADR-0030）。
+
+    与 `teardown_scripts`（翻拍片单的 ≤15 秒镜头复刻草稿，绑定单份报告）不是一回事：
+    这里是编导自己写的整条脚本，带审核状态、批注、派发与脚本级效果。
+    分镜正文 `body` 存 camelCase JSON（`{shots: [...]}`，与前端契约同形），不拆列。
+    """
+
+    __tablename__ = "teardown_creative_scripts"
+    __table_args__ = (
+        Index("ix_teardown_creative_scripts_owner", "owner_id"),
+        Index("ix_teardown_creative_scripts_status", "status"),
+    )
+
+    owner_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    title: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    #: 分类复用现有「创意形式」词表（口播 / 剧情 / 实测对比 …），空 = 未分类
+    category: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    #: `{shots: [{index, segment, durationSec, speaker, voiceover, visualPrompt}]}`
+    body: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    #: draft（草稿）| pending_review（待审）| changes_requested（需改）| approved（通过）
+    status: Mapped[str] = mapped_column(String(20), default="draft", nullable=False)
+    #: 拆解报告引用（带出处）：`[{reportId, itemId, kind, shotId, segmentIndex, label, excerpt}]`
+    references: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+
+
+class TeardownScriptVideo(Base, TimestampMixin):
+    """脚本 ↔ 成片的人工关联（一条脚本可关联多条投放成片）。
+
+    成片用柚柚兔的 `video_id`（`yyt_video_daily.video_id`）；指标不落在这里，
+    读取时按 video_id 批量聚合（口径与复盘同源，见 ADR-0029 / ADR-0030）。
+    """
+
+    __tablename__ = "teardown_script_videos"
+
+    script_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    video_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    created_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+

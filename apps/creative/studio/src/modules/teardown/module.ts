@@ -1,4 +1,4 @@
-import { Activity, Clapperboard, GitCompareArrows, Package, Sparkles, Swords } from 'lucide-react';
+import { Activity, Clapperboard, GitCompareArrows, NotebookPen, Package, Sparkles, Swords } from 'lucide-react';
 import { defineModule } from '@/shared/registry/define-module';
 import ReportFeedbackOpsSection from '@app/features/teardown/ui/ReportFeedbackOpsSection';
 
@@ -37,6 +37,17 @@ export default defineModule({
       load: () => import('@app/pages/teardown/InsightPage'),
       permissions: ['page:teardown-ai-insight'],
       nav: { label: 'AI 洞察', icon: Sparkles, group: '创意拆解', groupOrder: 10, order: 5 },
+    },
+    {
+      path: 'teardown/scripts',
+      load: () => import('@app/pages/teardown/ScriptLibraryPage'),
+      permissions: ['page:teardown-scripts'],
+      nav: { label: '脚本库', icon: NotebookPen, group: '创意拆解', groupOrder: 10, order: 6 },
+    },
+    {
+      path: 'teardown/scripts/:scriptId',
+      load: () => import('@app/pages/teardown/ScriptDeskPage'),
+      permissions: ['page:teardown-scripts'],
     },
     {
       path: 'teardown/jobs',

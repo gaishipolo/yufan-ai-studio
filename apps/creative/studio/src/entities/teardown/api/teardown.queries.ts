@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  CreativeScriptCreateIn,
+  CreativeScriptUpdateIn,
   ReviewExperimentCreateIn,
   ReviewExperimentUpdateIn,
   TeardownMetricPullYytIn,
@@ -1417,6 +1419,63 @@ export function useDeleteReviewExperiment() {
     mutationFn: (id: string) => teardownApi.review.deleteExperiment(id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: reviewKeys.root });
+    },
+  });
+}
+
+/* ---------------- 脚本库（编导成稿） ---------------- */
+
+export const creativeScriptKeys = {
+  root: ['teardown', 'creative-scripts'] as const,
+  list: (params: Record<string, unknown>) =>
+    ['teardown', 'creative-scripts', 'list', params] as const,
+  item: (id: string) => ['teardown', 'creative-scripts', 'item', id] as const,
+};
+
+export function useCreativeScripts(params: Record<string, unknown>, enabled = true) {
+  return useQuery({
+    queryKey: creativeScriptKeys.list(params),
+    queryFn: () => teardownApi.creativeScripts.list(params),
+    enabled,
+  });
+}
+
+export function useCreativeScript(id: string | undefined) {
+  return useQuery({
+    queryKey: creativeScriptKeys.item(id ?? ''),
+    queryFn: () => teardownApi.creativeScripts.get(id as string),
+    enabled: Boolean(id),
+  });
+}
+
+export function useCreateCreativeScript() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreativeScriptCreateIn) => teardownApi.creativeScripts.create(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
+    },
+  });
+}
+
+export function useUpdateCreativeScript() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: CreativeScriptUpdateIn }) =>
+      teardownApi.creativeScripts.update(id, body),
+    onSuccess: (data) => {
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
+      qc.setQueryData(creativeScriptKeys.item(data.id), data);
+    },
+  });
+}
+
+export function useCopyCreativeScript() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => teardownApi.creativeScripts.copy(id, {}),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
     },
   });
 }

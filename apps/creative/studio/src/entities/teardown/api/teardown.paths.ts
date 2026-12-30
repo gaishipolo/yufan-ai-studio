@@ -146,6 +146,13 @@ export const teardownPaths = {
     experiments: P + '/review/experiments',
     experiment: (experimentId: string) => P + '/review/experiments/' + enc(experimentId),
   },
+  /* 脚本库（编导成稿）：/teardown/creative-scripts —— 与翻拍片单的 /teardown/scripts 不是一回事 */
+  creativeScripts: {
+    list: P + '/creative-scripts',
+    create: P + '/creative-scripts',
+    item: (id: string) => P + '/creative-scripts/' + enc(id),
+    copy: (id: string) => P + '/creative-scripts/' + enc(id) + '/copy',
+  },
   shareLinks: P + '/share-links',
   shareLink: (id: string) => P + '/share-links/' + enc(id),
   shareLinkRevoke: (id: string) => P + '/share-links/' + enc(id) + '/revoke',

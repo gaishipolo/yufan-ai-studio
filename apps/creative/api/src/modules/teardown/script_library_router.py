@@ -1,0 +1,127 @@
+"""脚本库（编导成稿）接口：/api/v1/teardown/creative-scripts/*
+
+- GET    /creative-scripts            列表（默认需改优先；状态 / 我的 / 有无结果 / 搜索）
+- POST   /creative-scripts            新建脚本（草稿）
+- GET    /creative-scripts/{id}       详情
+- PUT    /creative-scripts/{id}       保存标题 / 分类 / 分镜 / 引用（仅作者）
+- POST   /creative-scripts/{id}/copy  复制改写为新草稿
+
+路径用 `creative-scripts` 而不是 `scripts`：`/teardown/scripts` 是翻拍片单的
+片段复刻脚本（`teardown_scripts` 表），两者不是一回事。
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Query
+
+from api.deps import SessionDep, rate_limit, require
+from core.context import CurrentUser
+from core.response import ApiResponse
+from modules.teardown.script_library import (
+    copy_script,
+    create_script,
+    get_script,
+    list_scripts,
+    update_script,
+)
+from modules.teardown.script_library_schema import (
+    CreativeScriptCopyIn,
+    CreativeScriptCreateIn,
+    CreativeScriptListOut,
+    CreativeScriptOut,
+    CreativeScriptUpdateIn,
+)
+
+router = APIRouter(tags=["创意拆解·脚本库"])
+
+ScriptReadDep = Annotated[CurrentUser, Depends(require("teardown:read"))]
+ScriptAnalyzeDep = Annotated[CurrentUser, Depends(require("teardown:analyze"))]
+ScriptManageDep = Annotated[CurrentUser, Depends(require("teardown:manage"))]
+
+
+@router.get("/creative-scripts", summary="脚本库列表（需改优先 / 筛选 / 搜索）")
+async def list_creative_scripts(
+    session: SessionDep,
+    actor: ScriptReadDep,
+    status: Annotated[
+        str,
+        Query(max_length=20, description="草稿 / 待审 / 需改 / 通过（不传 = 全部）"),
+    ] = "",
+    scope: Annotated[Literal["all", "mine"], Query(description="全部 / 我的")] = "all",
+    has_videos: Annotated[bool | None, Query(alias="hasVideos", description="有无关联成片")] = None,
+    q: Annotated[str, Query(max_length=80, description="搜标题或台词")] = "",
+    sort: Annotated[
+        Literal["fix", "time"], Query(description="fix=需改优先（默认）/ time=最近更新")
+    ] = "fix",
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(alias="pageSize", ge=1, le=100)] = 20,
+) -> ApiResponse[CreativeScriptListOut]:
+    return ApiResponse.ok(
+        await list_scripts(
+            session,
+            actor,
+            status=status,
+            scope=scope,
+            has_videos=has_videos,
+            q=q,
+            sort=sort,
+            page=page,
+            page_size=page_size,
+        )
+    )
+
+
+@router.post(
+    "/creative-scripts",
+    status_code=201,
+    summary="新建脚本（草稿）",
+    dependencies=[Depends(rate_limit("teardown.creative_script.write", limit=60))],
+)
+async def create_creative_script(
+    payload: CreativeScriptCreateIn,
+    session: SessionDep,
+    actor: ScriptAnalyzeDep,
+) -> ApiResponse[CreativeScriptOut]:
+    return ApiResponse.ok(await create_script(session, actor, payload))
+
+
+@router.get("/creative-scripts/{script_id}", summary="脚本详情")
+async def get_creative_script(
+    script_id: str,
+    session: SessionDep,
+    actor: ScriptReadDep,
+) -> ApiResponse[CreativeScriptOut]:
+    return ApiResponse.ok(await get_script(session, actor, script_id))
+
+
+@router.put(
+    "/creative-scripts/{script_id}",
+    summary="保存脚本（标题 / 分类 / 分镜 / 引用，仅作者）",
+    dependencies=[Depends(rate_limit("teardown.creative_script.write", limit=120))],
+)
+async def update_creative_script(
+    script_id: str,
+    payload: CreativeScriptUpdateIn,
+    session: SessionDep,
+    actor: ScriptManageDep,
+) -> ApiResponse[CreativeScriptOut]:
+    return ApiResponse.ok(await update_script(session, actor, script_id, payload))
+
+
+@router.post(
+    "/creative-scripts/{script_id}/copy",
+    status_code=201,
+    summary="复制改写为新草稿",
+    dependencies=[Depends(rate_limit("teardown.creative_script.write", limit=60))],
+)
+async def copy_creative_script(
+    script_id: str,
+    payload: CreativeScriptCopyIn,
+    session: SessionDep,
+    actor: ScriptAnalyzeDep,
+) -> ApiResponse[CreativeScriptOut]:
+    return ApiResponse.ok(
+        await copy_script(session, actor, script_id, title=payload.title)
+    )

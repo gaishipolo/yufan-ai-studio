@@ -1,0 +1,105 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CreativeScriptOut } from '@/shared/api/schema';
+import ScriptDeskPage from './ScriptDeskPage';
+
+const spies = vi.hoisted(() => ({
+  script: { current: null as CreativeScriptOut | null },
+  updateMutate: vi.fn(),
+  navigate: vi.fn(),
+  toast: vi.fn(),
+}));
+
+vi.mock('react-router-dom', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-router-dom')>();
+  return { ...actual, useNavigate: () => spies.navigate, useParams: () => ({ scriptId: 's-1' }) };
+});
+vi.mock('@/shared/lib/toast', () => ({ toast: spies.toast }));
+vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
+  useCreativeScript: () => ({ data: spies.script.current, isLoading: false, isError: false }),
+  useUpdateCreativeScript: () => ({ mutate: spies.updateMutate, isPending: false }),
+  useTagGroups: () => ({
+    data: [
+      {
+        id: 'g-structure',
+        name: '结构段落名',
+        tags: [{ id: 't-1', name: '痛点共情', active: true, sortOrder: 1 }],
+      },
+      {
+        id: 'g-form',
+        name: '创意形式',
+        tags: [{ id: 't-2', name: '口播', active: true, sortOrder: 1 }],
+      },
+    ],
+  }),
+}));
+
+function script(): CreativeScriptOut {
+  return {
+    id: 's-1',
+    ownerId: 'u-1',
+    ownerName: '凌静',
+    title: '口播-1 · 哺乳期胸型',
+    category: '口播',
+    body: {
+      shots: [
+        {
+          index: 1,
+          segment: '痛点共情',
+          durationSec: 6,
+          speaker: '模特',
+          voiceover: '喂完奶胸型回不去',
+          visualPrompt: '近景',
+        },
+      ],
+    },
+    status: 'draft',
+    references: [],
+    videoCount: 0,
+    createdAt: '2026-12-30T00:00:00Z',
+    updatedAt: '2026-12-30T08:00:00Z',
+  };
+}
+
+function renderPage() {
+  return render(
+    <AccessProvider subject={{ ...GUEST_SUBJECT, permissions: ['*'] }}>
+      <ScriptDeskPage />
+    </AccessProvider>,
+  );
+}
+
+beforeEach(() => {
+  spies.script.current = script();
+  spies.updateMutate.mockReset();
+  spies.navigate.mockReset();
+  spies.toast.mockReset();
+});
+
+describe('写作台', () => {
+  it('载入脚本内容，改台词后保存会带上新正文', () => {
+    renderPage();
+    const line = screen.getByLabelText('第 1 镜台词') as HTMLTextAreaElement;
+    expect(line.value).toBe('喂完奶胸型回不去');
+    const save = screen.getByRole('button', { name: /保存/ }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(line, { target: { value: '哺乳期胸型变了，你是不是也这样？' } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    expect(spies.updateMutate).toHaveBeenCalledTimes(1);
+    const [payload] = spies.updateMutate.mock.calls[0] as [
+      { id: string; body: { title: string; body: { shots: { voiceover: string }[] } } },
+    ];
+    expect(payload.id).toBe('s-1');
+    expect(payload.body.body.shots[0].voiceover).toBe('哺乳期胸型变了，你是不是也这样？');
+  });
+
+  it('加一个分镜并删除分镜', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /加一个分镜/ }));
+    expect(screen.getByText('镜 2')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: /删除/ })[1]);
+    expect(screen.queryByText('镜 2')).not.toBeInTheDocument();
+  });
+});

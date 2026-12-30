@@ -678,6 +678,75 @@ export interface CreativeOwnerCountsOut {
   users?: CreativeOwnerCountOut[];
 }
 
+/** CreativeScriptBodyIn */
+export interface CreativeScriptBodyIn {
+  shots?: CreativeScriptShotIn[];
+}
+
+/** CreativeScriptCopyIn */
+export interface CreativeScriptCopyIn {
+  title?: string | null;
+}
+
+/** CreativeScriptCreateIn */
+export interface CreativeScriptCreateIn {
+  title?: string;
+  category?: string;
+  body?: CreativeScriptBodyIn;
+  references?: CreativeScriptReferenceIn[];
+}
+
+/** CreativeScriptListOut */
+export interface CreativeScriptListOut {
+  items?: CreativeScriptOut[];
+  total?: number;
+}
+
+/** CreativeScriptOut */
+export interface CreativeScriptOut {
+  id: string;
+  ownerId?: string;
+  ownerName?: string;
+  title?: string;
+  category?: string;
+  body?: CreativeScriptBodyIn;
+  status?: "draft" | "pending_review" | "changes_requested" | "approved";
+  references?: CreativeScriptReferenceIn[];
+  videoCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 从拆解报告引用的段落 / 镜头（带出处；报告重拆后由 04 标失效）。 */
+export interface CreativeScriptReferenceIn {
+  reportId?: string;
+  itemId?: string;
+  kind?: "segment" | "shot";
+  shotId?: string;
+  segmentIndex?: number;
+  label?: string;
+  excerpt?: string;
+}
+
+/** 一个分镜。字段沿用翻拍脚本 `ScriptBodyIn` 的口径（voiceover / visualPrompt /
+speaker / durationSec），另加「段落」—— 段落名来自结构段落词表。 */
+export interface CreativeScriptShotIn {
+  index?: number;
+  segment?: string;
+  durationSec?: number;
+  speaker?: string;
+  voiceover?: string;
+  visualPrompt?: string;
+}
+
+/** CreativeScriptUpdateIn */
+export interface CreativeScriptUpdateIn {
+  title?: string | null;
+  category?: string | null;
+  body?: CreativeScriptBodyIn | null;
+  references?: CreativeScriptReferenceIn[] | null;
+}
+
 /** CreativeTagSummaryOut */
 export interface CreativeTagSummaryOut {
   form?: string[];
@@ -7633,6 +7702,16 @@ export interface EndpointData {
   "PUT /api/v1/teardown/competitors/{competitor_id}": TeardownCompetitorOut;
   /** 收录创意到竞品 */
   "POST /api/v1/teardown/competitors/{competitor_id}/collect": TeardownUpdatedOut;
+  /** 脚本库列表（需改优先 / 筛选 / 搜索） */
+  "GET /api/v1/teardown/creative-scripts": CreativeScriptListOut;
+  /** 新建脚本（草稿） */
+  "POST /api/v1/teardown/creative-scripts": CreativeScriptOut;
+  /** 脚本详情 */
+  "GET /api/v1/teardown/creative-scripts/{script_id}": CreativeScriptOut;
+  /** 保存脚本（标题 / 分类 / 分镜 / 引用，仅作者） */
+  "PUT /api/v1/teardown/creative-scripts/{script_id}": CreativeScriptOut;
+  /** 复制改写为新草稿 */
+  "POST /api/v1/teardown/creative-scripts/{script_id}/copy": CreativeScriptOut;
   /** 创意库列表 */
   "GET /api/v1/teardown/creative/items": CreativeItemOut[];
   /** 批量更新创意视频归类（1–200 条，乐观锁） */

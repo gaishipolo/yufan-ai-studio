@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **446** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **451** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -227,6 +227,7 @@ Authorization: Bearer <accessToken>
 | `page:teardown-performance` | 表现分析 | 表现分析看板：达标口径、排行、元素透视、阈值复盘与素材明细 |
 | `page:teardown-products` | 产品 | 关联接口：teardown:read |
 | `page:teardown-remake` | 翻拍片单 | 关联接口：teardown:read |
+| `page:teardown-scripts` | 脚本库 | 关联接口：teardown:analyze, teardown:manage, teardown:read |
 | `page:teardown-templates` | 拆解模板 | 关联接口：teardown:read |
 | `page:template-specs` | 模板封装 | 关联接口：library:case:read, library:case:write, library:read, template_pack:case:read, template_pack:case:write, template_pack:create, template_pack:publish, template_pack:read |
 | `page:templates` | 模板库 | 关联接口：template_pack:read |
@@ -364,7 +365,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 172 | 见下方 `4.8` |
+| 创意拆解 | 177 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3494,7 +3495,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（172 个）
+### 4.8 创意拆解（177 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3544,6 +3545,11 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `PUT` | `/api/v1/teardown/competitors/{competitor_id}` | 编辑竞品 | 🔒 |
 | `DELETE` | `/api/v1/teardown/competitors/{competitor_id}` | 归档/恢复竞品 | 🔒 |
 | `POST` | `/api/v1/teardown/competitors/{competitor_id}/collect` | 收录创意到竞品 | 🔒 |
+| `GET` | `/api/v1/teardown/creative-scripts` | 脚本库列表（需改优先 / 筛选 / 搜索） | 🔒 |
+| `POST` | `/api/v1/teardown/creative-scripts` | 新建脚本（草稿） | 🔒 |
+| `GET` | `/api/v1/teardown/creative-scripts/{script_id}` | 脚本详情 | 🔒 |
+| `PUT` | `/api/v1/teardown/creative-scripts/{script_id}` | 保存脚本（标题 / 分类 / 分镜 / 引用，仅作者） | 🔒 |
+| `POST` | `/api/v1/teardown/creative-scripts/{script_id}/copy` | 复制改写为新草稿 | 🔒 |
 | `GET` | `/api/v1/teardown/creative/items` | 创意库列表 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/items/classification/batch` | 批量更新创意视频归类（1–200 条，乐观锁） | 🔒 |
 | `GET` | `/api/v1/teardown/creative/items/{item_id}` | 创意视频详情 | 🔒 |
@@ -4883,6 +4889,143 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `updated` | `number` | 否 |  |
+
+#### `GET /api/v1/teardown/creative-scripts`
+
+**脚本库列表（需改优先 / 筛选 / 搜索）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `status` | query | `string` | 否 | 草稿 / 待审 / 需改 / 通过（不传 = 全部） |
+| `scope` | query | `"all" | "mine"` | 否 | 全部 / 我的 |
+| `hasVideos` | query | `boolean | null` | 否 | 有无关联成片 |
+| `q` | query | `string` | 否 | 搜标题或台词 |
+| `sort` | query | `"fix" | "time"` | 否 | fix=需改优先（默认）/ time=最近更新 |
+| `page` | query | `number` | 否 |  |
+| `pageSize` | query | `number` | 否 |  |
+
+**响应** `ApiResponse<CreativeScriptListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `CreativeScriptOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+
+#### `POST /api/v1/teardown/creative-scripts`
+
+**新建脚本（草稿）**
+
+**请求体** `CreativeScriptCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+| `body` | `CreativeScriptBodyIn` | 否 |  |
+| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+
+**响应** `ApiResponse<CreativeScriptOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+| `body` | `CreativeScriptBodyIn` | 否 |  |
+| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
+| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `videoCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+#### `GET /api/v1/teardown/creative-scripts/{script_id}`
+
+**脚本详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `script_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<CreativeScriptOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+| `body` | `CreativeScriptBodyIn` | 否 |  |
+| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
+| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `videoCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+#### `PUT /api/v1/teardown/creative-scripts/{script_id}`
+
+**保存脚本（标题 / 分类 / 分镜 / 引用，仅作者）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `script_id` | path | `string` | 是 |  |
+
+**请求体** `CreativeScriptUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string \| null` | 否 |  |
+| `category` | `string \| null` | 否 |  |
+| `body` | `CreativeScriptBodyIn \| null` | 否 |  |
+| `references` | `CreativeScriptReferenceIn[] \| null` | 否 |  |
+
+**响应** `ApiResponse<CreativeScriptOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+| `body` | `CreativeScriptBodyIn` | 否 |  |
+| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
+| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `videoCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+#### `POST /api/v1/teardown/creative-scripts/{script_id}/copy`
+
+**复制改写为新草稿**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `script_id` | path | `string` | 是 |  |
+
+**请求体** `CreativeScriptCopyIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string \| null` | 否 |  |
+
+**响应** `ApiResponse<CreativeScriptOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+| `body` | `CreativeScriptBodyIn` | 否 |  |
+| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
+| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `videoCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
 
 #### `GET /api/v1/teardown/creative/items`
 
@@ -12703,6 +12846,87 @@ select 项的一个互斥选项。
 | `me` | `number` | 否 |  |
 | `all` | `number` | 否 |  |
 | `users` | `CreativeOwnerCountOut[]` | 否 |  |
+
+### `CreativeScriptBodyIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `shots` | `CreativeScriptShotIn[]` | 否 |  |
+
+### `CreativeScriptCopyIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string \| null` | 否 |  |
+
+### `CreativeScriptCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+| `body` | `CreativeScriptBodyIn` | 否 |  |
+| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+
+### `CreativeScriptListOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `CreativeScriptOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+
+### `CreativeScriptOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+| `body` | `CreativeScriptBodyIn` | 否 |  |
+| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
+| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `videoCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+### `CreativeScriptReferenceIn`
+
+从拆解报告引用的段落 / 镜头（带出处；报告重拆后由 04 标失效）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reportId` | `string` | 否 |  |
+| `itemId` | `string` | 否 |  |
+| `kind` | `"segment" \| "shot"` | 否 |  |
+| `shotId` | `string` | 否 |  |
+| `segmentIndex` | `number` | 否 |  |
+| `label` | `string` | 否 |  |
+| `excerpt` | `string` | 否 |  |
+
+### `CreativeScriptShotIn`
+
+一个分镜。字段沿用翻拍脚本 `ScriptBodyIn` 的口径（voiceover / visualPrompt /
+speaker / durationSec），另加「段落」—— 段落名来自结构段落词表。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `index` | `number` | 否 |  |
+| `segment` | `string` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `speaker` | `string` | 否 |  |
+| `voiceover` | `string` | 否 |  |
+| `visualPrompt` | `string` | 否 |  |
+
+### `CreativeScriptUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string \| null` | 否 |  |
+| `category` | `string \| null` | 否 |  |
+| `body` | `CreativeScriptBodyIn \| null` | 否 |  |
+| `references` | `CreativeScriptReferenceIn[] \| null` | 否 |  |
 
 ### `CreativeTagSummaryOut`
 
