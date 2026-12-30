@@ -89,6 +89,8 @@ class ReviewEntry:
     launch_status_text: str
     #: (标签组名, 标签名)；主播在「口播」组里
     tags: tuple[tuple[str, str], ...]
+    #: 核心卖点（整条字段）。结构指纹要含卖点集合，默认空便于测试构造。
+    core_selling_points: tuple[str, ...] = ()
 
 
 #: 生命周期分桶：ROI 第 1 天 7.13 → 第 10+ 天 4.55（−36%），而 3s 播放率 40.0% → 42.7%

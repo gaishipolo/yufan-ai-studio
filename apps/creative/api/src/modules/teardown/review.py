@@ -95,6 +95,7 @@ def _make_entry(
         cate3=profile.cate3 if profile else "",
         launch_status_text=profile.launch_status_text if profile else "",
         tags=profile.tags if profile else (),
+        core_selling_points=_as_tuple(row.core_selling_points),
     )
 
 

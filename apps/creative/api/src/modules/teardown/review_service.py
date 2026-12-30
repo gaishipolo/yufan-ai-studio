@@ -314,6 +314,9 @@ class ReviewService:
             cate3=profile.cate3 if profile else "",
             launch_status_text=profile.launch_status_text if profile else "",
             tags=profile.tags if profile else (),
+            core_selling_points=tuple(
+                str(x) for x in (row.core_selling_points or ()) if str(x).strip()
+            ),
         )
         daily = [
             {
