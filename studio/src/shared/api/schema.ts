@@ -3212,6 +3212,118 @@ export interface ResetPasswordIn {
   newPassword: string;
 }
 
+/** 单片逐日：消耗与前 3 秒留存。 */
+export interface ReviewDailyPointOut {
+  statDate: string;
+  cost?: number;
+  pay?: number;
+  roi?: number | null;
+  plays?: number;
+  rate3s?: number | null;
+}
+
+/** 一个维度 × 一个指标的全部取值。 */
+export interface ReviewDimensionOut {
+  dimension: string;
+  dimensionName: string;
+  metric: string;
+  metricName: string;
+  startDate: string;
+  endDate: string;
+  minCost: number;
+  poolN?: number;
+  poolCost?: number;
+  base?: number | null;
+  terms?: ReviewTermOut[];
+}
+
+/** 漏斗一环：绝对量 + 相对上一环的留存。 */
+export interface ReviewFunnelStepOut {
+  key: string;
+  label: string;
+  value?: number;
+  keepRate?: number | null;
+}
+
+/** 单片诊断：漏斗 + 段落时间轴 + 逐日 + 内容特征。 */
+export interface ReviewItemOut {
+  itemId: string;
+  yytVideoId?: string;
+  reportId?: string;
+  templateRevision?: number;
+  durationSec?: number;
+  teamName?: string;
+  groupName?: string;
+  authorName?: string;
+  cate2?: string;
+  cate3?: string;
+  launchStatusText?: string;
+  tags?: string[][];
+  formTags?: string[];
+  openTags?: string[];
+  midTags?: string[];
+  endTags?: string[];
+  contentDirection?: string;
+  hook5s?: string;
+  shotCount?: number;
+  first3ShotCount?: number;
+  avgShotSec?: number;
+  cost?: number;
+  pay?: number;
+  roi?: number | null;
+  funnel?: ReviewFunnelStepOut[];
+  segments?: ReviewSegmentOut[];
+  daily?: ReviewDailyPointOut[];
+}
+
+/** 概览：池基线 + 显著结论（只含置信区间不含 1.0 的）。 */
+export interface ReviewOverviewOut {
+  pool: ReviewPoolOut;
+  findings?: ReviewTermOut[];
+  findingDimensions?: string[];
+  alignment?: Record<string, string[]>;
+  notices?: string[];
+}
+
+/** 复盘池基线：区间、门槛、样本量与各指标加权值。 */
+export interface ReviewPoolOut {
+  startDate: string;
+  endDate: string;
+  minCost: number;
+  n?: number;
+  cost?: number;
+  metrics?: Record<string, number | null>;
+}
+
+/** 段落时间轴一段。 */
+export interface ReviewSegmentOut {
+  label: string;
+  stage?: string;
+  startSec?: number;
+  endSec?: number;
+}
+
+/** 某个维度取值在一个指标上的表现。 */
+export interface ReviewTermOut {
+  term: string;
+  dimension?: string;
+  dimensionName?: string;
+  metric?: string;
+  metricName?: string;
+  n?: number;
+  cost?: number;
+  value?: number | null;
+  base?: number | null;
+  lift?: number | null;
+  ciLow?: number | null;
+  ciHigh?: number | null;
+  significant?: boolean;
+  consistentSlices?: number;
+  totalSlices?: number;
+  weeklyLift?: number[];
+  itemIds?: string[];
+}
+
 /** 吊销会话的结果。两个「踢下线」类接口都返回这个形状。 */
 export interface RevokedSessionsOut {
   /** 本次吊销的会话数；已经失效的会话不计入 */
@@ -7609,6 +7721,12 @@ export interface EndpointData {
   "POST /api/v1/teardown/reports/{report_id}/scripts": TeardownScriptOut;
   /** 修改报告标签（整条 / 逐镜头 / 结构段落） */
   "PUT /api/v1/teardown/reports/{report_id}/tags": ReportOut;
+  /** 内容复盘：维度 × 指标的提升度与置信区间 */
+  "GET /api/v1/teardown/review/dimension": ReviewDimensionOut;
+  /** 内容复盘：单片诊断 */
+  "GET /api/v1/teardown/review/item/{item_id}": ReviewItemOut;
+  /** 内容复盘概览：池基线与显著结论 */
+  "GET /api/v1/teardown/review/overview": ReviewOverviewOut;
   /** 取消规则绑定（productId 为空串 = 公司默认） */
   "DELETE /api/v1/teardown/rule-bindings": TeardownRuleBindingsOut;
   /** 拆解规则绑定（公司默认 / 按商品默认） */

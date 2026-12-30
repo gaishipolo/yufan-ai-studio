@@ -6821,6 +6821,250 @@
         ]
       }
     },
+    "/api/v1/teardown/review/overview": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·内容复盘"
+        ],
+        "summary": "内容复盘概览：池基线与显著结论",
+        "operationId": "get_review_overview_api_v1_teardown_review_overview_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计开始日期 YYYY-MM-DD",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计结束日期 YYYY-MM-DD",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD"
+          },
+          {
+            "name": "minCost",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 1000000000,
+              "minimum": 0,
+              "description": "最小消耗门槛（元）",
+              "default": 500.0,
+              "title": "Mincost"
+            },
+            "description": "最小消耗门槛（元）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReviewOverviewOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/review/dimension": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·内容复盘"
+        ],
+        "summary": "内容复盘：维度 × 指标的提升度与置信区间",
+        "operationId": "get_review_dimension_api_v1_teardown_review_dimension_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dimension",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "description": "维度键，如 open / form / end",
+              "title": "Dimension"
+            },
+            "description": "维度键，如 open / form / end"
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "description": "指标键，如 rate_3s / roi",
+              "title": "Metric"
+            },
+            "description": "指标键，如 rate_3s / roi"
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计开始日期 YYYY-MM-DD",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计结束日期 YYYY-MM-DD",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD"
+          },
+          {
+            "name": "minCost",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 1000000000,
+              "minimum": 0,
+              "description": "最小消耗门槛（元）",
+              "default": 500.0,
+              "title": "Mincost"
+            },
+            "description": "最小消耗门槛（元）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReviewDimensionOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/review/item/{item_id}": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·内容复盘"
+        ],
+        "summary": "内容复盘：单片诊断",
+        "operationId": "get_review_item_api_v1_teardown_review_item__item_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Id"
+            }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计开始日期 YYYY-MM-DD",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "统计结束日期 YYYY-MM-DD",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReviewItemOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/capture/batches": {
       "get": {
         "tags": [
@@ -28011,6 +28255,87 @@
         "type": "object",
         "title": "ApiResponse[ReportOut]"
       },
+      "ApiResponse_ReviewDimensionOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewDimensionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ReviewDimensionOut]"
+      },
+      "ApiResponse_ReviewItemOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewItemOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ReviewItemOut]"
+      },
+      "ApiResponse_ReviewOverviewOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewOverviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ReviewOverviewOut]"
+      },
       "ApiResponse_RevokedSessionsOut_": {
         "properties": {
           "code": {
@@ -44696,6 +45021,582 @@
           "newPassword"
         ],
         "title": "ResetPasswordIn"
+      },
+      "ReviewDailyPointOut": {
+        "properties": {
+          "statDate": {
+            "type": "string",
+            "title": "Statdate"
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "default": 0.0
+          },
+          "pay": {
+            "type": "number",
+            "title": "Pay",
+            "default": 0.0
+          },
+          "roi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roi"
+          },
+          "plays": {
+            "type": "number",
+            "title": "Plays",
+            "default": 0.0
+          },
+          "rate3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate3S"
+          }
+        },
+        "type": "object",
+        "required": [
+          "statDate"
+        ],
+        "title": "ReviewDailyPointOut",
+        "description": "单片逐日：消耗与前 3 秒留存。"
+      },
+      "ReviewDimensionOut": {
+        "properties": {
+          "dimension": {
+            "type": "string",
+            "title": "Dimension"
+          },
+          "dimensionName": {
+            "type": "string",
+            "title": "Dimensionname"
+          },
+          "metric": {
+            "type": "string",
+            "title": "Metric"
+          },
+          "metricName": {
+            "type": "string",
+            "title": "Metricname"
+          },
+          "startDate": {
+            "type": "string",
+            "title": "Startdate"
+          },
+          "endDate": {
+            "type": "string",
+            "title": "Enddate"
+          },
+          "minCost": {
+            "type": "number",
+            "title": "Mincost"
+          },
+          "poolN": {
+            "type": "integer",
+            "title": "Pooln",
+            "default": 0
+          },
+          "poolCost": {
+            "type": "number",
+            "title": "Poolcost",
+            "default": 0.0
+          },
+          "base": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base"
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewTermOut"
+            },
+            "type": "array",
+            "title": "Terms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dimension",
+          "dimensionName",
+          "metric",
+          "metricName",
+          "startDate",
+          "endDate",
+          "minCost"
+        ],
+        "title": "ReviewDimensionOut",
+        "description": "一个维度 × 一个指标的全部取值。"
+      },
+      "ReviewFunnelStepOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value",
+            "default": 0.0
+          },
+          "keepRate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keeprate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "ReviewFunnelStepOut",
+        "description": "漏斗一环：绝对量 + 相对上一环的留存。"
+      },
+      "ReviewItemOut": {
+        "properties": {
+          "itemId": {
+            "type": "string",
+            "title": "Itemid"
+          },
+          "yytVideoId": {
+            "type": "string",
+            "title": "Yytvideoid",
+            "default": ""
+          },
+          "reportId": {
+            "type": "string",
+            "title": "Reportid",
+            "default": ""
+          },
+          "templateRevision": {
+            "type": "integer",
+            "title": "Templaterevision",
+            "default": 0
+          },
+          "durationSec": {
+            "type": "number",
+            "title": "Durationsec",
+            "default": 0.0
+          },
+          "teamName": {
+            "type": "string",
+            "title": "Teamname",
+            "default": ""
+          },
+          "groupName": {
+            "type": "string",
+            "title": "Groupname",
+            "default": ""
+          },
+          "authorName": {
+            "type": "string",
+            "title": "Authorname",
+            "default": ""
+          },
+          "cate2": {
+            "type": "string",
+            "title": "Cate2",
+            "default": ""
+          },
+          "cate3": {
+            "type": "string",
+            "title": "Cate3",
+            "default": ""
+          },
+          "launchStatusText": {
+            "type": "string",
+            "title": "Launchstatustext",
+            "default": ""
+          },
+          "tags": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "formTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Formtags"
+          },
+          "openTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Opentags"
+          },
+          "midTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Midtags"
+          },
+          "endTags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Endtags"
+          },
+          "contentDirection": {
+            "type": "string",
+            "title": "Contentdirection",
+            "default": ""
+          },
+          "hook5s": {
+            "type": "string",
+            "title": "Hook5S",
+            "default": ""
+          },
+          "shotCount": {
+            "type": "integer",
+            "title": "Shotcount",
+            "default": 0
+          },
+          "first3ShotCount": {
+            "type": "integer",
+            "title": "First3Shotcount",
+            "default": 0
+          },
+          "avgShotSec": {
+            "type": "number",
+            "title": "Avgshotsec",
+            "default": 0.0
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "default": 0.0
+          },
+          "pay": {
+            "type": "number",
+            "title": "Pay",
+            "default": 0.0
+          },
+          "roi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roi"
+          },
+          "funnel": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewFunnelStepOut"
+            },
+            "type": "array",
+            "title": "Funnel"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewSegmentOut"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDailyPointOut"
+            },
+            "type": "array",
+            "title": "Daily"
+          }
+        },
+        "type": "object",
+        "required": [
+          "itemId"
+        ],
+        "title": "ReviewItemOut",
+        "description": "单片诊断：漏斗 + 段落时间轴 + 逐日 + 内容特征。"
+      },
+      "ReviewOverviewOut": {
+        "properties": {
+          "pool": {
+            "$ref": "#/components/schemas/ReviewPoolOut"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewTermOut"
+            },
+            "type": "array",
+            "title": "Findings"
+          },
+          "findingDimensions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Findingdimensions"
+          },
+          "alignment": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Alignment"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notices"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pool"
+        ],
+        "title": "ReviewOverviewOut",
+        "description": "概览：池基线 + 显著结论（只含置信区间不含 1.0 的）。"
+      },
+      "ReviewPoolOut": {
+        "properties": {
+          "startDate": {
+            "type": "string",
+            "title": "Startdate"
+          },
+          "endDate": {
+            "type": "string",
+            "title": "Enddate"
+          },
+          "minCost": {
+            "type": "number",
+            "title": "Mincost"
+          },
+          "n": {
+            "type": "integer",
+            "title": "N",
+            "default": 0
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "default": 0.0
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Metrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "startDate",
+          "endDate",
+          "minCost"
+        ],
+        "title": "ReviewPoolOut",
+        "description": "复盘池基线：区间、门槛、样本量与各指标加权值。"
+      },
+      "ReviewSegmentOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": ""
+          },
+          "startSec": {
+            "type": "number",
+            "title": "Startsec",
+            "default": 0.0
+          },
+          "endSec": {
+            "type": "number",
+            "title": "Endsec",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "title": "ReviewSegmentOut",
+        "description": "段落时间轴一段。"
+      },
+      "ReviewTermOut": {
+        "properties": {
+          "term": {
+            "type": "string",
+            "title": "Term"
+          },
+          "dimension": {
+            "type": "string",
+            "title": "Dimension",
+            "default": ""
+          },
+          "dimensionName": {
+            "type": "string",
+            "title": "Dimensionname",
+            "default": ""
+          },
+          "metric": {
+            "type": "string",
+            "title": "Metric",
+            "default": ""
+          },
+          "metricName": {
+            "type": "string",
+            "title": "Metricname",
+            "default": ""
+          },
+          "n": {
+            "type": "integer",
+            "title": "N",
+            "default": 0
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "default": 0.0
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "base": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base"
+          },
+          "lift": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lift"
+          },
+          "ciLow": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cilow"
+          },
+          "ciHigh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cihigh"
+          },
+          "significant": {
+            "type": "boolean",
+            "title": "Significant",
+            "default": false
+          },
+          "consistentSlices": {
+            "type": "integer",
+            "title": "Consistentslices",
+            "default": 0
+          },
+          "totalSlices": {
+            "type": "integer",
+            "title": "Totalslices",
+            "default": 0
+          },
+          "weeklyLift": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Weeklylift"
+          },
+          "itemIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Itemids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "term"
+        ],
+        "title": "ReviewTermOut",
+        "description": "某个维度取值在一个指标上的表现。"
       },
       "RevokedSessionsOut": {
         "properties": {

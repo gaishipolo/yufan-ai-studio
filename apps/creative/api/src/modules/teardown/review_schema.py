@@ -1,0 +1,130 @@
+"""内容复盘出入参。字段名与前端 entities/teardown/model/types.ts 一一对应（camelCase）。"""
+
+from __future__ import annotations
+
+from pydantic import Field
+
+from core.schema import CamelModel
+
+
+class ReviewPoolOut(CamelModel):
+    """复盘池基线：区间、门槛、样本量与各指标加权值。"""
+
+    start_date: str
+    end_date: str
+    min_cost: float
+    n: int = 0
+    cost: float = 0.0
+    metrics: dict[str, float | None] = Field(default_factory=dict)
+
+
+class ReviewTermOut(CamelModel):
+    """某个维度取值在一个指标上的表现。"""
+
+    term: str
+    #: 维度与指标标识：概览的结论列表里每条都要自带，否则前端不知道这条讲的是谁
+    dimension: str = ""
+    dimension_name: str = ""
+    metric: str = ""
+    metric_name: str = ""
+    n: int = 0
+    cost: float = 0.0
+    value: float | None = None
+    base: float | None = None
+    lift: float | None = None
+    ci_low: float | None = None
+    ci_high: float | None = None
+    significant: bool = False
+    #: 分周一致性：同向周数 / 有效周数。全同向才允许出「可放大」。
+    consistent_slices: int = 0
+    total_slices: int = 0
+    weekly_lift: list[float] = Field(default_factory=list)
+    item_ids: list[str] = Field(default_factory=list)
+
+
+class ReviewDimensionOut(CamelModel):
+    """一个维度 × 一个指标的全部取值。"""
+
+    dimension: str
+    dimension_name: str
+    metric: str
+    metric_name: str
+    start_date: str
+    end_date: str
+    min_cost: float
+    pool_n: int = 0
+    pool_cost: float = 0.0
+    base: float | None = None
+    terms: list[ReviewTermOut] = Field(default_factory=list)
+
+
+class ReviewOverviewOut(CamelModel):
+    """概览：池基线 + 显著结论（只含置信区间不含 1.0 的）。"""
+
+    pool: ReviewPoolOut
+    findings: list[ReviewTermOut] = Field(default_factory=list)
+    finding_dimensions: list[str] = Field(default_factory=list)
+    #: 维度 → 允许对齐的指标展示名，前端据此渲染可选组合
+    alignment: dict[str, list[str]] = Field(default_factory=dict)
+    notices: list[str] = Field(default_factory=list)
+
+
+class ReviewFunnelStepOut(CamelModel):
+    """漏斗一环：绝对量 + 相对上一环的留存。"""
+
+    key: str
+    label: str
+    value: float = 0.0
+    keep_rate: float | None = None
+
+
+class ReviewSegmentOut(CamelModel):
+    """段落时间轴一段。"""
+
+    label: str
+    stage: str = ""
+    start_sec: float = 0.0
+    end_sec: float = 0.0
+
+
+class ReviewDailyPointOut(CamelModel):
+    """单片逐日：消耗与前 3 秒留存。"""
+
+    stat_date: str
+    cost: float = 0.0
+    pay: float = 0.0
+    roi: float | None = None
+    plays: float = 0.0
+    rate_3s: float | None = None
+
+
+class ReviewItemOut(CamelModel):
+    """单片诊断：漏斗 + 段落时间轴 + 逐日 + 内容特征。"""
+
+    item_id: str
+    yyt_video_id: str = ""
+    report_id: str = ""
+    template_revision: int = 0
+    duration_sec: float = 0.0
+    team_name: str = ""
+    group_name: str = ""
+    author_name: str = ""
+    cate2: str = ""
+    cate3: str = ""
+    launch_status_text: str = ""
+    tags: list[list[str]] = Field(default_factory=list)
+    form_tags: list[str] = Field(default_factory=list)
+    open_tags: list[str] = Field(default_factory=list)
+    mid_tags: list[str] = Field(default_factory=list)
+    end_tags: list[str] = Field(default_factory=list)
+    content_direction: str = ""
+    hook_5s: str = ""
+    shot_count: int = 0
+    first3_shot_count: int = 0
+    avg_shot_sec: float = 0.0
+    cost: float = 0.0
+    pay: float = 0.0
+    roi: float | None = None
+    funnel: list[ReviewFunnelStepOut] = Field(default_factory=list)
+    segments: list[ReviewSegmentOut] = Field(default_factory=list)
+    daily: list[ReviewDailyPointOut] = Field(default_factory=list)

@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **439** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **442** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -363,7 +363,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 165 | 见下方 `4.8` |
+| 创意拆解 | 168 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3493,7 +3493,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（165 个）
+### 4.8 创意拆解（168 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3627,6 +3627,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/reports/{report_id}/scripts` | 该报告的脚本草稿列表（最新在前） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/scripts` | 生成同款脚本草稿 | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/tags` | 修改报告标签（整条 / 逐镜头 / 结构段落） | 🔒 |
+| `GET` | `/api/v1/teardown/review/dimension` | 内容复盘：维度 × 指标的提升度与置信区间 | 🔒 |
+| `GET` | `/api/v1/teardown/review/item/{item_id}` | 内容复盘：单片诊断 | 🔒 |
+| `GET` | `/api/v1/teardown/review/overview` | 内容复盘概览：池基线与显著结论 | 🔒 |
 | `GET` | `/api/v1/teardown/rule-bindings` | 拆解规则绑定（公司默认 / 按商品默认） | 🔒 |
 | `PUT` | `/api/v1/teardown/rule-bindings` | 设置规则绑定（productId 为空串 = 公司默认） | 🔒 |
 | `DELETE` | `/api/v1/teardown/rule-bindings` | 取消规则绑定（productId 为空串 = 公司默认） | 🔒 |
@@ -7122,6 +7125,96 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `shotsTotal` | `number` | 否 |  |
 | `result` | `ReportResultOut \| null` | 否 |  |
 | `warnings` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/review/dimension`
+
+**内容复盘：维度 × 指标的提升度与置信区间**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `dimension` | query | `string` | 是 | 维度键，如 open / form / end |
+| `metric` | query | `string` | 是 | 指标键，如 rate_3s / roi |
+| `startDate` | query | `string` | 是 | 统计开始日期 YYYY-MM-DD |
+| `endDate` | query | `string` | 是 | 统计结束日期 YYYY-MM-DD |
+| `minCost` | query | `number` | 否 | 最小消耗门槛（元） |
+
+**响应** `ApiResponse<ReviewDimensionOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `dimension` | `string` | 是 |  |
+| `dimensionName` | `string` | 是 |  |
+| `metric` | `string` | 是 |  |
+| `metricName` | `string` | 是 |  |
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `minCost` | `number` | 是 |  |
+| `poolN` | `number` | 否 |  |
+| `poolCost` | `number` | 否 |  |
+| `base` | `number \| null` | 否 |  |
+| `terms` | `ReviewTermOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/review/item/{item_id}`
+
+**内容复盘：单片诊断**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `item_id` | path | `string` | 是 |  |
+| `startDate` | query | `string` | 是 | 统计开始日期 YYYY-MM-DD |
+| `endDate` | query | `string` | 是 | 统计结束日期 YYYY-MM-DD |
+
+**响应** `ApiResponse<ReviewItemOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 是 |  |
+| `yytVideoId` | `string` | 否 |  |
+| `reportId` | `string` | 否 |  |
+| `templateRevision` | `number` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `teamName` | `string` | 否 |  |
+| `groupName` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `cate2` | `string` | 否 |  |
+| `cate3` | `string` | 否 |  |
+| `launchStatusText` | `string` | 否 |  |
+| `tags` | `string[][]` | 否 |  |
+| `formTags` | `string[]` | 否 |  |
+| `openTags` | `string[]` | 否 |  |
+| `midTags` | `string[]` | 否 |  |
+| `endTags` | `string[]` | 否 |  |
+| `contentDirection` | `string` | 否 |  |
+| `hook5s` | `string` | 否 |  |
+| `shotCount` | `number` | 否 |  |
+| `first3ShotCount` | `number` | 否 |  |
+| `avgShotSec` | `number` | 否 |  |
+| `cost` | `number` | 否 |  |
+| `pay` | `number` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
+| `funnel` | `ReviewFunnelStepOut[]` | 否 |  |
+| `segments` | `ReviewSegmentOut[]` | 否 |  |
+| `daily` | `ReviewDailyPointOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/review/overview`
+
+**内容复盘概览：池基线与显著结论**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `startDate` | query | `string` | 是 | 统计开始日期 YYYY-MM-DD |
+| `endDate` | query | `string` | 是 | 统计结束日期 YYYY-MM-DD |
+| `minCost` | query | `number` | 否 | 最小消耗门槛（元） |
+
+**响应** `ApiResponse<ReviewOverviewOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `pool` | `ReviewPoolOut` | 是 |  |
+| `findings` | `ReviewTermOut[]` | 否 |  |
+| `findingDimensions` | `string[]` | 否 |  |
+| `alignment` | `Record<string, string[]>` | 否 |  |
+| `notices` | `string[]` | 否 |  |
 
 #### `GET /api/v1/teardown/rule-bindings`
 
@@ -15205,6 +15298,142 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `newPassword` | `string` | 是 | 管理员设置的新密码；至少 10 位，不能是纯数字 |
+
+### `ReviewDailyPointOut`
+
+单片逐日：消耗与前 3 秒留存。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `statDate` | `string` | 是 |  |
+| `cost` | `number` | 否 |  |
+| `pay` | `number` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
+| `plays` | `number` | 否 |  |
+| `rate3s` | `number \| null` | 否 |  |
+
+### `ReviewDimensionOut`
+
+一个维度 × 一个指标的全部取值。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `dimension` | `string` | 是 |  |
+| `dimensionName` | `string` | 是 |  |
+| `metric` | `string` | 是 |  |
+| `metricName` | `string` | 是 |  |
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `minCost` | `number` | 是 |  |
+| `poolN` | `number` | 否 |  |
+| `poolCost` | `number` | 否 |  |
+| `base` | `number \| null` | 否 |  |
+| `terms` | `ReviewTermOut[]` | 否 |  |
+
+### `ReviewFunnelStepOut`
+
+漏斗一环：绝对量 + 相对上一环的留存。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `label` | `string` | 是 |  |
+| `value` | `number` | 否 |  |
+| `keepRate` | `number \| null` | 否 |  |
+
+### `ReviewItemOut`
+
+单片诊断：漏斗 + 段落时间轴 + 逐日 + 内容特征。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `itemId` | `string` | 是 |  |
+| `yytVideoId` | `string` | 否 |  |
+| `reportId` | `string` | 否 |  |
+| `templateRevision` | `number` | 否 |  |
+| `durationSec` | `number` | 否 |  |
+| `teamName` | `string` | 否 |  |
+| `groupName` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `cate2` | `string` | 否 |  |
+| `cate3` | `string` | 否 |  |
+| `launchStatusText` | `string` | 否 |  |
+| `tags` | `string[][]` | 否 |  |
+| `formTags` | `string[]` | 否 |  |
+| `openTags` | `string[]` | 否 |  |
+| `midTags` | `string[]` | 否 |  |
+| `endTags` | `string[]` | 否 |  |
+| `contentDirection` | `string` | 否 |  |
+| `hook5s` | `string` | 否 |  |
+| `shotCount` | `number` | 否 |  |
+| `first3ShotCount` | `number` | 否 |  |
+| `avgShotSec` | `number` | 否 |  |
+| `cost` | `number` | 否 |  |
+| `pay` | `number` | 否 |  |
+| `roi` | `number \| null` | 否 |  |
+| `funnel` | `ReviewFunnelStepOut[]` | 否 |  |
+| `segments` | `ReviewSegmentOut[]` | 否 |  |
+| `daily` | `ReviewDailyPointOut[]` | 否 |  |
+
+### `ReviewOverviewOut`
+
+概览：池基线 + 显著结论（只含置信区间不含 1.0 的）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `pool` | `ReviewPoolOut` | 是 |  |
+| `findings` | `ReviewTermOut[]` | 否 |  |
+| `findingDimensions` | `string[]` | 否 |  |
+| `alignment` | `Record<string, string[]>` | 否 |  |
+| `notices` | `string[]` | 否 |  |
+
+### `ReviewPoolOut`
+
+复盘池基线：区间、门槛、样本量与各指标加权值。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `startDate` | `string` | 是 |  |
+| `endDate` | `string` | 是 |  |
+| `minCost` | `number` | 是 |  |
+| `n` | `number` | 否 |  |
+| `cost` | `number` | 否 |  |
+| `metrics` | `Record<string, number \| null>` | 否 |  |
+
+### `ReviewSegmentOut`
+
+段落时间轴一段。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `label` | `string` | 是 |  |
+| `stage` | `string` | 否 |  |
+| `startSec` | `number` | 否 |  |
+| `endSec` | `number` | 否 |  |
+
+### `ReviewTermOut`
+
+某个维度取值在一个指标上的表现。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `term` | `string` | 是 |  |
+| `dimension` | `string` | 否 |  |
+| `dimensionName` | `string` | 否 |  |
+| `metric` | `string` | 否 |  |
+| `metricName` | `string` | 否 |  |
+| `n` | `number` | 否 |  |
+| `cost` | `number` | 否 |  |
+| `value` | `number \| null` | 否 |  |
+| `base` | `number \| null` | 否 |  |
+| `lift` | `number \| null` | 否 |  |
+| `ciLow` | `number \| null` | 否 |  |
+| `ciHigh` | `number \| null` | 否 |  |
+| `significant` | `boolean` | 否 |  |
+| `consistentSlices` | `number` | 否 |  |
+| `totalSlices` | `number` | 否 |  |
+| `weeklyLift` | `number[]` | 否 |  |
+| `itemIds` | `string[]` | 否 |  |
 
 ### `RevokedSessionsOut`
 
