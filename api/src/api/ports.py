@@ -93,6 +93,7 @@ from core.ports.template_usage import has_template_usage
 from core.ports.usage_metrics import has_usage_metrics
 from core.ports.user_workbench import has_user_workbench
 from core.ports.yyt_materials import has_yyt_materials_source
+from core.ports.yyt_metrics import has_yyt_metrics_source
 
 __all__ = ["PORT_CATALOG", "PortSpec", "port_status"]
 
@@ -353,6 +354,15 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         when_unregistered="fail-closed：抛 503。拆解侧拉取柚柚兔素材表现没有「空结果」这个"
         "安全的中性值——返回 0 条会让用户以为柚柚兔真的没有数据",
         is_registered=has_yyt_materials_source,
+    ),
+    PortSpec(
+        name="yyt-metrics",
+        module="core.ports.yyt_metrics",
+        protocol="YytMetricsSource",
+        implementer="modules/yyt（`metrics_port.YytMetricsSourceImpl`，import 期注册）",
+        when_unregistered="fail-closed：抛 503。内容复盘没有投放数据就是「算不出结论」，"
+        "返回空映射会让用户以为这批片子真的没投放",
+        is_registered=has_yyt_metrics_source,
     ),
     PortSpec(
         name="teardown-reports",

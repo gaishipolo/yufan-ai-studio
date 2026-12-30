@@ -10,6 +10,7 @@
 from api.module import ModuleSpec
 from core.pages import PageSpec
 from core.permissions import PermissionSpec, register_role_permissions
+from modules.teardown.cli import register as register_cli
 from modules.teardown.router import router
 from modules.teardown.seed import bootstrap, seed_defaults
 from modules.teardown.selfcheck import doctor_check as health_check
@@ -117,4 +118,5 @@ module = ModuleSpec(
         "teardown.yyt.download",
     ),
     periodic=("teardown.gc", "teardown.upload_cleanup", "teardown.recover"),
+    cli=register_cli,
 )

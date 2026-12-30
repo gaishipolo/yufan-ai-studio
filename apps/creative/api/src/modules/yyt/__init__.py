@@ -6,9 +6,11 @@ from api.module import ModuleSpec
 from core.pages import PageSpec
 from core.permissions import PermissionSpec, register_role_permissions
 from core.ports.yyt_materials import YytMaterialsPage, register_yyt_materials_source
+from core.ports.yyt_metrics import register_yyt_metrics_source
 
 from modules.yyt import collector as _collector  # noqa: E402,F401  isort: skip
 from modules.yyt import service as yyt_service
+from modules.yyt.metrics_port import YytMetricsSourceImpl
 from modules.yyt.router import router
 
 
@@ -53,6 +55,7 @@ class _YytMaterialsSource:
 
 
 register_yyt_materials_source(_YytMaterialsSource())
+register_yyt_metrics_source(YytMetricsSourceImpl())
 
 # 全部登录用户可看：内置编辑/只读角色默认获得只读权限与两个页面码（超管 * 自动可见）。
 register_role_permissions(

@@ -33,6 +33,7 @@ from infra.queue.base import Job
 from modules.teardown.compare import generate_conclusion
 from modules.teardown.contracts import report_contract_digest
 from modules.teardown.evidence import EVIDENCE_VERSION, build_evidence
+from modules.teardown.features import build_item_feature, upsert_item_feature
 from modules.teardown.insights_agent import (
     limit_error_message,
     load_agent_scope,
@@ -402,6 +403,20 @@ async def _succeed(report_id: str, item_id: str, outcome: Any) -> None:
         )
         # 成功后检查点不再需要（续跑只针对失败报告），与报告状态同一事务清理。
         await delete_report_checkpoints(session, [report_id])
+        # 成片级内容特征与报告同事务落表：内容复盘按整条标签/字段做跨成片聚合，
+        # 现解析 597 份报告的 result JSON 既慢又不稳（重拆后口径会漂）。
+        if item is not None and report_row is not None:
+            await upsert_item_feature(
+                session,
+                build_item_feature(
+                    item_id=item_id,
+                    yyt_video_id=item.yyt_video_id or "",
+                    report_id=report_id,
+                    template_revision=int(report_row.template_revision or 0),
+                    duration_sec=float(item.duration_sec or 0.0),
+                    result=result,
+                ),
+            )
         await session.commit()
     await _sync_batch_item(report_id, ok=True)
 

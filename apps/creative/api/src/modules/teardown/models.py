@@ -282,6 +282,57 @@ class TeardownReportEvidence(Base, TimestampMixin):
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 
 
+class TeardownItemFeature(Base, TimestampMixin):
+    """成片级内容特征：把报告 `result` 里决策要用的字段落表。
+
+    为什么单独一张表：内容复盘要按「创意形式 / 手法 / 段落 / 卖点」做跨成片聚合，
+    每次请求现解析 597 份报告的 `result` JSON 既慢又不稳（报告被重拆后口径会漂）。
+    这里只存**跨成片聚合用得到**的字段；单片诊断仍读报告原文。
+
+    镜头级元素刻意不落表：镜头级只做描述与诊断、不参与效果归因（见 ADR-0029），
+    存进来只会让这张表随镜头数膨胀。
+
+    `template_revision` 用于分层：旧模板的报告整条字段不全（抽 30 份里 6 份只有
+    6 个字段），新旧字段不能混在一个池子里算。
+    """
+
+    __tablename__ = "teardown_item_features"
+
+    item_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    yyt_video_id: Mapped[str] = mapped_column(
+        String(100), default="", nullable=False, index=True
+    )
+    report_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    template_revision: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    # 整条标签（受控词表：创意形式 6 值 / 开头 4 值 / 中段 3 值 / 结尾 4 值）
+    form_tags: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    open_tags: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    mid_tags: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    end_tags: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+
+    # 整条字段（文本类）
+    content_direction: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    hook_5s: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    pain_points: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    trust_evidence: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    price_mechanism: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    ending_guide: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    audience: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    viral_attribution: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    # 整条字段（列表类）
+    core_selling_points: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    mid_selling_points: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+
+    # 结构与节奏
+    segment_seq: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    segment_labels: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    shot_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    duration_sec: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    first3_shot_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    avg_shot_sec: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+
+
 class TeardownReport(Base, UUIDMixin, TimestampMixin):
     """一次拆解：输入模板快照 + 异步进度 + 完整结果 JSON。"""
 
