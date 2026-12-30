@@ -22,10 +22,12 @@ from core.ports.yyt_metrics import (
 from db.session import get_session_factory
 from modules.teardown.builtin import builtin_template_spec
 from modules.teardown.models import (
+    TeardownCreativeScript,
     TeardownItem,
     TeardownReport,
     TeardownScriptSegment,
     TeardownScriptSentence,
+    TeardownScriptVideo,
 )
 from modules.teardown.script_reference import (
     extract_report_index,
@@ -36,6 +38,7 @@ from modules.teardown.service import TeardownService
 from modules.teardown.speech_features import sentence_function
 
 API = "/api/v1/teardown/script-reference"
+SCRIPT_API = "/api/v1/teardown/creative-scripts"
 ITEM_PREFIX = "slrefitem"
 REPORT_PREFIX = "slrefrep"
 
@@ -208,6 +211,37 @@ def clean_index() -> Iterator[None]:
         yield
     finally:
         asyncio.run(wipe())
+
+
+def _make_script(
+    client: TestClient, headers: dict[str, str], shots: list[dict[str, Any]]
+) -> str:
+    resp = client.post(
+        SCRIPT_API,
+        json={"title": "对照脚本-" + suffix(), "body": {"shots": shots}},
+        headers=headers,
+    )
+    assert resp.status_code == 201, resp.text
+    return str(resp.json()["data"]["id"])
+
+
+def _wipe_scripts(script_ids: list[str]) -> None:
+    async def run() -> None:
+        async with get_session_factory()() as session:
+            if script_ids:
+                await session.execute(
+                    delete(TeardownScriptVideo).where(
+                        TeardownScriptVideo.script_id.in_(script_ids)
+                    )
+                )
+                await session.execute(
+                    delete(TeardownCreativeScript).where(
+                        TeardownCreativeScript.id.in_(script_ids)
+                    )
+                )
+                await session.commit()
+
+    asyncio.run(run())
 
 
 def _user_headers(client: TestClient, admin: dict[str, str], perms: list[str]) -> dict[str, str]:
@@ -692,6 +726,135 @@ def test_formulas_sorted_by_effect_with_segments(
     assert client.get(f"{API}/formulas", params={"sort": "roi"}, headers=headers).status_code == 422
     no_perm = _user_headers(client, headers, [])
     assert client.get(f"{API}/formulas", headers=no_perm).status_code == 403
+
+
+def test_comparison_winner_diff_and_no_sample_states(
+    client: TestClient, clean_index: None, fake_yyt: _FakeSource
+) -> None:
+    fake_yyt.metrics = {
+        "v-mine": _metrics("v-mine", 1000.0, 3000.0, 42.0),
+        "v-win": _metrics("v-win", 2000.0, 10000.0, 60.0),
+        "v-low": _metrics("v-low", 100.0, 900.0, 90.0),
+        "v-other": _metrics("v-other", 5000.0, 20000.0, 80.0),
+    }
+    token = suffix()
+    w_item, w_rep = f"{ITEM_PREFIX}w{token}", f"{REPORT_PREFIX}w{token}"
+    l_item, l_rep = f"{ITEM_PREFIX}l{token}", f"{REPORT_PREFIX}l{token}"
+    o_item, o_rep = f"{ITEM_PREFIX}o{token}", f"{REPORT_PREFIX}o{token}"
+
+    def two(first: str, second: str) -> list[dict[str, Any]]:
+        return [
+            {"index": 0, "label": first, "stage": "opening", "start_sec": 0, "end_sec": 3},
+            {"index": 1, "label": second, "stage": "middle", "start_sec": 3, "end_sec": 8},
+        ]
+
+    _seed(
+        w_item,
+        w_rep,
+        _result(
+            segments=two("痛点共情", "卖点强化"),
+            shots=[
+                _shot(1, "w1", 0, "你是不是也有这个烦恼？"),
+                _shot(2, "w2", 1, "实测很好用。"),
+            ],
+        ),
+        yyt_video_id="v-win",
+        title="赢家视频",
+    )
+    _seed(
+        l_item,
+        l_rep,
+        _result(
+            segments=two("痛点共情", "卖点强化"),
+            shots=[_shot(1, "l1", 0, "小消耗的开头？")],
+        ),
+        yyt_video_id="v-low",
+        title="小消耗同结构",
+    )
+    _seed(
+        o_item,
+        o_rep,
+        _result(
+            segments=two("痛点共情", "价格福利"),
+            shots=[_shot(1, "o1", 0, "别的结构开头？")],
+        ),
+        yyt_video_id="v-other",
+        title="别的结构",
+    )
+    headers = admin_headers(client)
+    script_ids: list[str] = []
+    try:
+        sid = _make_script(
+            client,
+            headers,
+            [
+                {"index": 1, "segment": "痛点共情", "voiceover": "我的开头句？"},
+                {"index": 2, "segment": "卖点强化", "voiceover": "卖点句。"},
+            ],
+        )
+        script_ids.append(sid)
+        async def link() -> None:
+            async with get_session_factory()() as session:
+                session.add(
+                    TeardownScriptVideo(script_id=sid, video_id="v-mine", created_by="x")
+                )
+                await session.commit()
+
+        asyncio.run(link())
+        resp = client.get(f"{SCRIPT_API}/{sid}/comparison", headers=headers)
+        assert resp.status_code == 200, resp.text
+        data = resp.json()["data"]
+        assert data["status"] == "ok"
+        assert data["mineText"] == "我的开头句？" and data["mineSegment"] == "痛点共情"
+        assert data["mineMatched"] is True and data["mineRate3s"] == 42.0
+        winner = data["winner"]
+        assert winner["reportId"] == w_rep and winner["itemTitle"] == "赢家视频"
+        assert winner["text"] == "你是不是也有这个烦恼？"
+        assert winner["segmentLabel"] == "痛点共情"
+        assert winner["cost"] == 2000.0 and winner["rate3s"] == 60.0
+        assert data["diff3s"] == -18.0
+        assert data["startDate"] and data["endDate"]
+
+        # 没关联成片：仍并排开头，但没有差值
+        unlinked = _make_script(
+            client,
+            headers,
+            [
+                {"index": 1, "segment": "痛点共情", "voiceover": "另一条开头"},
+                {"index": 2, "segment": "卖点强化", "voiceover": "卖点。"},
+            ],
+        )
+        script_ids.append(unlinked)
+        d2 = client.get(f"{SCRIPT_API}/{unlinked}/comparison", headers=headers).json()["data"]
+        assert d2["status"] == "ok" and d2["mineRate3s"] is None and d2["diff3s"] is None
+        assert d2["mineMatched"] is False and d2["winner"]["reportId"] == w_rep
+
+        # 没选段落 → no_structure；有段落但没有同结构样本 → no_sample，不编造
+        empty = _make_script(
+            client, headers, [{"index": 1, "segment": "", "voiceover": "没标段落"}]
+        )
+        script_ids.append(empty)
+        no_structure = client.get(
+            f"{SCRIPT_API}/{empty}/comparison", headers=headers
+        ).json()["data"]
+        assert no_structure["status"] == "no_structure" and no_structure["winner"] is None
+        stranger = _make_script(
+            client, headers, [{"index": 1, "segment": "结尾收束", "voiceover": "无关"}]
+        )
+        script_ids.append(stranger)
+        no_sample = client.get(
+            f"{SCRIPT_API}/{stranger}/comparison", headers=headers
+        ).json()["data"]
+        assert no_sample["status"] == "no_sample"
+        assert no_sample["winner"] is None and no_sample["diff3s"] is None
+
+        no_perm = _user_headers(client, headers, [])
+        assert (
+            client.get(f"{SCRIPT_API}/{sid}/comparison", headers=no_perm).status_code
+            == 403
+        )
+    finally:
+        _wipe_scripts(script_ids)
 
 
 def test_tag_update_hook_refreshes_index_and_delete_cleans(

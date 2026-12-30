@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **461** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **462** 个接口 / **16** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -365,7 +365,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 187 | 见下方 `4.8` |
+| 创意拆解 | 188 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3495,7 +3495,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（187 个）
+### 4.8 创意拆解（188 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3549,6 +3549,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/creative-scripts` | 新建脚本（草稿） | 🔒 |
 | `GET` | `/api/v1/teardown/creative-scripts/{script_id}` | 脚本详情（含关联成片与脚本级效果） | 🔒 |
 | `PUT` | `/api/v1/teardown/creative-scripts/{script_id}` | 保存脚本（标题 / 分类 / 分镜 / 引用，仅作者） | 🔒 |
+| `GET` | `/api/v1/teardown/creative-scripts/{script_id}/comparison` | 同结构对照（我的开头 vs 同结构赢家 + 前 3 秒播放率差值） | 🔒 |
 | `POST` | `/api/v1/teardown/creative-scripts/{script_id}/copy` | 复制改写为新草稿 | 🔒 |
 | `POST` | `/api/v1/teardown/creative-scripts/{script_id}/review` | 审核（通过 / 退回修改，可带分镜行批注） | 🔒 |
 | `POST` | `/api/v1/teardown/creative-scripts/{script_id}/submit` | 提交审核（作者；草稿 / 需改 → 待审） | 🔒 |
@@ -5017,6 +5018,30 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `effect` | `CreativeScriptEffectOut` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
+
+#### `GET /api/v1/teardown/creative-scripts/{script_id}/comparison`
+
+**同结构对照（我的开头 vs 同结构赢家 + 前 3 秒播放率差值）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `script_id` | path | `string` | 是 |  |
+| `startDate` | query | `string | null` | 否 | 统计开始日期 YYYY-MM-DD（默认最近 30 天） |
+| `endDate` | query | `string | null` | 否 | 统计结束日期 YYYY-MM-DD（默认最近 30 天） |
+
+**响应** `ApiResponse<ScriptComparisonOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | `string` | 否 |  |
+| `mineText` | `string` | 否 |  |
+| `mineSegment` | `string` | 否 |  |
+| `mineRate3s` | `number \| null` | 否 |  |
+| `mineMatched` | `boolean` | 否 |  |
+| `winner` | `ScriptComparisonWinnerOut \| null` | 否 |  |
+| `diff3s` | `number \| null` | 否 |  |
+| `startDate` | `string` | 否 |  |
+| `endDate` | `string` | 否 |  |
 
 #### `POST /api/v1/teardown/creative-scripts/{script_id}/copy`
 
@@ -16497,6 +16522,38 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `authorId` | `string` | 否 |  |
 | `authorName` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
+
+### `ScriptComparisonOut`
+
+同结构对照：我的开头 vs 同结构赢家；没有样本时 status 非 ok，不编造。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | `string` | 否 |  |
+| `mineText` | `string` | 否 |  |
+| `mineSegment` | `string` | 否 |  |
+| `mineRate3s` | `number \| null` | 否 |  |
+| `mineMatched` | `boolean` | 否 |  |
+| `winner` | `ScriptComparisonWinnerOut \| null` | 否 |  |
+| `diff3s` | `number \| null` | 否 |  |
+| `startDate` | `string` | 否 |  |
+| `endDate` | `string` | 否 |  |
+
+### `ScriptComparisonWinnerOut`
+
+同结构赢家：同结构、消耗过复盘门槛（¥500）的成片里前 3 秒播放率最高的一条。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reportId` | `string` | 是 |  |
+| `itemId` | `string` | 是 |  |
+| `itemTitle` | `string` | 否 |  |
+| `text` | `string` | 否 |  |
+| `segmentLabel` | `string` | 否 |  |
+| `cost` | `number` | 否 |  |
+| `rate3s` | `number \| null` | 否 |  |
+| `rate5s` | `number \| null` | 否 |  |
+| `rate10s` | `number \| null` | 否 |  |
 
 ### `ScriptFormulaListOut`
 

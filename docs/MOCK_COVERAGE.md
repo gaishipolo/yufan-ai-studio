@@ -2,7 +2,7 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 461 条（来自 `schema.ts` 的 `EndpointData`），
+后端端点 462 条（来自 `schema.ts` 的 `EndpointData`），
 已注册 mock 路由 139 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 142 条。
 
@@ -198,6 +198,7 @@
 | POST | `/api/v1/teardown/creative-scripts` |
 | GET | `/api/v1/teardown/creative-scripts/{}` |
 | PUT | `/api/v1/teardown/creative-scripts/{}` |
+| GET | `/api/v1/teardown/creative-scripts/{}/comparison` |
 | POST | `/api/v1/teardown/creative-scripts/{}/copy` |
 | POST | `/api/v1/teardown/creative-scripts/{}/review` |
 | POST | `/api/v1/teardown/creative-scripts/{}/submit` |
@@ -354,4 +355,4 @@
 | GET | `/api/v1/yyt/tasks/report` |
 | GET | `/api/v1/yyt/tasks/states` |
 
-（未命中 319 条；已命中 142 条不在本表重复列出。）
+（未命中 320 条；已命中 142 条不在本表重复列出。）

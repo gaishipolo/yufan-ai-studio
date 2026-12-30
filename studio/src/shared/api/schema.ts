@@ -3750,6 +3750,32 @@ export interface ScriptCommentOut {
   createdAt: string;
 }
 
+/** 同结构对照：我的开头 vs 同结构赢家；没有样本时 status 非 ok，不编造。 */
+export interface ScriptComparisonOut {
+  status?: string;
+  mineText?: string;
+  mineSegment?: string;
+  mineRate3s?: number | null;
+  mineMatched?: boolean;
+  winner?: ScriptComparisonWinnerOut | null;
+  diff3s?: number | null;
+  startDate?: string;
+  endDate?: string;
+}
+
+/** 同结构赢家：同结构、消耗过复盘门槛（¥500）的成片里前 3 秒播放率最高的一条。 */
+export interface ScriptComparisonWinnerOut {
+  reportId: string;
+  itemId: string;
+  itemTitle?: string;
+  text?: string;
+  segmentLabel?: string;
+  cost?: number;
+  rate3s?: number | null;
+  rate5s?: number | null;
+  rate10s?: number | null;
+}
+
 /** ScriptFormulaListOut */
 export interface ScriptFormulaListOut {
   items?: ScriptFormulaOut[];
@@ -7954,6 +7980,8 @@ export interface EndpointData {
   "GET /api/v1/teardown/creative-scripts/{script_id}": CreativeScriptDetailOut;
   /** 保存脚本（标题 / 分类 / 分镜 / 引用，仅作者） */
   "PUT /api/v1/teardown/creative-scripts/{script_id}": CreativeScriptOut;
+  /** 同结构对照（我的开头 vs 同结构赢家 + 前 3 秒播放率差值） */
+  "GET /api/v1/teardown/creative-scripts/{script_id}/comparison": ScriptComparisonOut;
   /** 复制改写为新草稿 */
   "POST /api/v1/teardown/creative-scripts/{script_id}/copy": CreativeScriptOut;
   /** 审核（通过 / 退回修改，可带分镜行批注） */

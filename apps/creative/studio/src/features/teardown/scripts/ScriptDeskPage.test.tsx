@@ -42,6 +42,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useScriptReferenceFacets: () => ({ data: { segments: [], stages: [], techniques: [], functionTags: [], emotions: [] } }),
   useScriptReferencePatterns: () => ({ data: spies.patterns.current, isLoading: false }),
   useScriptReferenceFormulas: () => ({ data: spies.formulas.current, isLoading: false }),
+  useScriptComparison: () => ({ data: null, isLoading: false }),
   useScriptReferenceSentences: () => ({
     data: { items: [], total: 0, page: 1, pageSize: 20, startDate: '2026-12-01', endDate: '2026-12-30' },
     isLoading: false,

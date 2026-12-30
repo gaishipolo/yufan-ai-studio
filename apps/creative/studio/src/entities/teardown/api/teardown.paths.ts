@@ -160,6 +160,7 @@ export const teardownPaths = {
     createTask: (id: string) => P + '/creative-scripts/' + enc(id) + '/tasks',
     updateTask: (id: string, taskId: string) =>
       P + '/creative-scripts/' + enc(id) + '/tasks/' + enc(taskId),
+    comparison: (id: string) => P + '/creative-scripts/' + enc(id) + '/comparison',
   },
   /* 脚本库写作参考（段落句子索引） */
   scriptReference: {

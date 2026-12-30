@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, Query
 from api.deps import SessionDep, rate_limit, require
 from core.context import CurrentUser
 from core.response import ApiResponse
+from modules.teardown.script_comparison import compare_script_opening
 from modules.teardown.script_library import (
     copy_script,
     create_script,
@@ -42,6 +43,7 @@ from modules.teardown.script_library_schema import (
     CreativeScriptOut,
     CreativeScriptUpdateIn,
     CreativeScriptVideoIn,
+    ScriptComparisonOut,
     ScriptReviewIn,
     ScriptTaskCreateIn,
     ScriptTaskUpdateIn,
@@ -190,6 +192,24 @@ async def review_creative_script(
     actor: ScriptManageDep,
 ) -> ApiResponse[CreativeScriptDetailOut]:
     return ApiResponse.ok(await review_script(session, actor, script_id, payload))
+
+
+@router.get(
+    "/creative-scripts/{script_id}/comparison",
+    summary="同结构对照（我的开头 vs 同结构赢家 + 前 3 秒播放率差值）",
+)
+async def get_creative_script_comparison(
+    script_id: str,
+    session: SessionDep,
+    actor: ScriptReadDep,
+    start_date: OptStartDate = None,
+    end_date: OptEndDate = None,
+) -> ApiResponse[ScriptComparisonOut]:
+    return ApiResponse.ok(
+        await compare_script_opening(
+            session, script_id, start_date=start_date, end_date=end_date
+        )
+    )
 
 
 @router.post(

@@ -1465,6 +1465,18 @@ export function useScriptReferencePatterns(limit = 5) {
   });
 }
 
+export function useScriptComparison(
+  id: string | undefined,
+  params?: Record<string, unknown>,
+) {
+  const p = params ?? {};
+  return useQuery({
+    queryKey: [...creativeScriptKeys.item(id ?? ''), 'comparison', p] as const,
+    queryFn: () => teardownApi.creativeScripts.comparison(id as string, p),
+    enabled: Boolean(id),
+  });
+}
+
 export function useScriptReferenceFormulas(sort = 'cost') {
   return useQuery({
     queryKey: scriptReferenceKeys.formulas(sort),

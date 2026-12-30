@@ -32,6 +32,7 @@ import type {
   ScriptReferenceSentenceOut,
 } from '@/shared/api/schema';
 import FunctionSamplesPanel from './FunctionSamplesPanel';
+import OpeningComparisonPanel from './OpeningComparisonPanel';
 import ReferenceSearchPanel from './ReferenceSearchPanel';
 import StructureFormulaPanel from './StructureFormulaPanel';
 import { defaultRange, money, pct } from './scriptFormat';
@@ -950,6 +951,12 @@ export default function ScriptDeskPage() {
           </div>
         )}
       </Panel>
+
+      <OpeningComparisonPanel
+        scriptId={data.id}
+        startDate={range.startDate}
+        endDate={range.endDate}
+      />
 
       <Panel className="flex flex-col gap-2">
         <h2 className="text-sm font-medium text-ink">批注与记录</h2>

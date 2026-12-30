@@ -7816,6 +7816,90 @@
         }
       }
     },
+    "/api/v1/teardown/creative-scripts/{script_id}/comparison": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·脚本库"
+        ],
+        "summary": "同结构对照（我的开头 vs 同结构赢家 + 前 3 秒播放率差值）",
+        "operationId": "get_creative_script_comparison_api_v1_teardown_creative_scripts__script_id__comparison_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "script_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Script Id"
+            }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Startdate"
+            },
+            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
+              "title": "Enddate"
+            },
+            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ScriptComparisonOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/creative-scripts/{script_id}/tasks": {
       "post": {
         "tags": [
@@ -30059,6 +30143,33 @@
         "type": "object",
         "title": "ApiResponse[RoleOut]"
       },
+      "ApiResponse_ScriptComparisonOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScriptComparisonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ScriptComparisonOut]"
+      },
       "ApiResponse_ScriptFormulaListOut_": {
         "properties": {
           "code": {
@@ -49138,6 +49249,147 @@
           "createdAt"
         ],
         "title": "ScriptCommentOut"
+      },
+      "ScriptComparisonOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "no_sample"
+          },
+          "mineText": {
+            "type": "string",
+            "title": "Minetext",
+            "default": ""
+          },
+          "mineSegment": {
+            "type": "string",
+            "title": "Minesegment",
+            "default": ""
+          },
+          "mineRate3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minerate3S"
+          },
+          "mineMatched": {
+            "type": "boolean",
+            "title": "Minematched",
+            "default": false
+          },
+          "winner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScriptComparisonWinnerOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diff3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diff3S"
+          },
+          "startDate": {
+            "type": "string",
+            "title": "Startdate",
+            "default": ""
+          },
+          "endDate": {
+            "type": "string",
+            "title": "Enddate",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ScriptComparisonOut",
+        "description": "同结构对照：我的开头 vs 同结构赢家；没有样本时 status 非 ok，不编造。"
+      },
+      "ScriptComparisonWinnerOut": {
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "itemId": {
+            "type": "string",
+            "title": "Itemid"
+          },
+          "itemTitle": {
+            "type": "string",
+            "title": "Itemtitle",
+            "default": ""
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "default": ""
+          },
+          "segmentLabel": {
+            "type": "string",
+            "title": "Segmentlabel",
+            "default": ""
+          },
+          "cost": {
+            "type": "number",
+            "title": "Cost",
+            "default": 0.0
+          },
+          "rate3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate3S"
+          },
+          "rate5s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate5S"
+          },
+          "rate10s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate10S"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reportId",
+          "itemId"
+        ],
+        "title": "ScriptComparisonWinnerOut",
+        "description": "同结构赢家：同结构、消耗过复盘门槛（¥500）的成片里前 3 秒播放率最高的一条。"
       },
       "ScriptFormulaListOut": {
         "properties": {

@@ -216,6 +216,38 @@ class CreativeScriptDetailOut(CreativeScriptOut):
     tasks: list[ScriptTaskOut] = Field(default_factory=list)
 
 
+class ScriptComparisonWinnerOut(CamelModel):
+    """同结构赢家：同结构、消耗过复盘门槛（¥500）的成片里前 3 秒播放率最高的一条。"""
+
+    report_id: str
+    item_id: str
+    item_title: str = ""
+    #: 赢家开头首句（来自句子索引）
+    text: str = ""
+    segment_label: str = ""
+    cost: float = 0.0
+    rate_3s: float | None = None
+    rate_5s: float | None = None
+    rate_10s: float | None = None
+
+
+class ScriptComparisonOut(CamelModel):
+    """同结构对照：我的开头 vs 同结构赢家；没有样本时 status 非 ok，不编造。"""
+
+    #: ok（有对照）| no_structure（脚本还没选段落）| no_sample（没有同结构对照样本）
+    status: str = "no_sample"
+    mine_text: str = ""
+    mine_segment: str = ""
+    #: 我的前 3 秒播放率 = 脚本关联成片按播放量加权的聚合；未关联成片为空
+    mine_rate_3s: float | None = None
+    mine_matched: bool = False
+    winner: ScriptComparisonWinnerOut | None = None
+    #: 我的 - 赢家（百分点）；任一方没有数据时为空
+    diff_3s: float | None = None
+    start_date: str = ""
+    end_date: str = ""
+
+
 class CreativeScriptListOut(CamelModel):
     items: list[CreativeScriptOut] = Field(default_factory=list)
     total: int = 0

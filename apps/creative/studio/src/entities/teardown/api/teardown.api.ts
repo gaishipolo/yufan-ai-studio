@@ -6,6 +6,7 @@ import type {
   CreativeScriptListOut,
   CreativeScriptOut,
   CreativeScriptUpdateIn,
+  ScriptComparisonOut,
   ScriptFormulaListOut,
   ScriptReferenceFacetsOut,
   ScriptReferencePatternsOut,
@@ -523,6 +524,8 @@ export const teardownApi = {
       api.post<CreativeScriptDetailOut>(p.creativeScripts.createTask(id), body),
     updateTask: (id: string, taskId: string, body: ScriptTaskUpdateIn) =>
       api.patch<CreativeScriptDetailOut>(p.creativeScripts.updateTask(id, taskId), body),
+    comparison: (id: string, params?: Record<string, unknown>) =>
+      api.get<ScriptComparisonOut>(p.creativeScripts.comparison(id), params),
     linkVideos: (id: string, videoIds: string[]) =>
       api.post<CreativeScriptDetailOut>(p.creativeScripts.videos(id), { videoIds }),
     unlinkVideo: (id: string, videoId: string) =>
