@@ -234,6 +234,7 @@ Authorization: Bearer <accessToken>
 | `page:user-access` | 用户与权限 | 关联接口：identity:create, identity:delete, identity:group:create, identity:group:delete, identity:group:member:manage, identity:group:permission:manage, identity:group:read, identity:group:update, identity:read, identity:role:manage, identity:team:manage, identity:update, identity:user:permission:manage |
 | `page:yyt-analytics` | 复盘分析 | 成片×日投放复盘分析（透视与下钻，读本地落库数据） |
 | `page:yyt-reports` | 投放报表 | 柚柚兔投放报表只读视图（平台/账户筛选 + 大盘与趋势） |
+| `page:yyt-review` | 内容复盘 | 内容复盘决策工作台：显著结论、维度提升度与置信区间、单片诊断 |
 | `page:yyt-tasks` | 任务与审核 | 柚柚兔任务与审核进度只读视图 |
 
 > 判定规则：`*` 恒真；`task:*` 这类通配可覆盖 `task:read`；否则按字符串精确匹配。

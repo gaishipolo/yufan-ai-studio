@@ -32,7 +32,7 @@ describe('creative registry · LLM 配置入口', () => {
       navItems
         .filter((item) => item.product === 'yyt')
         .map((item) => item.label),
-    ).toEqual(['复盘分析', '投放报表', '任务与审核', '表现分析']);
+    ).toEqual(['复盘分析', '投放报表', '任务与审核', '表现分析', '内容复盘']);
     expect(navItems.some((item) => item.product === 'teardown' && item.label === '表现分析')).toBe(
       false,
     );

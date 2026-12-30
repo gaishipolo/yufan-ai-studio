@@ -112,6 +112,12 @@ module = ModuleSpec(
             route="/teardown/performance",
             description="表现分析看板：达标口径、排行、元素透视、阈值复盘与素材明细",
         ),
+        PageSpec(
+            code="page:yyt-review",
+            name="内容复盘",
+            route="/yyt/review",
+            description="内容复盘决策工作台：显著结论、维度提升度与置信区间、单片诊断",
+        ),
     ),
     jobs=("yyt.sync",),
     periodic=("yyt.daily.sync",),

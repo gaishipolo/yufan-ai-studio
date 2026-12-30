@@ -1,4 +1,4 @@
-import { BarChart3, ListChecks, Table2, TrendingUp } from 'lucide-react';
+import { BarChart3, Lightbulb, ListChecks, Table2, TrendingUp } from 'lucide-react';
 import { defineModule } from '@/shared/registry/define-module';
 
 /** 数据复盘：柚柚兔投放报表、任务审核、复盘分析与表现分析。 */
@@ -30,6 +30,12 @@ export default defineModule({
       load: () => import('@app/pages/teardown/PerformancePage'),
       permissions: ['page:teardown-performance'],
       nav: { label: '表现分析', icon: TrendingUp, group: '数据复盘', groupOrder: 20, order: 4 },
+    },
+    {
+      path: 'yyt/review',
+      load: () => import('@app/pages/teardown/ReviewPage'),
+      permissions: ['page:yyt-review'],
+      nav: { label: '内容复盘', icon: Lightbulb, group: '数据复盘', groupOrder: 20, order: 5 },
     },
   ],
 });

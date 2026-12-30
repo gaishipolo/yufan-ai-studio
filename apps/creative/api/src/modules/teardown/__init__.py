@@ -34,6 +34,7 @@ register_role_permissions(
     "page:teardown-remake",
     "page:teardown-templates",
     "page:teardown-performance",
+    "page:yyt-review",
 )
 register_role_permissions(
     "viewer",
@@ -46,6 +47,7 @@ register_role_permissions(
     "page:teardown-remake",
     "page:teardown-templates",
     "page:teardown-performance",
+    "page:yyt-review",
 )
 
 module = ModuleSpec(
@@ -70,6 +72,7 @@ module = ModuleSpec(
                 "page:teardown-remake",
                 "page:teardown-templates",
                 "page:teardown-performance",
+                "page:yyt-review",
             ),
         ),
         PermissionSpec(

@@ -1336,3 +1336,43 @@ export function useRevokeShareLink() {
     },
   });
 }
+
+/* ---------------- 内容复盘（决策工作台） ---------------- */
+
+export const reviewKeys = {
+  root: ['teardown', 'review'] as const,
+  overview: (params: Record<string, unknown>) =>
+    ['teardown', 'review', 'overview', params] as const,
+  dimension: (params: Record<string, unknown>) =>
+    ['teardown', 'review', 'dimension', params] as const,
+  item: (itemId: string, params: Record<string, unknown>) =>
+    ['teardown', 'review', 'item', itemId, params] as const,
+};
+
+export function useReviewOverview(params: Record<string, unknown>, enabled = true) {
+  return useQuery({
+    queryKey: reviewKeys.overview(params),
+    queryFn: () => teardownApi.review.overview(params),
+    enabled,
+  });
+}
+
+export function useReviewDimension(params: Record<string, unknown>, enabled = true) {
+  return useQuery({
+    queryKey: reviewKeys.dimension(params),
+    queryFn: () => teardownApi.review.dimension(params),
+    enabled,
+  });
+}
+
+export function useReviewItem(
+  itemId: string,
+  params: Record<string, unknown>,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: reviewKeys.item(itemId, params),
+    queryFn: () => teardownApi.review.item(itemId, params),
+    enabled,
+  });
+}

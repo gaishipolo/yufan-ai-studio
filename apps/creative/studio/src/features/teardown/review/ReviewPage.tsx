@@ -1,0 +1,535 @@
+import { useMemo, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
+import { Button, ErrorState, Panel, Select, Skeleton } from '@/shared/ui';
+import type { ReviewItemOut, ReviewOverviewOut, ReviewTermOut } from '@/shared/api/schema';
+import {
+  useReviewDimension,
+  useReviewItem,
+  useReviewOverview,
+} from '@app/entities/teardown/api/teardown.queries';
+
+/** 与后端 `review.DEFAULT_MIN_COST` 一致：低于 500 元的成片不进池。 */
+const DEFAULT_MIN_COST = 500;
+
+function isoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/** 默认区间：最近 30 天，结束日 = 昨天（播放数据 T-1 才回填完整）。 */
+function defaultRange(): { startDate: string; endDate: string } {
+  const end = new Date();
+  end.setDate(end.getDate() - 1);
+  const start = new Date(end);
+  start.setDate(start.getDate() - 29);
+  return { startDate: isoDate(start), endDate: isoDate(end) };
+}
+
+function money(v: number | null | undefined): string {
+  if (v == null) return '—';
+  return '¥' + v.toLocaleString('zh-CN', { maximumFractionDigits: 0 });
+}
+
+function num(v: number | null | undefined): string {
+  if (v == null) return '—';
+  return v.toLocaleString('zh-CN', { maximumFractionDigits: 0 });
+}
+
+function liftText(v: number | null | undefined): string {
+  if (v == null) return '—';
+  const pct = (v - 1) * 100;
+  return (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%';
+}
+
+function metricText(metric: string | undefined, v: number | null | undefined): string {
+  if (v == null) return '—';
+  if (metric === 'roi') return v.toFixed(2);
+  if (metric && metric.startsWith('rate_')) return v.toFixed(1) + '%';
+  return (v * 100).toFixed(2) + '%';
+}
+
+function ciText(row: ReviewTermOut): string {
+  if (row.ciLow == null || row.ciHigh == null) return '样本不足';
+  return row.ciLow.toFixed(2) + '–' + row.ciHigh.toFixed(2);
+}
+
+function barBounds(terms: ReviewTermOut[]): [number, number] {
+  let lo = 1;
+  let hi = 1;
+  for (const t of terms) {
+    const a = t.ciLow ?? t.lift ?? 1;
+    const b = t.ciHigh ?? t.lift ?? 1;
+    if (Number.isFinite(a)) lo = Math.min(lo, a);
+    if (Number.isFinite(b)) hi = Math.max(hi, b);
+  }
+  const pad = Math.max(0.05, (hi - lo) * 0.1);
+  return [Math.max(0, lo - pad), hi + pad];
+}
+
+function LiftRow({
+  row,
+  bounds,
+  active,
+  onPick,
+}: {
+  row: ReviewTermOut;
+  bounds: [number, number];
+  active: boolean;
+  onPick: () => void;
+}) {
+  const [lo, hi] = bounds;
+  const span = hi - lo || 1;
+  const pos = (v: number) => Math.max(0, Math.min(100, ((v - lo) / span) * 100));
+  const lift = row.lift ?? 1;
+  const low = row.ciLow ?? lift;
+  const high = row.ciHigh ?? lift;
+  const significant = Boolean(row.significant);
+  const negative = significant && high < 1;
+  const dot = !significant ? 'bg-ink-mute' : negative ? 'bg-brand' : 'bg-ok';
+  const whisker = !significant ? 'bg-ink-mute/40' : negative ? 'bg-brand/40' : 'bg-ok/40';
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      className={
+        'grid w-full grid-cols-[128px_1fr_140px] items-center gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-panel-soft ' +
+        (active ? 'bg-panel-soft' : '')
+      }
+    >
+      <span className="truncate text-xs text-ink">
+        {row.term}
+        <span className="block text-micro text-ink-mute">
+          {num(row.n)} 条 · {money(row.cost)}
+        </span>
+      </span>
+      <span className="relative block h-6">
+        <span className="absolute top-0 bottom-0 w-px bg-line" style={{ left: pos(1) + '%' }} />
+        <span
+          className={'absolute top-[11px] h-[2px] ' + whisker}
+          style={{ left: pos(low) + '%', width: Math.max(1, pos(high) - pos(low)) + '%' }}
+        />
+        <span
+          className={'absolute top-[8px] h-2 w-2 -translate-x-1/2 rounded-full ' + dot}
+          style={{ left: pos(lift) + '%' }}
+        />
+      </span>
+      <span className="text-right text-xs tabular-nums text-ink">
+        {liftText(row.lift)}
+        <span className="block text-micro text-ink-mute">
+          {ciText(row)} · 一致 {row.consistentSlices ?? 0}/{row.totalSlices ?? 0}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function Funnel({ steps }: { steps: NonNullable<ReviewItemOut['funnel']> }) {
+  const base = Math.max(steps[0]?.value ?? 0, 1);
+  return (
+    <div className="flex flex-col gap-1.5">
+      {steps.map((step, i) => (
+        <div key={step.key} className="grid grid-cols-[64px_1fr_150px] items-center gap-2">
+          <span className="text-xs text-ink">{step.label}</span>
+          <span className="block h-4 overflow-hidden rounded bg-panel-soft">
+            <span
+              className="block h-full rounded bg-cta/60"
+              style={{ width: Math.max(1, ((step.value ?? 0) / base) * 100) + '%' }}
+            />
+          </span>
+          <span className="text-right text-micro tabular-nums text-ink-mute">
+            <span className="text-xs text-ink">{num(step.value)}</span>
+            {i > 0 && step.keepRate != null
+              ? ' · 留存 ' + (step.keepRate * 100).toFixed(1) + '%'
+              : ''}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const STAGE_CLASS: Record<string, string> = {
+  opening: 'bg-gold-soft text-gold-deep',
+  middle: 'bg-primary-soft text-primary-deep',
+  ending: 'bg-ok-soft text-ok-deep',
+};
+
+function Timeline({
+  duration,
+  segments,
+}: {
+  duration: number;
+  segments: NonNullable<ReviewItemOut['segments']>;
+}) {
+  if (!duration || segments.length === 0) return null;
+  return (
+    <div className="relative h-8 overflow-hidden rounded-lg bg-panel-soft">
+      {segments.map((seg, i) => {
+        const start = seg.startSec ?? 0;
+        const end = seg.endSec ?? 0;
+        const left = Math.max(0, Math.min(100, (start / duration) * 100));
+        const width = Math.max(0.5, ((end - start) / duration) * 100);
+        return (
+          <span
+            key={i + '-' + seg.label}
+            className={
+              'absolute top-0 flex h-full items-center justify-center overflow-hidden border-r border-surface text-micro last:border-r-0 ' +
+              (STAGE_CLASS[seg.stage ?? ''] ?? 'bg-panel-soft text-ink-soft')
+            }
+            style={{ left: left + '%', width: width + '%' }}
+            title={seg.label + ' ' + start.toFixed(1) + '–' + end.toFixed(1) + 's'}
+          >
+            {seg.label}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function Daily({ points }: { points: NonNullable<ReviewItemOut['daily']> }) {
+  if (points.length === 0) return null;
+  const maxCost = Math.max(...points.map((p) => p.cost ?? 0), 1);
+  return (
+    <div>
+      <div className="flex h-20 items-end gap-0.5">
+        {points.map((p) => (
+          <span
+            key={p.statDate}
+            className="flex-1 rounded-t bg-gold/60"
+            style={{ height: Math.max(2, ((p.cost ?? 0) / maxCost) * 72) + 'px' }}
+            title={
+              p.statDate +
+              ' · 消耗 ' +
+              money(p.cost) +
+              ' · ROI ' +
+              (p.roi == null ? '—' : p.roi.toFixed(2)) +
+              ' · 前 3 秒 ' +
+              (p.rate3s == null ? '—' : p.rate3s.toFixed(1) + '%')
+            }
+          />
+        ))}
+      </div>
+      <div className="mt-1 flex justify-between text-micro text-ink-mute">
+        <span>{points[0]?.statDate}</span>
+        <span>{points[points.length - 1]?.statDate}</span>
+      </div>
+    </div>
+  );
+}
+
+function TagList({ items }: { items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {items.map((t) => (
+        <span key={t} className="rounded-full bg-panel-soft px-2 py-0.5 text-micro text-ink-soft">
+          {t}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function ItemDetail({ item }: { item: ReviewItemOut }) {
+  const tags = item.tags ?? [];
+  const hostTags = tags.filter((t) => t[0] === '口播').map((t) => t[1]);
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="text-xs text-ink">
+          {[item.cate2, item.cate3, item.authorName].filter(Boolean).join(' · ') || '未归属'}
+        </span>
+        <span className="text-micro text-ink-mute">
+          {item.durationSec?.toFixed(0)} 秒 · {item.shotCount ?? 0} 镜 · {item.launchStatusText}
+        </span>
+        <span className="ml-auto font-mono text-xs tabular-nums text-ink">
+          消耗 {money(item.cost)} · ROI {item.roi == null ? '—' : item.roi.toFixed(2)}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <TagList items={[...(item.formTags ?? []), ...(item.openTags ?? [])]} />
+        <TagList items={hostTags} />
+      </div>
+      {item.hook5s ? (
+        <p className="rounded-lg bg-panel-soft px-3 py-2 text-micro text-ink-soft">{item.hook5s}</p>
+      ) : null}
+      <div>
+        <div className="mb-1.5 text-micro text-ink-mute">漏斗</div>
+        <Funnel steps={item.funnel ?? []} />
+      </div>
+      <div>
+        <div className="mb-1.5 text-micro text-ink-mute">段落结构</div>
+        <Timeline duration={item.durationSec ?? 0} segments={item.segments ?? []} />
+      </div>
+      <div>
+        <div className="mb-1.5 text-micro text-ink-mute">逐日消耗</div>
+        <Daily points={item.daily ?? []} />
+      </div>
+    </div>
+  );
+}
+
+function Overview({
+  data,
+  onPick,
+}: {
+  data: ReviewOverviewOut;
+  onPick: (row: ReviewTermOut) => void;
+}) {
+  const pool = data.pool;
+  const findings = data.findings ?? [];
+  return (
+    <div className="flex flex-col gap-3">
+      <Panel className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-3 text-xs text-ink">
+        <span>
+          池子{' '}
+          <span className="font-mono text-num tabular-nums">{num(pool.n)}</span> 条
+        </span>
+        <span>
+          消耗 <span className="font-mono tabular-nums">{money(pool.cost)}</span>
+        </span>
+        <span className="text-micro text-ink-mute">
+          {pool.startDate} ~ {pool.endDate} · 消耗 ≥ {money(pool.minCost)}
+        </span>
+      </Panel>
+      {findings.length > 0 ? (
+        <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
+          {findings.map((row, i) => (
+            <button
+              type="button"
+              key={i}
+              onClick={() => onPick(row)}
+              className="rounded-xl border border-line-soft bg-surface px-4 py-3 text-left transition-colors hover:border-gold-line"
+            >
+              <span className="text-micro text-ink-mute">
+                {row.dimensionName} · {row.metricName}
+              </span>
+              <span className="mt-1 block text-sm font-medium text-ink">
+                {row.term}{' '}
+                <span className="font-mono tabular-nums">{liftText(row.lift)}</span>
+              </span>
+              <span className="mt-1 block text-micro text-ink-mute">
+                {num(row.n)} 条 · {money(row.cost)} · 区间 {ciText(row)} · 一致{' '}
+                {row.consistentSlices ?? 0}/{row.totalSlices ?? 0}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <Panel className="px-4 py-6 text-xs text-ink-mute">
+          当前区间没有统计上显著的结论。放宽最小消耗门槛或拉长区间再看。
+        </Panel>
+      )}
+    </div>
+  );
+}
+
+export default function ReviewPage() {
+  const initial = useMemo(() => defaultRange(), []);
+  const [startDate, setStartDate] = useState(initial.startDate);
+  const [endDate, setEndDate] = useState(initial.endDate);
+  const [minCost, setMinCost] = useState(String(DEFAULT_MIN_COST));
+  const [dim, setDim] = useState('');
+  const [metric, setMetric] = useState('');
+  const [term, setTerm] = useState('');
+  const [itemId, setItemId] = useState('');
+
+  const minCostNum = Math.max(0, Number(minCost) || 0);
+  const baseParams = useMemo(
+    () => ({ startDate, endDate, minCost: minCostNum }),
+    [startDate, endDate, minCostNum],
+  );
+  const overviewQ = useReviewOverview(baseParams);
+
+  const alignment = useMemo(() => overviewQ.data?.alignment ?? [], [overviewQ.data]);
+  const dimSpec = alignment.find((a) => a.key === dim) ?? alignment[0];
+  const activeDim = dimSpec?.key ?? '';
+  const dimMetrics = useMemo(() => dimSpec?.metrics ?? [], [dimSpec]);
+  const activeMetric =
+    dimMetrics.find((m) => m.key === metric)?.key ?? dimMetrics[0]?.key ?? '';
+  const activeMetricLabel = dimMetrics.find((m) => m.key === activeMetric)?.label ?? '';
+
+  const dimParams = useMemo(
+    () => ({
+      dimension: activeDim,
+      metric: activeMetric,
+      startDate,
+      endDate,
+      minCost: minCostNum,
+    }),
+    [activeDim, activeMetric, startDate, endDate, minCostNum],
+  );
+  const dimQ = useReviewDimension(dimParams, Boolean(activeDim && activeMetric));
+
+  const itemParams = useMemo(() => ({ startDate, endDate }), [startDate, endDate]);
+  const itemQ = useReviewItem(itemId, itemParams, Boolean(itemId));
+
+  const terms = useMemo(() => dimQ.data?.terms ?? [], [dimQ.data]);
+  const bounds = useMemo(() => barBounds(terms), [terms]);
+  const picked = terms.find((t) => t.term === term);
+  const itemIds = picked?.itemIds ?? [];
+
+  const pickFinding = (row: ReviewTermOut) => {
+    setDim(row.dimension ?? '');
+    setMetric(row.metric ?? '');
+    setTerm(row.term);
+    setItemId('');
+  };
+
+  return (
+    <div className="flex flex-col gap-4 px-4 py-5 md:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-title text-ink">内容复盘</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="date"
+            aria-label="开始日期"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            className="h-9 rounded-lg border border-line-soft bg-surface px-2 text-xs text-ink"
+          />
+          <span className="text-ink-mute">—</span>
+          <input
+            type="date"
+            aria-label="结束日期"
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+            className="h-9 rounded-lg border border-line-soft bg-surface px-2 text-xs text-ink"
+          />
+          <input
+            type="number"
+            aria-label="最小消耗"
+            min={0}
+            step={100}
+            value={minCost}
+            onChange={(e) => setMinCost(e.target.value)}
+            className="h-9 w-24 rounded-lg border border-line-soft bg-surface px-2 text-xs text-ink"
+          />
+          <Button size="sm" variant="secondary" onClick={() => void overviewQ.refetch()}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            刷新
+          </Button>
+        </div>
+      </div>
+
+      {overviewQ.isLoading ? (
+        <Skeleton className="h-40 w-full" />
+      ) : overviewQ.isError ? (
+        <ErrorState
+          title="内容复盘加载失败"
+          error={overviewQ.error}
+          onRetry={() => void overviewQ.refetch()}
+        />
+      ) : overviewQ.data ? (
+        <Overview data={overviewQ.data} onPick={pickFinding} />
+      ) : null}
+
+      {alignment.length > 0 ? (
+        <Panel className="flex flex-col gap-2 p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              aria-label="维度"
+              value={activeDim}
+              onChange={(e) => {
+                setDim(e.target.value);
+                setMetric('');
+                setTerm('');
+                setItemId('');
+              }}
+              options={alignment.map((a) => ({ value: a.key, label: a.name }))}
+            />
+            <Select
+              aria-label="指标"
+              value={activeMetric}
+              onChange={(e) => {
+                setMetric(e.target.value);
+                setTerm('');
+                setItemId('');
+              }}
+              options={dimMetrics.map((m) => ({ value: m.key, label: m.label }))}
+            />
+            {dimQ.data ? (
+              <span className="text-micro text-ink-mute">
+                池子 {num(dimQ.data.poolN)} 条 · 基线{' '}
+                {metricText(dimQ.data.metric, dimQ.data.base)}
+              </span>
+            ) : null}
+          </div>
+          {dimQ.isLoading ? (
+            <Skeleton className="h-40 w-full" />
+          ) : dimQ.isError ? (
+            <ErrorState
+              title="维度数据加载失败"
+              error={dimQ.error}
+              onRetry={() => void dimQ.refetch()}
+            />
+          ) : terms.length === 0 ? (
+            <p className="px-2 py-6 text-xs text-ink-mute">这个维度在当前区间没有可用取值。</p>
+          ) : (
+            <div className="flex flex-col">
+              {terms.map((row) => (
+                <LiftRow
+                  key={row.term}
+                  row={row}
+                  bounds={bounds}
+                  active={row.term === term}
+                  onPick={() => {
+                    setTerm(row.term);
+                    setItemId('');
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        </Panel>
+      ) : null}
+
+      {term ? (
+        <div className="grid gap-4 xl:grid-cols-[280px_1fr]">
+          <Panel className="flex max-h-[520px] flex-col gap-1 overflow-y-auto p-3">
+            <div className="px-1 pb-1 text-micro text-ink-mute">
+              {term} · {itemIds.length} 条
+            </div>
+            {itemIds.map((id) => (
+              <button
+                type="button"
+                key={id}
+                onClick={() => setItemId(id)}
+                className={
+                  'truncate rounded-lg px-2 py-1.5 text-left text-micro text-ink-soft transition-colors hover:bg-panel-soft ' +
+                  (id === itemId ? 'bg-panel-soft text-ink' : '')
+                }
+                title={id}
+              >
+                {id}
+              </button>
+            ))}
+          </Panel>
+          <Panel className="p-4">
+            {!itemId ? (
+              <p className="py-6 text-xs text-ink-mute">从左侧选一条成片看单片诊断。</p>
+            ) : itemQ.isLoading ? (
+              <Skeleton className="h-64 w-full" />
+            ) : itemQ.isError ? (
+              <ErrorState
+                title="单片诊断加载失败"
+                error={itemQ.error}
+                onRetry={() => void itemQ.refetch()}
+              />
+            ) : itemQ.data ? (
+              <ItemDetail item={itemQ.data} />
+            ) : null}
+          </Panel>
+        </div>
+      ) : null}
+
+      <p className="text-micro text-ink-mute">
+        {activeMetricLabel ? '当前指标：' + activeMetricLabel + ' · ' : ''}
+        结论只保留置信区间不含 1.0 的组合；同一条成片会命中多个取值，格子之间重叠、不可相加。
+      </p>
+    </div>
+  );
+}

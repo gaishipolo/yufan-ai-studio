@@ -1,6 +1,9 @@
 import { api } from '@/shared/api/http';
 import { uploadBlobChunked } from './chunkUpload';
 import type {
+  ReviewDimensionOut,
+  ReviewItemOut,
+  ReviewOverviewOut,
   TeardownBatchDetailOut,
   TeardownMetricMatchOut,
   TeardownMetricPullYytIn,
@@ -470,6 +473,14 @@ export const teardownApi = {
         Object.keys(query).length ? query : undefined,
       );
     },
+  },
+  review: {
+    overview: (params: Record<string, unknown>) =>
+      api.get<ReviewOverviewOut>(p.review.overview, params),
+    dimension: (params: Record<string, unknown>) =>
+      api.get<ReviewDimensionOut>(p.review.dimension, params),
+    item: (itemId: string, params: Record<string, unknown>) =>
+      api.get<ReviewItemOut>(p.review.item(itemId), params),
   },
   exports: {
     reportXlsx: (reportId: string) =>
