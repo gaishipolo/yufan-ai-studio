@@ -121,4 +121,15 @@ describe('找参考面板', () => {
     render(<ReferenceSearchPanel />);
     expect(screen.getByText('没有匹配的句子')).toBeInTheDocument();
   });
+
+  it('宿主传入 onInsert 时句子可点「插入」；不传则不显示插入按钮', () => {
+    const onInsert = vi.fn();
+    const { rerender } = render(<ReferenceSearchPanel />);
+    expect(screen.queryByRole('button', { name: '插入' })).toBeNull();
+    rerender(<ReferenceSearchPanel onInsert={onInsert} />);
+    fireEvent.click(screen.getByRole('button', { name: '插入' }));
+    expect(onInsert).toHaveBeenCalledWith(
+      expect.objectContaining({ text: '喂完奶胸型回不去？' }),
+    );
+  });
 });

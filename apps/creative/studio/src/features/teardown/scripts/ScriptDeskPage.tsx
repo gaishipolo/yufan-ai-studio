@@ -92,6 +92,12 @@ const STATUS_LABEL: Record<string, string> = {
 
 type TaskKind = 'shoot' | 'edit';
 type TaskStatus = 'queued' | 'in_progress' | 'submitted' | 'cancelled';
+type RefTab = 'search' | 'samples' | 'formula';
+const REF_TABS: { key: RefTab; label: string }[] = [
+  { key: 'search', label: '找参考' },
+  { key: 'samples', label: '句式样本' },
+  { key: 'formula', label: '结构公式' },
+];
 const TASK_KINDS: { value: TaskKind; label: string }[] = [
   { value: 'shoot', label: '拍摄 · AI 生成' },
   { value: 'edit', label: '剪辑 · 混剪工作台' },
@@ -204,6 +210,7 @@ export default function ScriptDeskPage() {
   const [shots, setShots] = useState<ShotDraft[]>([blankShot(1)]);
   const [dirty, setDirty] = useState(false);
   const [pendingNav, setPendingNav] = useState<string | null>(null);
+  const [refTab, setRefTab] = useState<RefTab>('search');
   const [dupLines, setDupLines] = useState<
     { shotIndex: number; segment: string; voiceover: string }[]
   >([]);
@@ -516,6 +523,16 @@ export default function ScriptDeskPage() {
         }
         actions={
           <div className="flex items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="xl:hidden"
+              onClick={() =>
+                document.getElementById('desk-refs')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }
+            >
+              参考素材
+            </Button>
             <Button size="sm" icon={<ArrowLeft size={13} />} onClick={() => guardedNavigate('/teardown/scripts')}>
               返回列表
             </Button>
@@ -554,14 +571,39 @@ export default function ScriptDeskPage() {
       )}
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[320px_minmax(0,1fr)] xl:items-start">
-        <aside className="xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
+        {/* 窄屏（<1280px）先把编辑区放前面：参考区三个面板很长，叠在上面会把标题和分镜压到十屏之后 */}
+        <aside
+          id="desk-refs"
+          className="order-2 scroll-mt-4 xl:order-1 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto"
+        >
           <div className="flex flex-col gap-3">
-            <ReferenceSearchPanel onOpenReport={guardedNavigate} />
-            <FunctionSamplesPanel onInsert={insertSample} />
-            <StructureFormulaPanel onApply={requestFormula} />
+            <div className="flex items-center gap-1" role="tablist" aria-label="参考面板">
+              {REF_TABS.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={refTab === tab.key}
+                  onClick={() => setRefTab(tab.key)}
+                  className={
+                    'rounded-full border px-3 py-1 text-meta transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ' +
+                    (refTab === tab.key
+                      ? 'border-ink bg-panel-soft text-ink'
+                      : 'border-line-soft text-ink-mute hover:text-ink')
+                  }
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            {refTab === 'search' && (
+              <ReferenceSearchPanel onOpenReport={guardedNavigate} onInsert={insertSample} />
+            )}
+            {refTab === 'samples' && <FunctionSamplesPanel onInsert={insertSample} />}
+            {refTab === 'formula' && <StructureFormulaPanel onApply={requestFormula} />}
           </div>
         </aside>
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className="order-1 flex min-w-0 flex-col gap-4 xl:order-2">
       {canSubmit && confirmRef && refRows.length > 0 && (
         <Notice tone="warning" title={`仍有 ${refRows.length} 行标为「参考」`}>
           <div className="flex flex-wrap items-center gap-2">
@@ -990,6 +1032,9 @@ export default function ScriptDeskPage() {
             <span className="text-meta text-ink-mute">区间 {effect?.startDate} ~ {effect?.endDate}</span>
           )}
         </div>
+        <p className="text-meta text-ink-mute">
+          成片 ID 去哪找：数据复盘 → 投放报表 → 素材「详情」底部的「系统视频 ID」（可一键复制），或任务进度里的视频 ID。
+        </p>
 
         {videos.length > 0 && (
           <div className="flex flex-col">

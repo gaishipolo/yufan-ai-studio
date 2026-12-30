@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { Button, ErrorState, Panel, Select, Skeleton } from '@/shared/ui';
 import type {
@@ -255,13 +256,30 @@ function TagList({ items }: { items: string[] }) {
   );
 }
 
-function ItemDetail({ item }: { item: ReviewItemOut }) {
+function ItemDetail({
+  item,
+  onOpenReport,
+}: {
+  item: ReviewItemOut;
+  onOpenReport: () => void;
+}) {
   const tags = item.tags ?? [];
   const hostTags = tags.filter((t) => t[0] === '口播').map((t) => t[1]);
   return (
     <div className="flex flex-col gap-4">
       {item.videoName ? (
-        <div className="break-words text-sm font-medium text-ink">{item.videoName}</div>
+        <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+          <div className="break-words text-sm font-medium text-ink">{item.videoName}</div>
+          {item.itemId ? (
+            <button
+              type="button"
+              onClick={onOpenReport}
+              className="shrink-0 text-meta text-primary-deep underline underline-offset-2"
+            >
+              查看拆解报告
+            </button>
+          ) : null}
+        </div>
       ) : null}
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="text-xs text-ink">
@@ -353,6 +371,7 @@ function Overview({
 }
 
 export default function ReviewPage() {
+  const navigate = useNavigate();
   const initial = useMemo(() => defaultRange(), []);
   const [startDate, setStartDate] = useState(initial.startDate);
   const [endDate, setEndDate] = useState(initial.endDate);
@@ -581,6 +600,16 @@ export default function ReviewPage() {
         </Panel>
       ) : null}
 
+      <details className="rounded-lg border border-line-soft bg-panel px-4 py-2 text-meta text-ink-mute">
+        <summary className="cursor-pointer select-none text-ink-soft">怎么看这页数据？</summary>
+        <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 leading-relaxed">
+          <li>百分比是相对「池子基线」的差：+9.9% = 该取值比池子里全部成片的加权平均高 9.9%。</li>
+          <li>区间是 95% 置信区间：不跨 1.00 才算稳定。图上圆点绿色 = 稳定高于基线，红色 = 稳定低于基线，灰色 = 样本不足或区间跨 1。</li>
+          <li>一致 5/5 = 按周拆开看，5 周里 5 周方向一致。</li>
+          <li>「（无取值）」= 这批成片在这个维度上没有标注（没打这个标签，或没有该阶段的段落）；这类行与样本不足的行只供参考，别当结论用。</li>
+        </ul>
+      </details>
+
       {term ? (
         <div className="grid gap-4 xl:grid-cols-[280px_1fr]">
           <Panel className="flex max-h-[520px] flex-col gap-1 overflow-y-auto p-3">
@@ -614,7 +643,17 @@ export default function ReviewPage() {
                 onRetry={() => void itemQ.refetch()}
               />
             ) : itemQ.data ? (
-              <ItemDetail item={itemQ.data} />
+              <ItemDetail
+                item={itemQ.data}
+                onOpenReport={() =>
+                  navigate(
+                    '/teardown/items/' +
+                      encodeURIComponent(itemQ.data?.itemId ?? '') +
+                      '?report=' +
+                      encodeURIComponent(itemQ.data?.reportId ?? ''),
+                  )
+                }
+              />
             ) : null}
           </Panel>
         </div>

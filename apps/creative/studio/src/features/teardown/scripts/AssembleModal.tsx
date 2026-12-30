@@ -117,7 +117,16 @@ export default function AssembleModal({
             className={inputCls}
           />
         </div>
-        {error && <Notice tone="error">{error}</Notice>}
+        {error && (
+          <div className="flex flex-col gap-1">
+            <Notice tone="error">{error}</Notice>
+            {error.includes('语速校验') && (
+              <p className="text-meta text-ink-mute">
+                通常直接再点一次「生成草稿」就能通过；也可以把目标时长拉长或减少卖点后再试。
+              </p>
+            )}
+          </div>
+        )}
         <div className="flex items-center justify-end gap-2">
           <Button size="sm" onClick={onClose}>
             取消

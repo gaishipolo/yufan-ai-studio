@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type * as RouterDom from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,6 +8,7 @@ const spies = vi.hoisted(() => ({
   dimension: { current: null as unknown },
   item: { current: null as unknown },
   experiments: { current: [] as unknown },
+  navigate: vi.fn(),
   overviewParams: { current: null as Record<string, unknown> | null },
   overviewRefetch: vi.fn(),
   dimRefetch: vi.fn(),
@@ -17,6 +19,10 @@ const spies = vi.hoisted(() => ({
   remove: { current: vi.fn() },
 }));
 
+vi.mock('react-router-dom', async (importOriginal) => {
+  const actual = await importOriginal<typeof RouterDom>();
+  return { ...actual, useNavigate: () => spies.navigate };
+});
 vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useReviewOverview: (params: Record<string, unknown>) => {
     spies.overviewParams.current = params;
@@ -131,6 +137,7 @@ const DIMENSION = {
 
 const ITEM = {
   itemId: 'item-1',
+  reportId: 'r-1',
   videoName: '1204 成片A',
   cate2: '官方号',
   cate3: '2611（紫霞仙子）',
@@ -158,6 +165,7 @@ describe('内容复盘页', () => {
     spies.dimension.current = DIMENSION;
     spies.item.current = ITEM;
     spies.experiments.current = [];
+    spies.navigate.mockReset();
     spies.overviewParams.current = null;
     spies.overviewRefetch.mockReset();
     spies.dimRefetch.mockReset();
@@ -216,7 +224,7 @@ describe('内容复盘页', () => {
     expect(screen.getByText('内容实验台账')).toBeTruthy();
     expect(screen.getByText('开头改用新鲜猎奇')).toBeTruthy();
     expect(screen.getByText('已采纳')).toBeTruthy();
-    expect(screen.getByText(/结果：1 条 · 消耗 ¥1,000/)).toBeTruthy();
+    expect(screen.getByText(/关联成片数据：1 条 · 消耗 ¥1,000/)).toBeTruthy();
 
     fireEvent.click(screen.getAllByRole('button', { name: /新鲜猎奇/ })[0]);
     fireEvent.click(screen.getByRole('button', { name: /新建建议/ }));
@@ -395,5 +403,39 @@ describe('内容复盘页', () => {
     expect(screen.getByText('长段落')).toBeInTheDocument();
     expect(screen.queryByText('短段')).toBeNull();
     expect(screen.getByTitle('短段 0.0–2.0s')).toBeInTheDocument();
+  });
+
+  it('单片诊断能跳回拆解报告', () => {
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: /新鲜猎奇/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: '1204 成片A' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看拆解报告' }));
+    expect(spies.navigate).toHaveBeenCalledWith('/teardown/items/item-1?report=r-1');
+  });
+
+  it('页面带「怎么看这页数据」口径说明', () => {
+    renderPage();
+    expect(screen.getByText('怎么看这页数据？')).toBeInTheDocument();
+    expect(screen.getByText(/「（无取值）」= 这批成片在这个维度上没有标注/)).toBeInTheDocument();
+  });
+
+  it('实验台账：「已有结果」之前显示关联成片数据，「已有结果」后显示结果', () => {
+    const base = {
+      id: 'exp-2',
+      title: '测试实验',
+      hypothesis: '',
+      owner: '',
+      createdAt: '2026-12-28T08:00:00Z',
+      updatedAt: '2026-12-29T08:00:00Z',
+      items: [{ id: 'item-1', name: '1204 成片A' }],
+      result: { n: 1, cost: 1000, metrics: { rate_3s: 45.2 } },
+    };
+    spies.experiments.current = [
+      { ...base, id: 'exp-a', status: 'suggested' },
+      { ...base, id: 'exp-b', status: 'done' },
+    ];
+    renderPage();
+    expect(screen.getByText(/关联成片数据：1 条 · 消耗 ¥1,000/)).toBeInTheDocument();
+    expect(screen.getByText(/^结果：1 条 · 消耗 ¥1,000/)).toBeInTheDocument();
   });
 });

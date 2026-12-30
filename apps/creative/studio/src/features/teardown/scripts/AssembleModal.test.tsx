@@ -68,4 +68,15 @@ describe('拼装生成弹窗', () => {
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
     expect(spies.onClose).toHaveBeenCalled();
   });
+
+  it('语速校验失败时给出可直接重试的提示', async () => {
+    spies.mutateAsync.mockRejectedValue(
+      new Error('生成结果未通过语速校验（每个分镜口播需 ≤ 时长×5 字）：第1镜 27字/5秒（上限25字）。可调整模块或 brief 后重试。'),
+    );
+    render(<AssembleModal modules={modules} onClose={spies.onClose} onDone={spies.onDone} />);
+    fireEvent.change(screen.getByLabelText('产品名'), { target: { value: '暖暖杯' } });
+    fireEvent.click(screen.getByRole('button', { name: '生成草稿' }));
+    await waitFor(() => expect(screen.getByText(/未通过语速校验/)).toBeInTheDocument());
+    expect(screen.getByText(/再点一次「生成草稿」就能通过/)).toBeInTheDocument();
+  });
 });

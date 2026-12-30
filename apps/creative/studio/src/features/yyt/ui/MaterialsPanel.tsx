@@ -94,11 +94,38 @@ function DetailField({
   );
 }
 
+/* 局域网是 http 非安全上下文：navigator.clipboard 取不到，回退到 execCommand 复制。 */
+async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // 继续走兜底
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 function MaterialDetail({ row }: { row: YytMaterialRow }) {
   const owner = [row.teamName, row.groupName, row.authorName].filter(Boolean).join(' / ');
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoLoading, setVideoLoading] = useState(false);
   const [videoError, setVideoError] = useState(false);
+  const [copied, setCopied] = useState(false);
   const loadingRef = useRef(false);
   const mountedRef = useRef(true);
   const blobUrlRef = useRef<string | null>(null);
@@ -259,10 +286,27 @@ function MaterialDetail({ row }: { row: YytMaterialRow }) {
         </div>
       </div>
 
-      {row.materialIds.length > 0 ? (
-        <p className="break-all rounded-lg bg-panel-soft px-3 py-2 font-mono text-micro tabular-nums text-ink-mute">
-          千川素材 ID：{row.materialIds.join('、')} · 系统视频 ID：{row.videoId}
-        </p>
+      {row.materialIds.length > 0 || row.videoId ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-panel-soft px-3 py-2">
+          <p className="min-w-0 flex-1 break-all font-mono text-micro tabular-nums text-ink-mute">
+            {row.materialIds.length > 0 ? '千川素材 ID：' + row.materialIds.join('、') + ' · ' : ''}
+            系统视频 ID：{row.videoId}
+          </p>
+          {row.videoId ? (
+            <button
+              type="button"
+              className="shrink-0 rounded-lg border border-line-soft px-2 py-0.5 text-meta text-ink-soft hover:bg-panel"
+              onClick={() => {
+                void copyToClipboard(row.videoId).then((ok) => {
+                  setCopied(ok);
+                  if (ok) window.setTimeout(() => setCopied(false), 1500);
+                });
+              }}
+            >
+              {copied ? '已复制' : '复制成片 ID'}
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

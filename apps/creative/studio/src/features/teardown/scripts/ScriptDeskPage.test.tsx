@@ -319,6 +319,7 @@ describe('写作台', () => {
       ],
     };
     renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: '句式样本' }));
     fireEvent.click(screen.getByRole('button', { name: '插入' }));
     const line = screen.getByLabelText('第 2 镜台词') as HTMLTextAreaElement;
     expect(line.value).toBe('喂完奶胸型回不去？');
@@ -414,6 +415,7 @@ describe('写作台', () => {
       endDate: '2026-12-30',
     };
     renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: '结构公式' }));
     fireEvent.click(screen.getByRole('button', { name: '套用骨架' }));
     expect(screen.queryByText('套用骨架会清空现有台词')).not.toBeInTheDocument();
     expect(screen.getByText('镜 3')).toBeInTheDocument();
@@ -458,6 +460,7 @@ describe('写作台', () => {
       endDate: '2026-12-30',
     };
     renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: '结构公式' }));
     fireEvent.click(screen.getByRole('button', { name: '套用骨架' }));
     expect(screen.getByText('套用骨架会清空现有台词')).toBeInTheDocument();
     expect(screen.queryByText('镜 2')).not.toBeInTheDocument();
@@ -552,5 +555,20 @@ describe('写作台', () => {
     fireEvent.click(screen.getByRole('button', { name: /返回列表/ }));
     expect(screen.queryByRole('dialog', { name: '还有未保存的修改' })).toBeNull();
     expect(spies.navigate).toHaveBeenCalledWith('/teardown/scripts');
+  });
+
+  it('参考区是三个标签页：默认找参考，可切到句式样本与结构公式', () => {
+    renderPage();
+    expect(screen.getByLabelText('句子关键词')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '套用骨架' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: '结构公式' }));
+    expect(screen.queryByLabelText('句子关键词')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: '句式样本' }));
+    expect(screen.queryByLabelText('句子关键词')).not.toBeInTheDocument();
+  });
+
+  it('脚本级效果提示成片 ID 的来源', () => {
+    renderPage();
+    expect(screen.getByText(/成片 ID 去哪找/)).toBeInTheDocument();
   });
 });

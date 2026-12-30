@@ -331,12 +331,13 @@ export function ExperimentPanel({
                 ) : null}
                 {result && (result.n ?? 0) > 0 ? (
                   <p className="text-micro text-ink">
-                    结果：{result.n} 条 · 消耗 {money(result.cost)}
+                    {row.status === 'done' ? '结果' : '关联成片数据'}：{result.n} 条 · 消耗{' '}
+                    {money(result.cost)}
                     {metricParts.length > 0 ? ' · ' + metricParts.join(' · ') : ''}
                   </p>
                 ) : (
                   <p className="text-micro text-ink-mute">
-                    结果：关联成片在当前日期区间没有投放数据
+                    {row.status === 'done' ? '结果' : '关联成片数据'}：在当前日期区间没有投放数据
                   </p>
                 )}
                 {row.resultNote ? (

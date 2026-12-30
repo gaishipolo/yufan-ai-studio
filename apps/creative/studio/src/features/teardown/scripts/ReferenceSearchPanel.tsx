@@ -5,6 +5,7 @@ import {
   useScriptReferenceFacets,
   useScriptReferenceSentences,
 } from '@app/entities/teardown/api/teardown.queries';
+import type { ScriptReferenceSentenceOut } from '@/shared/api/schema';
 import { money, pct } from './scriptFormat';
 
 const PAGE_SIZE = 20;
@@ -70,9 +71,12 @@ function withAll(first: string, values?: string[]) {
 
 export default function ReferenceSearchPanel({
   onOpenReport,
+  onInsert,
 }: {
   /** 宿主页有未保存修改时接管跳转：写作台会先用确认框拦一下 */
   onOpenReport?: (to: string) => void;
+  /** 把句子插到写作台末尾一行（标「参考」）；不传则不显示插入按钮 */
+  onInsert?: (sample: ScriptReferenceSentenceOut) => void;
 } = {}) {
   const navigate = useNavigate();
   const openReport = onOpenReport ?? ((to: string) => navigate(to));
@@ -227,20 +231,27 @@ export default function ReferenceSearchPanel({
                   {s.itemTitle || '—'}
                   {s.matched ? ` · 消耗 ${money(s.cost)} · 3s ${pct(s.rate3s)}` : ' · 无投放数据'}
                 </span>
-                <button
-                  type="button"
-                  className="text-primary-deep underline underline-offset-2"
-                  onClick={() =>
-                    openReport(
-                      '/teardown/items/' +
-                        encodeURIComponent(s.itemId ?? '') +
-                        '?report=' +
-                        encodeURIComponent(s.reportId ?? ''),
-                    )
-                  }
-                >
-                  原报告
-                </button>
+                <span className="flex shrink-0 items-center gap-2">
+                  {onInsert && (
+                    <Button size="sm" variant="ghost" onClick={() => onInsert(s)}>
+                      插入
+                    </Button>
+                  )}
+                  <button
+                    type="button"
+                    className="text-primary-deep underline underline-offset-2"
+                    onClick={() =>
+                      openReport(
+                        '/teardown/items/' +
+                          encodeURIComponent(s.itemId ?? '') +
+                          '?report=' +
+                          encodeURIComponent(s.reportId ?? ''),
+                      )
+                    }
+                  >
+                    原报告
+                  </button>
+                </span>
               </div>
             </article>
           ))}
