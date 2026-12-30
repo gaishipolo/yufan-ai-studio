@@ -32,6 +32,40 @@ export type SlotBinding = NonNullable<SpecSlotIn['binding']>;
 export type FrameSpec = SpecFrameIn;
 export type FrameMeta = SpecFrameIn;
 
+/**
+ * 帧元数据的目标参考图槽列表。
+ *
+ * 多目标改造前的老数据只有单数 `targetSlotKey`：发布快照读侧（后端）会归一，但
+ * **案例快照（`config`）原样存**，复用老案例时拿到的仍是旧形状 —— 直接读
+ * `frame.targetSlotKeys` 得到 undefined，在 `[...frame.targetSlotKeys]` 上抛
+ * `not iterable`（整页被 ErrorBoundary 接管）。两条形状都在这里收成数组。
+ */
+export function frameTargetKeys(
+  frame: {targetSlotKeys?: unknown; targetSlotKey?: unknown} | null | undefined,
+): string[] {
+  if (!frame || typeof frame !== 'object') return [];
+  if (Array.isArray(frame.targetSlotKeys)) {
+    return frame.targetSlotKeys.filter(
+      (key): key is string => typeof key === 'string' && key !== '',
+    );
+  }
+  const legacy = frame.targetSlotKey;
+  return typeof legacy === 'string' && legacy ? [legacy] : [];
+}
+
+/**
+ * 帧元数据归一：旧形状（只有 `targetSlotKey`）补成 `targetSlotKeys` 数组，并去掉旧键
+ * —— 后端入参拒绝「新旧字段同时出现」，带着旧键提交会被 422。
+ */
+export function normalizeFrame(
+  frame: (SpecFrameIn & {targetSlotKey?: unknown}) | null | undefined,
+): SpecFrameIn | null {
+  if (!frame || typeof frame !== 'object') return null;
+  const rest: Record<string, unknown> = {...frame};
+  delete rest.targetSlotKey;
+  return {...(rest as unknown as SpecFrameIn), targetSlotKeys: frameTargetKeys(frame)};
+}
+
 /** 槽位类型的取值，顺序即「加槽位」菜单里的顺序。 */
 export const SLOT_TYPES: readonly SlotType[] = ['image', 'video', 'audio', 'text'];
 
@@ -379,7 +413,11 @@ export function fromCaseSnapshot(
  * 只在「打开 / 结构变了」的时候调，不参与每次输入 —— 见 `renumberRefs`。
  */
 function toAuthoredForm(spec: TemplateSpecIn): TemplateSpecIn {
-  const slots = spec.slots ?? [];
+  // 老案例快照 / 旧草稿的帧槽仍是单数 `targetSlotKey`：进来先归一成数组，
+  // 后面的槽位指纹、帧槽摘要、帧替换才按同一形状读。
+  const slots = (spec.slots ?? []).map(slot =>
+    slot.frame ? {...slot, frame: normalizeFrame(slot.frame)} : slot,
+  );
   return renumberRefs(
     // 容器名也在这一步补齐：打开老模板时 `groups` 可能是空的，不补的话
     // 页头那块无名框要等作者改一次才显示默认名；而且基线指纹必须与
@@ -568,7 +606,8 @@ function slotFingerprint(slot: SpecSlotIn, index: number) {
       ? {
           videoSlotKey: slot.frame.videoSlotKey,
           timeSec: slot.frame.timeSec,
-          targetSlotKeys: [...slot.frame.targetSlotKeys],
+          // 兜一层数组：旧形状只有 `targetSlotKey`，直接展开会抛 not iterable。
+          targetSlotKeys: [...frameTargetKeys(slot.frame)],
           prompt: slot.frame.prompt,
         }
       : null,

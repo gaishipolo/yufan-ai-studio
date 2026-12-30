@@ -23,6 +23,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,6 +54,25 @@ __all__ = [
     "delete_case",
     "restore_case",
 ]
+
+
+def _normalize_frame(frame: Any) -> Any:
+    """老快照的帧元数据只有单个 `targetSlotKey`：读侧归一成 `targetSlotKeys` 数组。
+
+    多目标改造前发布的案例快照里仍是旧形状；前端按 `targetSlotKeys` 是数组来读，
+    不归一会在复用（`fromCaseSnapshot`）后算指纹时抛 `not iterable`。
+    新写入只认 `targetSlotKeys`（`SpecFrameIn` 拒绝新旧同存），所以旧键要去掉。
+    """
+    if not isinstance(frame, dict):
+        return frame
+    if isinstance(frame.get("targetSlotKeys"), list):
+        return frame
+    legacy = frame.get("targetSlotKey")
+    if legacy in (None, ""):
+        return frame
+    normalized = {key: value for key, value in frame.items() if key != "targetSlotKey"}
+    normalized["targetSlotKeys"] = [legacy]
+    return normalized
 
 
 # --------------------------------------------------------------------------- #
@@ -187,22 +208,24 @@ async def _sanitize_configs(
     for row in rows:
         config = dict(row.config or {})
         slots = config.get("slots")
-        if missing and isinstance(slots, list):
+        if isinstance(slots, list):
             cleaned_slots: list[object] = []
             for slot in slots:
                 if not isinstance(slot, dict):
                     cleaned_slots.append(slot)
                     continue
-                asset_id = slot.get("assetId") or slot.get("asset_id")
-                if not asset_id or str(asset_id) not in missing:
-                    cleaned_slots.append(slot)
-                    continue
-                # 摘掉**引用**，槽位本身留着：位置、提示词里的编号引用都不动。
                 cleaned = dict(slot)
-                if "assetId" in cleaned:
-                    cleaned["assetId"] = None
-                if "asset_id" in cleaned:
-                    cleaned["asset_id"] = None
+                if missing:
+                    asset_id = cleaned.get("assetId") or cleaned.get("asset_id")
+                    if asset_id and str(asset_id) in missing:
+                        # 摘掉**引用**，槽位本身留着：位置、提示词里的编号引用都不动。
+                        if "assetId" in cleaned:
+                            cleaned["assetId"] = None
+                        if "asset_id" in cleaned:
+                            cleaned["asset_id"] = None
+                # 老快照的帧元数据归一（单数 targetSlotKey → 数组），复用页才能按数组读。
+                if cleaned.get("frame"):
+                    cleaned["frame"] = _normalize_frame(cleaned["frame"])
                 cleaned_slots.append(cleaned)
             config["slots"] = cleaned_slots
         result[row.id] = config
@@ -257,6 +280,16 @@ async def publish_case(
     # 出来只当快照用。快照里带着源模板的 `key` 与 `name` —— 复用时**要换成新的**
     # （模板 key 全局唯一，复用一份案例不该抢走源模板的 key）。
     config = dict(head.draft or {})
+    raw_slots = config.get("slots")
+    if isinstance(raw_slots, list):
+        config["slots"] = [
+            (
+                {**slot, "frame": _normalize_frame(slot["frame"])}
+                if isinstance(slot, dict) and slot.get("frame")
+                else slot
+            )
+            for slot in raw_slots
+        ]
 
     row = TemplateCase(
         name=payload.name,

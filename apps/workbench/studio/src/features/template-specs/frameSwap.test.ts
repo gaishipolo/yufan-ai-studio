@@ -122,6 +122,17 @@ describe('frameSwap 纯函数', () => {
     expect(frameSlotSummary(FRAME.frame, []).targetLabels).toEqual(['hero']);
   });
 
+  it('帧槽摘要兼容旧形状（只有 targetSlotKey）：按单槽回退，不抛 not iterable', () => {
+    const legacy = {
+      videoSlotKey: 'source',
+      timeSec: 1.5,
+      targetSlotKey: 'hero',
+      prompt: '把背景换成海边',
+    } as unknown as Parameters<typeof frameSlotSummary>[0];
+    expect(frameSlotSummary(legacy, [slot('hero', {label: '主图'})]).targetLabels).toEqual(['主图']);
+    expect(frameSlotSummary(legacy, []).targetLabels).toEqual(['hero']);
+  });
+
   it('可用性：无固定视频槽 / 无图片槽时明确提示', () => {
     expect(frameSwapAvailability([], [slot('hero')]).ok).toBe(false);
     expect(frameSwapAvailability([], [slot('hero')]).message).toContain('固定参考视频');

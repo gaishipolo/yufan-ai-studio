@@ -1102,4 +1102,35 @@ describe('帧槽草稿支持', () => {
     expect(fromCase.frameImageModel).toBe('agnes-image-2.5-flash');
     expect(fromCase.slots?.[0].frame).toEqual(FRAME_META);
   });
+
+  it('旧形状帧槽（只有 targetSlotKey）复用进草稿时归一，指纹不抛', () => {
+    const legacyFrame = {
+      videoSlotKey: 'source',
+      timeSec: 1.5,
+      targetSlotKey: 'hero',
+      prompt: '把背景换成海边',
+    } as unknown as typeof FRAME_META;
+    const legacySlot = {...blankFrameSlot(FRAME_META, 1, []), key: 'frame_1', frame: legacyFrame};
+    const spec = fromCaseSnapshot(
+      {model: 'm', prompt: '{{Mixed 1}}', slots: [legacySlot]},
+      {key: 'spec-new', name: '副本'},
+    );
+    expect(spec.slots?.[0].frame?.targetSlotKeys).toEqual(['hero']);
+    expect(spec.slots?.[0].frame).not.toHaveProperty('targetSlotKey');
+    expect(() => authoredFingerprint(spec)).not.toThrow();
+    // 与「一开始就是新形状」等价：打开即基线，不会被判成有未保存改动
+    const canonical = {...spec, slots: [{...spec.slots![0], frame: FRAME_META}]};
+    expect(authoredFingerprint(spec)).toBe(authoredFingerprint(canonical));
+  });
+
+  it('未归一的旧帧对象直接算指纹也不抛', () => {
+    const legacyFrame = {
+      videoSlotKey: 'source',
+      timeSec: 1.5,
+      targetSlotKey: 'hero',
+      prompt: '把背景换成海边',
+    } as unknown as typeof FRAME_META;
+    const legacySlot = {...blankFrameSlot(FRAME_META, 1, []), key: 'frame_1', frame: legacyFrame};
+    expect(() => authoredFingerprint({...blankSpec(), slots: [legacySlot]})).not.toThrow();
+  });
 });

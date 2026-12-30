@@ -1,5 +1,5 @@
 import type { SpecFrameIn, SpecSlotIn } from '@/shared/api/schema';
-import { SLOT_TYPE_LABELS, nextSlotKey } from './specDraft';
+import { SLOT_TYPE_LABELS, frameTargetKeys, nextSlotKey } from './specDraft';
 
 /**
  * 模板帧替换（截帧换元素）的纯函数与共享类型。
@@ -143,7 +143,7 @@ export function frameDraftsFromSlots(
       key: slot.key,
       videoSlotKey: slot.frame?.videoSlotKey,
       timeSec: slot.frame?.timeSec ?? 0,
-      targetSlotKeys: [...(slot.frame?.targetSlotKeys ?? [])],
+      targetSlotKeys: frameTargetKeys(slot.frame),
       prompt: slot.frame?.prompt ?? '',
     }));
 }
@@ -162,7 +162,7 @@ export function frameSlotSummary(
 ): FrameSlotSummary {
   return {
     timeSec: frame.timeSec,
-    targetLabels: frame.targetSlotKeys.map(
+    targetLabels: frameTargetKeys(frame).map(
       key => slots.find(slot => slot.key === key)?.label?.trim() || key,
     ),
     prompt: frame.prompt,

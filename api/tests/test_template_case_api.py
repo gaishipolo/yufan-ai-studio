@@ -525,3 +525,61 @@ def test_unreferenced_case_asset_can_leave_case_pool(client: TestClient) -> None
     )
     assert moved.status_code == 200, moved.text
     assert moved.json()["data"]["purpose"] == ""
+
+
+def test_legacy_frame_snapshot_is_normalized_on_read(client: TestClient) -> None:
+    """老案例快照的帧槽只有单个 `targetSlotKey`：读出来要归成 `targetSlotKeys` 数组。
+
+    多目标改造前发布的案例仍存着旧形状，前端按数组读；不归一会让复用页整页崩
+    （`[...frame.targetSlotKeys]` 抛 not iterable）。
+    """
+    import asyncio
+
+    headers = _user(client, WRITE_PERMS)
+    spec = _template(client, headers)
+    case = _publish(client, headers, spec["key"])
+
+    async def plant() -> None:
+        from sqlalchemy import select
+
+        from db.session import get_session_factory
+        from modules.template_pack.models import TemplateCase
+
+        async with get_session_factory()() as session:
+            row = await session.scalar(
+                select(TemplateCase).where(TemplateCase.id == case["id"])
+            )
+            assert row is not None
+            config = dict(row.config or {})
+            slots = [dict(slot) for slot in (config.get("slots") or [])]
+            slots.append(
+                {
+                    "key": "frame_1",
+                    "type": "image",
+                    "binding": "user",
+                    "refMode": "mixed",
+                    "minCount": 1,
+                    "maxCount": 1,
+                    "label": "帧替换",
+                    "tagIds": [],
+                    "position": len(slots),
+                    "frame": {
+                        "videoSlotKey": "source",
+                        "timeSec": 8.5,
+                        "targetSlotKey": "hero",
+                        "prompt": "换产品",
+                    },
+                }
+            )
+            config["slots"] = slots
+            row.config = config
+            await session.commit()
+
+    asyncio.run(plant())
+
+    response = client.get(f"{API}/{case['id']}", headers=headers)
+    assert response.status_code == 200, response.text
+    slots = response.json()["data"]["config"]["slots"]
+    frame = next(slot["frame"] for slot in slots if slot.get("frame"))
+    assert frame["targetSlotKeys"] == ["hero"]
+    assert "targetSlotKey" not in frame
