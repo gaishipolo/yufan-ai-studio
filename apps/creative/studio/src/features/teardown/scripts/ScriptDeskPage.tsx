@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useBlocker, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Plus, Save, Trash2 } from 'lucide-react';
 import {
   Button,
@@ -209,7 +209,6 @@ export default function ScriptDeskPage() {
   const [category, setCategory] = useState('');
   const [shots, setShots] = useState<ShotDraft[]>([blankShot(1)]);
   const [dirty, setDirty] = useState(false);
-  const [pendingNav, setPendingNav] = useState<string | null>(null);
   const [refTab, setRefTab] = useState<RefTab>('search');
   const [dupLines, setDupLines] = useState<
     { shotIndex: number; segment: string; voiceover: string }[]
@@ -274,14 +273,11 @@ export default function ScriptDeskPage() {
   }, [groupsQ.data]);
 
   const data = scriptQ.data;
-  // 有未保存修改时离开写作台（返回列表 / 查看原报告）先确认，别静默丢改动
-  const guardedNavigate = (to: string) => {
-    if (dirty) {
-      setPendingNav(to);
-      return;
-    }
-    navigate(to);
-  };
+  // 有未保存修改时拦下所有站内跳转（返回列表 / 查看原报告 / 侧栏 / 浏览器后退），统一由确认框决定 proceed 或 reset
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      dirty && currentLocation.pathname !== nextLocation.pathname,
+  );
   const isOwner = Boolean(data && subject.id === data.ownerId);
   // 后端 update_script 只允许作者本人改（管理权也不行）：前端编辑控件同口径。
   const canEdit = canManage && isOwner;
@@ -533,7 +529,7 @@ export default function ScriptDeskPage() {
             >
               参考素材
             </Button>
-            <Button size="sm" icon={<ArrowLeft size={13} />} onClick={() => guardedNavigate('/teardown/scripts')}>
+            <Button size="sm" icon={<ArrowLeft size={13} />} onClick={() => navigate('/teardown/scripts')}>
               返回列表
             </Button>
             {canSubmit && (
@@ -571,38 +567,7 @@ export default function ScriptDeskPage() {
       )}
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[320px_minmax(0,1fr)] xl:items-start">
-        {/* 窄屏（<1280px）先把编辑区放前面：参考区三个面板很长，叠在上面会把标题和分镜压到十屏之后 */}
-        <aside
-          id="desk-refs"
-          className="order-2 scroll-mt-4 xl:order-1 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto"
-        >
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center gap-1" role="tablist" aria-label="参考面板">
-              {REF_TABS.map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={refTab === tab.key}
-                  onClick={() => setRefTab(tab.key)}
-                  className={
-                    'rounded-full border px-3 py-1 text-meta transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ' +
-                    (refTab === tab.key
-                      ? 'border-ink bg-panel-soft text-ink'
-                      : 'border-line-soft text-ink-mute hover:text-ink')
-                  }
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-            {refTab === 'search' && (
-              <ReferenceSearchPanel onOpenReport={guardedNavigate} onInsert={insertSample} />
-            )}
-            {refTab === 'samples' && <FunctionSamplesPanel onInsert={insertSample} />}
-            {refTab === 'formula' && <StructureFormulaPanel onApply={requestFormula} />}
-          </div>
-        </aside>
+        {/* 编辑区在 DOM 里排在参考区前面：窄屏视觉顺序与键盘 Tab 顺序一致，不会先跳进屏幕外的参考面板 */}
         <div className="order-1 flex min-w-0 flex-col gap-4 xl:order-2">
       {canSubmit && confirmRef && refRows.length > 0 && (
         <Notice tone="warning" title={`仍有 ${refRows.length} 行标为「参考」`}>
@@ -689,7 +654,7 @@ export default function ScriptDeskPage() {
                   type="button"
                   className="text-primary-deep underline underline-offset-2"
                   onClick={() =>
-                    guardedNavigate(
+                    navigate(
                       '/teardown/items/' +
                         encodeURIComponent(ref.itemId ?? '') +
                         '?report=' +
@@ -1109,10 +1074,48 @@ export default function ScriptDeskPage() {
         )}
       </Panel>
         </div>
+
+        {/* 参考区放在编辑区之后：宽屏（xl）用 order-1 回到左列并吸顶，窄屏自然排在下面 */}
+        <aside
+          id="desk-refs"
+          className="order-2 scroll-mt-4 xl:order-1 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto"
+        >
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-1" role="tablist" aria-label="参考面板">
+              {REF_TABS.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={refTab === tab.key}
+                  onClick={() => setRefTab(tab.key)}
+                  className={
+                    'rounded-full border px-3 py-1 text-meta transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ' +
+                    (refTab === tab.key
+                      ? 'border-ink bg-panel-soft text-ink'
+                      : 'border-line-soft text-ink-mute hover:text-ink')
+                  }
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            {/* 三个面板常驻挂载、用 hidden 切换：切走再切回不丢筛选、关键词与页码 */}
+            <div hidden={refTab !== 'search'}>
+              <ReferenceSearchPanel onInsert={insertSample} />
+            </div>
+            <div hidden={refTab !== 'samples'}>
+              <FunctionSamplesPanel onInsert={insertSample} />
+            </div>
+            <div hidden={refTab !== 'formula'}>
+              <StructureFormulaPanel onApply={requestFormula} />
+            </div>
+          </div>
+        </aside>
       </div>
 
       <ConfirmDialog
-        open={pendingNav !== null}
+        open={blocker.state === 'blocked'}
         title="还有未保存的修改"
         description="离开后本次修改不会保留。"
         notice="可以先取消回到写作台点「保存」；放弃后改动将丢失。"
@@ -1120,12 +1123,11 @@ export default function ScriptDeskPage() {
         confirmTone="danger"
         confirmLabel="放弃修改并离开"
         cancelLabel="继续编辑"
-        onCancel={() => setPendingNav(null)}
+        onCancel={() => {
+          if (blocker.state === 'blocked') blocker.reset();
+        }}
         onConfirm={() => {
-          const to = pendingNav;
-          setPendingNav(null);
-          setDirty(false);
-          if (to) navigate(to);
+          if (blocker.state === 'blocked') blocker.proceed();
         }}
       />
     </div>

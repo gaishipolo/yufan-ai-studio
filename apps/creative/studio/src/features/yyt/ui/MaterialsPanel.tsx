@@ -120,12 +120,12 @@ async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
-function MaterialDetail({ row }: { row: YytMaterialRow }) {
+export function MaterialDetail({ row }: { row: YytMaterialRow }) {
   const owner = [row.teamName, row.groupName, row.authorName].filter(Boolean).join(' / ');
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoLoading, setVideoLoading] = useState(false);
   const [videoError, setVideoError] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'ok' | 'fail'>('idle');
   const loadingRef = useRef(false);
   const mountedRef = useRef(true);
   const blobUrlRef = useRef<string | null>(null);
@@ -298,12 +298,16 @@ function MaterialDetail({ row }: { row: YytMaterialRow }) {
               className="shrink-0 rounded-lg border border-line-soft px-2 py-0.5 text-meta text-ink-soft hover:bg-panel"
               onClick={() => {
                 void copyToClipboard(row.videoId).then((ok) => {
-                  setCopied(ok);
-                  if (ok) window.setTimeout(() => setCopied(false), 1500);
+                  setCopyState(ok ? 'ok' : 'fail');
+                  window.setTimeout(() => setCopyState('idle'), 1500);
                 });
               }}
             >
-              {copied ? '已复制' : '复制成片 ID'}
+              {copyState === 'ok'
+                ? '已复制'
+                : copyState === 'fail'
+                  ? '复制失败，请手动复制'
+                  : '复制成片 ID'}
             </button>
           ) : null}
         </div>

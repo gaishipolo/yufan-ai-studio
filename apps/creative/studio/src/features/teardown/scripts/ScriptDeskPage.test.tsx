@@ -26,11 +26,27 @@ const spies = vi.hoisted(() => ({
   dupBody: { current: null as Record<string, unknown> | null },
   navigate: vi.fn(),
   toast: vi.fn(),
+  blocker: {
+    current: { state: 'unblocked' } as {
+      state: string;
+      proceed?: () => void;
+      reset?: () => void;
+    },
+  },
+  shouldBlock: { current: null as ((arg: unknown) => boolean) | null },
 }));
 
 vi.mock('react-router-dom', async (importOriginal) => {
   const actual = await importOriginal<typeof RouterDom>();
-  return { ...actual, useNavigate: () => spies.navigate, useParams: () => ({ scriptId: 's-1' }) };
+  return {
+    ...actual,
+    useNavigate: () => spies.navigate,
+    useParams: () => ({ scriptId: 's-1' }),
+    useBlocker: (shouldBlock: (arg: unknown) => boolean) => {
+      spies.shouldBlock.current = shouldBlock;
+      return spies.blocker.current;
+    },
+  };
 });
 vi.mock('@/shared/lib/toast', () => ({ toast: spies.toast }));
 vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
@@ -119,6 +135,8 @@ beforeEach(() => {
   spies.updateTaskMutateAsync.mockReset();
   spies.navigate.mockReset();
   spies.toast.mockReset();
+  spies.blocker.current = { state: 'unblocked' };
+  spies.shouldBlock.current = null;
   spies.patterns.current = { groups: [] };
   spies.formulas.current = { items: [], total: 0, sort: 'cost', startDate: '', endDate: '' };
   spies.dup.current = null;
@@ -513,21 +531,26 @@ describe('写作台', () => {
     expect(screen.queryByText('镜 2')).not.toBeInTheDocument();
   });
 
-  it('有未保存修改时，返回列表先弹确认；放弃后才离开', () => {
+  it('未保存时：shouldBlock 只在 dirty 且路径变化时拦，返回列表仍发起路由跳转', () => {
     renderPage();
+    const shouldBlock = () => spies.shouldBlock.current as (arg: unknown) => boolean;
+    const toList = {
+      currentLocation: { pathname: '/teardown/scripts/s-1' },
+      nextLocation: { pathname: '/teardown/scripts' },
+    };
+    const samePath = {
+      currentLocation: { pathname: '/teardown/scripts/s-1' },
+      nextLocation: { pathname: '/teardown/scripts/s-1' },
+    };
+    expect(shouldBlock()(toList)).toBe(false);
     fireEvent.change(screen.getByLabelText('标题'), { target: { value: '改过的标题' } });
+    expect(shouldBlock()(toList)).toBe(true);
+    expect(shouldBlock()(samePath)).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: /返回列表/ }));
-    expect(spies.navigate).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog', { name: '还有未保存的修改' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
-    expect(screen.queryByRole('dialog', { name: '还有未保存的修改' })).toBeNull();
-    expect(spies.navigate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: /返回列表/ }));
-    fireEvent.click(screen.getByRole('button', { name: '放弃修改并离开' }));
     expect(spies.navigate).toHaveBeenCalledWith('/teardown/scripts');
   });
 
-  it('未保存时点引用里的「查看原报告」也先确认，放弃后才跳转', () => {
+  it('未保存时点引用里的「查看原报告」同样走路由跳转并被拦', () => {
     spies.script.current = {
       ...script(),
       references: [
@@ -544,27 +567,54 @@ describe('写作台', () => {
     renderPage();
     fireEvent.change(screen.getByLabelText('标题'), { target: { value: '改过' } });
     fireEvent.click(screen.getByRole('button', { name: '查看原报告' }));
-    expect(spies.navigate).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog', { name: '还有未保存的修改' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '放弃修改并离开' }));
     expect(spies.navigate).toHaveBeenCalledWith('/teardown/items/i-1?report=r-1');
+    const shouldBlock = spies.shouldBlock.current as (arg: unknown) => boolean;
+    expect(
+      shouldBlock({
+        currentLocation: { pathname: '/teardown/scripts/s-1' },
+        nextLocation: { pathname: '/teardown/items/i-1' },
+      }),
+    ).toBe(true);
   });
 
-  it('没有未保存修改时点返回列表直接离开，不弹确认', () => {
+  it('路由处于 blocked 时显示确认框：继续编辑 reset，放弃修改并离开 proceed', () => {
+    const reset = vi.fn();
+    const proceed = vi.fn();
+    spies.blocker.current = { state: 'blocked', reset, proceed };
+    renderPage();
+    expect(screen.getByRole('dialog', { name: '还有未保存的修改' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(proceed).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '放弃修改并离开' }));
+    expect(proceed).toHaveBeenCalledTimes(1);
+  });
+
+  it('没有未保存修改时路由不拦截，也不显示确认框', () => {
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: /返回列表/ }));
     expect(screen.queryByRole('dialog', { name: '还有未保存的修改' })).toBeNull();
     expect(spies.navigate).toHaveBeenCalledWith('/teardown/scripts');
   });
 
-  it('参考区是三个标签页：默认找参考，可切到句式样本与结构公式', () => {
+  it('参考区是三个标签页：默认只显示找参考，切换标签不丢找参考的输入', () => {
     renderPage();
-    expect(screen.getByLabelText('句子关键词')).toBeInTheDocument();
+    const kw = screen.getByLabelText('句子关键词') as HTMLInputElement;
+    fireEvent.change(kw, { target: { value: '聚拢' } });
     expect(screen.queryByRole('button', { name: '套用骨架' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: '结构公式' }));
-    expect(screen.queryByLabelText('句子关键词')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: '句式样本' }));
-    expect(screen.queryByLabelText('句子关键词')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('句子关键词').closest('[hidden]')).not.toBeNull();
+    expect((screen.getByLabelText('句子关键词') as HTMLInputElement).value).toBe('聚拢');
+    fireEvent.click(screen.getByRole('tab', { name: '找参考' }));
+    expect(screen.getByLabelText('句子关键词').closest('[hidden]')).toBeNull();
+    expect((screen.getByLabelText('句子关键词') as HTMLInputElement).value).toBe('聚拢');
+  });
+
+  it('窄屏顺序：DOM 里编辑区排在参考区前面，键盘 Tab 不会先跳进参考面板', () => {
+    renderPage();
+    const titleInput = screen.getByLabelText('标题');
+    const refTab = screen.getByRole('tab', { name: '找参考' });
+    expect(titleInput.compareDocumentPosition(refTab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('脚本级效果提示成片 ID 的来源', () => {

@@ -70,16 +70,12 @@ function withAll(first: string, values?: string[]) {
 }
 
 export default function ReferenceSearchPanel({
-  onOpenReport,
   onInsert,
 }: {
-  /** 宿主页有未保存修改时接管跳转：写作台会先用确认框拦一下 */
-  onOpenReport?: (to: string) => void;
   /** 把句子插到写作台末尾一行（标「参考」）；不传则不显示插入按钮 */
   onInsert?: (sample: ScriptReferenceSentenceOut) => void;
 } = {}) {
   const navigate = useNavigate();
-  const openReport = onOpenReport ?? ((to: string) => navigate(to));
   const facetsQ = useScriptReferenceFacets();
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [keywordInput, setKeywordInput] = useState('');
@@ -241,7 +237,7 @@ export default function ReferenceSearchPanel({
                     type="button"
                     className="text-primary-deep underline underline-offset-2"
                     onClick={() =>
-                      openReport(
+                      navigate(
                         '/teardown/items/' +
                           encodeURIComponent(s.itemId ?? '') +
                           '?report=' +
