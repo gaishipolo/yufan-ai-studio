@@ -77,6 +77,12 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     ],
   },
   {
+    group: '消息中心',
+    items: [
+      { code: 'inbox:read', name: '查看个人消息', description: '查看自己的站内信收件箱与未读数、标记已读' },
+    ],
+  },
+  {
     group: '混剪',
     items: [
       { code: 'mixcut:asset:classify', name: '发起、取消 AI 分类任务并应用分类建议', description: 'AI 分类会逐条调用付费视频模型（单次最多 50 条，后台每批 10 条自动分批），因此与「管理镜头」分开：能改素材标签不等于能花钱调用模型。' },
@@ -214,6 +220,7 @@ export const PERMISSION_CODES = [
   'image:read',
   'image:read:all',
   'image:retry:any',
+  'inbox:read',
   'library:case:read',
   'library:case:write',
   'library:create',

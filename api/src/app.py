@@ -31,6 +31,7 @@ from api.middleware import (
     RequestContextMiddleware,
 )
 from api.ops import build_ops_router
+from api.remote_proxy import RemoteProxyMiddleware
 from api.v1.router import build_v1_router
 from core.config import get_settings
 from core.logging import get_logger, setup_logging
@@ -477,6 +478,24 @@ def create_app() -> FastAPI:
     # Starlette 的 add_middleware 把新项插到列表最前（= 最外层），所以**最先
     # 加的反而最内层** —— 这里必须放在其它中间件之前。
     app.add_middleware(UnhandledErrorMiddleware)
+    # 远端代理（创意服接云端）：/identity/*、/inbox/* 整段转云端。放在
+    # UnhandledError 之后（更外层），代理响应照样经过 RequestContext
+    # （X-Request-Id / 访问日志）、全局限流与 CORS；两个地址都没配时不装这一层。
+    remote_mounts: dict[str, str] = {}
+    if settings.identity_remote_base_url.strip():
+        remote_mounts[settings.api_prefix + "/identity"] = (
+            settings.identity_remote_base_url.rstrip("/") + "/identity"
+        )
+    if settings.inbox_remote_base_url.strip():
+        remote_mounts[settings.api_prefix + "/inbox"] = (
+            settings.inbox_remote_base_url.rstrip("/") + "/inbox"
+        )
+    if remote_mounts:
+        app.add_middleware(
+            RemoteProxyMiddleware,
+            mounts=remote_mounts,
+            timeout_sec=settings.remote_proxy_timeout_sec,
+        )
     app.add_middleware(
         GlobalRateLimitMiddleware,
         limit_per_min=settings.rate_limit_global_per_min,

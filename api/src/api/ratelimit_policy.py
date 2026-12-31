@@ -266,6 +266,16 @@ EXEMPT_WRITE_ROUTES: Mapping[str, Exemption] = {
         why="幂等开关，单行更新，无外部调用",
         review_by=NEAR_TERM,
     ),
+    # ---- 站内信 ----
+    "POST /inbox/notifications": Exemption(
+        why=(
+            "服务间通知投递：apps/workbench/api/src/modules/inbox/dependencies.py 的 "
+            "require_inbox_service_token 校验 X-Inbox-Service-Token（与 "
+            "INBOX_SERVICE_TOKEN 比对，未配置一律拒绝）；没有登录主体，"
+            "不能用按用户计数的 rate_limit"
+        ),
+        review_by=NEAR_TERM,
+    ),
 }
 
 

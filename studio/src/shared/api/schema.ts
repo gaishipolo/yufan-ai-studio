@@ -1415,6 +1415,70 @@ export interface ImageRetryOut {
   status: string;
 }
 
+/** InboxMessageOut */
+export interface InboxMessageOut {
+  /** 消息 ID */
+  id: string;
+  /** 消息类型：system / direct */
+  kind?: "system" | "direct";
+  /** 发件人用户 ID；系统通知为 null */
+  senderId?: string | null;
+  /** 发件人显示名 */
+  senderName?: string;
+  /** 标题 */
+  title: string;
+  /** 正文 */
+  body?: string;
+  /** 来源产品：workbench / creative 等 */
+  source?: string;
+  /** 点击消息要打开的站内链接（可选） */
+  linkUrl?: string | null;
+  /** 发送时间（UTC） */
+  createdAt: string;
+  /** 已读时间；未读为 null */
+  readAt?: string | null;
+}
+
+/** InboxNotificationIn */
+export interface InboxNotificationIn {
+  /** 收件人用户 ID 列表（自动去重） */
+  recipientIds: string[];
+  /** 标题 */
+  title: string;
+  /** 正文 */
+  body?: string;
+  /** 点击消息要打开的站内链接（可选） */
+  linkUrl?: string | null;
+  /** 来源产品：workbench / creative 等 */
+  source?: string;
+  /** 消息类型，默认 system */
+  kind?: "system" | "direct";
+  /** 发件人用户 ID（服务间调用可选） */
+  senderId?: string | null;
+  /** 发件人显示名（服务间调用可选） */
+  senderName?: string;
+}
+
+/** InboxNotificationOut */
+export interface InboxNotificationOut {
+  /** 创建的消息 ID */
+  messageId: string;
+  /** 实际投递的收件人数（去重后） */
+  delivered?: number;
+}
+
+/** InboxReadAllOut */
+export interface InboxReadAllOut {
+  /** 本次标记为已读的条数 */
+  updated?: number;
+}
+
+/** InboxUnreadCountOut */
+export interface InboxUnreadCountOut {
+  /** 未读消息数 */
+  count?: number;
+}
+
 /** 生成入库结果。`created=False` = 命中幂等（sourceKey 重复或内容相同）。
 
 不返回整条资产：调用方（生成侧）需要的是「拿到 id 去关联任务」，
@@ -7761,6 +7825,16 @@ export interface EndpointData {
   "GET /api/v1/images": Page<ImageJobOut>;
   /** 重试失败的生图 */
   "POST /api/v1/images/{job_id}/retry": ImageRetryOut;
+  /** 我的收件箱（分页） */
+  "GET /api/v1/inbox/messages": Page<InboxMessageOut>;
+  /** 全部标记已读 */
+  "POST /api/v1/inbox/messages/read-all": InboxReadAllOut;
+  /** 标记一条消息已读（幂等） */
+  "POST /api/v1/inbox/messages/{message_id}/read": InboxMessageOut;
+  /** 投递站内通知（服务间，X-Inbox-Service-Token 校验） */
+  "POST /api/v1/inbox/notifications": InboxNotificationOut;
+  /** 未读消息数 */
+  "GET /api/v1/inbox/unread-count": InboxUnreadCountOut;
   /** 资产库列表（分页 + 分面） */
   "GET /api/v1/library/assets": LibraryAssetPage;
   /** 批量写：逐条判定，部分失败返回明细 */

@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **467** 个接口 / **16** 个模块
+> 版本 `0.2.0`｜共 **472** 个接口 / **17** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -127,6 +127,12 @@ Authorization: Bearer <accessToken>
 |---|---|---|
 | `usage:read` | 查看用量看板 | 查看自己在指定区间内的生成用量（次数 / 时长 / 张数） |
 | `usage:read:all` | 查看全部用量 | 用量看板的数据范围可以切到「全部成员」，并按使用人查看构成 |
+
+**消息中心**
+
+| 权限码 | 名称 | 说明 |
+|---|---|---|
+| `inbox:read` | 查看个人消息 | 查看自己的站内信收件箱与未读数、标记已读 |
 
 **混剪**
 
@@ -369,11 +375,12 @@ Authorization: Bearer <accessToken>
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
-| 资产库 | 49 | 见下方 `4.12` |
-| LLM 配置 | 7 | 见下方 `4.13` |
-| 模型驱动 | 14 | 见下方 `4.14` |
-| 模板封装 | 40 | 见下方 `4.15` |
-| 用量看板 | 4 | 见下方 `4.16` |
+| 消息中心 | 5 | 见下方 `4.12` |
+| 资产库 | 49 | 见下方 `4.13` |
+| LLM 配置 | 7 | 见下方 `4.14` |
+| 模型驱动 | 14 | 见下方 `4.15` |
+| 模板封装 | 40 | 见下方 `4.16` |
+| 用量看板 | 4 | 见下方 `4.17` |
 
 ### 4.1 身份（42 个）
 
@@ -9438,7 +9445,103 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 **响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
-### 4.12 资产库（49 个）
+### 4.12 消息中心（5 个）
+
+| 方法 | 路径 | 说明 | 鉴权 |
+|---|---|---|---|
+| `GET` | `/api/v1/inbox/messages` | 我的收件箱（分页） | 🔒 |
+| `POST` | `/api/v1/inbox/messages/read-all` | 全部标记已读 | 🔒 |
+| `POST` | `/api/v1/inbox/messages/{message_id}/read` | 标记一条消息已读（幂等） | 🔒 |
+| `POST` | `/api/v1/inbox/notifications` | 投递站内通知（服务间，X-Inbox-Service-Token 校验） | 公开 |
+| `GET` | `/api/v1/inbox/unread-count` | 未读消息数 | 🔒 |
+
+#### `GET /api/v1/inbox/messages`
+
+**我的收件箱（分页）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `unreadOnly` | query | `boolean` | 否 | 只看未读 |
+| `page` | query | `number` | 否 | 页码，从 1 开始 |
+| `pageSize` | query | `number` | 否 | 每页条数 |
+
+**响应** `ApiResponse<Page<InboxMessageOut>>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `InboxMessageOut[]` | 是 | 当前页数据 |
+| `total` | `number` | 是 | 总条数（用于分页器） |
+| `page` | `number` | 是 | 当前页码，从 1 开始 |
+| `pageSize` | `number` | 是 | 每页条数 |
+
+#### `POST /api/v1/inbox/messages/read-all`
+
+**全部标记已读**
+
+**响应** `ApiResponse<InboxReadAllOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `updated` | `number` | 否 | 本次标记为已读的条数 |
+
+#### `POST /api/v1/inbox/messages/{message_id}/read`
+
+**标记一条消息已读（幂等）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `message_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<InboxMessageOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 消息 ID |
+| `kind` | `"system" \| "direct"` | 否 | 消息类型：system / direct |
+| `senderId` | `string \| null` | 否 | 发件人用户 ID；系统通知为 null |
+| `senderName` | `string` | 否 | 发件人显示名 |
+| `title` | `string` | 是 | 标题 |
+| `body` | `string` | 否 | 正文 |
+| `source` | `string` | 否 | 来源产品：workbench / creative 等 |
+| `linkUrl` | `string \| null` | 否 | 点击消息要打开的站内链接（可选） |
+| `createdAt` | `string` | 是 | 发送时间（UTC） |
+| `readAt` | `string \| null` | 否 | 已读时间；未读为 null |
+
+#### `POST /api/v1/inbox/notifications`
+
+**投递站内通知（服务间，X-Inbox-Service-Token 校验）**
+
+**请求体** `InboxNotificationIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `recipientIds` | `string[]` | 是 | 收件人用户 ID 列表（自动去重） |
+| `title` | `string` | 是 | 标题 |
+| `body` | `string` | 否 | 正文 |
+| `linkUrl` | `string \| null` | 否 | 点击消息要打开的站内链接（可选） |
+| `source` | `string` | 否 | 来源产品：workbench / creative 等 |
+| `kind` | `"system" \| "direct"` | 否 | 消息类型，默认 system |
+| `senderId` | `string \| null` | 否 | 发件人用户 ID（服务间调用可选） |
+| `senderName` | `string` | 否 | 发件人显示名（服务间调用可选） |
+
+**响应** `ApiResponse<InboxNotificationOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `messageId` | `string` | 是 | 创建的消息 ID |
+| `delivered` | `number` | 否 | 实际投递的收件人数（去重后） |
+
+#### `GET /api/v1/inbox/unread-count`
+
+**未读消息数**
+
+**响应** `ApiResponse<InboxUnreadCountOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `count` | `number` | 否 | 未读消息数 |
+
+### 4.13 资产库（49 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -10940,7 +11043,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `rejectReason` | `string \| null` | 否 |  |
 | `trashedFromState` | `string \| null` | 否 |  |
 
-### 4.13 LLM 配置（7 个）
+### 4.14 LLM 配置（7 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -11098,7 +11201,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `promptTokens` | `number` | 否 |  |
 | `completionTokens` | `number` | 否 |  |
 
-### 4.14 模型驱动（14 个）
+### 4.15 模型驱动（14 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -11389,7 +11492,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `message` | `string` | 否 |  |
 | `data` | `modules__model_driver__schema__TaskOut \| null` | 否 |  |
 
-### 4.15 模板封装（40 个）
+### 4.16 模板封装（40 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -12586,7 +12689,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `frameImageModel` | `string` | 否 |  |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
-### 4.16 用量看板（4 个）
+### 4.17 用量看板（4 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -14078,6 +14181,53 @@ speaker / durationSec），另加「段落」—— 段落名来自结构段落�
 |---|---|---|---|
 | `id` | `string` | 是 | 生图记录 ID |
 | `status` | `string` | 是 | 重试后的状态，固定为 `queued` |
+
+### `InboxMessageOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 消息 ID |
+| `kind` | `"system" \| "direct"` | 否 | 消息类型：system / direct |
+| `senderId` | `string \| null` | 否 | 发件人用户 ID；系统通知为 null |
+| `senderName` | `string` | 否 | 发件人显示名 |
+| `title` | `string` | 是 | 标题 |
+| `body` | `string` | 否 | 正文 |
+| `source` | `string` | 否 | 来源产品：workbench / creative 等 |
+| `linkUrl` | `string \| null` | 否 | 点击消息要打开的站内链接（可选） |
+| `createdAt` | `string` | 是 | 发送时间（UTC） |
+| `readAt` | `string \| null` | 否 | 已读时间；未读为 null |
+
+### `InboxNotificationIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `recipientIds` | `string[]` | 是 | 收件人用户 ID 列表（自动去重） |
+| `title` | `string` | 是 | 标题 |
+| `body` | `string` | 否 | 正文 |
+| `linkUrl` | `string \| null` | 否 | 点击消息要打开的站内链接（可选） |
+| `source` | `string` | 否 | 来源产品：workbench / creative 等 |
+| `kind` | `"system" \| "direct"` | 否 | 消息类型，默认 system |
+| `senderId` | `string \| null` | 否 | 发件人用户 ID（服务间调用可选） |
+| `senderName` | `string` | 否 | 发件人显示名（服务间调用可选） |
+
+### `InboxNotificationOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `messageId` | `string` | 是 | 创建的消息 ID |
+| `delivered` | `number` | 否 | 实际投递的收件人数（去重后） |
+
+### `InboxReadAllOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `updated` | `number` | 否 | 本次标记为已读的条数 |
+
+### `InboxUnreadCountOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `count` | `number` | 否 | 未读消息数 |
 
 ### `IngestOut`
 

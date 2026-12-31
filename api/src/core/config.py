@@ -188,6 +188,21 @@ class Settings(BaseSettings):
                 )
         return value
 
+    # ---------- 远端接入（创意服 → 云端）----------
+    # 创意服（局域网部署）配置后走「云端唯一账号源 + 云端消息主库」：
+    # - IDENTITY_REMOTE_BASE_URL 非空 → /api/v1/identity/* 转发云端，
+    #   请求主体解析改调云端 /identity/me
+    # - INBOX_REMOTE_BASE_URL 非空 → /api/v1/inbox/* 转发云端
+    # 都是「云端 API 根」（含 /api/v1），如 http://8.148.228.101:8080/api/v1。
+    # 留空 = 本进程本地数据。
+    identity_remote_base_url: str = ""
+    inbox_remote_base_url: str = ""
+    # 服务间通知令牌：云端 POST /inbox/notifications 校验 X-Inbox-Service-Token；
+    # 留空 = 该接口拒绝所有请求（fail-closed）。
+    inbox_service_token: str = ""
+    # 远端代理 / 远程身份解析的单次 HTTP 超时（秒）。
+    remote_proxy_timeout_sec: float = 15.0
+
     # ---------- 运行时配置（数据库）----------
     # 加密库中密钥的主密钥。空 = 只允许读写非密钥项。
     config_secret_key: str = ""

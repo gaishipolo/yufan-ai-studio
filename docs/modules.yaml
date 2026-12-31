@@ -265,6 +265,20 @@ capabilities:
       - docs/ASSET_LIBRARY_V2_TASK_LOGIC.md
     reuse_hint: 素材入库/引用/删除校验复用 library 及 core/ports/library_*，业务模块不要另存整文件资产
 
+  - id: inbox
+    name: 站内信（消息中心）
+    purpose: 云端唯一的消息主库：收件箱、未读数、已读与服务间通知投递；创意服经远端代理访问
+    packages:
+      - apps/workbench/api/src/modules/inbox
+    entrypoints:
+      - apps/workbench/api/src/modules/inbox/__init__.py
+      - apps/workbench/api/src/modules/inbox/router.py
+      - api/src/core/ports/notifications.py
+      - api/src/api/remote_proxy.py
+    docs:
+      - docs/adr/0031-inbox-cloud-master-and-identity-remote.md
+    reuse_hint: 业务模块发站内信走 core.ports.notifications.notify_users()（不要 import inbox）；创意服接云端配 IDENTITY_REMOTE_BASE_URL / INBOX_REMOTE_BASE_URL，由 RemoteProxyMiddleware 转发
+
 products:
   - id: workbench
     name: AI 工作台
@@ -277,6 +291,7 @@ products:
       - storyboard
       - task
       - template_pack
+      - inbox
 
   - id: creative
     name: 创意（拆解 / 混剪 / 柚柚兔）

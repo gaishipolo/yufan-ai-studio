@@ -10,6 +10,7 @@
 
 from api.authn import register_principal_resolver
 from api.module import ModuleSpec
+from core.config import settings
 from core.pages import PageSpec
 from core.ports.accounts import register_account_status_checker
 from core.ports.org_directory import register_org_directory
@@ -23,13 +24,20 @@ from modules.identity.org_directory import IdentityOrgDirectory
 from modules.identity.permission_directory import IdentityPermissionDirectory
 from modules.identity.permissions import SPECS
 from modules.identity.principal import IdentityPrincipalResolver
+from modules.identity.remote_principal import RemoteIdentityPrincipalResolver
 from modules.identity.reviewer_directory import SqlReviewerDirectory
 from modules.identity.router import router
 from modules.identity.seed import seed as seed_demo
 from modules.identity.workbench_config import USER_WORKBENCH
 
-# 必须在模块被 import 时注册（发现流程 import 本包即生效）
-register_principal_resolver(IdentityPrincipalResolver())
+# 必须在模块被 import 时注册（发现流程 import 本包即生效）。
+# 配了 IDENTITY_REMOTE_BASE_URL（创意服接云端账号）→ 远程解析器：不本地验签，
+# 每请求用原始令牌调云端 /identity/me；否则用本地库解析（现状）。
+register_principal_resolver(
+    RemoteIdentityPrincipalResolver()
+    if settings.identity_remote_base_url.strip()
+    else IdentityPrincipalResolver()
+)
 # 无请求上下文的调用方（后台任务 / CLI）靠这条判断账号是否还能干活
 register_account_status_checker(IdentityAccountStatus())
 # 资产库的「小组素材库」要按组成员关系过滤，但它不能 import 本模块

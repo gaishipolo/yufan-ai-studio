@@ -24,7 +24,7 @@ from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.authn import resolve_principal
+from api.authn import resolve_token_principal
 from api.ratelimit_policy import mark_rate_limited
 from api.route_auth_policy import mark_auth_required
 from core.config import settings
@@ -38,7 +38,6 @@ from core.ratelimit import (
     retry_after_seconds,
 )
 from core.response import PageParams
-from core.security import user_from_token
 from db.session import get_session
 from infra import get_image_provider, get_queue, get_storage, get_video_provider
 from infra.ai.base import ModelProvider
@@ -98,8 +97,7 @@ async def get_actor(
     它是本地联调用的合成主体，不该受真实数据影响（否则停用 u_001 会让本地开发登不进去）。
     """
     if credentials is not None:
-        claimed = user_from_token(credentials.credentials)
-        user = await resolve_principal(claimed, session)
+        user = await resolve_token_principal(credentials.credentials, session)
         if user is None:
             # 令牌本身没坏，坏的是它指向的账号（停用 / 被删 / 改过密码）：
             # 必须回 401 让前端重新登录

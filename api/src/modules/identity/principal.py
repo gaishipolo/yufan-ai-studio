@@ -20,6 +20,7 @@ from datetime import UTC
 from typing import TYPE_CHECKING
 
 from core.context import CurrentUser
+from core.security import user_from_token
 from modules.identity.service import IdentityService
 
 if TYPE_CHECKING:  # 仅用于类型标注，避免运行期多引入
@@ -81,3 +82,9 @@ class IdentityPrincipalResolver:
             issued_at=principal.issued_at,
             session_id=principal.session_id,
         )
+
+    async def resolve_token(
+        self, token: str, session: AsyncSession
+    ) -> CurrentUser | None:
+        """令牌 → 本地权威主体：先验签解出主体，再走 `resolve()` 查库复核。"""
+        return await self.resolve(user_from_token(token), session)

@@ -81,6 +81,7 @@ from core.ports.library_ingest import has_library_ingest
 from core.ports.library_lookup import has_library_lookup
 from core.ports.library_references import library_references_ready
 from core.ports.model_generation import has_model_generation
+from core.ports.notifications import has_notification_sender
 from core.ports.org_directory import has_org_directory
 from core.ports.permission_directory import has_permission_directory
 from core.ports.reviewer_directory import has_reviewer_directory
@@ -371,6 +372,15 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         implementer="modules/teardown（`yyt_links`，import 期注册）",
         when_unregistered="返回空映射（无关联拆解报告）——复盘分析不因未装配拆解模块而报错",
         is_registered=has_teardown_reports_source,
+    ),
+    PortSpec(
+        name="notification-sender",
+        module="core.ports.notifications",
+        protocol="NotificationSender",
+        implementer="apps/workbench/api/src/modules/inbox（import 期注册 LocalNotificationSender，"
+        "直接落云端 RDS）",
+        when_unregistered="notify_users() 返回 0（中性值）：业务动作照常，只是没发通知",
+        is_registered=has_notification_sender,
     ),
 )
 

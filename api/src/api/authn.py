@@ -32,12 +32,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
 from core.ports.host import Port
+from core.security import user_from_token
 
 __all__ = [
     "PrincipalResolver",
     "register_principal_resolver",
     "reset_principal_resolver",
     "resolve_principal",
+    "resolve_token_principal",
 ]
 
 
@@ -51,6 +53,9 @@ class PrincipalResolver(Protocol):
     - 返回 `None`：主体已失效（账号被删/停用），调用方应回 401 而不是放行
 
     `session` 是本次请求的数据库会话，实现方复用它即可，不要另开连接。
+
+    可选实现 `resolve_token(token, session)`：直接用**原始令牌**复核（远程身份
+    模式下创意服不本地验签、不持有云端 `JWT_SECRET`，见 `resolve_token_principal`）。
     """
 
     async def resolve(
@@ -88,3 +93,24 @@ async def resolve_principal(
     if resolver is None:
         return principal
     return await resolver.resolve(principal, session)
+
+
+async def resolve_token_principal(
+    token: str, session: AsyncSession
+) -> CurrentUser | None:
+    """令牌 → 权威主体（请求链路唯一入口）。
+
+    解析器实现了可选的 `resolve_token(token, session)` 就直接把原始令牌交给它
+    自行验证（远程身份模式：创意服不持有云端 `JWT_SECRET`，本地不验签，直接问
+    云端）；否则按本地流程：先验签解出主体，再交给 `resolve()` 查库复核。
+    没有注册解析器时与改造前一致：签名有效即权威。
+    """
+    resolver = _resolver.single()
+    if resolver is None:
+        return user_from_token(token)
+    resolve_token = getattr(resolver, "resolve_token", None)
+    if callable(resolve_token):
+        result: CurrentUser | None = await resolve_token(token, session)
+        return result
+    claimed = user_from_token(token)
+    return await resolver.resolve(claimed, session)

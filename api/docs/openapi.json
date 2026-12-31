@@ -19440,6 +19440,223 @@
         }
       }
     },
+    "/api/v1/inbox/messages": {
+      "get": {
+        "tags": [
+          "消息中心"
+        ],
+        "summary": "我的收件箱（分页）",
+        "operationId": "list_messages_api_v1_inbox_messages_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "unreadOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "只看未读",
+              "default": false,
+              "title": "Unreadonly"
+            },
+            "description": "只看未读"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "页码，从 1 开始",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "页码，从 1 开始"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "每页条数",
+              "default": 24,
+              "title": "Pagesize"
+            },
+            "description": "每页条数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Page_InboxMessageOut__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inbox/unread-count": {
+      "get": {
+        "tags": [
+          "消息中心"
+        ],
+        "summary": "未读消息数",
+        "operationId": "unread_count_api_v1_inbox_unread_count_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_InboxUnreadCountOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/inbox/messages/{message_id}/read": {
+      "post": {
+        "tags": [
+          "消息中心"
+        ],
+        "summary": "标记一条消息已读（幂等）",
+        "operationId": "mark_message_read_api_v1_inbox_messages__message_id__read_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Message Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_InboxMessageOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inbox/messages/read-all": {
+      "post": {
+        "tags": [
+          "消息中心"
+        ],
+        "summary": "全部标记已读",
+        "operationId": "mark_all_messages_read_api_v1_inbox_messages_read_all_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_InboxReadAllOut_"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/inbox/notifications": {
+      "post": {
+        "tags": [
+          "消息中心"
+        ],
+        "summary": "投递站内通知（服务间，X-Inbox-Service-Token 校验）",
+        "operationId": "deliver_notifications_api_v1_inbox_notifications_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InboxNotificationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_InboxNotificationOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/library/assets": {
       "get": {
         "tags": [
@@ -28467,6 +28684,114 @@
         "type": "object",
         "title": "ApiResponse[ImageRetryOut]"
       },
+      "ApiResponse_InboxMessageOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxMessageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[InboxMessageOut]"
+      },
+      "ApiResponse_InboxNotificationOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxNotificationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[InboxNotificationOut]"
+      },
+      "ApiResponse_InboxReadAllOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxReadAllOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[InboxReadAllOut]"
+      },
+      "ApiResponse_InboxUnreadCountOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxUnreadCountOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[InboxUnreadCountOut]"
+      },
       "ApiResponse_IngestOut_": {
         "properties": {
           "code": {
@@ -29972,6 +30297,33 @@
         },
         "type": "object",
         "title": "ApiResponse[Page[ImageJobOut]]"
+      },
+      "ApiResponse_Page_InboxMessageOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Page_InboxMessageOut_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[Page[InboxMessageOut]]"
       },
       "ApiResponse_Page_MixcutAssetOut__": {
         "properties": {
@@ -39767,6 +40119,226 @@
         "title": "ImageRetryOut",
         "description": "重试只回 id / status。\n\n不回整份 `ImageJobOut`：持有 `image:retry:any` 的人可以帮别人重跑，\n但没有 `image:read:all`，不该顺带读到别人的 prompt（与 task 的重试同一口径）。"
       },
+      "InboxMessageOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "消息 ID"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "system",
+              "direct"
+            ],
+            "title": "Kind",
+            "description": "消息类型：system / direct",
+            "default": "system"
+          },
+          "senderId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Senderid",
+            "description": "发件人用户 ID；系统通知为 null"
+          },
+          "senderName": {
+            "type": "string",
+            "title": "Sendername",
+            "description": "发件人显示名",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "标题"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body",
+            "description": "正文",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "来源产品：workbench / creative 等",
+            "default": ""
+          },
+          "linkUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linkurl",
+            "description": "点击消息要打开的站内链接（可选）"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat",
+            "description": "发送时间（UTC）"
+          },
+          "readAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readat",
+            "description": "已读时间；未读为 null"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "createdAt"
+        ],
+        "title": "InboxMessageOut"
+      },
+      "InboxNotificationIn": {
+        "properties": {
+          "recipientIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Recipientids",
+            "description": "收件人用户 ID 列表（自动去重）"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "description": "标题"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Body",
+            "description": "正文",
+            "default": ""
+          },
+          "linkUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linkurl",
+            "description": "点击消息要打开的站内链接（可选）"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Source",
+            "description": "来源产品：workbench / creative 等",
+            "default": ""
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "system",
+              "direct"
+            ],
+            "title": "Kind",
+            "description": "消息类型，默认 system",
+            "default": "system"
+          },
+          "senderId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Senderid",
+            "description": "发件人用户 ID（服务间调用可选）"
+          },
+          "senderName": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Sendername",
+            "description": "发件人显示名（服务间调用可选）",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipientIds",
+          "title"
+        ],
+        "title": "InboxNotificationIn"
+      },
+      "InboxNotificationOut": {
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "title": "Messageid",
+            "description": "创建的消息 ID"
+          },
+          "delivered": {
+            "type": "integer",
+            "title": "Delivered",
+            "description": "实际投递的收件人数（去重后）",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "messageId"
+        ],
+        "title": "InboxNotificationOut"
+      },
+      "InboxReadAllOut": {
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "title": "Updated",
+            "description": "本次标记为已读的条数",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "InboxReadAllOut"
+      },
+      "InboxUnreadCountOut": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "description": "未读消息数",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "InboxUnreadCountOut"
+      },
       "IngestOut": {
         "properties": {
           "assetId": {
@@ -46872,6 +47444,34 @@
         },
         "type": "object",
         "title": "Page[ImageJobOut]"
+      },
+      "Page_InboxMessageOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InboxMessageOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 24
+          }
+        },
+        "type": "object",
+        "title": "Page[InboxMessageOut]"
       },
       "Page_MixcutAssetOut_": {
         "properties": {

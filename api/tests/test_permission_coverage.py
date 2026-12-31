@@ -419,6 +419,9 @@ def test_builtin_role_permissions_are_declared() -> None:
 #: 加条目的代价：将来有人给这个码配了页面，这张表就该删掉它
 #: （`test_page_exemptions_have_no_stale_entries` 会抓）。
 BACKGROUND_ONLY_PERMISSIONS: dict[str, str] = {
+    # inbox（站内信）：本期只搭框架与通道，没有前端页面；收件箱接口按登录用户
+    # 本人数据隔离，权限码只是「查看个人消息」的判定点。
+    "inbox:read": "inbox 模块本期无前端页面（先搭框架与通道），接口按 actor.id 隔离本人数据",
     # export 模块：异步 CSV 导出。前端没有任何入口（产物走后台 + 对象存储），
     # 所以没有页面可以声明它 —— 它本来就不该被页面开关影响。
     "export:read": "export 模块无前端页面（CLI/运维用）",

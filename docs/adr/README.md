@@ -4,7 +4,7 @@
 
 ## 怎么写
 
-1. 复制 `TEMPLATE.md` 为 `NNNN-kebab-case.md`，编号顺延（当前最大 0025）。
+1. 复制 `TEMPLATE.md` 为 `NNNN-kebab-case.md`，编号顺延（当前最大 0031）。
 2. 状态写 **提议 / 已接受 / 已被取代**（被取代时写清取代者）；实现后补实现状态与验证测试。
 3. 必须写「否决的替代方案」：哪怕只是「不做」也要写原因。
 4. 在本页索引表登记一行；`scripts/check_agents.py` 校验编号连续、索引齐全与模板章节。
@@ -42,3 +42,6 @@
 | [0026-teardown-remake-prompt-single-source.md](0026-teardown-remake-prompt-single-source.md) | 复刻成片提示词改为单一来源规则集，取消总字数下限 | 已接受并实现 |
 | [0027-teardown-template-lighting-wardrobe-and-quality-issues.md](0027-teardown-template-lighting-wardrobe-and-quality-issues.md) | 拆解模板补光线与服装字段，复刻结果回显未通过校验项 | 已接受并实现 |
 | [0028-yyt-daily-metrics-and-pivot.md](0028-yyt-daily-metrics-and-pivot.md) | 柚柚兔成片日明细每日落库与复盘分析 | 已接受并实现 |
+| [0029-effect-attribution-is-video-level.md](0029-effect-attribution-is-video-level.md) | 效果归因只到成片级，镜头与段落不落效果 | 已接受（补录） |
+| [0030-script-library-creative-scripts.md](0030-script-library-creative-scripts.md) | 脚本库以编导成稿为主对象，含审核、派发与效果回流 | 提议 |
+| [0031-inbox-cloud-master-and-identity-remote.md](0031-inbox-cloud-master-and-identity-remote.md) | 站内信以云端为主库，创意服经远端通道接入账号与消息 | 提议 |
