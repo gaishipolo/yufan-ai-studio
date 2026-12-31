@@ -7,6 +7,8 @@ import pytest
 from auth_support import admin_headers
 from fastapi.testclient import TestClient
 
+_HITS: dict[str, int] = {}
+
 
 def _handler(request: httpx.Request) -> httpx.Response:
     path = request.url.path
@@ -15,33 +17,40 @@ def _handler(request: httpx.Request) -> httpx.Response:
             200, json={"code": 0, "tenant_access_token": "t-test", "expire": 7200}
         )
     if path == "/open-apis/contact/v3/departments/0/children":
+        _HITS["children"] = _HITS.get("children", 0) + 1
+        # 现在用 fetch_child=true 一次递归拉全部部门；逐个部门拉旧接口会报错
+        if request.url.params.get("fetch_child") != "true":
+            return httpx.Response(400, json={"code": 400, "msg": "fetch_child=true required"})
         return httpx.Response(
             200,
             json={
                 "code": 0,
                 "data": {
                     "items": [
-                        {"open_department_id": "od_1", "name": "内容部"},
-                        {"open_department_id": "od_2", "name": "运营部"},
+                        {
+                            "open_department_id": "od_1",
+                            "name": "内容部",
+                            "parent_department_id": "0",
+                        },
+                        {
+                            "open_department_id": "od_2",
+                            "name": "运营部",
+                            "parent_department_id": "0",
+                        },
+                        {
+                            "open_department_id": "od_3",
+                            "name": "剪辑组",
+                            "parent_department_id": "od_1",
+                        },
                     ],
                     "has_more": False,
                 },
             },
         )
-    if path == "/open-apis/contact/v3/departments/od_1/children":
-        return httpx.Response(
-            200,
-            json={
-                "code": 0,
-                "data": {
-                    "items": [{"open_department_id": "od_3", "name": "剪辑组"}],
-                    "has_more": False,
-                },
-            },
-        )
     if path.startswith("/open-apis/contact/v3/departments/") and path.endswith("/children"):
-        return httpx.Response(200, json={"code": 0, "data": {"items": [], "has_more": False}})
+        return httpx.Response(400, json={"code": 400, "msg": "per-department children unused"})
     if path == "/open-apis/contact/v3/users/find_by_department":
+        _HITS["users"] = _HITS.get("users", 0) + 1
         dept = request.url.params.get("department_id")
         mapping: dict[str, list[dict[str, str]]] = {
             "0": [
@@ -72,6 +81,7 @@ def _feishu_env(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setenv("FEISHU_APP_ID", "cli_test")
     monkeypatch.setenv("FEISHU_APP_SECRET", "secret_test")
+    _HITS.clear()
     feishu.reset_cache()
     monkeypatch.setattr(
         feishu,
@@ -127,6 +137,22 @@ def test_users_keyword_search_and_department_filter(client: TestClient) -> None:
     )
     assert len(page2.json()["data"]["items"]) == 1
     assert page2.json()["data"]["total"] == 4
+
+
+def test_directory_snapshot_single_flight() -> None:
+    """弹窗同时拉「部门」「成员」两个接口时，只真正遍历一次通讯录。"""
+    import asyncio
+
+    from infra import feishu
+
+    async def run():
+        return await asyncio.gather(feishu.directory_snapshot(), feishu.directory_snapshot())
+
+    first, second = asyncio.run(run())
+    assert first.users == second.users
+    assert _HITS.get("children") == 1
+    # 根部门 0 + od_1 + od_2 + od_3 各拉一次直属成员
+    assert _HITS.get("users") == 4
 
 
 def test_feishu_directory_not_configured_returns_502(

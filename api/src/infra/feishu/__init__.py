@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from dataclasses import dataclass
@@ -29,11 +30,15 @@ _TIMEOUT_SEC = 15.0
 _DIRECTORY_TTL_SEC = 300.0
 #: 部门树遍历上限（防御异常数据）。
 _MAX_DEPARTMENTS = 5000
+#: 并发拉取各部门成员的上限（飞书接口限速 50 次/秒，8 路足够且不触限）。
+_USER_FETCH_CONCURRENCY = 8
 
 #: app_id -> (tenant_access_token, expires_at)
 _TOKEN_CACHE: dict[str, tuple[str, float]] = {}
 #: app_id -> (expires_at, snapshot)
 _DIRECTORY_CACHE: dict[str, tuple[float, FeishuDirectory]] = {}
+#: 通讯录拉取单飞锁：弹窗同时请求「部门」「成员」两个接口，缓存为空时只遍历一次。
+_DIRECTORY_LOCK: asyncio.Lock | None = None
 
 
 class FeishuError(RuntimeError):
@@ -77,8 +82,17 @@ def _build_client() -> httpx.AsyncClient:
 
 def reset_cache() -> None:
     """仅测试使用：清掉 token 缓存与通讯录快照。"""
+    global _DIRECTORY_LOCK
     _TOKEN_CACHE.clear()
     _DIRECTORY_CACHE.clear()
+    _DIRECTORY_LOCK = None
+
+
+def _directory_lock() -> asyncio.Lock:
+    global _DIRECTORY_LOCK
+    if _DIRECTORY_LOCK is None:
+        _DIRECTORY_LOCK = asyncio.Lock()
+    return _DIRECTORY_LOCK
 
 
 async def _tenant_token(client: httpx.AsyncClient) -> str:
@@ -119,45 +133,56 @@ async def _get(
     return result
 
 
-async def _fetch_directory(client: httpx.AsyncClient, token: str) -> FeishuDirectory:
-    departments: dict[str, FeishuDepartment] = {
-        "0": FeishuDepartment(department_id="0", name="全员", parent_id=None)
-    }
-    users: dict[str, dict[str, Any]] = {}
-    queue: list[str] = ["0"]
-    while queue and len(departments) <= _MAX_DEPARTMENTS:
-        dept_id = queue.pop(0)
-        # 子部门（分页）
+def _dept_name(item: dict[str, Any]) -> str:
+    """部门名称：优先 name，缺失时退回 i18n_name（字段级权限不全时只有其一）。"""
+    name = str(item.get("name") or "").strip()
+    if name:
+        return name
+    i18n = item.get("i18n_name")
+    if isinstance(i18n, dict):
+        for key in ("zh_cn", "en_us", "ja_jp"):
+            value = str(i18n.get(key) or "").strip()
+            if value:
+                return value
+    return ""
+
+
+async def _fetch_all_departments(
+    client: httpx.AsyncClient, token: str
+) -> list[dict[str, Any]]:
+    """递归拉取根部门下全部子部门（fetch_child=true，分页）。"""
+    items: list[dict[str, Any]] = []
+    page_token = ""
+    while True:
+        params: dict[str, Any] = {
+            "department_id_type": "open_department_id",
+            "page_size": 50,
+            "fetch_child": "true",
+        }
+        if page_token:
+            params["page_token"] = page_token
+        data = await _get(client, token, "/contact/v3/departments/0/children", params)
+        items.extend(data.get("items") or [])
+        if len(items) > _MAX_DEPARTMENTS or not data.get("has_more"):
+            break
+        page_token = str(data.get("page_token") or "")
+        if not page_token:
+            break
+    return items[: _MAX_DEPARTMENTS + 1]
+
+
+async def _fetch_department_users(
+    client: httpx.AsyncClient,
+    token: str,
+    dept_id: str,
+    semaphore: asyncio.Semaphore,
+    users: dict[str, dict[str, Any]],
+) -> None:
+    """拉一个部门的直属成员（分页），结果并进共享的 users 字典。"""
+    async with semaphore:
         page_token = ""
         while True:
             params: dict[str, Any] = {
-                "department_id_type": "open_department_id",
-                "page_size": 50,
-            }
-            if page_token:
-                params["page_token"] = page_token
-            data = await _get(
-                client, token, f"/contact/v3/departments/{dept_id}/children", params
-            )
-            for item in data.get("items") or []:
-                did = str(item.get("open_department_id") or "")
-                if not did or did in departments:
-                    continue
-                departments[did] = FeishuDepartment(
-                    department_id=did,
-                    name=str(item.get("name") or ""),
-                    parent_id=dept_id,
-                )
-                queue.append(did)
-            if not data.get("has_more"):
-                break
-            page_token = str(data.get("page_token") or "")
-            if not page_token:
-                break
-        # 部门直属成员（分页）
-        page_token = ""
-        while True:
-            params = {
                 "department_id": dept_id,
                 "department_id_type": "open_department_id",
                 "user_id_type": "open_id",
@@ -187,6 +212,32 @@ async def _fetch_directory(client: httpx.AsyncClient, token: str) -> FeishuDirec
             page_token = str(data.get("page_token") or "")
             if not page_token:
                 break
+
+
+async def _fetch_directory(client: httpx.AsyncClient, token: str) -> FeishuDirectory:
+    # 部门一次递归拉齐（原来按部门串行拉 children，56 个部门要 2 分钟级）
+    departments: dict[str, FeishuDepartment] = {
+        "0": FeishuDepartment(department_id="0", name="全员", parent_id=None)
+    }
+    for item in await _fetch_all_departments(client, token):
+        did = str(item.get("open_department_id") or "")
+        if not did or did in departments:
+            continue
+        parent = str(item.get("parent_department_id") or "").strip() or "0"
+        departments[did] = FeishuDepartment(
+            department_id=did,
+            name=_dept_name(item),
+            parent_id=parent,
+        )
+    # 部门成员并发拉取（限流 8 路）；根部门 "0" 也拉（直属根部门的成员）
+    users: dict[str, dict[str, Any]] = {}
+    semaphore = asyncio.Semaphore(_USER_FETCH_CONCURRENCY)
+    await asyncio.gather(
+        *(
+            _fetch_department_users(client, token, dept_id, semaphore, users)
+            for dept_id in departments
+        )
+    )
     contacts = tuple(
         FeishuContact(
             open_id=str(item["open_id"]),
@@ -205,15 +256,19 @@ async def directory_snapshot(*, force: bool = False) -> FeishuDirectory:
     app_id = _cfg("FEISHU_APP_ID")
     if not app_id or not _cfg("FEISHU_APP_SECRET"):
         raise FeishuError("飞书未配置：请在运维页「飞书通知」填写 App ID 与 App Secret")
-    now = time.time()
     cached = _DIRECTORY_CACHE.get(app_id)
-    if cached and not force and cached[0] > now:
+    if cached and not force and cached[0] > time.time():
         return cached[1]
-    async with _build_client() as client:
-        token = await _tenant_token(client)
-        snapshot = await _fetch_directory(client, token)
-    _DIRECTORY_CACHE[app_id] = (now + _DIRECTORY_TTL_SEC, snapshot)
-    return snapshot
+    # 单飞：并发的「部门」「成员」请求等同一个拉取，避免重复遍历通讯录
+    async with _directory_lock():
+        cached = _DIRECTORY_CACHE.get(app_id)
+        if cached and not force and cached[0] > time.time():
+            return cached[1]
+        async with _build_client() as client:
+            token = await _tenant_token(client)
+            snapshot = await _fetch_directory(client, token)
+        _DIRECTORY_CACHE[app_id] = (time.time() + _DIRECTORY_TTL_SEC, snapshot)
+        return snapshot
 
 
 async def send_text(*, receive_id: str, text: str, receive_id_type: str = "open_id") -> str:
