@@ -74,9 +74,17 @@ class MemoryJobQueue:
                 # 下每一跳都被立刻重排，轮询退化成忙循环：实测单跳约 0.38 秒，
                 # `GENERATION_MAX_POLLS=900` 在 ~5.7 分钟内就烧完 —— 一个正常要
                 # 6-8 分钟的视频必然被判「生成超时，请重试」，而上游其实还在正常生成。
-                loop = asyncio.get_running_loop()
-                self._next[parent.id] = (job, loop.time() + max(0.0, delay))
-                return parent.id
+                #
+                # 只有父任务仍在执行（`_running`）且还没 staging 过下一跳时才挂上去；
+                # 父任务已 ack/release 的话 `_next[parent.id]` 永远不会被提升，续接会
+                # 静默消失（审查 P3-15）—— 此时落到下面的普通入队/幂等检查。
+                if parent.id in self._running and parent.id not in self._next:
+                    loop = asyncio.get_running_loop()
+                    self._next[parent.id] = (job, loop.time() + max(0.0, delay))
+                    return parent.id
+                if parent.id in self._next:
+                    # 已有下一跳：同键只留一条（与 db 驱动「父行仍在 → 返回 parent.id」同口径）
+                    return parent.id
             if key and key in self._by_key:
                 # 同键只留一条：pending 与 running 都算占用（与 db 驱动一致）
                 return self._by_key[key]

@@ -174,7 +174,7 @@ async def run_debug_rewrite(session: AsyncSession, payload: RewriteDebugIn) -> R
     try:
         applied = apply_slot_text_overrides(trace.spec, trace.overrides, {})
         fills, synthetic = _preview_fills(applied)
-        compiled = compile_spec(applied, fills)
+        compiled = compile_spec(applied, fills, compat_legacy=True)
     except AppError as exc:
         return RewriteDebugOut(ok=False, error=str(exc), **base)
 

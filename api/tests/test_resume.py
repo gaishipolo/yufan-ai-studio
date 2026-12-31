@@ -170,6 +170,7 @@ def test_task_submit_mode_snapshot_overrides_current_catalog() -> None:
     async def scenario() -> tuple[str, str]:
         factory = get_session_factory()
         async with factory() as session:
+            old = datetime.now(tz=UTC) - timedelta(hours=2)
             sync_orphan = VideoTask(
                 title="同步孤儿",
                 prompt="雪山",
@@ -179,6 +180,8 @@ def test_task_submit_mode_snapshot_overrides_current_catalog() -> None:
                 submit_mode="sync",
                 author_id="u_001",
                 author_name="老大",
+                started_at=old,
+                created_at=old,
             )
             async_running = VideoTask(
                 title="异步运行中",

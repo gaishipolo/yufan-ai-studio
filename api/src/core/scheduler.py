@@ -53,6 +53,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 
 from core.coordination import LeaderElector, LocalLeaderElector
@@ -104,6 +105,13 @@ COOLDOWN_MARGIN_SEC = 60.0
 #: 最终抢到了租约，但协作层本身是原子的（`_claim_ticket` 只有一个赢家），
 #: 下一轮 `acquire` 会看到「holder 是本实例」而直接返回 True。
 ACQUIRE_TIMEOUT_SEC = 30.0
+
+#: 释放租约本身的超时（秒）。
+#:
+#: 与 `_acquire` 同一条道理：release 也是同步存储往返，挂死的 SMB / S3 会让
+#: `to_thread` 永远不回来，`run_once` 的 finally 被按住，**所有**周期任务一起停摆。
+#: 释放失败只是多占一会儿租约（本来就有 TTL 兜底），绝不能拖住调度器（审查 P2-9）。
+RELEASE_TIMEOUT_SEC = 10.0
 
 
 def lease_ttl(job: PeriodicJob) -> float:
@@ -266,7 +274,16 @@ class Scheduler:
     async def _release(self, name: str) -> None:
         """释放租约，同样离开事件循环。失败不影响调度：租约本来就会 TTL 过期。"""
         try:
-            await asyncio.to_thread(self._elector.release, name)
+            await asyncio.wait_for(
+                asyncio.to_thread(self._elector.release, name),
+                timeout=RELEASE_TIMEOUT_SEC,
+            )
+        except TimeoutError:
+            logger.warning(
+                "释放集群租约超时（>%.0f 秒）：%s —— 存储可能已卡死，等 TTL 自然过期",
+                RELEASE_TIMEOUT_SEC,
+                name,
+            )
         except Exception:  # noqa: BLE001 - TTL 兜底，释放失败只是多占一会儿
             logger.debug("释放集群租约失败（等 TTL 过期）：%s", name)
 
@@ -296,27 +313,48 @@ class Scheduler:
                     continue
             timed_out = False
             cancelled = False
+            # 不用 `wait_for`：它把「handler 自己抛的 TimeoutError」与「调度器
+            # 超时」混成同一个异常（审查 P2-10）——handler 内部的 asyncio.timeout
+            # 会让整条任务被误判超时、进长冷却。改用 wait + 显式取消：只有到点
+            # 仍未完成的 task 才算调度超时；它自己抛的 TimeoutError 走普通异常分支。
             try:
-                await asyncio.wait_for(job.handler(), timeout=timeout)
-            except TimeoutError:
-                # 单独一条日志：这是「代码没错、但它就是回不来」，和抛异常是两回事
-                # （超时多半是外部依赖卡住，异常多半是逻辑错）。两者排查方向完全不同。
-                timed_out = True
-                logger.error(
-                    "周期任务超时（>%.0f 秒）已取消：%s —— 期间本轮其它任务被推迟；"
-                    "租约保留到自然过期，别的实例不会同时接管这件不可逆的事",
-                    timeout,
-                    job.name,
-                )
-                continue
+                task = asyncio.ensure_future(job.handler())
+                done, _pending = await asyncio.wait({task}, timeout=timeout)
+                if task not in done:
+                    # 单独一条日志：这是「代码没错、但它就是回不来」，和抛异常是两回事
+                    # （超时多半是外部依赖卡住，异常多半是逻辑错）。两者排查方向完全不同。
+                    timed_out = True
+                    task.cancel()
+                    # 取消期间 handler 的清理代码可能抛任意异常；与 CancelledError
+                    # 分支同口径吞掉（只记调度超时），不能让它穿出 run_once 把
+                    # 整个调度循环带走。
+                    with suppress(asyncio.CancelledError, Exception):
+                        await task
+                    logger.error(
+                        "周期任务超时（>%.0f 秒）已取消：%s —— 期间本轮其它任务被推迟；"
+                        "租约保留到自然过期，别的实例不会同时接管这件不可逆的事",
+                        timeout,
+                        job.name,
+                    )
+                    continue
+                try:
+                    task.result()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:  # noqa: BLE001 - 一个任务炸掉不能拖垮调度器
+                    logger.exception("周期任务失败：%s", job.name)
+                    continue
             except asyncio.CancelledError:
                 # 停机宽限期到了会 cancel 正在跑的 serve()：取消不等于停止，卡在
                 # to_thread 里的旧活还会继续跑一会儿。与超时路径同一处理——保留
                 # 租约并进入冷却；若在 finally 里归还租约，别的实例会立刻接管
                 # 同一件不可逆的事，形成双执行。取消要原样继续抛出。
+                task.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await task
                 cancelled = True
                 raise
-            except Exception:  # noqa: BLE001 - 一个任务炸掉不能拖垮调度器
+            except Exception:  # noqa: BLE001 - 创建任务本身失败也不能拖垮调度器
                 logger.exception("周期任务失败：%s", job.name)
                 continue
             finally:

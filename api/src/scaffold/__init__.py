@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import ast
+import keyword
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,7 +33,7 @@ from scaffold.templates import (
     SERVICE_TMPL,
 )
 
-_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*\Z")
 #: 会写进 Python 源码的字符串里、因此必须挡住的字符：引号（会截断字面量）、
 #: 反斜杠（会转义掉后面的引号）、控制字符（会破坏缩进与 lint）。
 #: 报错要早、要清楚 —— 否则失败点在「模块发现」而不是「你 --label 里有个引号」。
@@ -110,8 +111,10 @@ class ModulePlan:
 
 
 def validate(plan: ModulePlan) -> None:
-    if not _NAME_RE.match(plan.name):
-        raise ScaffoldError(f"模块名必须是 snake_case：{plan.name!r}")
+    if not _NAME_RE.match(plan.name) or keyword.iskeyword(plan.name):
+        raise ScaffoldError(
+            f"模块名必须是 snake_case 且不能是 Python 关键字：{plan.name!r}"
+        )
     if not plan.label.strip():
         raise ScaffoldError("必须提供模块中文名（--label）")
     for field, value in (("--label", plan.label), ("--group", plan.group)):
@@ -158,6 +161,19 @@ def render(plan: ModulePlan) -> dict[str, str]:
     return files
 
 
+def _module_dirs(root: Path) -> list[Path]:
+    """本仓存在的模块目录：框架公共模块 + 各产品 apps/*/api/src/modules。
+
+    只看 `root/src/modules` 会漏掉产品模块（workbench / creative 的业务模块
+    在 apps 下），撞码/撞权限的预检就形同虚设（审查 P3-2）。
+    """
+    candidates = [root / "src" / "modules"]
+    apps_root = root.parent / "apps"
+    if apps_root.is_dir():
+        candidates.extend(sorted(apps_root.glob("*/api/src/modules")))
+    return [item for item in candidates if item.is_dir()]
+
+
 def _used_codes(root: Path) -> dict[int, str]:
     """扫描现有模块的 `errors.py`，返回 {错误码值: 模块名}。
 
@@ -165,18 +181,53 @@ def _used_codes(root: Path) -> dict[int, str]:
     读不到号段的文件直接跳过——那种 `errors.py` 不是本脚手架生成的。
     """
     used: dict[int, str] = {}
-    modules_dir = root / "src" / "modules"
-    if not modules_dir.is_dir():
-        return used
-    for errors_file in modules_dir.glob("*/errors.py"):
-        text = errors_file.read_text(encoding="utf-8")
-        slot = _SLOT_RE.search(text)
-        if slot is None:
-            continue
-        base = int(slot.group(1)) * 10
-        for status, seq in _CODE_DEF_RE.findall(text):
-            used[int(status) * 100 + base + int(seq)] = errors_file.parent.name
+    for modules_dir in _module_dirs(root):
+        for errors_file in modules_dir.glob("*/errors.py"):
+            text = errors_file.read_text(encoding="utf-8")
+            slot = _SLOT_RE.search(text)
+            if slot is None:
+                continue
+            base = int(slot.group(1)) * 10
+            for status, seq in _CODE_DEF_RE.findall(text):
+                used[int(status) * 100 + base + int(seq)] = errors_file.parent.name
     return used
+
+
+def _declared_permissions(root: Path) -> frozenset[str]:
+    """既有权限点全集：运行时权限目录（权威）+ 各模块 PermissionSpec 字面量。
+
+    CLI 执行 `app new-module` 时通常还没做模块发现，光看 catalog 会是空集；
+    AST 扫字面量补上这一缺口（常量拼接的权限码仍以运行时目录为准）。
+    """
+    from core.permissions import catalog as permission_catalog
+
+    codes = set(permission_catalog.codes())
+    for modules_dir in _module_dirs(root):
+        for py_file in modules_dir.glob("*/*.py"):
+            try:
+                tree = ast.parse(py_file.read_text(encoding="utf-8"))
+            except (OSError, SyntaxError):
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                func = node.func
+                name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
+                if name != "PermissionSpec":
+                    continue
+                code = ""
+                if (
+                    node.args
+                    and isinstance(node.args[0], ast.Constant)
+                    and isinstance(node.args[0].value, str)
+                ):
+                    code = node.args[0].value
+                for kw in node.keywords:
+                    if kw.arg == "code" and isinstance(kw.value, ast.Constant):
+                        code = str(kw.value.value)
+                if code:
+                    codes.add(code)
+    return frozenset(codes)
 
 
 def _declared_pages(root: Path) -> dict[str, str]:
@@ -194,29 +245,27 @@ def _declared_pages(root: Path) -> dict[str, str]:
     模块里很常见（`usage` / `catalog` / `image` 都是）。
     """
     pages: dict[str, str] = {page.code: page.route for page in page_catalog.all()}
-    modules_dir = root / "src" / "modules"
-    if not modules_dir.is_dir():
-        return pages
-    for init_file in modules_dir.glob("*/__init__.py"):
-        try:
-            tree = ast.parse(init_file.read_text(encoding="utf-8"))
-        except (OSError, SyntaxError):
-            continue
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
+    for modules_dir in _module_dirs(root):
+        for init_file in modules_dir.glob("*/__init__.py"):
+            try:
+                tree = ast.parse(init_file.read_text(encoding="utf-8"))
+            except (OSError, SyntaxError):
                 continue
-            func = node.func
-            name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
-            if name != "PageSpec":
-                continue
-            code = route = ""
-            for keyword in node.keywords:
-                if keyword.arg == "code" and isinstance(keyword.value, ast.Constant):
-                    code = str(keyword.value.value)
-                elif keyword.arg == "route" and isinstance(keyword.value, ast.Constant):
-                    route = str(keyword.value.value)
-            if code:
-                pages[code] = route
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                func = node.func
+                name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
+                if name != "PageSpec":
+                    continue
+                code = route = ""
+                for kw in node.keywords:
+                    if kw.arg == "code" and isinstance(kw.value, ast.Constant):
+                        code = str(kw.value.value)
+                    elif kw.arg == "route" and isinstance(kw.value, ast.Constant):
+                        route = str(kw.value.value)
+                if code:
+                    pages[code] = route
     return pages
 
 
@@ -258,6 +307,22 @@ def create_module(plan: ModulePlan, root: Path) -> list[Path]:
             raise ScaffoldError(
                 f"路由 {page_route} 已被页面 {code} 占用：请换一个 --perm"
             )
+
+    # 权限码同样不能撞：生成模块会声明 <perm>:read/create/update/delete，
+    # 撞上既有权限点时装配期 PermissionCatalog.declare 抛 RegistryError，
+    # 整个后端起不来，而脚手架当时报的是「生成成功」（审查 P3-3）。
+    declared_perms = _declared_permissions(root)
+    perm_clashes = sorted(
+        code
+        for code in (
+            f"{plan.perm}:{action}" for action in ("read", "create", "update", "delete")
+        )
+        if code in declared_perms
+    )
+    if perm_clashes:
+        raise ScaffoldError(
+            f"权限码 {'、'.join(perm_clashes)} 已被既有模块占用：请换一个 --perm"
+        )
 
     files = render(plan)
 

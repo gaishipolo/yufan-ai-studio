@@ -1215,7 +1215,8 @@ async def compile_for(
         # 随机档没有可选素材，slot_values 传空；模型稿仍走同一条覆盖闸门。
         spec = apply_slot_text_overrides(spec, overrides, {})
 
-    compiled = compile_spec(spec, fills)
+    # 执行期可能编译 2026-11-27 之前发布的历史版本：兼容旧槽位引用形状。
+    compiled = compile_spec(spec, fills, compat_legacy=True)
     # 使用者对「运行时参数」的选择（计费模式等）：只在编译结果里生效，
     # **不落进 spec.params** —— 那是作者的部分，模板版本不该被谁用了一次改掉。
     # `CompiledRequest.params` 是 Mapping（不可变），所以整份重建而不是就地改。

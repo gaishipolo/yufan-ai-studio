@@ -824,9 +824,12 @@ async def _redrive_job(session: Any, job_id: str) -> None:
         raise SystemExit(1)
 
     now = utcnow()
-    await session.execute(
+    # 条件更新：查状态与重投之间 worker 可能已把这一行领取为 running（或改过
+    # 状态），只更新「此刻仍是 dead」的行并核对 rowcount；否则会把在跑任务重置
+    # 为 pending 并清掉租约凭据，导致任务被中止后二次执行（审查 P2-14）。
+    updated = await session.execute(
         update(QueuedJob)
-        .where(QueuedJob.id == job_id)
+        .where(QueuedJob.id == job_id, QueuedJob.status == JOB_DEAD)
         .values(
             status=JOB_PENDING,
             run_at=now,
@@ -837,6 +840,12 @@ async def _redrive_job(session: Any, job_id: str) -> None:
             updated_at=now,
         )
     )
+    if getattr(updated, "rowcount", 0) != 1:
+        await session.rollback()
+        print(
+            f"{job_id} 在检查和重投之间已被 worker 领取为 running（或记录已变化），拒绝重投。"
+        )
+        raise SystemExit(1)
     await session.commit()
     print(f"已重投 {job_id}（{row.name}），attempts 归零")
     print(

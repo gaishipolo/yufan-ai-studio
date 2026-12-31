@@ -136,6 +136,36 @@ class DriverJobStore:
             },
         )
 
+    async def set_external_id(self, record_id: str, external_id: str) -> bool:
+        """从提交台账回填凭证（崩溃恢复用；语义见 `generation/store.py::ExternalIdRecoverable`）。
+
+        与 `mark_submitted` 只差一处，但很关键：**不复位 `submit_attempts`** ——
+        回填说明「上游可能真的已经受理并计费」，复位会让后续失败被误判成
+        「没提交过」而重新提交（重复计费）。
+
+        `submit_mode` 只在还没有快照时补 `"async"`：台账能给出凭证的前提就是
+        这次提交有独立任务号（异步形态）；已有快照是提交当时的事实，不动。
+        """
+        return await update_unless_terminal(
+            self.session,
+            DriverJob,
+            record_id,
+            TERMINAL_STATUSES,
+            {
+                "external_id": external_id,
+                "status": STATUS_RUNNING,
+                "started_at": now_expr(),
+                "progress": case(
+                    (DriverJob.progress < 1, 1),
+                    else_=DriverJob.progress,
+                ),
+                "submit_mode": case(
+                    (DriverJob.submit_mode.is_(None), "async"),
+                    else_=DriverJob.submit_mode,
+                ),
+            },
+        )
+
     @staticmethod
     def _snapshot_submit_mode(job: DriverJob) -> str | None:
         """提交成功时把供应商形态写进记录，恢复时不必重新解析当前模型目录。"""

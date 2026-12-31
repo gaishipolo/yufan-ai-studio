@@ -379,6 +379,11 @@ def _optional(key: str, position: int, **over: object) -> InputSlot:
         "label": key,
     }
     base.update(over)
+    # 这些用例测的是编译期的编号派生/文案兜底，不是「未选时文案必须来自框选段」
+    # 的预检；直接给 empty_text 的夹具补上 anchor 标记，避免被 2026-11-27 的
+    # 可选槽位守卫拒绝（规则本身由 test_template_optional_refs 覆盖）。
+    if base.get("empty_text") and "empty_text_from_anchor" not in over:
+        base["empty_text_from_anchor"] = True
     return InputSlot(**base)  # type: ignore[arg-type]
 
 
@@ -486,11 +491,12 @@ def test_filled_text_can_reference_a_required_slot() -> None:
         _source(),
         _user("detail", 1),
         _optional("hero", 2, filled_text="参考 {{slot:detail}}"),
-        editable="{{slot:hero}}",
+        # 必填槽位必须被正文引用（P3-10 起 compile_spec 也执行必填引守卫）
+        editable="{{slot:detail}}；{{slot:hero}}",
     )
     out = compile_spec(spec, _fills(source=(VIDEO,), detail=(DETAIL_1,), hero=(HERO,)))
-    # detail 是必填 → 拿到 Mixed 2；hero 自己拿 Mixed 3
-    assert out.prompt == "参考 {{Mixed 2}}"
+    # detail 是必填 → 拿到 Mixed 2；hero 自己拿 Mixed 3，文案里的 detail 展开成 Mixed 2
+    assert out.prompt == "{{Mixed 2}}；参考 {{Mixed 2}}"
 
 
 def test_empty_text_can_reference_a_required_slot() -> None:
@@ -503,11 +509,11 @@ def test_empty_text_can_reference_a_required_slot() -> None:
         _source(),
         _user("detail", 1),
         _optional("hero", 2, empty_text="参考 {{slot:detail}}"),
-        editable="{{slot:hero}}",
+        editable="{{slot:detail}}；{{slot:hero}}",
     )
     out = compile_spec(spec, _fills(source=(VIDEO,), detail=(DETAIL_1,)))
     # hero 没填 → 用未选时文案；里面的 detail 引用展开成它的编号
-    assert out.prompt == "参考 {{Mixed 2}}"
+    assert out.prompt == "{{Mixed 2}}；参考 {{Mixed 2}}"
 
 
 def test_empty_text_cannot_reference_an_optional_slot() -> None:

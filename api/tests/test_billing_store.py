@@ -376,6 +376,43 @@ def test_concurrent_same_key_insert_is_swallowed(monkeypatch: pytest.MonkeyPatch
 # --- 修复轮：列宽守卫、LIKE 通配符转义 ----------------------------------------------
 
 
+def test_concurrent_same_key_new_value_still_appends_correction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """并发同键异值：后到者撞唯一约束后必须重读并补差额，不能把修正当「重复」吞掉（审查 P2-15）。"""
+    first = BillingSample("credits", Decimal("10"), "credit", "settled", "e-race")
+    asyncio.run(store.append_event(**_fields(), sample=first))  # type: ignore[arg-type]
+
+    real_factory = store.get_session_factory
+    state = {"blinded": False}
+
+    def factory() -> object:
+        maker = real_factory()
+
+        def make() -> object:
+            session = maker()
+            if not state["blinded"]:
+                state["blinded"] = True
+
+                async def _blind(*args: object, **kwargs: object) -> None:
+                    return None
+
+                session.scalar = _blind  # type: ignore[method-assign]
+            return session
+
+        return make
+
+    monkeypatch.setattr(store, "get_session_factory", factory)
+    second = BillingSample("credits", Decimal("12"), "credit", "settled", "e-race")
+    asyncio.run(store.append_event(**_fields(), sample=second))  # type: ignore[arg-type]
+
+    rows = asyncio.run(_rows())
+    assert [row.stage for row in rows] == ["settled", "correction"], (
+        "并发同键异值的差额修正被吞掉了"
+    )
+    assert [row.amount_fen for row in rows] == [50, 10]
+
+
 def test_overlong_external_ref_raises_instead_of_truncating() -> None:
     """`external_ref` 是 `String(128)`：129 字符过得了键长校验，但 PG 会整条拒收。"""
     sample = BillingSample(

@@ -57,7 +57,11 @@ def _record(*, created_minutes_ago: int) -> GenerationRecord:
 
 def _extend(store: object, record: GenerationRecord) -> None:
     runner = GenerationRunner(MemoryJobQueue())
-    asyncio.run(runner._extend_deadline(store, record, "video", record.id))  # noqa: SLF001
+    asyncio.run(
+        runner._extend_deadline(  # noqa: SLF001
+            store, record, "video", record.id, now=datetime.now(tz=UTC)
+        )
+    )
 
 
 def test_queueing_extends_the_wall_clock() -> None:

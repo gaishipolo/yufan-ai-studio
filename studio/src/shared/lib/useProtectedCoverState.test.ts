@@ -75,6 +75,37 @@ describe('useProtectedCoverState', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:protected-cover');
   });
 
+  it('换 src 时 loading 不保留已 revoke 的旧 blob 地址', async () => {
+    let created = 0;
+    Object.assign(URL, {
+      createObjectURL: vi.fn(() => `blob:cover-${++created}`),
+      revokeObjectURL: vi.fn(),
+    });
+    let resolveSecond: (blob: Blob) => void = () => {};
+    let calls = 0;
+    getMock.mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) return Promise.resolve(new Blob(['a']));
+      return new Promise((resolve) => {
+        resolveSecond = resolve;
+      });
+    });
+    const { result, rerender } = renderHook(
+      ({ src }) => useProtectedCoverState(src),
+      { initialProps: { src: '/api/v1/library/assets/a5/thumbnail' } },
+    );
+    await waitFor(() => expect(result.current).toEqual({ url: 'blob:cover-1', status: 'ready' }));
+
+    rerender({ src: '/api/v1/library/assets/a6/thumbnail' });
+
+    expect(result.current.status).toBe('loading');
+    expect(result.current.url).toBeUndefined();
+    await act(async () => {
+      resolveSecond(new Blob(['b']));
+    });
+    await waitFor(() => expect(result.current).toEqual({ url: 'blob:cover-2', status: 'ready' }));
+  });
+
   it('旧 hook 委托新状态：失败仍返回 undefined，语义不变', async () => {
     getMock.mockRejectedValue(new Error('404'));
 

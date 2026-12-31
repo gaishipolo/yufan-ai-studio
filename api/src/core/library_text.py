@@ -48,6 +48,19 @@ MAX_TEXT_REF_BYTES = 256 * 1024
 
 _TOKEN = re.compile(r"\{\{\s*Text\s+(\d+)\s*\}\}")
 
+
+def _text_ref_number(raw: str) -> int | None:
+    """`{{Text N}}` 的数字 → int；超过 Python int 位数上限等非法值返回 None。
+
+    Python 3.11+ 对十进制字符串转 int 有 4300 位上限，超长会抛 ValueError。
+    提示词上限 7000 字，塞得下这种 token —— 不接住的话受理接口是 500 而不是 400
+    （审查 P2-12）。读路径（inject）同样要保持宽容、不抛。
+    """
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
 _SNAPSHOT_KEYS = ("assetId", "name", "version", "sha256", "content", "sizeBytes")
 
 
@@ -101,7 +114,11 @@ def validate_text_refs(prompt: str, refs: Sequence[Mapping[str, Any]]) -> None:
     拼出几 MB 的提示词，被供应商的长度上限拒成一句看不懂的参数错误。
     """
     for match in _TOKEN.finditer(prompt):
-        number = int(match[1])
+        number = _text_ref_number(match[1])
+        if number is None:
+            raise BadRequest(
+                f"提示词引用了 {{{{Text {match[1][:16]}…}}}}, 文本素材编号过大"
+            )
         if number < 1 or number > len(refs):
             raise BadRequest(
                 f"提示词引用了 {{{{Text {number}}}}}, 但本次只绑定了 {len(refs)} 份文本素材"
@@ -137,8 +154,8 @@ def inject_text_refs(prompt: str, refs: Sequence[Mapping[str, Any]]) -> str:
         return prompt
 
     def replace(match: re.Match[str]) -> str:
-        number = int(match[1])
-        if number < 1 or number > len(refs):
+        number = _text_ref_number(match[1])
+        if number is None or number < 1 or number > len(refs):
             # 编号越界：留原文，不抛。理由同上。
             return match[0]
         return str(refs[number - 1].get("content") or "")
@@ -218,8 +235,8 @@ def inject_masked_text_refs(
         return prompt
 
     def replace(match: re.Match[str]) -> str:
-        number = int(match[1])
-        if number < 1 or number > len(refs):
+        number = _text_ref_number(match[1])
+        if number is None or number < 1 or number > len(refs):
             return match[0]
         return str(refs[number - 1].get("content") or "")
 

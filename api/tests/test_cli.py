@@ -391,6 +391,52 @@ async def test_drop_job_does_not_delete_a_job_claimed_after_the_check() -> None:
         await _forget_job(job_id)
 
 
+async def test_redrive_does_not_reset_a_job_claimed_after_the_check() -> None:
+    """查状态与重投之间被领取为 running 的队列行，--redrive 不能重置为 pending（审查 P2-14）。"""
+    from sqlalchemy import update
+
+    import cli as cli_mod
+    from db.jobs import JOB_DEAD, JOB_RUNNING, QueuedJob
+    from db.session import get_session_factory
+
+    job_id = await _seed_job(JOB_DEAD, "cli.redrive-race")
+    try:
+
+        class _RaceSession:
+            def __init__(self, inner: Any) -> None:
+                self.inner = inner
+                self.claimed = False
+
+            async def get(self, model: Any, ident: Any) -> Any:
+                row = await self.inner.get(model, ident)
+                if ident == job_id and not self.claimed:
+                    self.claimed = True
+                    async with get_session_factory()() as other:
+                        await other.execute(
+                            update(QueuedJob)
+                            .where(QueuedJob.id == job_id)
+                            .values(status=JOB_RUNNING, lease_token="worker-lease", attempts=1)
+                        )
+                        await other.commit()
+                return row
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(self.inner, name)
+
+        async with get_session_factory()() as session:
+            with pytest.raises(SystemExit) as stopped:
+                await cli_mod._redrive_job(_RaceSession(session), job_id)
+            assert stopped.value.code == 1
+        async with get_session_factory()() as check:
+            row = await check.get(QueuedJob, job_id)
+            assert row is not None
+            assert row.status == JOB_RUNNING, "正在跑的队列行被重投重置成 pending 了"
+            assert row.lease_token == "worker-lease"
+            assert row.attempts == 1
+    finally:
+        await _forget_job(job_id)
+
+
 def test_jobs_explains_the_memory_driver() -> None:
     """内存驱动没有可查的队列——要说清楚「为什么查不到」，而不是打印一张空表。"""
     result = _run("jobs", extra_env={"QUEUE_DRIVER": "memory"})

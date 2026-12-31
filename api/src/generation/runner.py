@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -365,6 +365,25 @@ class GenerationRunner:
                 # 进程在「供应商已受理 → 写库」之间崩过。库里既没有 external_id
                 # 也没有成功记录，无法判断供应商是否已经扣费，因此**绝不自动重提**：
                 # 宁可让一条任务失败等人核对，也不能产生第二份账单。
+                #
+                # 但它可能还在提交窗口内：停机把 submit job release 回队列、或租约
+                # 到期被重投时，另一个实例（或同一实例尚未退出的旧进程）可能仍在
+                # 提交/落盘。提交 job 的硬超时就是「提交预算 + 余量 + 落盘预算」，
+                # 窗口内先跳过不判死，到期后由周期巡检 / 下次启动恢复判死（审查 P2-3）。
+                started_at = record.timeout_started_at or record.created_at
+                if started_at is not None:
+                    if started_at.tzinfo is None:
+                        started_at = started_at.replace(tzinfo=UTC)
+                    window = await self._submit_budget(kind, record_id)
+                    if await read_now(session) < started_at + timedelta(seconds=window):
+                        logger.warning(
+                            "提交结果未知但仍在提交窗口内（可能仍在提交/落盘），跳过判死 "
+                            "kind=%s id=%s attempts=%d",
+                            kind,
+                            record_id,
+                            record.submit_attempts,
+                        )
+                        return
                 logger.warning(
                     "提交结果未知，跳过自动重提（可能已计费）kind=%s id=%s attempts=%d",
                     kind,
@@ -737,7 +756,10 @@ class GenerationRunner:
                 store = pipeline.store(session)
                 # 成功时只记「供应商说成功了」；失败由终态事务统一收口。
                 #: 预算内只记「供应商说成功了」，落盘与提交都留到预算外做
-                succeeded: tuple[Any, Any] | None = None
+                succeeded: tuple[Any, Any, Any] | None = None
+                #: 失败终态同理：结算补拉可能很慢（如外部账单分页接口），
+                #: 放到预算外做，避免已失败的任务被外层超时反复取消、排下一跳。
+                failed_terminal: tuple[Any, Any, Any] | None = None
                 # 轮询也有硬上限：单次 poll 卡住（供应商不回、连接半开）会一直占着协程，
                 # 队列 timeout 到点直接丢弃 job，整条轮询链就断了。超时按普通异常兜住，
                 # 由下面的 except 排下一跳。
@@ -989,51 +1011,31 @@ class GenerationRunner:
                         )
 
                         if state == GenerationState.SUCCEEDED:
-                            # 终态补拉一次真实结算值（驱动支持的话）：预估与实扣
-                            # 常常不等，差额由 store 按同键异值合成修正事件。
-                            # 「至多一次」的边界见 `_settle_billing`（重放只会重复问上游）。
-                            await self._settle_billing(
-                                kind=kind,
-                                record=record,
-                                provider=provider,
-                                task_state=state.value,
-                            )
                             # 落盘（可能几百 MB）**不能**在轮询预算里跑。
                             # 预算（`job.timeout_sec * 0.8` = 48 秒）是给「问一次
                             # 供应商」留的：一套 300MB 的成片下载塞进去就把它耗光，
                             # 这一跳被判「没拿到结果」，下一跳重新拉一遍，而它照样
                             # 超时 —— 无限重跳，产物永远进不了库。
                             #
-                            # 所以这里只记「拿到结果」，落盘与提交都放到预算之外
-                            # （见下方 `succeeded` 分支）。
-                            succeeded = (record, result)
+                            # 结算补拉（终态补拉一次真实结算值）也可能访问很慢的
+                            # 外部账单接口：必须在预算之外做，否则 48 秒查询预算被
+                            # 它耗光，这一跳被外层超时取消，下一跳又看到 SUCCEEDED
+                            # 再补拉超时，循环到墙钟判「生成超时」，而已付费的上游
+                            # 结果永远落不了库（审查 P2-7）。
+                            #
+                            # 所以这里只记「拿到结果」，结算补拉、落盘与提交都放到
+                            # 预算之外（见下方 `succeeded` 分支）。
+                            succeeded = (record, result, provider)
                         elif state == GenerationState.FAILED:
                             if result.retryable and polls + 1 < self._effective_max_polls(
                                 interval
                             ):
                                 next_delay = self._backoff(polls, base=interval)
                             else:
-                                # 失败也是终态：驱动支持的话补拉一次结算值。
-                                # 放在落终态**之前**调 —— 落库之后这条记录就
-                                # 冻结了，补拉再失败也只留日志，不影响判定。
-                                # 「至多一次」的边界见 `_settle_billing`。
-                                await self._settle_billing(
-                                    kind=kind,
-                                    record=record,
-                                    provider=provider,
-                                    task_state=state.value,
-                                )
-                                if not await self._settle_failed(
-                                    store=store,
-                                    session=session,
-                                    kind=kind,
-                                    record_id=record_id,
-                                    owner_id=record.owner_id,
-                                    message=self._failure_message(record, result),
-                                ):
-                                    return
-                                await session.commit()
-                                return
+                                # 失败也是终态：补拉结算与落终态都放到预算之外
+                                # （见下方 `failed_terminal` 分支）。放在终态
+                                # 落库**之前**调 —— 落库之后这条记录就冻结了。
+                                failed_terminal = (record, result, provider)
                         elif state == GenerationState.CANCELLED:
                             # 取消不是「成功/失败」的结算点：不补拉结算，避免把
                             # 上游还没结算的取消误记成一笔账。
@@ -1053,8 +1055,11 @@ class GenerationRunner:
                             # 节拍，把这段等待算进墙钟就等于「排得越久越容易被判超时」
                             # （2026-11-17 任务 29dc66ae 因此在 48% 被判超时，上游其实正常）。
                             queued_wait = bool(result.queued)
+                            db_now = await read_now(session) if queued_wait else None
                             extended = (
-                                await self._extend_deadline(store, record, kind, record_id)
+                                await self._extend_deadline(
+                                    store, record, kind, record_id, now=db_now
+                                )
                                 if queued_wait and isinstance(store, DeadlineExtendable)
                                 else False
                             )
@@ -1089,8 +1094,35 @@ class GenerationRunner:
                 # 于是 `_persist` 自己的 300 秒预算被外层 48 秒完全压制，
                 # 配置项一次都不生效）。落盘慢是可以接受的，把这一跳判成
                 # 「没拿到结果」才不可接受。
+                if failed_terminal is not None:
+                    record, result, provider = failed_terminal
+                    # 补拉失败只留日志（_settle_billing 自己兜住）；它不再
+                    # 消耗轮询预算，所以慢账单接口不会把失败终态拖成无限重跳。
+                    await self._settle_billing(
+                        kind=kind,
+                        record=record,
+                        provider=provider,
+                        task_state=result.state.value,
+                    )
+                    if not await self._settle_failed(
+                        store=store,
+                        session=session,
+                        kind=kind,
+                        record_id=record_id,
+                        owner_id=record.owner_id,
+                        message=self._failure_message(record, result),
+                    ):
+                        return
+                    await session.commit()
+                    return
                 if succeeded is not None:
-                    record, result = succeeded
+                    record, result, provider = succeeded
+                    await self._settle_billing(
+                        kind=kind,
+                        record=record,
+                        provider=provider,
+                        task_state=result.state.value,
+                    )
                     try:
                         output_url = await self._persist(
                             kind,
@@ -2008,17 +2040,22 @@ class GenerationRunner:
         record: GenerationRecord,
         kind: str,
         record_id: str,
+        *,
+        now: datetime | None = None,
     ) -> bool:
         """上游还在排队：把墙钟起点挪到现在，但不超过硬上限。
 
         上限按**建单时间**算，不是按挪过的起点算——否则一路顺延下去，
         一个永远排不上的任务会既不失败也不出片，把列表和队列一起占死。
+        `now` 由调用方传数据库时钟（与 `_timed_out` / `started_at` 同源，审查 P3-7）；
+        不传只用于离线单测。
         """
         created = record.created_at
         if created is not None:
             if created.tzinfo is None:  # sqlite 读回来是 naive，按 UTC 解释
                 created = created.replace(tzinfo=UTC)
-            elapsed = (datetime.now(tz=UTC) - created).total_seconds()
+            current = now if now is not None else datetime.now(tz=UTC)
+            elapsed = (current - created).total_seconds()
             if elapsed > settings.generation_max_wall_clock_sec:
                 logger.warning(
                     "排队已超过硬上限 %d 秒，不再顺延 kind=%s id=%s",

@@ -371,6 +371,27 @@ describe('session store · 写入与清空', () => {
     expect(useSessionStore.getState().refreshToken).toBe('rt-other');
   });
 
+  it('冷启动（占位身份）也能 adoptStoredTokens 跟另一个标签页换过的票', async () => {
+    // 只有 refresh 的冷启动：store 停在 loading，subject 是占位身份 anonymous
+    localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, 'rt');
+    localStorage.setItem(REFRESH_EXPIRES_STORAGE_KEY, String(Date.now() + 60_000));
+    const { useSessionStore } = await loadSession();
+    expect(useSessionStore.getState().status).toBe('loading');
+    expect(useSessionStore.getState().subject.id).toBe('anonymous');
+
+    // 另一个标签页抢先换票成功并写回 localStorage
+    localStorage.setItem(TOKEN_STORAGE_KEY, 'tk-other');
+    localStorage.setItem(TOKEN_EXPIRES_STORAGE_KEY, String(Date.now() + 7_200_000));
+    localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, 'rt-other');
+    localStorage.setItem(SUBJECT_STORAGE_KEY, JSON.stringify(subject));
+
+    expect(useSessionStore.getState().adoptStoredTokens()).toBe(true);
+    expect(useSessionStore.getState().token).toBe('tk-other');
+    expect(useSessionStore.getState().refreshToken).toBe('rt-other');
+    expect(useSessionStore.getState().subject.id).toBe('u_1');
+    expect(useSessionStore.getState().status).toBe('authenticated');
+  });
+
   it('adoptStoredTokens 不跟换账号的票（那会带着本页的查询缓存）', async () => {
     const { useSessionStore } = await loadSession();
     useSessionStore.getState().signIn({ token: 'tk', expiresIn: 3_600, subject });

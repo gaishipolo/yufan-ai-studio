@@ -200,7 +200,9 @@ def validate_public_url(
     parts = urlparse(url)
     if parts.scheme not in ("https", "http"):
         raise ValueError(f"{label}协议不可用：{parts.scheme!r}")
-    host = (parts.hostname or "").lower()
+    # 去掉 FQDN 尾部点：DNS 会把 `localhost.` 解析到回环，但黑名单与
+    # `host_ip_literal` 都只认不带点的写法，不归一化就是一条绕过通道。
+    host = (parts.hostname or "").lower().rstrip(".")
     if not host:
         raise ValueError(f"{label}缺少 host")
 

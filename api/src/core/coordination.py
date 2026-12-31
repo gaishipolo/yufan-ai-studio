@@ -266,13 +266,13 @@ class BackendLeaderElector:
         """过期/损坏票据的后继键：票据只创建、不删除，靠下一个键重新原子抢占。"""
         return ticket if attempt == 0 else f"{ticket}.{attempt}"
 
-    def _claim_ticket(self, ticket: str, now: float) -> bool:
-        """抢「接管权」；返回是否归我。
+    def _claim_ticket(self, ticket: str, now: float) -> str | None:
+        """抢「接管权」；返回赢到的票据键（失败 `None`）。
 
-        票据只创建、不删除也不重写：上一轮票据过期或读不动时，所有竞争者按
-        同一顺序找到第一个还没创建的后继键（`.1`、`.2` …）去 `create`，
-        原子性照样只给出一个赢家。以前「过期就 remove 再 create」会让 A、B
-        互相删掉对方刚建的票据、双双成为接管者（2026-12-27 审查 P2-1）。
+        票据只创建、不重写：上一轮票据过期或读不动时，所有竞争者按同一顺序
+        找到第一个还没创建的后继键（`.1`、`.2` …）去 `create`，原子性照样
+        只给出一个赢家（2026-12-27 审查 P2-1）。返回的是**真正赢到的那个键**
+        （可能是后继键），调用方清理时必须删它而不是基础票据键（审查 P3-6）。
         """
         payload = {"holder": self.instance_id, "takenAt": now}
         for attempt in range(_MAX_TICKET_ATTEMPTS):
@@ -283,30 +283,30 @@ class BackendLeaderElector:
                 # 读不动：可能上一位接管者正写到一半。刚改过的先放过；
                 # 早已损坏的跳过，换下一个后继键重抢，不删它。
                 if self._recently_modified(key):
-                    return False
+                    return None
                 continue
             except Exception:  # noqa: BLE001
-                return False
+                return None
             if existing is None:
                 try:
                     if self.storage.create(key, payload):
-                        return True
+                        return key
                 except Exception:  # noqa: BLE001 - 抢不到就是没抢到，失败方向是安全
-                    return False
+                    return None
                 # 别人抢先写了同一个键：回头按它的内容判断是否仍有效。
                 try:
                     existing = self._read(key)
                 except Exception:  # noqa: BLE001
-                    return False
+                    return None
                 if existing is None:
-                    return False
+                    return None
             try:
                 taken_at = float(existing.get("takenAt", 0))
             except (TypeError, ValueError):
                 taken_at = 0.0
             if now - taken_at < TAKEOVER_TICKET_TTL_SEC:
-                return False
-        return False
+                return None
+        return None
 
     def acquire(self, name: str, *, ttl: float = 60.0) -> bool:
         key = self._key(name)
@@ -352,8 +352,36 @@ class BackendLeaderElector:
         expected_holder: str | None = None,
         expected_expires_at: float | None = None,
     ) -> bool:
-        if not self._claim_ticket(ticket, now):
+        claimed = self._claim_ticket(ticket, now)
+        if claimed is None:
             return False
+        try:
+            return self._finish_take_over(
+                key,
+                now,
+                ttl,
+                only_if_corrupt=only_if_corrupt,
+                expected_holder=expected_holder,
+                expected_expires_at=expected_expires_at,
+            )
+        finally:
+            # 票据是「接管进行中」的互斥标记，不是永久账本：成功或失败都清理
+            # 自己赢到的那个键（含 `.1` 后继键）。不清理会让每次接管代际都留下
+            # 一个文件（审查 P3-6）。晚到的竞争者即使重新抢到票据，也会在下面的
+            # 再次确认里看到新租约（holder/expires 不符）而不会删掉它。
+            with suppress(Exception):
+                self.storage.remove(claimed)
+
+    def _finish_take_over(
+        self,
+        key: str,
+        now: float,
+        ttl: float,
+        *,
+        only_if_corrupt: bool = False,
+        expected_holder: str | None = None,
+        expected_expires_at: float | None = None,
+    ) -> bool:
         if only_if_corrupt:
             # 重新确认这一行还是「读不动」：抢到票据的这段时间里，可能已经有别人
             # 把它换成了一份正常的租约。那份租约不该被我们删掉 —— 删了它，它的
@@ -384,17 +412,14 @@ class BackendLeaderElector:
                 or latest_expires > now
             ):
                 return False
-        # 到此为止我是唯一有权清理这份过期租约的实例
+        # 到此为止我是唯一有权清理这份过期租约的实例（票据在 _take_over 的
+        # finally 里统一清理，不再只删基础票据键）
         try:
             self.storage.remove(key)
         except Exception:  # noqa: BLE001 - 删不掉就抢不到，失败方向是安全
-            # 旧租约还在，说明什么都没发生：把标记撤掉，让后来的人还能正常接管，
-            # 否则这个任务会被一块永远不会过期的标记锁死（要等 TTL + 重抢）。
-            with suppress(Exception):
-                self.storage.remove(ticket)
             return False
         # 清掉之后、重建之前有第三个实例用普通 create 抢到了（那是一次合法的原子
-        # 领取）。标记留着：否则晚到的读者会把这份新租约再删一次。
+        # 领取）；我们的 create 会失败并返回 False，不会覆盖新租约。
         return self._claim(key, now, ttl)
 
     def release(self, name: str) -> None:
@@ -412,14 +437,42 @@ class BackendLeaderElector:
             expires_at = float(current.get("expiresAt", 0))
         except (TypeError, ValueError):
             expires_at = 0.0
-        if expires_at <= time.time():
+        now = time.time()
+        if expires_at <= now:
             # 已过期交给接管流程（票据串行），不在这里删：与接管者删除/重建
             # 交错时可能把别人刚写的新租约删掉。
             return
-        try:
-            self.storage.remove(key)
-        except Exception:  # noqa: BLE001 - TTL 兜底，不释放也只是多等一轮
+        # 先抢「这一代租约」的接管票据再删：任何接管同一份过期租约的实例都必须
+        # 先赢下同一个票据键，所以「再次确认仍是我的租约 → 删除」期间不会有接管
+        # 插入（审查 P2-11）。抢不到 = 有人正在接管，交给对方，不碰租约。
+        ticket = self._claim_ticket(self._ticket_key(name, expires_at), now)
+        if ticket is None:
             return
+        try:
+            try:
+                latest = self._read(key)
+            except Exception:  # noqa: BLE001
+                return
+            if not isinstance(latest, dict):
+                return
+            if str(latest.get("holder", "")) != self.instance_id:
+                return
+            try:
+                latest_expires = float(latest.get("expiresAt", 0))
+            except (TypeError, ValueError):
+                return
+            # 拿票据期间跨过到期时刻：交给接管流程，不能在这里删
+            if latest_expires != expires_at or latest_expires <= time.time():
+                return
+            try:
+                self.storage.remove(key)
+            except Exception:  # noqa: BLE001 - TTL 兜底，不释放也只是多等一轮
+                return
+        finally:
+            # 归还自己赢到的票据键：释放动作已完成（或已放弃），不能再挡着
+            # 租约过期后的正常接管。
+            with suppress(Exception):
+                self.storage.remove(ticket)
 
 
 @lru_cache(maxsize=1)

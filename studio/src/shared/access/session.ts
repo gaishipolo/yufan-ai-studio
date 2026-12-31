@@ -374,8 +374,12 @@ export const useSessionStore = create<SessionState>()((set, get) => ({
     if (!token || token === current.token) return false;
 
     // 换账号不跟：另一个标签页登的是别人，跟过去会带着本页的查询缓存。
+    // 占位身份（冷启动 / 只有 refresh 时）不是「另一个人」：它只是还没拿到身份，
+    // 必须允许跟过去，否则并发续期失败的一侧会把共享 refresh 一起清掉。
     const stored = parseSubject(readStorage(SUBJECT_STORAGE_KEY));
-    if (stored && stored.id !== current.subject.id) return false;
+    if (stored && current.subject.id !== GUEST_SUBJECT.id && stored.id !== current.subject.id) {
+      return false;
+    }
 
     const expiresAt = Number(readStorage(TOKEN_EXPIRES_STORAGE_KEY) ?? '0');
     if (Number.isFinite(expiresAt) && expiresAt > 0 && Date.now() >= expiresAt) return false;

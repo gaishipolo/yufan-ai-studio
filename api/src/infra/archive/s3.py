@@ -34,9 +34,10 @@ import hashlib
 import json
 import os
 import shutil
+import threading
 import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -59,6 +60,30 @@ logger = get_logger(__name__)
 # 物化缓存上限。超过就按 mtime 淘汰最旧的：缓存只是执行期的中转，
 # 清掉只会让下一次多下载一次，不影响正确性。
 CACHE_LIMIT_BYTES = 8 * 1024 * 1024 * 1024
+
+# 正在被 materialize() 上下文持有的缓存文件（本进程内引用计数）。
+# _evict 必须跳过它们，否则并发取件时会把别人正在读的缓存删掉（审查 P3-14）。
+_ACTIVE_CACHE_LOCK = threading.Lock()
+_ACTIVE_CACHE: dict[Path, int] = {}
+
+
+def _retain_cache_file(path: Path) -> None:
+    with _ACTIVE_CACHE_LOCK:
+        _ACTIVE_CACHE[path] = _ACTIVE_CACHE.get(path, 0) + 1
+
+
+def _release_cache_file(path: Path) -> None:
+    with _ACTIVE_CACHE_LOCK:
+        left = _ACTIVE_CACHE.get(path, 0) - 1
+        if left > 0:
+            _ACTIVE_CACHE[path] = left
+        else:
+            _ACTIVE_CACHE.pop(path, None)
+
+
+def _cache_file_active(path: Path) -> bool:
+    with _ACTIVE_CACHE_LOCK:
+        return _ACTIVE_CACHE.get(path, 0) > 0
 
 
 class ArchiveS3Settings(DriverSettings):
@@ -410,40 +435,48 @@ class S3ArchiveStorage:
         suffix = Path(self._display(key)).suffix
         name = hashlib.sha1(key.encode("utf-8"), usedforsecurity=False).hexdigest()
         target = self._cache_root() / f"{name}{suffix}"
-        if not target.is_file():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            # 临时文件名必须**每次唯一**：取件走 `asyncio.to_thread(_materialized)`，
-            # 同一进程的两个并发请求是两个线程在跑 `materialize`。共用
-            # `{name}.{pid}.part` 时它们会写同一个路径——Windows 直接
-            # PermissionError，POSIX 上则是先完成的那个 rename 把文件搬走，
-            # 后一个 rename 找不到自己的临时文件（FileNotFoundError）。
-            # 两种都是「并发取同一份字节时偶发 500」，且只在并发下出现。
-            temporary = target.with_name(f"{name}.{uuid.uuid4().hex}.part")
-            try:
-                self._client.download_file(self._bucket, key, str(temporary))
-            except ClientError as exc:
-                temporary.unlink(missing_ok=True)
-                if _is_missing(exc):
-                    raise FileNotFoundError(self._display(key)) from exc
-                raise UpstreamError(f"归档下载失败（{self._display(key)}）：{exc}") from exc
-            except BotoCoreError as exc:
-                temporary.unlink(missing_ok=True)
-                raise UpstreamError(f"归档连接失败：{exc}") from exc
-            try:
-                temporary.replace(target)
-            except OSError:
-                # 别人刚放好了同一份字节（key 是内容寻址的，内容必然相同）。
-                # 目标已存在就算成功；只有目标也不在时才是真失败。
-                temporary.unlink(missing_ok=True)
-                if not target.is_file():
-                    raise
-            self._evict()
+        # 先登记「正在使用」再下载/交给调用方：_evict 跳过活动文件（审查 P3-14）。
+        _retain_cache_file(target)
         try:
+            if target.is_file():
+                # 命中也要刷新 mtime：淘汰按 mtime 做 LRU，常读缓存不能被当最旧删掉
+                with suppress(OSError):
+                    os.utime(target, None)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                # 临时文件名必须**每次唯一**：取件走 `asyncio.to_thread(_materialized)`，
+                # 同一进程的两个并发请求是两个线程在跑 `materialize`。共用
+                # `{name}.{pid}.part` 时它们会写同一个路径——Windows 直接
+                # PermissionError，POSIX 上则是先完成的那个 rename 把文件搬走，
+                # 后一个 rename 找不到自己的临时文件（FileNotFoundError）。
+                # 两种都是「并发取同一份字节时偶发 500」，且只在并发下出现。
+                temporary = target.with_name(f"{name}.{uuid.uuid4().hex}.part")
+                try:
+                    self._client.download_file(self._bucket, key, str(temporary))
+                except ClientError as exc:
+                    temporary.unlink(missing_ok=True)
+                    if _is_missing(exc):
+                        raise FileNotFoundError(self._display(key)) from exc
+                    raise UpstreamError(
+                        f"归档下载失败（{self._display(key)}）：{exc}"
+                    ) from exc
+                except BotoCoreError as exc:
+                    temporary.unlink(missing_ok=True)
+                    raise UpstreamError(f"归档连接失败：{exc}") from exc
+                try:
+                    temporary.replace(target)
+                except OSError:
+                    # 别人刚放好了同一份字节（key 是内容寻址的，内容必然相同）。
+                    # 目标已存在就算成功；只有目标也不在时才是真失败。
+                    temporary.unlink(missing_ok=True)
+                    if not target.is_file():
+                        raise
+                self._evict()
             yield target
         finally:
+            _release_cache_file(target)
             # 有意不删：一个 run 会多次读同一张参考图（校验收据、编译提示词、派生预览），
             # 每次都重下等于把网络当磁盘用。淘汰交给 `_evict`。
-            pass
 
     def download_url(self, location: Location, *, expires_in: int = 900) -> str | None:
         """预签名 GET：归档桶是私有的，不能像素材桶那样直接 `url_for`。
@@ -554,6 +587,9 @@ class S3ArchiveStorage:
         for _, size, path in entries:
             if total <= CACHE_LIMIT_BYTES:
                 break
+            if _cache_file_active(path):
+                # 正在被 materialize() 上下文消费：跳过，下一轮再尝试淘汰
+                continue
             try:
                 path.unlink()
             except FileNotFoundError:

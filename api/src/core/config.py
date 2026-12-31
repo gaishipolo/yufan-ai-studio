@@ -631,7 +631,17 @@ class Settings(BaseSettings):
                 return {}
             if raw.startswith("{"):
                 parsed = json.loads(raw)
-                return {str(key): bool(value) for key, value in parsed.items()}
+
+                def _as_bool(value: object) -> bool:
+                    # JSON 里写字符串 "false"/"0"/"off" 不能被 bool() 当成 True
+                    # （Python 里任何非空字符串都是真值，审查 P3-9）。
+                    if isinstance(value, bool):
+                        return value
+                    if isinstance(value, str):
+                        return value.strip().lower() not in ("", "0", "false", "no", "off")
+                    return bool(value)
+
+                return {str(key): _as_bool(value) for key, value in parsed.items()}
             return {item.strip(): True for item in raw.split(",") if item.strip()}
         return v
 
