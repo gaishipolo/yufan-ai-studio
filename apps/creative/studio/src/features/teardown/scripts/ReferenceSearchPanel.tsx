@@ -29,10 +29,15 @@ const TYPE_OPTIONS = [
   { value: 'imperative', label: '祈使' },
   { value: 'statement', label: '陈述' },
 ];
-const BOOL_OPTIONS = [
-  { value: '', label: '不限' },
-  { value: 'true', label: '是' },
-  { value: 'false', label: '否' },
+const QUESTION_OPTIONS = [
+  { value: '', label: '是否提问：不限' },
+  { value: 'true', label: '有提问' },
+  { value: 'false', label: '无提问' },
+];
+const PRICE_OPTIONS = [
+  { value: '', label: '含价格：不限' },
+  { value: 'true', label: '含价格' },
+  { value: 'false', label: '不含价格' },
 ];
 const SORT_OPTIONS = [
   { value: 'cost', label: '按消耗' },
@@ -183,13 +188,13 @@ export default function ReferenceSearchPanel({
           aria-label="是否提问"
           value={filters.isQuestion}
           onChange={(e) => setFilter('isQuestion', e.target.value)}
-          options={BOOL_OPTIONS}
+          options={QUESTION_OPTIONS}
         />
         <Select
           aria-label="是否含价格"
           value={filters.hasPrice}
           onChange={(e) => setFilter('hasPrice', e.target.value)}
-          options={BOOL_OPTIONS}
+          options={PRICE_OPTIONS}
         />
       </div>
 

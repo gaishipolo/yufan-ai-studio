@@ -74,9 +74,10 @@ describe('开头实验室', () => {
   it('展示显著结论、计算式与首句/首镜样本，点样本跳原报告', () => {
     render(<OpeningLabPage />);
     expect(screen.getByText('悬念')).toBeInTheDocument();
-    expect(screen.getByText('前 3 秒播放率')).toBeInTheDocument();
+    expect(screen.getByText(/前 3 秒播放率，比样本平均高 21\.0%/)).toBeInTheDocument();
     expect(screen.getByText('lift 1.21')).toBeInTheDocument();
-    expect(screen.getByText('95% CI 1.05–1.42')).toBeInTheDocument();
+    expect(screen.getByText('95% 置信区间 1.05–1.42')).toBeInTheDocument();
+    expect(screen.getByText('计算口径')).toBeInTheDocument();
     expect(screen.getByText('样本 8 条 · 消耗 ¥9,000')).toBeInTheDocument();
     expect(screen.getByText(/组内加权 60.0%/)).toBeInTheDocument();
     expect(screen.getByText('喂完奶胸型回不去？')).toBeInTheDocument();

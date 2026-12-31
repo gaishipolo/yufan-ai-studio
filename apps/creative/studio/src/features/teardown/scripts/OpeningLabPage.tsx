@@ -8,6 +8,14 @@ import { defaultRange, money } from './scriptFormat';
 const dateCls =
   'rounded-lg border border-line bg-panel px-2 py-1 text-meta text-ink outline-none focus:border-primary focus:ring-2 focus:ring-primary/70';
 
+/** lift 翻成一句人话：1.21 → 「，比样本平均高 21.0%」；0.92 → 「，比样本平均低 8.0%」 */
+function liftCompare(v: number | null | undefined): string {
+  if (v == null) return '';
+  const pct = Math.round((v - 1) * 1000) / 10;
+  if (pct === 0) return '，与样本平均持平';
+  return '，比样本平均' + (pct > 0 ? '高 ' : '低 ') + Math.abs(pct).toFixed(1) + '%';
+}
+
 export default function OpeningLabPage() {
   const navigate = useNavigate();
   const [range, setRange] = useState(() => defaultRange());
@@ -23,7 +31,7 @@ export default function OpeningLabPage() {
     <TeardownShell>
       <PageHeader
         title="开头实验室"
-        meta={<span>开头手法 × 前 3 / 5 秒播放率（只列显著结论）</span>}
+        meta={<span>开头手法对前 3 / 5 秒播放率的影响（只列显著结论）</span>}
         actions={
           <Button size="sm" onClick={() => navigate('/teardown/scripts')}>
             返回脚本库
@@ -81,16 +89,23 @@ export default function OpeningLabPage() {
             >
               <div className="flex flex-wrap items-center gap-2">
                 <Chip tone={(c.lift ?? 0) >= 1 ? 'ok' : 'warn'}>{c.term}</Chip>
-                <span className="text-sm font-medium text-ink">{c.metricName || c.metric}</span>
-                <span className="text-meta text-ink">lift {c.lift?.toFixed(2)}</span>
-                <span className="text-meta text-ink-mute">
-                  95% CI {c.ciLow?.toFixed(2)}–{c.ciHigh?.toFixed(2)}
+                <span className="text-sm font-medium text-ink">
+                  {(c.metricName || c.metric) + liftCompare(c.lift)}
                 </span>
                 <span className="text-meta text-ink-mute">
                   样本 {c.n} 条 · 消耗 {money(c.cost)}
                 </span>
+                <span className="text-meta text-ink-mute">lift {c.lift?.toFixed(2)}</span>
+                <span className="text-meta text-ink-mute">
+                  95% 置信区间 {c.ciLow?.toFixed(2)}–{c.ciHigh?.toFixed(2)}
+                </span>
               </div>
-              {c.formula && <p className="text-meta text-ink-mute">{c.formula}</p>}
+              {c.formula && (
+                <details className="text-meta text-ink-mute">
+                  <summary className="cursor-pointer select-none text-ink-soft">计算口径</summary>
+                  <p className="mt-1">{c.formula}</p>
+                </details>
+              )}
               <div className="flex flex-col gap-1.5">
                 {(c.samples ?? []).map((s) => (
                   <div

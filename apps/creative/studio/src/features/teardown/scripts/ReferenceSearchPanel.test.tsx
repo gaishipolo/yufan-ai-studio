@@ -116,6 +116,16 @@ describe('找参考面板', () => {
     expect(spies.params?.page).toBe(2);
   });
 
+  it('两个「是/否」筛选默认就写清问的是什么，不会出现两个光秃秃的「不限」', () => {
+    render(<ReferenceSearchPanel />);
+    expect(
+      (screen.getByLabelText('是否提问') as HTMLSelectElement).selectedOptions[0].textContent,
+    ).toBe('是否提问：不限');
+    expect(
+      (screen.getByLabelText('是否含价格') as HTMLSelectElement).selectedOptions[0].textContent,
+    ).toBe('含价格：不限');
+  });
+
   it('没有结果时显示空态', () => {
     spies.data = list();
     render(<ReferenceSearchPanel />);

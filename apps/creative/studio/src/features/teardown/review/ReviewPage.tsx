@@ -443,6 +443,12 @@ export default function ReviewPage() {
     }
   }, [term, dimQ.data, dimQ.isLoading, dimQ.isFetching, dimQ.isError]);
 
+  // 点取值后成片列表出现在维度面板下方（常在首屏外）：滚过去，别让人以为点了没反应
+  useEffect(() => {
+    if (!term) return;
+    document.getElementById('review-term-panel')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }, [term]);
+
   const itemParams = useMemo(() => ({ startDate, endDate }), [startDate, endDate]);
   const itemQ = useReviewItem(itemId, itemParams, Boolean(itemId));
 
@@ -481,8 +487,13 @@ export default function ReviewPage() {
 
   return (
     <div className="flex flex-col gap-4 px-4 py-5 md:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-title text-ink">内容复盘</h1>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-title text-ink">内容复盘</h1>
+          <p className="text-meta text-ink-mute">
+            按维度对比成片表现：百分比是该取值比样本平均高 / 低多少。点一个取值看具体成片，觉得值得试就点「新建建议」记下来去验证。
+          </p>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <input
             type="date"
@@ -499,6 +510,7 @@ export default function ReviewPage() {
             onChange={(e) => changeEndDate(e.target.value)}
             className="h-9 rounded-lg border border-line-soft bg-surface px-2 text-xs text-ink"
           />
+          <span className="text-xs text-ink-mute">最低消耗 ¥</span>
           <input
             type="number"
             aria-label="最小消耗"
@@ -522,6 +534,17 @@ export default function ReviewPage() {
           </Button>
         </div>
       </div>
+
+      <details className="rounded-lg border border-line-soft bg-panel px-4 py-2 text-meta text-ink-mute">
+        <summary className="cursor-pointer select-none text-ink-soft">怎么看这页数据？</summary>
+        <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 leading-relaxed">
+          <li>「池子」= 当前日期区间内、消耗达到最低门槛的全部成片；「基线」= 这些成片在该指标上的加权平均（平均线，不是最好的那条）。</li>
+          <li>百分比是相对基线的差：+9.9% = 该取值比样本平均高 9.9%。</li>
+          <li>区间是 95% 置信区间：不跨 1.00 才算稳定。图上圆点绿色 = 稳定高于基线，红色 = 稳定低于基线，灰色 = 样本不足或区间跨 1。</li>
+          <li>一致 5/5 = 按周拆开看，5 周里 5 周方向一致。</li>
+          <li>「（无取值）」= 这批成片在这个维度上没有标注（没打这个标签，或没有该阶段的段落）；这类行与样本不足的行只供参考，别当结论用。</li>
+        </ul>
+      </details>
 
       {overviewQ.isLoading ? (
         <Skeleton className="h-40 w-full" />
@@ -600,18 +623,8 @@ export default function ReviewPage() {
         </Panel>
       ) : null}
 
-      <details className="rounded-lg border border-line-soft bg-panel px-4 py-2 text-meta text-ink-mute">
-        <summary className="cursor-pointer select-none text-ink-soft">怎么看这页数据？</summary>
-        <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 leading-relaxed">
-          <li>百分比是相对「池子基线」的差：+9.9% = 该取值比池子里全部成片的加权平均高 9.9%。</li>
-          <li>区间是 95% 置信区间：不跨 1.00 才算稳定。图上圆点绿色 = 稳定高于基线，红色 = 稳定低于基线，灰色 = 样本不足或区间跨 1。</li>
-          <li>一致 5/5 = 按周拆开看，5 周里 5 周方向一致。</li>
-          <li>「（无取值）」= 这批成片在这个维度上没有标注（没打这个标签，或没有该阶段的段落）；这类行与样本不足的行只供参考，别当结论用。</li>
-        </ul>
-      </details>
-
       {term ? (
-        <div className="grid gap-4 xl:grid-cols-[280px_1fr]">
+        <div id="review-term-panel" className="grid scroll-mt-4 gap-4 xl:grid-cols-[280px_1fr]">
           <Panel className="flex max-h-[520px] flex-col gap-1 overflow-y-auto p-3">
             <div className="shrink-0 px-1 pb-1 text-micro text-ink-mute">
               {term} · {items.length} 条

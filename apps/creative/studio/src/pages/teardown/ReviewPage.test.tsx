@@ -417,6 +417,27 @@ describe('内容复盘页', () => {
     renderPage();
     expect(screen.getByText('怎么看这页数据？')).toBeInTheDocument();
     expect(screen.getByText(/「（无取值）」= 这批成片在这个维度上没有标注/)).toBeInTheDocument();
+    expect(screen.getByText(/「池子」= 当前日期区间内/)).toBeInTheDocument();
+  });
+
+  it('新人也能看懂页面用途：标题下有说明、最低消耗有可见标签', () => {
+    renderPage();
+    expect(screen.getByText(/按维度对比成片表现/)).toBeInTheDocument();
+    expect(screen.getByText('最低消耗 ¥')).toBeInTheDocument();
+  });
+
+  it('点取值后自动滚到成片列表，避免「点了没反应」', () => {
+    const scrollIntoView = vi.fn();
+    const proto = Element.prototype as unknown as { scrollIntoView?: typeof scrollIntoView };
+    const original = proto.scrollIntoView;
+    proto.scrollIntoView = scrollIntoView;
+    try {
+      renderPage();
+      fireEvent.click(screen.getAllByRole('button', { name: /新鲜猎奇/ })[0]);
+      expect(scrollIntoView).toHaveBeenCalled();
+    } finally {
+      proto.scrollIntoView = original;
+    }
   });
 
   it('实验台账：「已有结果」之前显示关联成片数据，「已有结果」后显示结果', () => {

@@ -218,7 +218,7 @@ export function ExperimentPanel({
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 className="text-sm font-medium text-ink">内容实验台账</h2>
           <span className="text-micro text-ink-mute">
-            建议 → 采纳 → 结果 · 结果按当前日期区间实时聚合
+            记下值得试的结论 → 采纳 → 用关联成片的投放数据回看结果（按当前日期区间实时聚合）
           </span>
         </div>
         {canManage ? (

@@ -6,11 +6,14 @@ import {
   Chip,
   EmptyState,
   ErrorState,
+  FormField,
+  Modal,
   PageHeader,
   Panel,
   SearchInput,
   Select,
   Skeleton,
+  TextInput,
 } from '@/shared/ui';
 import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
@@ -173,6 +176,8 @@ export default function ScriptLibraryPage() {
   const [appliedQ, setAppliedQ] = useState('');
   const [page, setPage] = useState(1);
   const [view, setView] = useState<'scripts' | 'modules'>('scripts');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
   const range = useMemo(() => defaultRange(), []);
 
   useEffect(() => {
@@ -214,16 +219,23 @@ export default function ScriptLibraryPage() {
 
   const openScript = (id: string) => navigate('/teardown/scripts/' + encodeURIComponent(id));
 
+  // 先问标题再建：以前点一下就落一条「未命名脚本」草稿，新手试玩会留下删不掉的空脚本
+  const openCreate = () => {
+    setNewTitle('');
+    setCreateOpen(true);
+  };
+
   const createScript = async () => {
     try {
       const res = await create.mutateAsync({
-        title: '',
+        title: newTitle.trim(),
         body: {
           shots: [
             { index: 1, segment: '', durationSec: 5, speaker: '', voiceover: '', visualPrompt: '' },
           ],
         },
       });
+      setCreateOpen(false);
       openScript(res.id);
     } catch (e) {
       toast(e instanceof Error ? e.message : '新建失败', 'error');
@@ -254,10 +266,9 @@ export default function ScriptLibraryPage() {
               size="sm"
               variant="primary"
               icon={<Plus size={13} />}
-              loading={create.isPending}
               disabled={!canAnalyze}
               title={!canAnalyze ? '需要拆解权限' : undefined}
-              onClick={() => void createScript()}
+              onClick={openCreate}
             >
               新建脚本
             </Button>
@@ -336,16 +347,16 @@ export default function ScriptLibraryPage() {
             ]}
           />
           <Select
-            aria-label="有无结果"
+            aria-label="有无关联成片"
             value={hasVideos}
             onChange={(e) => {
               setHasVideos(e.target.value);
               setPage(1);
             }}
             options={[
-              { value: '', label: '有无结果' },
-              { value: 'true', label: '有结果' },
-              { value: 'false', label: '无结果' },
+              { value: '', label: '有无关联成片' },
+              { value: 'true', label: '有关联成片' },
+              { value: 'false', label: '未关联成片' },
             ]}
           />
           <Select
@@ -394,7 +405,7 @@ export default function ScriptLibraryPage() {
               description="点右上角「新建脚本」，或者到拆解报告里引用一段再来写。"
               action={
                 canAnalyze ? (
-                  <Button variant="primary" onClick={() => void createScript()}>
+                  <Button variant="primary" onClick={openCreate}>
                     新建脚本
                   </Button>
                 ) : undefined
@@ -438,6 +449,42 @@ export default function ScriptLibraryPage() {
       )}
         </>
       )}
+
+      <Modal
+        open={createOpen}
+        onClose={() => {
+          if (!create.isPending) setCreateOpen(false);
+        }}
+        title="新建脚本"
+        width={460}
+      >
+        <form
+          className="flex flex-col gap-3 p-4.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void createScript();
+          }}
+        >
+          <FormField label="脚本标题" htmlFor="new-script-title" hint="留空则是「未命名脚本」">
+            <TextInput
+              id="new-script-title"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              placeholder="例如：新鲜猎奇开头-聚拢文胸脚本"
+              maxLength={160}
+            />
+          </FormField>
+          <p className="text-meta text-ink-mute">创建后进入写作台填分类和分镜；标题之后也随时能改。</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" disabled={create.isPending} onClick={() => setCreateOpen(false)}>
+              取消
+            </Button>
+            <Button type="submit" variant="primary" loading={create.isPending}>
+              创建草稿
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </TeardownShell>
   );
 }

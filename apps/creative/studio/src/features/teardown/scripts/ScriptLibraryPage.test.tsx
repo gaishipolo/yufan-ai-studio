@@ -230,6 +230,20 @@ describe('脚本库列表', () => {
     expect(spies.params.current.status).toBe('changes_requested');
   });
 
+  it('新建脚本先弹窗填标题，确认后才创建并进入写作台', async () => {
+    spies.items.current = [];
+    spies.createMutateAsync.mockResolvedValue({ id: 's-new' });
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: '新建脚本' })[0]);
+    expect(spies.createMutateAsync).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: '新建脚本' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('脚本标题'), { target: { value: '新鲜猎奇开头脚本' } });
+    fireEvent.click(screen.getByRole('button', { name: '创建草稿' }));
+    await waitFor(() => expect(spies.createMutateAsync).toHaveBeenCalled());
+    expect(spies.createMutateAsync.mock.calls[0][0]).toMatchObject({ title: '新鲜猎奇开头脚本' });
+    await waitFor(() => expect(spies.navigate).toHaveBeenCalledWith('/teardown/scripts/s-new'));
+  });
+
   it('筛选后无结果显示「没有符合条件的脚本」并能清除筛选', () => {
     spies.items.current = [];
     renderPage();
