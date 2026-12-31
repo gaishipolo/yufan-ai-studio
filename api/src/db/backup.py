@@ -298,11 +298,15 @@ def read_manifest(backup_dir: Path) -> BackupManifest:
     dump_file = raw.get("file", DB_FILE_NAME)
     # file 会被直接拼成 backup_dir / file 交给 restore：只允许纯文件名，
     # 拒绝 ../ 与绝对路径（路径穿越，审查 P3-8）。
+    # 分隔符必须同时按 POSIX 与 Windows 口径查：Linux 上 Path("C:\\x").name
+    # 仍是整个字符串，不显式判反斜杠/盘符会让 Windows 绝对路径蒙混过关。
     if (
         not isinstance(dump_file, str)
         or not dump_file
         or Path(dump_file).name != dump_file
         or dump_file in (".", "..")
+        or any(sep in dump_file for sep in ("/", "\\", "\x00"))
+        or (len(dump_file) >= 2 and dump_file[1] == ":")
     ):
         raise BackupError(f"备份清单的 file 字段非法：{dump_file!r}")
     raw_tables = raw.get("tables") or {}
