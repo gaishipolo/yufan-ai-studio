@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AccessProvider } from '@/shared/access/AccessProvider';
 import InboxPage from './InboxPage';
 
 const { state } = vi.hoisted(() => ({
@@ -15,6 +16,19 @@ const { state } = vi.hoisted(() => ({
     lastTodoParams: undefined as unknown,
     lastMessageEnabled: undefined as boolean | undefined,
     lastTodoEnabled: undefined as boolean | undefined,
+    lastRecipientParams: undefined as unknown,
+    lastRecipientEnabled: undefined as boolean | undefined,
+    lastRolesEnabled: undefined as boolean | undefined,
+    recipients: {
+      data: { items: [] as unknown[], total: 0, page: 1, pageSize: 20 },
+      isLoading: false,
+      isError: false,
+      error: null as unknown,
+      isFetching: false,
+      refetch: vi.fn(),
+    },
+    recipientRoles: { data: [] as unknown[] },
+    sendMessage: { mutateAsync: vi.fn(), isPending: false },
     messages: {
       data: { items: [] as unknown[], total: 0, page: 1, pageSize: 10 },
       isLoading: false,
@@ -54,27 +68,44 @@ vi.mock('@/entities/inbox/api/inbox.queries', () => ({
   useMarkAllMessagesRead: () => state.markAllRead,
   useCompleteTodo: () => state.completeTodo,
   useReopenTodo: () => state.reopenTodo,
+  useInboxRecipients: (params: unknown, enabled?: boolean) => {
+    state.lastRecipientParams = params;
+    state.lastRecipientEnabled = enabled;
+    return state.recipients;
+  },
+  useInboxRecipientRoles: (enabled?: boolean) => {
+    state.lastRolesEnabled = enabled;
+    return state.recipientRoles;
+  },
+  useSendInboxMessage: () => state.sendMessage,
 }));
+
+vi.mock('@/shared/lib/toast', () => ({ toast: vi.fn() }));
 
 function LocationProbe() {
   const location = useLocation();
   return <div>{location.search}</div>;
 }
 
-function renderPage(initialEntry = '/messages') {
+function renderPage(
+  initialEntry = '/messages',
+  permissions: string[] = ['page:inbox', 'inbox:read'],
+) {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
-      <Routes>
-        <Route
-          path="/messages"
-          element={
-            <>
-              <InboxPage />
-              <LocationProbe />
-            </>
-          }
-        />
-      </Routes>
+      <AccessProvider subject={{ id: 'u_001', name: '老大', roles: ['admin'], permissions }}>
+        <Routes>
+          <Route
+            path="/messages"
+            element={
+              <>
+                <InboxPage />
+                <LocationProbe />
+              </>
+            }
+          />
+        </Routes>
+      </AccessProvider>
     </MemoryRouter>,
   );
 }
@@ -108,6 +139,19 @@ describe('InboxPage', () => {
     state.lastTodoParams = undefined;
     state.lastMessageEnabled = undefined;
     state.lastTodoEnabled = undefined;
+    state.lastRecipientParams = undefined;
+    state.lastRecipientEnabled = undefined;
+    state.lastRolesEnabled = undefined;
+    state.recipients = {
+      data: { items: [], total: 0, page: 1, pageSize: 20 },
+      isLoading: false,
+      isError: false,
+      error: null,
+      isFetching: false,
+      refetch: vi.fn(),
+    };
+    state.recipientRoles = { data: [] };
+    state.sendMessage = { mutateAsync: vi.fn(), isPending: false };
     state.messages = {
       data: { items: [], total: 0, page: 1, pageSize: 10 },
       isLoading: false,
@@ -144,6 +188,9 @@ describe('InboxPage', () => {
     // 消息页签只请求消息，不请求待办
     expect(state.lastMessageEnabled).toBe(true);
     expect(state.lastTodoEnabled).toBe(false);
+    // 没有 inbox:send 权限：不显示发布入口，也不请求选人数据
+    expect(screen.queryByRole('button', { name: '发布消息' })).not.toBeInTheDocument();
+    expect(state.lastRecipientEnabled).toBeUndefined();
 
     await user.click(screen.getByRole('button', { name: '全部已读' }));
     expect(state.markAllRead.mutate).toHaveBeenCalledTimes(1);
@@ -210,5 +257,57 @@ describe('InboxPage', () => {
     expect(state.lastTodoParams).toMatchObject({ status: 'pending' });
     expect(state.lastTodoEnabled).toBe(true);
     expect(state.lastMessageEnabled).toBe(false);
+  });
+
+  it('有 inbox:send 权限时可发布消息：选人、角色筛选、填写内容与飞书加急', async () => {
+    const user = userEvent.setup();
+    state.recipients.data = {
+      items: [
+        {
+          id: 'u_002',
+          username: 'xiaolin',
+          displayName: '小林',
+          jobRoles: ['editor'],
+          roleNames: ['内容编辑'],
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    };
+    state.recipientRoles.data = [{ id: 'r_editor', code: 'editor', name: '内容编辑' }];
+    state.sendMessage.mutateAsync = vi.fn().mockResolvedValue({
+      messageId: 'm_new',
+      delivered: 1,
+      feishuUrgent: { requested: 1, delivered: 1, skipped: 0, failed: 0, errors: [] },
+    });
+    renderPage('/messages', ['page:inbox', 'inbox:read', 'inbox:send']);
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(state.lastRecipientEnabled).toBeUndefined();
+    await user.click(screen.getByRole('button', { name: '发布消息' }));
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(state.lastRolesEnabled).toBe(true);
+    expect(state.lastRecipientEnabled).toBe(true);
+    expect(state.lastRecipientParams).toMatchObject({ page: 1, pageSize: 20 });
+
+    await user.click(await screen.findByRole('checkbox', { name: /小林/ }));
+    expect(screen.getByText('已选 1 人')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('按角色筛选'), 'r_editor');
+    expect(state.lastRecipientParams).toMatchObject({ roleId: 'r_editor', page: 1 });
+
+    await user.type(screen.getByLabelText(/标题/), '明天下午三点开会');
+    await user.type(screen.getByLabelText('正文'), '请准时参加');
+    await user.click(screen.getByRole('checkbox', { name: /飞书应用内加急/ }));
+    await user.click(screen.getByRole('button', { name: '发布' }));
+
+    expect(state.sendMessage.mutateAsync).toHaveBeenCalledWith({
+      recipientIds: ['u_002'],
+      title: '明天下午三点开会',
+      body: '请准时参加',
+      feishuUrgent: true,
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });

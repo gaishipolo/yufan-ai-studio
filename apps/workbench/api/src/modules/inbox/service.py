@@ -12,7 +12,8 @@ from datetime import datetime
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.exceptions import NotFound
+from core.context import CurrentUser
+from core.exceptions import BadRequest, NotFound
 from core.logging import get_logger
 from core.response import Page, PageParams
 from db.base import utcnow
@@ -23,6 +24,9 @@ from modules.inbox.schema import (
     InboxNotificationOut,
     InboxReadAllOut,
     InboxRecentItemOut,
+    InboxRecipientOut,
+    InboxRecipientRoleOut,
+    InboxSendIn,
     InboxTodoOut,
 )
 
@@ -255,6 +259,68 @@ class InboxService:
         await self.session.commit()
         updated = int(getattr(result, "rowcount", 0) or 0)
         return InboxReadAllOut(updated=updated)
+
+    async def send_message(self, payload: InboxSendIn, actor: CurrentUser) -> InboxNotificationOut:
+        """管理员/授权人发布消息通知：校验收件人仍为启用用户后按站内信投递。"""
+        from core.ports.user_directory import active_user_ids
+
+        ids = list(
+            dict.fromkeys(
+                rid.strip() for rid in payload.recipient_ids if rid and rid.strip()
+            )
+        )
+        if not ids:
+            raise BadRequest("至少选择一名接收人")
+        active = await active_user_ids(self.session, ids)
+        if active is not None and any(rid not in active for rid in ids):
+            raise BadRequest("部分接收人不存在或已停用，请刷新后重试")
+        channels = ["inbox", "feishu_urgent"] if payload.feishu_urgent else ["inbox"]
+        return await self.deliver(
+            recipient_ids=ids,
+            title=payload.title,
+            body=payload.body,
+            source="workbench",
+            kind="direct",
+            sender_id=actor.id,
+            sender_name=actor.name,
+            channels=channels,
+        )
+
+    async def list_recipients(
+        self,
+        page: PageParams,
+        *,
+        keyword: str = "",
+        role_id: str | None = None,
+    ) -> Page[InboxRecipientOut]:
+        from core.ports.user_directory import search_active_users
+
+        rows, total = await search_active_users(
+            self.session,
+            keyword=keyword,
+            role_id=role_id,
+            offset=page.offset,
+            limit=page.limit,
+        )
+        items = [
+            InboxRecipientOut(
+                id=row.id,
+                username=row.username,
+                display_name=row.name,
+                job_roles=list(row.job_roles),
+                role_names=list(row.role_names),
+            )
+            for row in rows
+        ]
+        return Page.create(items, total, page)
+
+    async def list_recipient_roles(self) -> list[InboxRecipientRoleOut]:
+        from core.ports.user_directory import list_roles
+
+        return [
+            InboxRecipientRoleOut(id=role.id, code=role.code, name=role.name)
+            for role in await list_roles(self.session)
+        ]
 
     async def deliver(
         self,

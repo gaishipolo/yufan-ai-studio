@@ -19673,6 +19673,172 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "消息中心"
+        ],
+        "summary": "发布消息通知（需 inbox:send）",
+        "operationId": "send_message_api_v1_inbox_messages_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InboxSendIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_InboxNotificationOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inbox/recipients": {
+      "get": {
+        "tags": [
+          "消息中心"
+        ],
+        "summary": "可选接收人（启用用户，分页，需 inbox:send）",
+        "operationId": "list_recipients_api_v1_inbox_recipients_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "按姓名或账号搜索",
+              "default": "",
+              "title": "Keyword"
+            },
+            "description": "按姓名或账号搜索"
+          },
+          {
+            "name": "roleId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按角色筛选",
+              "title": "Roleid"
+            },
+            "description": "按角色筛选"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "页码，从 1 开始",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "页码，从 1 开始"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "每页条数",
+              "default": 24,
+              "title": "Pagesize"
+            },
+            "description": "每页条数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Page_InboxRecipientOut__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inbox/recipient-roles": {
+      "get": {
+        "tags": [
+          "消息中心"
+        ],
+        "summary": "接收人角色筛选项（需 inbox:send）",
+        "operationId": "list_recipient_roles_api_v1_inbox_recipient_roles_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_InboxRecipientRoleOut__"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
       }
     },
     "/api/v1/inbox/unread-count": {
@@ -31303,6 +31469,33 @@
         "type": "object",
         "title": "ApiResponse[Page[InboxMessageOut]]"
       },
+      "ApiResponse_Page_InboxRecipientOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Page_InboxRecipientOut_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[Page[InboxRecipientOut]]"
+      },
       "ApiResponse_Page_InboxTodoOut__": {
         "properties": {
           "code": {
@@ -35163,6 +35356,37 @@
         },
         "type": "object",
         "title": "ApiResponse[list[GroupOut]]"
+      },
+      "ApiResponse_list_InboxRecipientRoleOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/InboxRecipientRoleOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[InboxRecipientRoleOut]]"
       },
       "ApiResponse_list_LibraryGroupOut__": {
         "properties": {
@@ -41602,6 +41826,114 @@
           "createdAt"
         ],
         "title": "InboxRecentItemOut"
+      },
+      "InboxRecipientOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "用户 ID"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "description": "登录账号"
+          },
+          "displayName": {
+            "type": "string",
+            "title": "Displayname",
+            "description": "显示名"
+          },
+          "jobRoles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Jobroles",
+            "description": "岗位"
+          },
+          "roleNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Rolenames",
+            "description": "所属角色名"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "displayName"
+        ],
+        "title": "InboxRecipientOut"
+      },
+      "InboxRecipientRoleOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "角色 ID"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "角色标识"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "角色名"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "title": "InboxRecipientRoleOut"
+      },
+      "InboxSendIn": {
+        "properties": {
+          "recipientIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Recipientids",
+            "description": "接收人用户 ID 列表（自动去重）"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "description": "标题"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Body",
+            "description": "正文",
+            "default": ""
+          },
+          "feishuUrgent": {
+            "type": "boolean",
+            "title": "Feishuurgent",
+            "description": "是否同时发飞书应用内加急（未绑定飞书的收件人自动跳过）",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipientIds",
+          "title"
+        ],
+        "title": "InboxSendIn"
       },
       "InboxSummaryOut": {
         "properties": {
@@ -48952,6 +49284,34 @@
         },
         "type": "object",
         "title": "Page[InboxMessageOut]"
+      },
+      "Page_InboxRecipientOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InboxRecipientOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 24
+          }
+        },
+        "type": "object",
+        "title": "Page[InboxRecipientOut]"
       },
       "Page_InboxTodoOut_": {
         "properties": {

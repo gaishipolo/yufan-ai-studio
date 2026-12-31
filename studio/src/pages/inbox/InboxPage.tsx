@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Bell, Check, ListTodo, RotateCcw } from 'lucide-react';
+import { Bell, Check, ListTodo, RotateCcw, Send } from 'lucide-react';
+import { SendMessageModal } from '@/features/inbox/SendMessageModal';
 import {
   useCompleteTodo,
   useInboxMessages,
@@ -11,6 +12,7 @@ import {
   useReopenTodo,
 } from '@/entities/inbox/api/inbox.queries';
 import type { InboxMessage, InboxTodo, InboxTodoFilter } from '@/entities/inbox/model/types';
+import { useCan } from '@/shared/access/use-access';
 import { cn } from '@/shared/lib/cn';
 import { formatDateTime } from '@/shared/lib/format';
 import {
@@ -44,6 +46,8 @@ export default function InboxPage() {
   const [todoPage, setTodoPage] = useState(1);
   const [todoStatus, setTodoStatus] = useState<InboxTodoFilter>('pending');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [sendOpen, setSendOpen] = useState(false);
+  const canSend = useCan('inbox:send');
 
   const summary = useInboxSummary(true);
   const messagesQuery = useInboxMessages(
@@ -85,16 +89,30 @@ export default function InboxPage() {
       <PageHeader
         title="消息与待办"
         actions={
-          tab === 'messages' ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              loading={markAllRead.isPending}
-              disabled={unreadMessages === 0 || markAllRead.isPending}
-              onClick={() => markAllRead.mutate()}
-            >
-              全部已读
-            </Button>
+          canSend || tab === 'messages' ? (
+            <>
+              {canSend && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<Send size={13} aria-hidden />}
+                  onClick={() => setSendOpen(true)}
+                >
+                  发布消息
+                </Button>
+              )}
+              {tab === 'messages' && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={markAllRead.isPending}
+                  disabled={unreadMessages === 0 || markAllRead.isPending}
+                  onClick={() => markAllRead.mutate()}
+                >
+                  全部已读
+                </Button>
+              )}
+            </>
           ) : undefined
         }
       />
@@ -214,6 +232,8 @@ export default function InboxPage() {
           </section>
         </>
       )}
+
+      {sendOpen && <SendMessageModal onClose={() => setSendOpen(false)} />}
     </>
   );
 }

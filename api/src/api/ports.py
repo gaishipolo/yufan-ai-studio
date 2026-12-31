@@ -93,6 +93,7 @@ from core.ports.template_directory import has_template_directory
 from core.ports.template_usage import has_template_usage
 from core.ports.todos import has_todo_writer
 from core.ports.usage_metrics import has_usage_metrics
+from core.ports.user_directory import has_user_directory
 from core.ports.user_feishu import has_user_feishu_directory
 from core.ports.user_workbench import has_user_workbench
 from core.ports.yyt_materials import has_yyt_materials_source
@@ -401,6 +402,14 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         when_unregistered="返回中性值：open_todo 返回 None、关闭返回 0；任务单流程照常，"
         "只是不落待办",
         is_registered=has_todo_writer,
+    ),
+    PortSpec(
+        name="user-directory",
+        module="core.ports.user_directory",
+        protocol="UserDirectory",
+        implementer="modules/identity（只读查询启用用户、角色清单与收件人有效性）",
+        when_unregistered="返回中性值：搜索返回空页、角色清单为空、active_user_ids 返回 None",
+        is_registered=has_user_directory,
     ),
 )
 

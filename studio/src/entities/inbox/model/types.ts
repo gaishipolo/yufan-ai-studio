@@ -1,7 +1,11 @@
 import type {
   InboxMessageOut,
+  InboxNotificationOut,
   InboxReadAllOut,
   InboxRecentItemOut,
+  InboxRecipientOut,
+  InboxRecipientRoleOut,
+  InboxSendIn,
   InboxSummaryOut,
   InboxTodoOut,
   InboxUnreadCountOut,
@@ -15,6 +19,10 @@ export type InboxRecentItem = InboxRecentItemOut;
 export type InboxSummary = InboxSummaryOut;
 export type InboxUnreadCount = InboxUnreadCountOut;
 export type InboxReadAll = InboxReadAllOut;
+export type InboxNotification = InboxNotificationOut;
+export type InboxSendPayload = InboxSendIn;
+export type InboxRecipient = InboxRecipientOut;
+export type InboxRecipientRole = InboxRecipientRoleOut;
 
 /** 待办筛选：pending 待处理 / done 已完成 */
 export type InboxTodoFilter = 'pending' | 'done';
@@ -29,4 +37,11 @@ export interface InboxTodoListParams {
   page?: number;
   pageSize?: number;
   status?: InboxTodoFilter;
+}
+
+export interface InboxRecipientListParams {
+  keyword?: string;
+  roleId?: string;
+  page?: number;
+  pageSize?: number;
 }

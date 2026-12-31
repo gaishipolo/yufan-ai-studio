@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **486** 个接口 / **18** 个模块
+> 版本 `0.2.0`｜共 **489** 个接口 / **18** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -141,6 +141,7 @@ Authorization: Bearer <accessToken>
 | 权限码 | 名称 | 说明 |
 |---|---|---|
 | `inbox:read` | 查看个人消息 | 查看自己的站内信与待办、未读数与待办汇总、标记已读、完成/重新打开待办 |
+| `inbox:send` | 发布消息通知 | 向所选系统用户发布站内信通知（可选同时发飞书应用内加急） |
 
 **混剪**
 
@@ -224,7 +225,7 @@ Authorization: Bearer <accessToken>
 |---|---|---|
 | `page:asr` | 语音识别配置 | 关联接口：asr_config:read, asr_config:write |
 | `page:image` | 生图 | 关联接口：catalog:read, image:create, image:delete, image:read, image:read:all, image:retry:any |
-| `page:inbox` | 消息与待办 | 关联接口：inbox:read |
+| `page:inbox` | 消息与待办 | 关联接口：inbox:read, inbox:send |
 | `page:library` | 资产库 | 关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:pack:member:any, library:pack:member:remove:any, library:pack:update:any, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update |
 | `page:llm` | LLM 配置 | 关联接口：llm_config:read, llm_config:write |
 | `page:mixcut-assets` | 镜头库 | 混剪镜头素材的分类、标签与引用 |
@@ -385,7 +386,7 @@ Authorization: Bearer <accessToken>
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
-| 消息中心 | 9 | 见下方 `4.12` |
+| 消息中心 | 12 | 见下方 `4.12` |
 | 资产库 | 49 | 见下方 `4.13` |
 | LLM 配置 | 7 | 见下方 `4.14` |
 | 模型驱动 | 14 | 见下方 `4.15` |
@@ -9523,14 +9524,17 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 **响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
-### 4.12 消息中心（9 个）
+### 4.12 消息中心（12 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
 | `GET` | `/api/v1/inbox/messages` | 我的收件箱（分页） | 🔒 |
+| `POST` | `/api/v1/inbox/messages` | 发布消息通知（需 inbox:send） | 🔒 |
 | `POST` | `/api/v1/inbox/messages/read-all` | 全部标记已读 | 🔒 |
 | `POST` | `/api/v1/inbox/messages/{message_id}/read` | 标记一条消息已读（幂等） | 🔒 |
 | `POST` | `/api/v1/inbox/notifications` | 投递站内通知（服务间，X-Inbox-Service-Token 校验） | 公开 |
+| `GET` | `/api/v1/inbox/recipient-roles` | 接收人角色筛选项（需 inbox:send） | 🔒 |
+| `GET` | `/api/v1/inbox/recipients` | 可选接收人（启用用户，分页，需 inbox:send） | 🔒 |
 | `GET` | `/api/v1/inbox/summary` | 铃铛汇总：未读总数 + 最近 3 条未读 | 🔒 |
 | `GET` | `/api/v1/inbox/todos` | 我的待办（分页，可按状态筛选） | 🔒 |
 | `POST` | `/api/v1/inbox/todos/{todo_id}/complete` | 完成待办 | 🔒 |
@@ -9555,6 +9559,27 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `total` | `number` | 是 | 总条数（用于分页器） |
 | `page` | `number` | 是 | 当前页码，从 1 开始 |
 | `pageSize` | `number` | 是 | 每页条数 |
+
+#### `POST /api/v1/inbox/messages`
+
+**发布消息通知（需 inbox:send）**
+
+**请求体** `InboxSendIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `recipientIds` | `string[]` | 是 | 接收人用户 ID 列表（自动去重） |
+| `title` | `string` | 是 | 标题 |
+| `body` | `string` | 否 | 正文 |
+| `feishuUrgent` | `boolean` | 否 | 是否同时发飞书应用内加急（未绑定飞书的收件人自动跳过） |
+
+**响应** `ApiResponse<InboxNotificationOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `messageId` | `string` | 是 | 创建的消息 ID |
+| `delivered` | `number` | 否 | 实际投递的收件人数（去重后） |
+| `feishuUrgent` | `InboxFeishuUrgentOut \| null` | 否 | 飞书加急投递结果；未选该渠道时为 null |
 
 #### `POST /api/v1/inbox/messages/read-all`
 
@@ -9614,6 +9639,38 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `messageId` | `string` | 是 | 创建的消息 ID |
 | `delivered` | `number` | 否 | 实际投递的收件人数（去重后） |
 | `feishuUrgent` | `InboxFeishuUrgentOut \| null` | 否 | 飞书加急投递结果；未选该渠道时为 null |
+
+#### `GET /api/v1/inbox/recipient-roles`
+
+**接收人角色筛选项（需 inbox:send）**
+
+**响应** `ApiResponse<InboxRecipientRoleOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].id` | `string` | 是 | 角色 ID |
+| `[].code` | `string` | 是 | 角色标识 |
+| `[].name` | `string` | 是 | 角色名 |
+
+#### `GET /api/v1/inbox/recipients`
+
+**可选接收人（启用用户，分页，需 inbox:send）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `keyword` | query | `string` | 否 | 按姓名或账号搜索 |
+| `roleId` | query | `string | null` | 否 | 按角色筛选 |
+| `page` | query | `number` | 否 | 页码，从 1 开始 |
+| `pageSize` | query | `number` | 否 | 每页条数 |
+
+**响应** `ApiResponse<Page<InboxRecipientOut>>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `InboxRecipientOut[]` | 是 | 当前页数据 |
+| `total` | `number` | 是 | 总条数（用于分页器） |
+| `page` | `number` | 是 | 当前页码，从 1 开始 |
+| `pageSize` | `number` | 是 | 每页条数 |
 
 #### `GET /api/v1/inbox/summary`
 
@@ -14679,6 +14736,33 @@ speaker / durationSec），另加「段落」—— 段落名来自结构段落�
 | `source` | `string` | 否 | 来源 |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
 | `linkUrl` | `string \| null` | 否 | 点击跳转的站内路径（可选） |
+
+### `InboxRecipientOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 用户 ID |
+| `username` | `string` | 是 | 登录账号 |
+| `displayName` | `string` | 是 | 显示名 |
+| `jobRoles` | `string[]` | 否 | 岗位 |
+| `roleNames` | `string[]` | 否 | 所属角色名 |
+
+### `InboxRecipientRoleOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 角色 ID |
+| `code` | `string` | 是 | 角色标识 |
+| `name` | `string` | 是 | 角色名 |
+
+### `InboxSendIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `recipientIds` | `string[]` | 是 | 接收人用户 ID 列表（自动去重） |
+| `title` | `string` | 是 | 标题 |
+| `body` | `string` | 否 | 正文 |
+| `feishuUrgent` | `boolean` | 否 | 是否同时发飞书应用内加急（未绑定飞书的收件人自动跳过） |
 
 ### `InboxSummaryOut`
 

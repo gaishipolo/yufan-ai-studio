@@ -16,6 +16,7 @@ from core.ports.accounts import register_account_status_checker
 from core.ports.org_directory import register_org_directory
 from core.ports.permission_directory import register_permission_directory
 from core.ports.reviewer_directory import register_reviewer_directory
+from core.ports.user_directory import register_user_directory
 from core.ports.user_feishu import register_user_feishu_directory
 from core.ports.user_workbench import register_user_workbench
 from modules.identity.account_status import IdentityAccountStatus
@@ -30,6 +31,7 @@ from modules.identity.remote_principal import RemoteIdentityPrincipalResolver
 from modules.identity.reviewer_directory import SqlReviewerDirectory
 from modules.identity.router import router
 from modules.identity.seed import seed as seed_demo
+from modules.identity.user_directory import IdentityUserDirectory
 from modules.identity.workbench_config import USER_WORKBENCH
 
 # 必须在模块被 import 时注册（发现流程 import 本包即生效）。
@@ -52,6 +54,8 @@ register_reviewer_directory(SqlReviewerDirectory())
 register_user_workbench(USER_WORKBENCH)
 # 站内信飞书加急：inbox 只认端口，按 user_id 查绑定的飞书 open_id 由本模块回答
 register_user_feishu_directory(IdentityUserFeishuDirectory())
+# 站内信发布选人：按姓名/账号搜索启用用户、角色筛选与收件人有效性校验
+register_user_directory(IdentityUserDirectory())
 
 
 async def _bootstrap() -> None:

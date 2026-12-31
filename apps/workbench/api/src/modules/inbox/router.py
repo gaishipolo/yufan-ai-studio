@@ -21,6 +21,9 @@ from modules.inbox.schema import (
     InboxNotificationIn,
     InboxNotificationOut,
     InboxReadAllOut,
+    InboxRecipientOut,
+    InboxRecipientRoleOut,
+    InboxSendIn,
     InboxSummaryOut,
     InboxTodoOut,
     InboxUnreadCountOut,
@@ -29,6 +32,7 @@ from modules.inbox.schema import (
 router = APIRouter(prefix="/inbox", tags=["消息中心"])
 
 InboxReaderDep = Annotated[CurrentUser, Depends(require("inbox:read"))]
+InboxSenderDep = Annotated[CurrentUser, Depends(require("inbox:send"))]
 
 
 @router.get("/messages", summary="我的收件箱（分页）")
@@ -39,6 +43,42 @@ async def list_messages(
     unread_only: Annotated[bool, Query(alias="unreadOnly", description="只看未读")] = False,
 ) -> ApiResponse[Page[InboxMessageOut]]:
     return ApiResponse.ok(await service.list_for(actor.id, page, unread_only=unread_only))
+
+
+@router.post(
+    "/messages",
+    summary="发布消息通知（需 inbox:send）",
+    dependencies=[Depends(rate_limit("inbox.send", limit=30))],
+)
+async def send_message(
+    payload: InboxSendIn,
+    actor: InboxSenderDep,
+    service: InboxServiceDep,
+) -> ApiResponse[InboxNotificationOut]:
+    return ApiResponse.ok(await service.send_message(payload, actor))
+
+
+@router.get("/recipients", summary="可选接收人（启用用户，分页，需 inbox:send）")
+async def list_recipients(
+    actor: InboxSenderDep,
+    page: PageDep,
+    service: InboxServiceDep,
+    keyword: Annotated[str, Query(max_length=64, description="按姓名或账号搜索")] = "",
+    role_id: Annotated[
+        str | None, Query(alias="roleId", description="按角色筛选")
+    ] = None,
+) -> ApiResponse[Page[InboxRecipientOut]]:
+    return ApiResponse.ok(
+        await service.list_recipients(page, keyword=keyword, role_id=role_id)
+    )
+
+
+@router.get("/recipient-roles", summary="接收人角色筛选项（需 inbox:send）")
+async def list_recipient_roles(
+    actor: InboxSenderDep,
+    service: InboxServiceDep,
+) -> ApiResponse[list[InboxRecipientRoleOut]]:
+    return ApiResponse.ok(await service.list_recipient_roles())
 
 
 @router.get("/unread-count", summary="未读总数（未读消息 + 待处理待办）")

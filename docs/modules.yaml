@@ -16,6 +16,7 @@ capabilities:
       - api/src/core/ports/accounts.py
       - api/src/core/ports/permission_directory.py
       - api/src/core/ports/org_directory.py
+      - api/src/core/ports/user_directory.py
     docs:
       - docs/PERMISSION_PAGES.md
     reuse_hint: 当前用户走 api/deps 与 CurrentUser，角色权限走 core/permissions，跨模块查账号/组织/权限走 core/ports；禁止 import identity 模块
@@ -267,10 +268,11 @@ capabilities:
 
   - id: inbox
     name: 站内信与待办（消息中心）
-    purpose: 云端唯一的消息与待办主库：收件箱、合并未读数（未读消息 + 待处理待办）、已读、待办完成/重开、铃铛汇总与服务间通知投递（可选飞书应用内加急）；创意服经远端代理访问
+    purpose: 云端唯一的消息与待办主库：收件箱、合并未读数（未读消息 + 待处理待办）、已读、待办完成/重开、铃铛汇总、管理员发布消息（inbox:send，可选飞书应用内加急）与服务间通知投递；创意服经远端代理访问
     packages:
       - apps/workbench/api/src/modules/inbox
       - studio/src/entities/inbox
+      - studio/src/features/inbox
       - studio/src/pages/inbox
       - studio/src/widgets/notification-bell
     entrypoints:
@@ -282,7 +284,8 @@ capabilities:
     docs:
       - docs/adr/0031-inbox-cloud-master-and-identity-remote.md
       - docs/adr/0033-inbox-todos-and-task-orders.md
-    reuse_hint: 业务模块发站内信走 core.ports.notifications.notify_users()、开关待办走 core.ports.todos 的 open_todo()/close_step_todos()/close_order_todos()（不要 import inbox）；未读总数口径 = 未读消息 + 待处理待办（GET /inbox/unread-count 与 /inbox/summary）；创意服接云端配 IDENTITY_REMOTE_BASE_URL / INBOX_REMOTE_BASE_URL，由 RemoteProxyMiddleware 转发；加急渠道用 POST /inbox/notifications 的 channels=["feishu_urgent"]（需收件人已绑定飞书）；前端铃铛在 shared TopBar（NotificationBell），消息页路由 /messages 归属共享模块 studio/src/modules/inbox，入口权限是页面码 page:inbox（inbox:read 归它门控）
+      - docs/adr/0034-inbox-send-message.md
+    reuse_hint: 业务模块发站内信走 core.ports.notifications.notify_users()、开关待办走 core.ports.todos 的 open_todo()/close_step_todos()/close_order_todos()（不要 import inbox）；未读总数口径 = 未读消息 + 待处理待办（GET /inbox/unread-count 与 /inbox/summary）；创意服接云端配 IDENTITY_REMOTE_BASE_URL / INBOX_REMOTE_BASE_URL，由 RemoteProxyMiddleware 转发；加急渠道用 POST /inbox/notifications 的 channels=["feishu_urgent"]（需收件人已绑定飞书）；前端铃铛在 shared TopBar（NotificationBell），消息页路由 /messages 归属共享模块 studio/src/modules/inbox，入口权限是页面码 page:inbox（inbox:read 归它门控）；管理员发布消息用 POST /inbox/messages（权限 inbox:send，同样归 page:inbox 门控），选人/角色选项用 GET /inbox/recipients 与 /inbox/recipient-roles，跨模块选人走 core.ports.user_directory
 
   - id: task-order
     name: 通用任务单

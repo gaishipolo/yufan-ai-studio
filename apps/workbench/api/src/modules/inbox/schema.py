@@ -77,6 +77,31 @@ class InboxReadAllOut(CamelModel):
     updated: int = Field(default=0, description="本次标记为已读的条数")
 
 
+class InboxSendIn(CamelModel):
+    recipient_ids: list[str] = Field(
+        min_length=1, max_length=500, description="接收人用户 ID 列表（自动去重）"
+    )
+    title: str = Field(min_length=1, max_length=200, description="标题")
+    body: str = Field(default="", max_length=4000, description="正文")
+    feishu_urgent: bool = Field(
+        default=False, description="是否同时发飞书应用内加急（未绑定飞书的收件人自动跳过）"
+    )
+
+
+class InboxRecipientOut(CamelModel):
+    id: str = Field(description="用户 ID")
+    username: str = Field(description="登录账号")
+    display_name: str = Field(description="显示名")
+    job_roles: list[str] = Field(default_factory=list, description="岗位")
+    role_names: list[str] = Field(default_factory=list, description="所属角色名")
+
+
+class InboxRecipientRoleOut(CamelModel):
+    id: str = Field(description="角色 ID")
+    code: str = Field(description="角色标识")
+    name: str = Field(description="角色名")
+
+
 def _default_channels() -> list[InboxChannel]:
     return ["inbox"]
 

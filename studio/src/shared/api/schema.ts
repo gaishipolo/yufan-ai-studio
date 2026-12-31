@@ -1537,6 +1537,42 @@ export interface InboxRecentItemOut {
   linkUrl?: string | null;
 }
 
+/** InboxRecipientOut */
+export interface InboxRecipientOut {
+  /** 用户 ID */
+  id: string;
+  /** 登录账号 */
+  username: string;
+  /** 显示名 */
+  displayName: string;
+  /** 岗位 */
+  jobRoles?: string[];
+  /** 所属角色名 */
+  roleNames?: string[];
+}
+
+/** InboxRecipientRoleOut */
+export interface InboxRecipientRoleOut {
+  /** 角色 ID */
+  id: string;
+  /** 角色标识 */
+  code: string;
+  /** 角色名 */
+  name: string;
+}
+
+/** InboxSendIn */
+export interface InboxSendIn {
+  /** 接收人用户 ID 列表（自动去重） */
+  recipientIds: string[];
+  /** 标题 */
+  title: string;
+  /** 正文 */
+  body?: string;
+  /** 是否同时发飞书应用内加急（未绑定飞书的收件人自动跳过） */
+  feishuUrgent?: boolean;
+}
+
 /** InboxSummaryOut */
 export interface InboxSummaryOut {
   /** 未读总数 = 未读消息 + 待处理待办 */
@@ -8063,12 +8099,18 @@ export interface EndpointData {
   "POST /api/v1/images/{job_id}/retry": ImageRetryOut;
   /** 我的收件箱（分页） */
   "GET /api/v1/inbox/messages": Page<InboxMessageOut>;
+  /** 发布消息通知（需 inbox:send） */
+  "POST /api/v1/inbox/messages": InboxNotificationOut;
   /** 全部标记已读 */
   "POST /api/v1/inbox/messages/read-all": InboxReadAllOut;
   /** 标记一条消息已读（幂等） */
   "POST /api/v1/inbox/messages/{message_id}/read": InboxMessageOut;
   /** 投递站内通知（服务间，X-Inbox-Service-Token 校验） */
   "POST /api/v1/inbox/notifications": InboxNotificationOut;
+  /** 接收人角色筛选项（需 inbox:send） */
+  "GET /api/v1/inbox/recipient-roles": InboxRecipientRoleOut[];
+  /** 可选接收人（启用用户，分页，需 inbox:send） */
+  "GET /api/v1/inbox/recipients": Page<InboxRecipientOut>;
   /** 铃铛汇总：未读总数 + 最近 3 条未读 */
   "GET /api/v1/inbox/summary": InboxSummaryOut;
   /** 我的待办（分页，可按状态筛选） */
