@@ -37368,11 +37368,81 @@
             "type": "boolean",
             "title": "Reference",
             "default": false
+          },
+          "referenceSource": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreativeScriptShotReferenceIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
         "title": "CreativeScriptShotIn",
         "description": "一个分镜。字段沿用翻拍脚本 `ScriptBodyIn` 的口径（voiceover / visualPrompt /\nspeaker / durationSec），另加「段落」—— 段落名来自结构段落词表。"
+      },
+      "CreativeScriptShotReferenceIn": {
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Reportid",
+            "default": ""
+          },
+          "itemId": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Itemid",
+            "default": ""
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "segment",
+              "shot"
+            ],
+            "title": "Kind",
+            "default": "shot"
+          },
+          "shotId": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Shotid",
+            "default": ""
+          },
+          "shotIndex": {
+            "type": "integer",
+            "maximum": 9999.0,
+            "minimum": 0.0,
+            "title": "Shotindex",
+            "default": 0
+          },
+          "segmentIndex": {
+            "type": "integer",
+            "maximum": 9999.0,
+            "minimum": 0.0,
+            "title": "Segmentindex",
+            "default": 0
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Label",
+            "default": ""
+          },
+          "excerpt": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Excerpt",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "CreativeScriptShotReferenceIn",
+        "description": "分镜行左侧展示的参考来源：报告的一段或一个镜头，可带插入/拖入的句子原文。"
       },
       "CreativeScriptUpdateIn": {
         "properties": {

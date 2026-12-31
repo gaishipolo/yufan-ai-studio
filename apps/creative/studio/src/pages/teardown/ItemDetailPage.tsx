@@ -869,13 +869,21 @@ export default function ItemDetailPage() {
             speaker: '',
             voiceover: '',
             visualPrompt: '',
+            // 这一段在报告里的原文 / 画面 / 镜头片段，写作台左侧直接展示
+            referenceSource: {
+              reportId: activeReport.id,
+              itemId: itemId ?? '',
+              kind: 'segment' as const,
+              segmentIndex: seg.index,
+              label: (seg.label ?? '').slice(0, 80),
+            },
           })),
         },
-        references: segs.map((seg, i) => ({
+        references: segs.map((seg) => ({
           reportId: activeReport.id,
           itemId: itemId ?? '',
           kind: 'segment' as const,
-          segmentIndex: i,
+          segmentIndex: seg.index,
           label: seg.label ?? '',
           excerpt: `${seg.label || '未命名段落'} ${seg.startSec}–${seg.endSec}s`,
         })),

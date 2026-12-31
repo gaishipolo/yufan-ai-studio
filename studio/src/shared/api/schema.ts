@@ -815,6 +815,19 @@ export interface CreativeScriptShotIn {
   voiceover?: string;
   visualPrompt?: string;
   reference?: boolean;
+  referenceSource?: CreativeScriptShotReferenceIn | null;
+}
+
+/** 分镜行左侧展示的参考来源：报告的一段或一个镜头，可带插入/拖入的句子原文。 */
+export interface CreativeScriptShotReferenceIn {
+  reportId?: string;
+  itemId?: string;
+  kind?: "segment" | "shot";
+  shotId?: string;
+  shotIndex?: number;
+  segmentIndex?: number;
+  label?: string;
+  excerpt?: string;
 }
 
 /** CreativeScriptUpdateIn */

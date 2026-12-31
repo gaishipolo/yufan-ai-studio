@@ -1,6 +1,7 @@
 import { Button, Skeleton } from '@/shared/ui';
 import { useScriptReferencePatterns } from '@app/entities/teardown/api/teardown.queries';
 import type { ScriptReferenceSentenceOut } from '@/shared/api/schema';
+import { referenceSourceFromSample, writeReferenceDrag } from './shotReference';
 
 export default function FunctionSamplesPanel({
   onInsert,
@@ -30,6 +31,11 @@ export default function FunctionSamplesPanel({
               (g.samples ?? []).map((s, i) => (
                 <div
                   key={(s.reportId ?? '') + '-' + (s.sentenceIndex ?? i)}
+                  draggable
+                  onDragStart={(e) => {
+                    const ref = referenceSourceFromSample(s);
+                    if (ref) writeReferenceDrag(e.dataTransfer, ref);
+                  }}
                   className="rounded-lg border border-line-soft bg-panel-soft/40 p-2"
                 >
                   <p className="text-meta text-ink">{s.text}</p>

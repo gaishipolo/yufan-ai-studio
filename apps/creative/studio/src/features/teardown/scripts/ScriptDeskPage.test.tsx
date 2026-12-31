@@ -1,15 +1,23 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type * as RouterDom from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   CreativeScriptDetailOut,
+  CreativeScriptShotReferenceIn,
   DuplicateCheckOut,
   ScriptFormulaListOut,
   ScriptFormulaOut,
   ScriptReferencePatternsOut,
 } from '@/shared/api/schema';
+import type {
+  CreativeItemView,
+  ReportShot,
+  StructureSegment,
+  TeardownReportView,
+} from '@app/entities/teardown/model/types';
 import ScriptDeskPage from './ScriptDeskPage';
+import { REFERENCE_DRAG_MIME } from './shotReference';
 
 const spies = vi.hoisted(() => ({
   script: { current: null as CreativeScriptDetailOut | null },
@@ -34,6 +42,8 @@ const spies = vi.hoisted(() => ({
     },
   },
   shouldBlock: { current: null as ((arg: unknown) => boolean) | null },
+  report: { current: null as TeardownReportView | null },
+  item: { current: null as CreativeItemView | null },
 }));
 
 vi.mock('react-router-dom', async (importOriginal) => {
@@ -62,6 +72,8 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useScriptReferencePatterns: () => ({ data: spies.patterns.current, isLoading: false }),
   useScriptReferenceFormulas: () => ({ data: spies.formulas.current, isLoading: false }),
   useScriptComparison: () => ({ data: null, isLoading: false }),
+  useReport: () => ({ data: spies.report.current, isLoading: false, isError: false }),
+  useCreativeItem: () => ({ data: spies.item.current, isLoading: false, isError: false }),
   useScriptDuplicateCheck: (body: Record<string, unknown> | null) => {
     spies.dupBody.current = body;
     return { data: spies.dup.current };
@@ -141,6 +153,8 @@ beforeEach(() => {
   spies.formulas.current = { items: [], total: 0, sort: 'cost', startDate: '', endDate: '' };
   spies.dup.current = null;
   spies.dupBody.current = null;
+  spies.report.current = null;
+  spies.item.current = null;
 });
 
 function formulaSample(): ScriptFormulaOut {
@@ -157,6 +171,71 @@ function formulaSample(): ScriptFormulaOut {
     passed: 1,
     passBase: 2,
     verified: true,
+  };
+}
+
+function refItem(over: { title?: string; videoUrl?: string } = {}): CreativeItemView {
+  return {
+    id: 'i-1',
+    title: over.title ?? '参考片A',
+    videoUrl: over.videoUrl ?? 'https://v.test/ref.mp4',
+  } as CreativeItemView;
+}
+
+function refReport(
+  over: { shots?: Partial<ReportShot>[]; segments?: Partial<StructureSegment>[] } = {},
+): TeardownReportView {
+  return {
+    id: 'r-1',
+    itemId: 'i-1',
+    status: 'succeeded',
+    templateSnapshot: {
+      shotFields: [{ key: 'visual', label: '画面' }],
+    },
+    result: {
+      shots: (over.shots ?? []).map((s, i) => ({
+        index: i + 1,
+        startSec: 0,
+        endSec: 5,
+        segmentIndex: 0,
+        transcriptOriginal: '',
+        transcriptZh: '',
+        onScreenText: [],
+        provenSellingPoints: '',
+        functionTags: [],
+        fields: {},
+        keyframeSeed: '',
+        ...s,
+      })),
+      structureSegments: (over.segments ?? []).map((s, i) => ({
+        index: i,
+        startSec: 0,
+        endSec: 5,
+        tagId: null,
+        label: '',
+        stage: null,
+        ...s,
+      })),
+    },
+  } as unknown as TeardownReportView;
+}
+
+function shotWithSource(source: CreativeScriptShotReferenceIn): CreativeScriptDetailOut {
+  return {
+    ...script(),
+    body: {
+      shots: [
+        {
+          index: 1,
+          segment: '痛点共情',
+          durationSec: 5,
+          speaker: '模特',
+          voiceover: '',
+          visualPrompt: '',
+          referenceSource: source,
+        },
+      ],
+    },
   };
 }
 
@@ -345,15 +424,33 @@ describe('写作台', () => {
     expect(screen.getByText('参考')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /保存/ }));
     const [payload] = spies.updateMutate.mock.calls[0] as [
-      { body: { body: { shots: { reference: boolean; segment: string; voiceover: string }[] } } },
+      {
+        body: {
+          body: {
+            shots: {
+              reference: boolean;
+              segment: string;
+              voiceover: string;
+              referenceSource?: Record<string, unknown> | null;
+            }[];
+          };
+        };
+      },
     ];
     const saved = payload.body.body.shots;
     expect(saved[1]).toMatchObject({
       reference: true,
       segment: '痛点共情',
       voiceover: '喂完奶胸型回不去？',
+      referenceSource: {
+        reportId: 'r-1',
+        itemId: 'i-1',
+        kind: 'shot',
+        excerpt: '喂完奶胸型回不去？',
+      },
     });
     expect(saved[0].reference).toBe(false);
+    expect(saved[0].referenceSource).toBeNull();
   });
 
   it('提交审核前列出仍标参考的行，确认后才提交', async () => {
@@ -615,6 +712,225 @@ describe('写作台', () => {
     const titleInput = screen.getByLabelText('标题');
     const refTab = screen.getByRole('tab', { name: '找参考' });
     expect(titleInput.compareDocumentPosition(refTab) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('分镜左侧显示段落参考：段内每个镜头的口播原文、画面与镜头播放器', () => {
+    spies.script.current = shotWithSource({
+      reportId: 'r-1',
+      itemId: 'i-1',
+      kind: 'segment',
+      segmentIndex: 0,
+      label: '痛点共情',
+    });
+    spies.report.current = refReport({
+      segments: [{ index: 0, startSec: 0, endSec: 9, label: '痛点共情' }],
+      shots: [
+        {
+          index: 1,
+          shotId: 'sh-1',
+          startSec: 0,
+          endSec: 4,
+          segmentIndex: 0,
+          transcriptZh: '喂完奶胸型回不去',
+          fields: { visual: '近景拍模特侧脸' },
+          keyframeUrl: 'https://img.test/k1.jpg',
+        },
+        {
+          index: 2,
+          shotId: 'sh-2',
+          startSec: 4,
+          endSec: 9,
+          segmentIndex: 0,
+          transcriptZh: '我也是穿的米兰之夜',
+          fields: { visual: '转身展示' },
+        },
+      ],
+    });
+    spies.item.current = refItem();
+    renderPage();
+    const panel = within(screen.getByLabelText('第 1 镜参考'));
+    expect(panel.getByText('参考来源')).toBeInTheDocument();
+    expect(panel.getByText('参考片A')).toBeInTheDocument();
+    expect(panel.getByText('喂完奶胸型回不去')).toBeInTheDocument();
+    expect(panel.getByText('近景拍模特侧脸')).toBeInTheDocument();
+    expect(panel.getByText('我也是穿的米兰之夜')).toBeInTheDocument();
+    expect(panel.getByText('转身展示')).toBeInTheDocument();
+    expect(panel.getByText('0–9 秒')).toBeInTheDocument();
+    const video = panel.getByLabelText('参考镜头播放器') as HTMLVideoElement;
+    expect(video.getAttribute('src')).toBe('https://v.test/ref.mp4');
+    expect(video.getAttribute('poster')).toBe('https://img.test/k1.jpg');
+    fireEvent.click(panel.getByRole('button', { name: '原报告' }));
+    expect(spies.navigate).toHaveBeenCalledWith('/teardown/items/i-1?report=r-1');
+  });
+
+  it('句式样本插入的一行：左侧显示整镜口播原文并高亮插入句、画面与播放器', () => {
+    spies.patterns.current = {
+      groups: [
+        {
+          function: 'pain',
+          label: '痛点',
+          total: 1,
+          samples: [
+            {
+              reportId: 'r-1',
+              itemId: 'i-1',
+              itemTitle: '痛点口播',
+              shotId: 'sh-2',
+              shotIndex: 2,
+              sentenceIndex: 0,
+              text: '我也是穿的米兰之夜',
+              segmentLabel: '痛点共情',
+            },
+          ],
+        },
+      ],
+    };
+    spies.report.current = refReport({
+      segments: [{ index: 0, startSec: 0, endSec: 9, label: '痛点共情' }],
+      shots: [
+        {
+          index: 1,
+          shotId: 'sh-1',
+          startSec: 0,
+          endSec: 4,
+          segmentIndex: 0,
+          transcriptZh: '第一镜',
+        },
+        {
+          index: 2,
+          shotId: 'sh-2',
+          startSec: 4,
+          endSec: 9,
+          segmentIndex: 0,
+          transcriptZh: '我穿的是米兰之夜 我也是穿的米兰之夜 我也是穿的米兰之夜',
+          fields: { visual: '转身展示' },
+        },
+      ],
+    });
+    spies.item.current = refItem();
+    renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: '句式样本' }));
+    fireEvent.click(screen.getByRole('button', { name: '插入' }));
+    const panel = within(screen.getByLabelText('第 2 镜参考'));
+    expect(panel.getByText('转身展示')).toBeInTheDocument();
+    expect(panel.getByText('我也是穿的米兰之夜', { selector: 'mark' })).toBeInTheDocument();
+    const video = panel.getByLabelText('参考镜头播放器') as HTMLVideoElement;
+    expect(video.getAttribute('src')).toBe('https://v.test/ref.mp4');
+  });
+
+  it('没有参考的分镜显示「暂无参考」占位；拖一条参考进来后左侧填充、右侧输入不变，保存带上来源', () => {
+    spies.report.current = refReport({
+      segments: [{ index: 0, startSec: 0, endSec: 5, label: '痛点共情' }],
+      shots: [
+        {
+          index: 1,
+          shotId: 'sh-1',
+          startSec: 0,
+          endSec: 5,
+          segmentIndex: 0,
+          transcriptZh: '第一镜口播原文',
+          fields: { visual: '近景拍侧脸' },
+        },
+      ],
+    });
+    spies.item.current = refItem();
+    renderPage();
+    const zone = screen.getByLabelText('第 1 镜参考');
+    expect(within(zone).getByText('暂无参考')).toBeInTheDocument();
+
+    // 不是参考句子（没带自定义 MIME）的拖放不生效
+    fireEvent.drop(zone, { dataTransfer: { getData: () => '随便拖的字' } });
+    expect(within(zone).getByText('暂无参考')).toBeInTheDocument();
+
+    const payload = JSON.stringify({
+      reportId: 'r-1',
+      itemId: 'i-1',
+      kind: 'shot',
+      shotId: 'sh-1',
+      shotIndex: 1,
+      segmentIndex: 0,
+      label: '镜 1',
+      excerpt: '第一镜口播',
+    });
+    const dataTransfer = {
+      getData: (type: string) => (type === REFERENCE_DRAG_MIME ? payload : ''),
+      dropEffect: '',
+      effectAllowed: '',
+    };
+    fireEvent.dragOver(zone, { dataTransfer });
+    expect(within(zone).getByText('松开鼠标，设为这一镜的参考')).toBeInTheDocument();
+    fireEvent.drop(zone, { dataTransfer });
+
+    const panel = within(screen.getByLabelText('第 1 镜参考'));
+    expect(panel.queryByText('暂无参考')).toBeNull();
+    expect(screen.getByLabelText('第 1 镜参考').textContent).toContain('第一镜口播原文');
+    expect(panel.getByText('第一镜口播', { selector: 'mark' })).toBeInTheDocument();
+    expect(panel.getByText('近景拍侧脸')).toBeInTheDocument();
+    expect((screen.getByLabelText('第 1 镜台词') as HTMLTextAreaElement).value).toBe(
+      '喂完奶胸型回不去',
+    );
+    expect(spies.toast).toHaveBeenCalledWith('已设为这一镜的参考', 'success');
+
+    fireEvent.click(screen.getByRole('button', { name: /保存/ }));
+    const [saved] = spies.updateMutate.mock.calls[0] as [
+      { body: { body: { shots: { referenceSource?: Record<string, unknown> | null }[] } } },
+    ];
+    expect(saved.body.body.shots[0].referenceSource).toMatchObject({
+      reportId: 'r-1',
+      itemId: 'i-1',
+      kind: 'shot',
+      shotId: 'sh-1',
+      shotIndex: 1,
+      excerpt: '第一镜口播',
+    });
+  });
+
+  it('旧骨架脚本只有脚本级段落引用时：按顺序回填到各行左侧显示参考', () => {
+    spies.script.current = {
+      ...script(),
+      body: {
+        shots: [
+          { index: 1, segment: '痛点共情', durationSec: 4, speaker: '', voiceover: '', visualPrompt: '' },
+          { index: 2, segment: '卖点强化', durationSec: 6, speaker: '', voiceover: '', visualPrompt: '' },
+        ],
+      },
+      references: [
+        { reportId: 'r-1', itemId: 'i-1', kind: 'segment', segmentIndex: 0, label: '痛点共情' },
+        { reportId: 'r-1', itemId: 'i-1', kind: 'segment', segmentIndex: 1, label: '卖点强化' },
+      ],
+    };
+    spies.report.current = refReport({
+      segments: [
+        { index: 0, startSec: 0, endSec: 4, label: '痛点共情' },
+        { index: 1, startSec: 4, endSec: 10, label: '卖点强化' },
+      ],
+      shots: [
+        {
+          index: 1,
+          shotId: 'sh-1',
+          startSec: 0,
+          endSec: 4,
+          segmentIndex: 0,
+          transcriptZh: '旧骨架第一段口播',
+        },
+        {
+          index: 2,
+          shotId: 'sh-2',
+          startSec: 4,
+          endSec: 10,
+          segmentIndex: 1,
+          transcriptZh: '旧骨架第二段口播',
+        },
+      ],
+    });
+    spies.item.current = refItem();
+    renderPage();
+    expect(
+      within(screen.getByLabelText('第 1 镜参考')).getByText('旧骨架第一段口播'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByLabelText('第 2 镜参考')).getByText('旧骨架第二段口播'),
+    ).toBeInTheDocument();
   });
 
   it('脚本级效果提示成片 ID 的来源', () => {

@@ -16,6 +16,22 @@ from modules.teardown.schema import ScriptBriefIn
 ScriptStatus = Literal["draft", "pending_review", "changes_requested", "approved"]
 
 
+class CreativeScriptShotReferenceIn(CamelModel):
+    """分镜行左侧展示的参考来源：报告的一段或一个镜头，可带插入/拖入的句子原文。"""
+
+    report_id: str = Field(default="", max_length=32)
+    item_id: str = Field(default="", max_length=32)
+    kind: Literal["segment", "shot"] = "shot"
+    shot_id: str = Field(default="", max_length=40)
+    #: 报告内镜头序号（从 1 起；0 = 未指定，只按 shotId 定位）
+    shot_index: int = Field(default=0, ge=0, le=9999)
+    #: 报告内结构段落 index（从 0 起）
+    segment_index: int = Field(default=0, ge=0, le=9999)
+    label: str = Field(default="", max_length=80)
+    #: 插入/拖入的参考句子原文（前端在整镜口播原文里高亮这一句）
+    excerpt: str = Field(default="", max_length=500)
+
+
 class CreativeScriptShotIn(CamelModel):
     """一个分镜。字段沿用翻拍脚本 `ScriptBodyIn` 的口径（voiceover / visualPrompt /
     speaker / durationSec），另加「段落」—— 段落名来自结构段落词表。"""
@@ -28,6 +44,8 @@ class CreativeScriptShotIn(CamelModel):
     visual_prompt: str = Field(default="", max_length=2000)
     #: 从句式样本插入的行标「参考」；改写完由编导清除，提交审核时提示仍带标记的行
     reference: bool = False
+    #: 这一行左侧的参考来源；空 = 暂无参考（可从「找参考」拖一条进来填充）
+    reference_source: CreativeScriptShotReferenceIn | None = None
 
 
 class CreativeScriptBodyIn(CamelModel):

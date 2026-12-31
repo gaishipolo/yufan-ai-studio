@@ -13473,6 +13473,22 @@ speaker / durationSec），另加「段落」—— 段落名来自结构段落�
 | `voiceover` | `string` | 否 |  |
 | `visualPrompt` | `string` | 否 |  |
 | `reference` | `boolean` | 否 |  |
+| `referenceSource` | `CreativeScriptShotReferenceIn \| null` | 否 |  |
+
+### `CreativeScriptShotReferenceIn`
+
+分镜行左侧展示的参考来源：报告的一段或一个镜头，可带插入/拖入的句子原文。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reportId` | `string` | 否 |  |
+| `itemId` | `string` | 否 |  |
+| `kind` | `"segment" \| "shot"` | 否 |  |
+| `shotId` | `string` | 否 |  |
+| `shotIndex` | `number` | 否 |  |
+| `segmentIndex` | `number` | 否 |  |
+| `label` | `string` | 否 |  |
+| `excerpt` | `string` | 否 |  |
 
 ### `CreativeScriptUpdateIn`
 

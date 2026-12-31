@@ -7,6 +7,7 @@ import {
 } from '@app/entities/teardown/api/teardown.queries';
 import type { ScriptReferenceSentenceOut } from '@/shared/api/schema';
 import { money, pct } from './scriptFormat';
+import { referenceSourceFromSample, writeReferenceDrag } from './shotReference';
 
 const PAGE_SIZE = 20;
 const STAGE_LABEL: Record<string, string> = { opening: '开头', middle: '中段', ending: '结尾' };
@@ -207,6 +208,11 @@ export default function ReferenceSearchPanel({
           {items.map((s, i) => (
             <article
               key={(s.reportId ?? '') + '-' + (s.sentenceIndex ?? i)}
+              draggable
+              onDragStart={(e) => {
+                const ref = referenceSourceFromSample(s);
+                if (ref) writeReferenceDrag(e.dataTransfer, ref);
+              }}
               className="rounded-lg border border-line-soft bg-panel-soft/40 p-2"
             >
               <p className="text-body text-ink">{s.text}</p>

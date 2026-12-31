@@ -88,7 +88,9 @@ def _resolve_range(start_date: str | None, end_date: str | None) -> tuple[str, s
 
 def _body_json(body: CreativeScriptBodyIn) -> dict[str, Any]:
     """落库用 camelCase JSON（与前端契约同形），不拆列。"""
-    return {"shots": [shot.model_dump(by_alias=True) for shot in body.shots]}
+    return {
+        "shots": [shot.model_dump(by_alias=True, exclude_none=True) for shot in body.shots]
+    }
 
 
 def _clean_title(value: str | None) -> str:

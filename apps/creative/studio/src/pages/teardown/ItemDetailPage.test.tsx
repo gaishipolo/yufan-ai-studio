@@ -47,6 +47,7 @@ const spies = vi.hoisted(() => ({
   restoreReportMutateAsync: vi.fn(),
   reviseReportMutateAsync: vi.fn(),
   resplitReportMutateAsync: vi.fn(),
+  createCreativeScriptAsync: vi.fn(),
   linkMetricMutateAsync: vi.fn(),
   unlinkMetricMutateAsync: vi.fn(),
   rawState: { calls: [] as { reportId: string; enabled: boolean }[] },
@@ -155,7 +156,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
     useUpdateReportTags: () => ({ mutate: spies.updateReportTagsMutate, mutateAsync: vi.fn(), isPending: false }),
     useReviseReport: () => ({ mutateAsync: spies.reviseReportMutateAsync, isPending: false }),
     useRestoreReport: () => ({ mutateAsync: spies.restoreReportMutateAsync, isPending: false }),
-    useCreateCreativeScript: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useCreateCreativeScript: () => ({ mutateAsync: spies.createCreativeScriptAsync, isPending: false }),
     useResplitReport: () => ({ mutateAsync: spies.resplitReportMutateAsync, isPending: false }),
     useReportOriginals: () => ({ data: spies.originalsState.value }),
     useMixcutDraft: () => ({
@@ -241,6 +242,7 @@ describe('视频详情与拆解报告（mock）', () => {
     spies.addRemakeMutate.mockReset();
     spies.restoreReportMutateAsync.mockReset();
     spies.reviseReportMutateAsync.mockReset();
+    spies.createCreativeScriptAsync.mockReset();
     spies.linkMetricMutateAsync.mockReset();
     spies.unlinkMetricMutateAsync.mockReset();
     spies.rawState.calls = [];
@@ -324,6 +326,35 @@ describe('视频详情与拆解报告（mock）', () => {
     } finally {
       window.matchMedia = original;
     }
+  });
+
+  it('按报告生成骨架：每行带段落参考来源（报告 + 段落 index + 段落名）', async () => {
+    spies.createCreativeScriptAsync.mockResolvedValue({ id: 's-new' });
+    renderDetail('it-01');
+    fireEvent.click(screen.getByRole('button', { name: '按报告生成骨架' }));
+    await waitFor(() => expect(spies.createCreativeScriptAsync).toHaveBeenCalledTimes(1));
+    const report = store.getReport('r-it-01-1');
+    const segs = report.result!.structureSegments;
+    const [payload] = spies.createCreativeScriptAsync.mock.calls[0] as [
+      {
+        title: string;
+        body: { shots: { referenceSource?: Record<string, unknown> }[] };
+        references: { kind: string; segmentIndex: number }[];
+      },
+    ];
+    expect(payload.title).toContain('骨架');
+    expect(payload.body.shots).toHaveLength(segs.length);
+    expect(payload.body.shots[0].referenceSource).toMatchObject({
+      reportId: 'r-it-01-1',
+      itemId: 'it-01',
+      kind: 'segment',
+      segmentIndex: segs[0].index,
+      label: segs[0].label,
+    });
+    expect(payload.references[0]).toMatchObject({
+      kind: 'segment',
+      segmentIndex: segs[0].index,
+    });
   });
 
   it('逐镜头：连续多镜头可合并下载，单镜头可单独下载', async () => {

@@ -30,6 +30,7 @@ import {
 import { formatDateTime } from '@app/entities/teardown/model/format';
 import type {
   CreativeScriptOut,
+  CreativeScriptShotReferenceIn,
   DuplicateMatchOut,
   ScriptFormulaOut,
   ScriptReferenceSentenceOut,
@@ -37,8 +38,16 @@ import type {
 import FunctionSamplesPanel from './FunctionSamplesPanel';
 import OpeningComparisonPanel from './OpeningComparisonPanel';
 import ReferenceSearchPanel from './ReferenceSearchPanel';
+import ShotReferencePanel from './ShotReferencePanel';
 import StructureFormulaPanel from './StructureFormulaPanel';
 import { defaultRange, money, pct } from './scriptFormat';
+import {
+  legacyReferenceSources,
+  readReferenceDrag,
+  referenceSourceFromApi,
+  referenceSourceFromSample,
+  type ShotReferenceSource,
+} from './shotReference';
 
 const FALLBACK_SEGMENTS = [
   '场景钩子',
@@ -76,6 +85,8 @@ interface ShotDraft {
   visualPrompt: string;
   /** 从句式样本插入的行标「参考」；改写完由编导清除 */
   reference: boolean;
+  /** 这一行左侧显示的参考来源（报告段落 / 镜头）；空 = 暂无参考 */
+  referenceSource: ShotReferenceSource | null;
 }
 
 const inputCls =
@@ -129,6 +140,7 @@ function shotFromApi(
     voiceover?: string;
     visualPrompt?: string;
     reference?: boolean;
+    referenceSource?: CreativeScriptShotReferenceIn | null;
   },
   fallbackIndex: number,
 ): ShotDraft {
@@ -140,6 +152,7 @@ function shotFromApi(
     voiceover: shot.voiceover ?? '',
     visualPrompt: shot.visualPrompt ?? '',
     reference: Boolean(shot.reference),
+    referenceSource: referenceSourceFromApi(shot.referenceSource),
   };
 }
 
@@ -152,11 +165,17 @@ function blankShot(index: number): ShotDraft {
     voiceover: '',
     visualPrompt: '',
     reference: false,
+    referenceSource: null,
   };
 }
 
 function fromData(data: CreativeScriptOut): ShotDraft[] {
-  const shots = (data.body?.shots ?? []).map((s, i) => shotFromApi(s, i + 1));
+  // 旧版「按报告生成骨架」只在脚本级 references 里存了段落引用，这里回填到对应行
+  const legacy = legacyReferenceSources(data);
+  const shots = (data.body?.shots ?? []).map((s, i) => {
+    const draft = shotFromApi(s, i + 1);
+    return draft.referenceSource ? draft : { ...draft, referenceSource: legacy[i] ?? null };
+  });
   return shots.length ? shots : [blankShot(1)];
 }
 
@@ -209,6 +228,7 @@ export default function ScriptDeskPage() {
   const [category, setCategory] = useState('');
   const [shots, setShots] = useState<ShotDraft[]>([blankShot(1)]);
   const [dirty, setDirty] = useState(false);
+  const [dragOverShot, setDragOverShot] = useState<number | null>(null);
   const [refTab, setRefTab] = useState<RefTab>('search');
   const [dupLines, setDupLines] = useState<
     { shotIndex: number; segment: string; voiceover: string }[]
@@ -396,6 +416,7 @@ export default function ScriptDeskPage() {
           voiceover: '',
           visualPrompt,
           reference: false,
+          referenceSource: null,
         });
       }
     }
@@ -423,6 +444,7 @@ export default function ScriptDeskPage() {
         segment: sample.segmentLabel ?? '',
         voiceover: sample.text ?? '',
         reference: true,
+        referenceSource: referenceSourceFromSample(sample),
       },
     ]);
     setDirty(true);
@@ -775,39 +797,75 @@ export default function ScriptDeskPage() {
                   删除
                 </Button>
               </div>
-              <textarea
-                rows={2}
-                value={shot.voiceover}
-                disabled={!canEdit}
-                onChange={(e) => patchShot(i, { voiceover: e.target.value })}
-                placeholder="台词（口播）"
-                aria-label={`第 ${i + 1} 镜台词`}
-                maxLength={2000}
-                className={inputCls}
-              />
-              {(dupMatches[i + 1] ?? []).length > 0 && (
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-meta text-ink-mute">
-                  <span>相似</span>
-                  {(dupMatches[i + 1] ?? []).map((m, mi) => (
-                    <Chip key={mi} tone="warn">
-                      {m.kind === 'script'
-                        ? `库内脚本《${m.scriptTitle || '未命名'}》第 ${m.shotIndex ?? 0} 镜`
-                        : `拆解报告《${m.itemTitle || '参考视频'}》${m.segmentLabel || '未标段落'}`}
-                      {' · '}
-                      {Math.round((m.similarity ?? 0) * 100)}%
-                    </Chip>
-                  ))}
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                <div
+                  onDragOver={(e) => {
+                    if (!canEdit) return;
+                    e.preventDefault();
+                    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+                    setDragOverShot((cur) => (cur === i ? cur : i));
+                  }}
+                  onDragLeave={(e) => {
+                    const next = e.relatedTarget as Node | null;
+                    if (next && e.currentTarget.contains(next)) return;
+                    setDragOverShot((cur) => (cur === i ? null : cur));
+                  }}
+                  onDrop={(e) => {
+                    if (!canEdit) return;
+                    e.preventDefault();
+                    setDragOverShot(null);
+                    const ref = readReferenceDrag(e.dataTransfer);
+                    if (!ref) return;
+                    patchShot(i, { referenceSource: ref });
+                    toast('已设为这一镜的参考', 'success');
+                  }}
+                  className={
+                    'min-w-0 rounded-lg ' +
+                    (dragOverShot === i ? 'ring-2 ring-primary/60' : '')
+                  }
+                >
+                  <ShotReferencePanel
+                    shotIndex={i + 1}
+                    reference={shot.referenceSource}
+                    dragActive={dragOverShot === i}
+                  />
                 </div>
-              )}
-              <input
-                value={shot.visualPrompt}
-                disabled={!canEdit}
-                onChange={(e) => patchShot(i, { visualPrompt: e.target.value })}
-                placeholder="拍摄要求 / 画面"
-                aria-label={`第 ${i + 1} 镜拍摄要求`}
-                maxLength={2000}
-                className={inputCls + ' mt-2'}
-              />
+                <div className="min-w-0">
+                  <textarea
+                    rows={2}
+                    value={shot.voiceover}
+                    disabled={!canEdit}
+                    onChange={(e) => patchShot(i, { voiceover: e.target.value })}
+                    placeholder="台词（口播）"
+                    aria-label={`第 ${i + 1} 镜台词`}
+                    maxLength={2000}
+                    className={inputCls}
+                  />
+                  {(dupMatches[i + 1] ?? []).length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-meta text-ink-mute">
+                      <span>相似</span>
+                      {(dupMatches[i + 1] ?? []).map((m, mi) => (
+                        <Chip key={mi} tone="warn">
+                          {m.kind === 'script'
+                            ? `库内脚本《${m.scriptTitle || '未命名'}》第 ${m.shotIndex ?? 0} 镜`
+                            : `拆解报告《${m.itemTitle || '参考视频'}》${m.segmentLabel || '未标段落'}`}
+                          {' · '}
+                          {Math.round((m.similarity ?? 0) * 100)}%
+                        </Chip>
+                      ))}
+                    </div>
+                  )}
+                  <input
+                    value={shot.visualPrompt}
+                    disabled={!canEdit}
+                    onChange={(e) => patchShot(i, { visualPrompt: e.target.value })}
+                    placeholder="拍摄要求 / 画面"
+                    aria-label={`第 ${i + 1} 镜拍摄要求`}
+                    maxLength={2000}
+                    className={inputCls + ' mt-2'}
+                  />
+                </div>
+              </div>
             </article>
           ))}
         </div>

@@ -5,6 +5,7 @@ import type {
   ScriptReferenceSentenceListOut,
 } from '@/shared/api/schema';
 import ReferenceSearchPanel from './ReferenceSearchPanel';
+import { REFERENCE_DRAG_MIME } from './shotReference';
 
 const spies = vi.hoisted(() => ({
   params: null as Record<string, unknown> | null,
@@ -141,5 +142,26 @@ describe('找参考面板', () => {
     expect(onInsert).toHaveBeenCalledWith(
       expect.objectContaining({ text: '喂完奶胸型回不去？' }),
     );
+  });
+
+  it('句子卡片可拖拽：dragStart 写入带出处的参考数据', () => {
+    render(<ReferenceSearchPanel />);
+    const card = screen.getByText('喂完奶胸型回不去？').closest('article') as HTMLElement;
+    expect(card.getAttribute('draggable')).toBe('true');
+    const store = new Map<string, string>();
+    const dataTransfer = {
+      setData: (type: string, value: string) => store.set(type, value),
+      effectAllowed: '',
+    };
+    fireEvent.dragStart(card, { dataTransfer });
+    const raw = store.get(REFERENCE_DRAG_MIME);
+    expect(raw).toBeTruthy();
+    expect(JSON.parse(raw as string)).toMatchObject({
+      reportId: 'r-1',
+      itemId: 'i-1',
+      kind: 'shot',
+      excerpt: '喂完奶胸型回不去？',
+    });
+    expect(dataTransfer.effectAllowed).toBe('copy');
   });
 });

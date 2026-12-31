@@ -552,6 +552,61 @@ def test_shot_reference_flag_roundtrip(client: TestClient, clean_scripts: None) 
     assert detail["body"]["shots"][0]["reference"] is True
 
 
+def test_shot_reference_source_roundtrip(client: TestClient, clean_scripts: None) -> None:
+    headers = admin_headers(client)
+    source = {
+        "reportId": "rep-1",
+        "itemId": "item-1",
+        "kind": "shot",
+        "shotId": "shot-b",
+        "shotIndex": 2,
+        "segmentIndex": 1,
+        "label": "镜 2",
+        "excerpt": "喂完奶胸型回不去？",
+    }
+    created = client.post(
+        API,
+        json={
+            "title": TITLE_PREFIX + "参考来源",
+            "body": {
+                "shots": [
+                    {
+                        "index": 1,
+                        "segment": "痛点共情",
+                        "voiceover": "",
+                        "referenceSource": source,
+                    }
+                ]
+            },
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    data = created.json()["data"]
+    assert data["body"]["shots"][0]["referenceSource"] == source
+    sid = data["id"]
+    detail = client.get(f"{API}/{sid}", headers=headers).json()["data"]
+    assert detail["body"]["shots"][0]["referenceSource"] == source
+    cleared = client.put(
+        f"{API}/{sid}",
+        json={
+            "body": {
+                "shots": [
+                    {
+                        "index": 1,
+                        "segment": "痛点共情",
+                        "voiceover": "",
+                        "referenceSource": None,
+                    }
+                ]
+            }
+        },
+        headers=headers,
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["data"]["body"]["shots"][0].get("referenceSource") is None
+
+
 def test_reference_stale_and_item_title(client: TestClient, clean_scripts: None) -> None:
     admin = admin_headers(client)
     item_id = "sl-item-" + suffix()
