@@ -204,6 +204,53 @@ describe('分镜左侧参考面板', () => {
     expect(video.getAttribute('poster')).toBe('https://img.test/k2.jpg');
   });
 
+  it('段落边界落在镜头中间（无 segmentIndex 匹配的镜头）时，按时间重叠取段内镜头的口播与画面', () => {
+    spies.report = reportFixture({
+      segments: [
+        { index: 0, startSec: 0, endSec: 2.9, label: '引出产品' },
+        { index: 1, startSec: 2.9, endSec: 8.6, label: '场景钩子' },
+        { index: 2, startSec: 8.6, endSec: 15.1, label: '实测演示' },
+      ],
+      shots: [
+        {
+          index: 1,
+          shotId: 'sh-1',
+          startSec: 0,
+          endSec: 2.87,
+          segmentIndex: 0,
+          transcriptZh: '',
+          fields: { visual: '处方笺背景图' },
+        },
+        {
+          index: 2,
+          shotId: 'sh-2',
+          startSec: 2.87,
+          endSec: 15.07,
+          segmentIndex: 2,
+          transcriptZh: '你没穿内衣吗 你才没穿内衣呢',
+          fields: { visual: '阳台上的女子' },
+          keyframeUrl: 'https://img.test/k2.jpg',
+        },
+      ],
+    });
+    spies.item = itemFixture();
+    render(
+      <ShotReferencePanel
+        shotIndex={2}
+        reference={refSource({ kind: 'segment', segmentIndex: 1, label: '场景钩子' })}
+      />,
+    );
+    const panel = within(screen.getByLabelText('第 2 镜参考'));
+    expect(panel.getByText('场景钩子')).toBeInTheDocument();
+    expect(panel.getByText('2.9–8.6 秒')).toBeInTheDocument();
+    expect(panel.getByText('你没穿内衣吗 你才没穿内衣呢')).toBeInTheDocument();
+    expect(panel.getByText('阳台上的女子')).toBeInTheDocument();
+    expect(panel.queryByText('处方笺背景图')).toBeNull();
+    const video = panel.getByLabelText('参考镜头播放器') as HTMLVideoElement;
+    expect(video.getAttribute('src')).toBe('https://v.test/ref.mp4');
+    expect(video.getAttribute('poster')).toBe('https://img.test/k2.jpg');
+  });
+
   it('报告里找不到对应镜头（或重拆后 shotId 变了）时提示参考已失效，不按序号误配', () => {
     spies.report = reportFixture({
       shots: [

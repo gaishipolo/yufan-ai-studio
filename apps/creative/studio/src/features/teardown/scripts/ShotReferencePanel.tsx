@@ -2,7 +2,11 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Chip, Skeleton } from '@/shared/ui';
 import { useCreativeItem, useReport } from '@app/entities/teardown/api/teardown.queries';
-import type { ReportShot, TeardownReportView } from '@app/entities/teardown/model/types';
+import type {
+  ReportShot,
+  StructureSegment,
+  TeardownReportView,
+} from '@app/entities/teardown/model/types';
 import type { ShotReferenceSource } from './shotReference';
 
 function sec(value: number): string {
@@ -21,6 +25,24 @@ function visualText(shot: ReportShot, report: TeardownReportView): string {
     specFields.find((f) => f.key === 'visual' || (f.label ?? '').includes('画面'))?.key ??
     'visual';
   return String(fields[key] || fields.visual || '').trim();
+}
+
+const SEGMENT_OVERLAP_MIN_SEC = 0.05;
+
+/**
+ * 段落内有哪些镜头：按时间段重叠取（与段落边界交叉的镜头也算），
+ * 而不是只看 shot.segmentIndex——结构段落的边界经常落在某个镜头中间，
+ * 按中点归段会让某些段没有任何 segmentIndex 匹配的镜头，口播和画面就丢了。
+ */
+function shotsInSegment(shots: ReportShot[], seg: StructureSegment): ReportShot[] {
+  const overlapped = shots.filter((shot) => {
+    const overlap = Math.min(shot.endSec, seg.endSec) - Math.max(shot.startSec, seg.startSec);
+    return overlap > SEGMENT_OVERLAP_MIN_SEC;
+  });
+  const picked = overlapped.length
+    ? overlapped
+    : shots.filter((shot) => shot.segmentIndex === seg.index);
+  return picked.slice().sort((a, b) => a.index - b.index);
 }
 
 function findShot(shots: ReportShot[], ref: ShotReferenceSource): ReportShot | undefined {
@@ -261,10 +283,7 @@ export default function ShotReferencePanel({
     if (seg) {
       range = { startSec: seg.startSec, endSec: seg.endSec };
       segmentLabel = seg.label || reference.label || '段落';
-      sourceShots = shots
-        .filter((shot) => shot.segmentIndex === seg.index)
-        .slice()
-        .sort((a, b) => a.index - b.index);
+      sourceShots = shotsInSegment(shots, seg);
     }
   } else {
     const shot = findShot(shots, reference);
