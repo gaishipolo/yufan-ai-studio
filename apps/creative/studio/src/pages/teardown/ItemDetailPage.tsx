@@ -902,6 +902,30 @@ export default function ItemDetailPage() {
       ? res.shots.find((shot) => shot.index === editingShotIndex) ?? null
       : null;
 
+  /*
+   * 报告级动作：按整份报告的结构段落生成骨架草稿（台词留空）。
+   * 桌面端放顶部操作行（与「生成混剪框架 / 修订报告」同级）；
+   * 窄屏没有顶部操作行，退回逐镜头标题栏，避免手机端丢入口。
+   */
+  const skeletonButton = (
+    <Button
+      size="sm"
+      icon={<NotebookPen size={13} />}
+      loading={createScript.isPending}
+      disabled={!canAnalyze || reportSegs.length === 0}
+      title={
+        !canAnalyze
+          ? '需要拆解权限'
+          : reportSegs.length === 0
+            ? '这份报告没有结构段落'
+            : '按结构段落顺序生成一条草稿骨架（台词留空）'
+      }
+      onClick={() => void createSkeletonFromReport()}
+    >
+      按报告生成骨架
+    </Button>
+  );
+
   return (
     <TeardownShell>
       <input
@@ -962,6 +986,7 @@ export default function ItemDetailPage() {
                   生成混剪框架
                 </Button>
               )}
+              {completed && activeReport && skeletonButton}
               {canManage && (
                 <Button
                   size="sm"
@@ -1188,6 +1213,10 @@ export default function ItemDetailPage() {
             </span>
           )}
         </div>
+        {/* 窄屏没有顶部操作行：报告级动作仍留在报告信息卡里，不落进逐镜头标题栏 */}
+        {!isDesktop && completed && activeReport && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">{skeletonButton}</div>
+        )}
       </div>
 
       <div className="mt-4 flex flex-col gap-4 lg:flex-row lg:items-start">
@@ -1820,22 +1849,6 @@ export default function ItemDetailPage() {
                   meta={isDesktop ? '段落、功能标签拆错了直接改；点一行视频跳到那里' : '点一行跳到对应时间'}
                   actions={
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Button
-                        size="sm"
-                        icon={<Layers size={13} />}
-                        loading={createScript.isPending}
-                        disabled={!canAnalyze || reportSegs.length === 0}
-                        title={
-                          !canAnalyze
-                            ? '需要拆解权限'
-                            : reportSegs.length === 0
-                              ? '这份报告没有结构段落'
-                              : '按结构段落顺序生成一条草稿骨架（台词留空）'
-                        }
-                        onClick={() => void createSkeletonFromReport()}
-                      >
-                        按报告生成骨架
-                      </Button>
                       {selectedShotIndexes.length > 0 && (
                         <>
                           <Button

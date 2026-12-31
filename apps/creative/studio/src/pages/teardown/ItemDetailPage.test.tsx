@@ -296,6 +296,36 @@ describe('视频详情与拆解报告（mock）', () => {
     expect(screen.getByText(formatClock(last.startSec) + ' / ' + formatClock(32))).toBeInTheDocument();
   });
 
+  it('「按报告生成骨架」是报告级按钮：在顶部操作行（与修订报告同级），不在逐镜头标题栏', () => {
+    renderDetail('it-01');
+    const topRow = screen.getByRole('button', { name: '修订报告' }).parentElement as HTMLElement;
+    expect(within(topRow).getByRole('button', { name: '按报告生成骨架' })).toBeInTheDocument();
+    const shotsHeader = screen.getByRole('heading', { name: '逐镜头' }).closest('header') as HTMLElement;
+    expect(within(shotsHeader).queryByRole('button', { name: '按报告生成骨架' })).toBeNull();
+  });
+
+  it('窄屏：按报告生成骨架仍留在报告信息卡里，逐镜头标题栏不出现', () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((q: string) => ({
+      matches: false,
+      media: q,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      renderDetail('it-01');
+      expect(screen.getByRole('button', { name: '按报告生成骨架' })).toBeInTheDocument();
+      const shotsHeader = screen.getByRole('heading', { name: '逐镜头' }).closest('header') as HTMLElement;
+      expect(within(shotsHeader).queryByRole('button', { name: '按报告生成骨架' })).toBeNull();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
   it('逐镜头：连续多镜头可合并下载，单镜头可单独下载', async () => {
     const shotClip = vi
       .spyOn(teardownApi.creative, 'shotClip')
