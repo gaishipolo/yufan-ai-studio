@@ -320,7 +320,11 @@ async def _mark_delivered(
     async with session_factory() as session:
         await session.execute(
             update(OutboxEvent)
-            .where(OutboxEvent.id == event_id)
+            .where(
+                OutboxEvent.id == event_id,
+                # 已 delivered 不再重写（防止延迟的失败分支覆盖 delivered_at）
+                OutboxEvent.status != OUTBOX_DELIVERED,
+            )
             # 关掉 ORM 的内存求值：sqlite 读回来是 naive datetime，
             # Python 侧拿它和 aware 的 utcnow 比较会直接 TypeError
             .execution_options(synchronize_session=False)
@@ -344,7 +348,12 @@ async def _park(
     async with session_factory() as session:
         await session.execute(
             update(OutboxEvent)
-            .where(OutboxEvent.id == event_id)
+            .where(
+                OutboxEvent.id == event_id,
+                # 只挂起还在 pending 的事件：终态（delivered / failed）不能被
+                # 另一个实例的延迟失败覆盖（审查 P3-6）。
+                OutboxEvent.status == OUTBOX_PENDING,
+            )
             .execution_options(synchronize_session=False)
             .values(
                 last_error=error,
@@ -374,7 +383,12 @@ async def _defer(
         # 自增交给数据库，用 RETURNING 拿回新值（退避要按新值算）
         result = await session.execute(
             update(OutboxEvent)
-            .where(OutboxEvent.id == event_id)
+            .where(
+                OutboxEvent.id == event_id,
+                # 只给仍在 pending 的事件累加失败次数：已 delivered/failed 的行
+                # 不能被并发的失败分支改写终态或退避字段（审查 P3-6）。
+                OutboxEvent.status == OUTBOX_PENDING,
+            )
             .values(attempts=OutboxEvent.attempts + 1)
             .returning(OutboxEvent.attempts)
             .execution_options(synchronize_session=False)
@@ -394,7 +408,7 @@ async def _defer(
             values["available_at"] = utcnow() + timedelta(seconds=backoff)
         await session.execute(
             update(OutboxEvent)
-            .where(OutboxEvent.id == event_id)
+            .where(OutboxEvent.id == event_id, OutboxEvent.status == OUTBOX_PENDING)
             .execution_options(synchronize_session=False)
             .values(**values)
         )

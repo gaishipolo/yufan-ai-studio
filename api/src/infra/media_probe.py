@@ -466,7 +466,13 @@ def create_preview(source: Path, destination: Path, kind: str) -> bool:
             with Image.open(source) as image:
                 image.thumbnail((360, 240))
                 image.convert("RGB").save(destination, format="JPEG", quality=82)
-        except (OSError, SyntaxError, ValueError, subprocess.TimeoutExpired):
+        except (
+            OSError,
+            SyntaxError,
+            ValueError,
+            subprocess.TimeoutExpired,
+            Image.DecompressionBombError,
+        ):
             # 与 create_browser_preview 同口径：封面生成失败就是「这张素材坏了
             # / 这条视频解不开」，不是服务端故障。抛出去会让上传 / 入库变成
             # 500，而上传链是**先写 blob 再落库**——于是主存储里多出一份没人

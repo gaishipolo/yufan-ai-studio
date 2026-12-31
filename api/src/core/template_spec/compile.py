@@ -39,20 +39,61 @@ from core.template_spec.rules import (
     normalize_refs,
     ordered_slots,
     slot_ref_modes,
+    slot_refs,
+    validate_optional_slot_refs,
+    validate_required_slot_refs,
     validate_spec,
 )
 
 
+def _validate_legacy_required_refs(spec: TemplateSpec) -> None:
+    """执行期兼容老版本：必填槽位只要在提示词/任一段文案里被引用过即可。
+
+    2026-11-27 才把规则收紧为「必须落在正文里」；更早发布的版本可能只在
+    未选时/选中时文案里引用必填槽位。执行期不能拿新规则把已发布版本判 400
+    （作者侧预检 spec_gate 仍然严格）。连任何地方都没引用过的仍拒绝。
+    """
+    available = set(slot_refs(spec.prompt))
+    for slot in spec.slots:
+        available |= set(slot_refs(slot.empty_text))
+        available |= set(slot_refs(slot.filled_text))
+    for slot in spec.slots:
+        if slot.ref_mode != "mixed" or slot.min_count < 1 or slot.binding == "fixed":
+            continue
+        if slot.key not in available:
+            raise BadRequest(
+                f"槽位「{slot.label.strip() or slot.key}」是必填的（素材一定在），"
+                "但提示词里没有引用它 —— 这张图会原样传给供应商，"
+                "模型却不知道它是什么。请在提示词正文里引用它。"
+            )
+
+
 def compile_spec(
-    spec: TemplateSpec, fills: Mapping[str, FilledSlot]
+    spec: TemplateSpec,
+    fills: Mapping[str, FilledSlot],
+    *,
+    compat_legacy: bool = False,
 ) -> CompiledRequest:
-    """编译成执行请求。任何不合法都抛 `BadRequest`，消息里点明是哪个槽位。"""
+    """编译成执行请求。任何不合法都抛 `BadRequest`，消息里点明是哪个槽位。
+
+    `compat_legacy=True` 只给执行期编译**已发布的历史版本**用（可能早于
+    2026-11-27 的槽位引用规则）；作者侧门禁（spec_gate）与默认调用仍按现行
+    规则严格校验（审查 P3-10）。
+    """
     # 作者写的 `{{Mixed N}}` → `{{slot:key}}`：后面只处理一种写法。
     # 这里必须**自己**归一化，不能只靠 `validate_spec` —— 它内部的副本不外传，
     # `spec` 仍是 Mixed 形态，`SLOT_REF` 会一个都匹配不到（提示词里的引用
     # 就会原样进供应商请求）。
     spec = normalize_refs(spec)
     validate_spec(spec)
+    if compat_legacy:
+        # 历史已发布版本：只守住「必填槽位至少被引用过」这条底线，不套用 11-27 新规。
+        _validate_legacy_required_refs(spec)
+    else:
+        # 与受理入口（spec_gate）同口径：必填槽位必须被正文引用、可选槽位只能被框选。
+        # 只靠 HTTP 入口调用守卫会让「直接调用 compile_spec」的代码静默漏检（审查 P3-10）。
+        validate_required_slot_refs(spec)
+        validate_optional_slot_refs(spec)
     ordered = ordered_slots(spec)
     by_key = {slot.key: slot for slot in ordered}
 

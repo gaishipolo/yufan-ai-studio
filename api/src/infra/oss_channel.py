@@ -32,6 +32,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from infra.http import validate_public_url
 from infra.storage.base import StorageError
 
 #: 表单直传的表单字段名（阿里云 OSS 表单直传的约定）。
@@ -134,6 +135,9 @@ async def upload_media_bytes(
     host = target.upload_host
     if urlsplit(host).scheme != "https":
         raise ValueError("invalid upload host")
+    # 上传地址由供应商响应签发：必须过与 ASR 结果地址同一套公网地址校验，
+    # 否则被篡改的响应可让服务端把素材字节 POST 到内网 https 端点（审查 P3-16）。
+    validate_public_url(host, label="OSS 上传地址")
 
     key = target.object_key(filename)
     fields = {

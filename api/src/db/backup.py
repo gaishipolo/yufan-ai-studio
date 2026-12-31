@@ -289,15 +289,37 @@ def read_manifest(backup_dir: Path) -> BackupManifest:
     path = backup_dir / MANIFEST_NAME
     if not path.exists():
         raise BackupError(f"不是有效的备份目录（缺 {MANIFEST_NAME}）：{backup_dir}")
-    raw = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError) as exc:
+        raise BackupError(f"备份清单无法读取：{path}（{type(exc).__name__}）") from exc
+    if not isinstance(raw, dict):
+        raise BackupError("备份清单格式不正确：不是 JSON 对象")
+    dump_file = raw.get("file", DB_FILE_NAME)
+    # file 会被直接拼成 backup_dir / file 交给 restore：只允许纯文件名，
+    # 拒绝 ../ 与绝对路径（路径穿越，审查 P3-8）。
+    if (
+        not isinstance(dump_file, str)
+        or not dump_file
+        or Path(dump_file).name != dump_file
+        or dump_file in (".", "..")
+    ):
+        raise BackupError(f"备份清单的 file 字段非法：{dump_file!r}")
+    raw_tables = raw.get("tables") or {}
+    if not isinstance(raw_tables, dict):
+        raise BackupError("备份清单的 tables 字段格式不正确：不是对象")
+    try:
+        tables = {str(key): int(value) for key, value in raw_tables.items()}
+    except (TypeError, ValueError) as exc:
+        raise BackupError("备份清单的 tables 字段包含不可解析的计数") from exc
     return BackupManifest(
         created_at=raw.get("created_at", ""),
         app_env=raw.get("app_env", ""),
         dialect=raw.get("dialect", ""),
-        file=raw.get("file", DB_FILE_NAME),
+        file=dump_file,
         note=raw.get("note", ""),
         schema_head=raw.get("schema_head", ""),
-        tables={str(k): int(v) for k, v in (raw.get("tables") or {}).items()},
+        tables=tables,
     )
 
 

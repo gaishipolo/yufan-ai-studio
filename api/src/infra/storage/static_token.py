@@ -47,4 +47,8 @@ def verify_static_token(key: str, token: str) -> bool:
         return False
     if expires < int(time.time()):
         return False
+    # compare_digest 对含非 ASCII 字符的 str 抛 TypeError（畸形 ?token= 会变成
+    # 500 而不是 401）；先挡住非 ASCII，让非法签名走正常的校验失败分支（审查 P3-12）。
+    if not signature.isascii():
+        return False
     return hmac.compare_digest(signature, _sign(key, expires))

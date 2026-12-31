@@ -36,8 +36,9 @@ export function useProtectedCoverState(src?: string | null): ProtectedCoverState
     }
     let cancelled = false;
     let created: string | undefined;
-    // 与旧实现一致：换 src 时保留上一张 url 直到新请求完成（旧 url 已在 cleanup 里 revoke）
-    setState((current) => ({ url: current.url, status: 'loading' }));
+    // 换 src 时上一张 object URL 已经在 cleanup 里 revoke：不能把它留在 loading 态
+    // （审查 P3-17——<img src=已撤销地址> 会立刻加载失败、封面闪空）。
+    setState({ url: undefined, status: 'loading' });
     api
       .get<Blob>(protectedUrl.replace('/api/v1', ''), undefined, {
         responseType: 'blob',

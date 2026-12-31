@@ -135,11 +135,12 @@ def _event_row(
     )
 
 
-async def _commit_ignoring_duplicate(session: AsyncSession, *, key: str) -> None:
-    """并发同键撞上唯一约束：说明这条已经被别的 worker 写了，回滚即可。
+async def _commit_ignoring_duplicate(session: AsyncSession, *, key: str) -> bool:
+    """并发同键撞上唯一约束：回滚并返回 False（成功提交返回 True）。
 
-    不重试、不合并：另一条事务写的是同一份事实，再补一条就是重复扣减。别的数据库
-    错误（连接断、列宽拒收…）不属于这种情况，照常抛给调用方。
+    另一条事务写的是否「同一份事实」不能在这里假设：同键异值时调用方必须重读并
+    按差额修正规则处理（审查 P2-15）；同键同值才是正常重放。别的数据库错误
+    （连接断、列宽拒收…）不属于这种情况，照常抛给调用方。
 
     这张表上一次单行插入能触发的唯一约束只有 `idempotency_key`，其余 NOT NULL
     列都由上面的校验与 dataclass 保证非空，所以把 `IntegrityError` 整体当作
@@ -150,6 +151,8 @@ async def _commit_ignoring_duplicate(session: AsyncSession, *, key: str) -> None
     except IntegrityError:
         await session.rollback()
         logger.info("幂等键已被并发写入，本条事件跳过 key=%s", key[:80])
+        return False
+    return True
 
 
 async def _settled_total(session: AsyncSession, *, key: str) -> int | None:
@@ -221,49 +224,82 @@ async def append_event(
     key = _guard_key(_idempotency_key(provider=provider, task_id=task_id, sample=sample))
     now = occurred_at or datetime.now(tz=UTC)
 
-    async with get_session_factory()() as session:
-        existing = await session.scalar(
-            select(GenerationChargeEvent).where(GenerationChargeEvent.idempotency_key == key)
-        )
-        if existing is not None:
-            if existing.raw_value == sample.value and existing.raw_unit == sample.unit:
-                return
-            if sample.stage != "settled":
-                # 预估 / 退款不覆盖已落库的结算值，避免把净额改乱。
-                return
-            correction_key = _guard_key(_correction_key(key=key, sample=sample))
-            # 已知局限：修正键按「值」去重，表达不了「回到一个见过的值」——A→B→A 时
-            # 第三次上报会撞上 `correction:A` 而按重放忽略，净额停在 B。v1 接受；
-            # 真要纠偏只能靠对账任务，用供应商的交易流水号重放（那会换一条键）。
-            already = await session.scalar(
-                select(GenerationChargeEvent.id).where(
-                    GenerationChargeEvent.idempotency_key == correction_key
+    committed = False
+    for attempt in range(2):
+        async with get_session_factory()() as session:
+            existing = await session.scalar(
+                select(GenerationChargeEvent).where(
+                    GenerationChargeEvent.idempotency_key == key
                 )
             )
-            if already is not None:
-                return
-            # 修正 = 「新值 − 已落库净额」，而**新值必须用当初的比例**：运维在结算与
-            # 修正之间改过比例时，拿当前比例算等于把整单按新价重新定价，违反「扣费时
-            # 快照比例，历史不重算」。只有基础行没有快照（结算时未配比例、之后才补上）
-            # 才退回当前比例 —— 那时没有可沿用的历史值。
-            correction_rate = rate if sample.kind == "credits" else None
-            correction_amount = amount
-            if sample.kind == "credits" and existing.rate_snapshot is not None:
-                correction_rate = existing.rate_snapshot
-                correction_amount = to_amount_fen(sample, correction_rate)
-            settled = await _settled_total(session, key=key)
-            if settled is None or correction_amount is None:
-                # 金额未知时不能把 `None` 当 0 算差额：那会写出一条看着合理的错数字。
-                logger.warning(
-                    "结算差额无法计算（金额未知），未追加 correction task=%s provider=%s ref=%s",
-                    task_id,
-                    provider,
-                    sample.external_ref,
+            if existing is not None:
+                if existing.raw_value == sample.value and existing.raw_unit == sample.unit:
+                    return
+                if sample.stage != "settled":
+                    # 预估 / 退款不覆盖已落库的结算值，避免把净额改乱。
+                    return
+                correction_key = _guard_key(_correction_key(key=key, sample=sample))
+                # 已知局限：修正键按「值」去重，表达不了「回到一个见过的值」——A→B→A 时
+                # 第三次上报会撞上 `correction:A` 而按重放忽略，净额停在 B。v1 接受；
+                # 真要纠偏只能靠对账任务，用供应商的交易流水号重放（那会换一条键）。
+                already = await session.scalar(
+                    select(GenerationChargeEvent.id).where(
+                        GenerationChargeEvent.idempotency_key == correction_key
+                    )
                 )
+                if already is not None:
+                    return
+                # 修正 = 「新值 − 已落库净额」，而**新值必须用当初的比例**：运维在结算与
+                # 修正之间改过比例时，拿当前比例算等于把整单按新价重新定价，违反「扣费时
+                # 快照比例，历史不重算」。只有基础行没有快照（结算时未配比例、之后才补上）
+                # 才退回当前比例 —— 那时没有可沿用的历史值。
+                correction_rate = rate if sample.kind == "credits" else None
+                correction_amount = amount
+                if sample.kind == "credits" and existing.rate_snapshot is not None:
+                    correction_rate = existing.rate_snapshot
+                    correction_amount = to_amount_fen(sample, correction_rate)
+                settled = await _settled_total(session, key=key)
+                if settled is None or correction_amount is None:
+                    # 金额未知时不能把 `None` 当 0 算差额：那会写出一条看着合理的错数字。
+                    logger.warning(
+                        "结算差额无法计算（金额未知），未追加 correction "
+                        "task=%s provider=%s ref=%s",
+                        task_id,
+                        provider,
+                        sample.external_ref,
+                    )
+                    return
+                delta = correction_amount - settled
+                if delta == 0:
+                    return
+                session.add(
+                    _event_row(
+                        source=source,
+                        task_id=task_id,
+                        owner_id=owner_id,
+                        provider=provider,
+                        model=model,
+                        template_key=template_key,
+                        template_version=template_version,
+                        template_name=template_name,
+                        billing_mode=billing_mode,
+                        task_state=task_state,
+                        kind=sample.kind,
+                        raw_value=sample.value,
+                        raw_unit=sample.unit,
+                        # 快照记实际定价用的比例，不是「此刻」的比例：这一行日后被审计时，
+                        # 差额与比例必须对得上。
+                        rate_snapshot=correction_rate,
+                        external_ref=sample.external_ref,
+                        occurred_at=now,
+                        stage="correction",
+                        amount_fen=delta,
+                        idempotency_key=correction_key,
+                    )
+                )
+                await _commit_ignoring_duplicate(session, key=correction_key)
                 return
-            delta = correction_amount - settled
-            if delta == 0:
-                return
+
             session.add(
                 _event_row(
                     source=source,
@@ -279,41 +315,20 @@ async def append_event(
                     kind=sample.kind,
                     raw_value=sample.value,
                     raw_unit=sample.unit,
-                    # 快照记实际定价用的比例，不是「此刻」的比例：这一行日后被审计时，
-                    # 差额与比例必须对得上。
-                    rate_snapshot=correction_rate,
+                    rate_snapshot=rate,
                     external_ref=sample.external_ref,
                     occurred_at=now,
-                    stage="correction",
-                    amount_fen=delta,
-                    idempotency_key=correction_key,
+                    stage=sample.stage,
+                    amount_fen=amount,
+                    idempotency_key=key,
                 )
             )
-            await _commit_ignoring_duplicate(session, key=correction_key)
-            return
-
-        session.add(
-            _event_row(
-                source=source,
-                task_id=task_id,
-                owner_id=owner_id,
-                provider=provider,
-                model=model,
-                template_key=template_key,
-                template_version=template_version,
-                template_name=template_name,
-                billing_mode=billing_mode,
-                task_state=task_state,
-                kind=sample.kind,
-                raw_value=sample.value,
-                raw_unit=sample.unit,
-                rate_snapshot=rate,
-                external_ref=sample.external_ref,
-                occurred_at=now,
-                stage=sample.stage,
-                amount_fen=amount,
-                idempotency_key=key,
-            )
-        )
-        await _commit_ignoring_duplicate(session, key=key)
-    logger.debug("计费事件已落库 task=%s stage=%s amount=%s", task_id, sample.stage, amount)
+            committed = await _commit_ignoring_duplicate(session, key=key)
+            if committed:
+                break
+            # 并发同键：另一事务先落了基础行。同键同值是正常重放；同键异值且阶段
+            # 为 settled 时必须重读并补差额修正，不能当「重复」吞掉（审查 P2-15）。
+            if attempt == 1:
+                return
+    if committed:
+        logger.debug("计费事件已落库 task=%s stage=%s amount=%s", task_id, sample.stage, amount)

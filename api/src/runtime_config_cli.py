@@ -356,11 +356,13 @@ async def import_env(*, dry_run: bool, overwrite: bool) -> ImportReport:
         # 本进程立刻读到新值；其它副本靠 revision 轮询收敛（约 1~2 秒）。
         await get_resolver().refresh(force=True)
 
+    # 实跑报**真的写进去**的键：并发窗口里被跳过的键不算写成功了（审查 P3-5：
+    # 之前 secret 在 written 为空时回退到 to_write，会把 0 个写入报成写了密钥）。
+    reported = set(to_write) if dry_run else set(written)
     return ImportReport(
         keys=tuple(sorted(wanted)),
-        # 实跑时报**真的写进去**的键：并发窗口里被跳过的键不算写成功了。
-        to_write=tuple(sorted(to_write)) if dry_run else tuple(sorted(written)),
-        secret=tuple(sorted(secret_keys & (set(written) if written else set(to_write)))),
+        to_write=tuple(sorted(reported)),
+        secret=tuple(sorted(secret_keys & reported)),
         skipped_env=skipped_env,
         skipped_existing=skipped_existing,
     )

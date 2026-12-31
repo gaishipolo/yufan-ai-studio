@@ -10,6 +10,8 @@ import json
 import re
 import time
 import uuid
+from collections.abc import Mapping
+from typing import Any
 
 from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
@@ -25,6 +27,19 @@ from core.ratelimit import get_rate_limiter, resolve_budget, retry_after_seconds
 logger = get_logger("app.access")
 
 REQUEST_ID_HEADER = "X-Request-Id"
+
+# 路径里带一次性凭证的路由（登录验证码回填页）：未匹配路由时也按模式抹掉。
+_LOGIN_CODE_PATH_RE = re.compile(r"(/login/code/)[^/]+")
+
+
+def _log_path(scope: Mapping[str, Any]) -> str:
+    """访问日志里的路径：优先路由模板（参数位是 {name}），未匹配时按已知
+    凭证路由模式脱敏，绝不能把 URL 里的 token 原样写进日志（审查 P3-1）。"""
+    template = route_template(scope)
+    if template != "unmatched":
+        return template
+    raw = str(scope.get("path", "-"))
+    return _LOGIN_CODE_PATH_RE.sub(r"\1{token}", raw)
 
 # 只接受「看起来像 id」的值，其余一律丢掉自己生成。
 #
@@ -88,7 +103,7 @@ class RequestContextMiddleware:
             logger.info(
                 "%s %s -> %d (%.1fms)",
                 scope.get("method", "-"),
-                scope.get("path", "-"),
+                _log_path(scope),
                 status_code,
                 elapsed_ms,
             )
@@ -162,7 +177,11 @@ class GlobalRateLimitMiddleware:
             return
 
         logger.warning(
-            "全局限流命中：ip=%s path=%s used=%d/%d", subject, path, decision.used, decision.limit
+            "全局限流命中：ip=%s path=%s used=%d/%d",
+            subject,
+            _LOGIN_CODE_PATH_RE.sub(r"\1{token}", path),
+            decision.used,
+            decision.limit,
         )
         await _send_rate_limited(
             send,

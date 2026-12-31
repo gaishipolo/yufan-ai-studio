@@ -322,6 +322,34 @@ async def test_import_does_not_overwrite_a_concurrent_page_write(
     assert report.to_write == (), "没写进去的键不该报成写成功了"
 
 
+async def test_import_report_does_not_claim_skipped_secret_was_written(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """并发窗口里密钥被页面抢先写入时，报告不能把「0 个写入」说成写了密钥（审查 P3-5）。"""
+    import runtime_config_cli
+
+    _env_file(monkeypatch, tmp_path, "GRSAI_API_KEY=sk-imported\n")
+    original = runtime_config_cli._stored_keys
+
+    async def stored_keys_then_page_write() -> set[str]:
+        keys = await original()
+        async with get_session_factory()() as session:
+            await store.write(
+                session,
+                {"GRSAI_API_KEY": "sk-page"},
+                secret_keys={"GRSAI_API_KEY"},
+                actor="page",
+            )
+        return keys
+
+    monkeypatch.setattr(runtime_config_cli, "_stored_keys", stored_keys_then_page_write)
+
+    report = await import_env(dry_run=False, overwrite=False)
+
+    assert report.to_write == ()
+    assert report.secret == (), "一个密钥都没写进去，不能报成已写入密钥"
+
+
 async def test_bad_values_are_rejected_before_writing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

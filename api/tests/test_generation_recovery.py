@@ -153,6 +153,30 @@ async def test_sync_provider_orphan_is_failed_not_resumed(
     assert error == SYNC_PROVIDER_ORPHAN_MESSAGE
 
 
+async def test_fresh_sync_running_job_is_left_for_owner_instance(
+    created_ids: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """已提交的同步记录在落盘窗口内属于另一个实例正在执行的活：启动恢复不能判死。"""
+    _router(monkeypatch, supports_poll=False)
+    now = datetime.now(tz=UTC)
+    rid = await _insert(
+        status=STATUS_RUNNING,
+        external_id="task-sync-live",
+        submit_mode="sync",
+        started_at=now,
+        created_at=now,
+    )
+    created_ids.append(rid)
+
+    runner = _Runner()
+    counts = await recover_kind("image", runner=runner)  # type: ignore[arg-type]
+
+    assert rid not in runner.resumed
+    assert rid not in runner.dispatched
+    assert (await _status(rid))[0] == STATUS_RUNNING, "落盘窗口内不能被判成 sync_orphan"
+    assert counts["skipped"] >= 1
+
+
 async def test_submit_unknown_is_failed_directly_for_review(
     created_ids: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

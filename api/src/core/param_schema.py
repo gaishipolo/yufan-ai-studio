@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -138,6 +139,9 @@ def _coerce(
             number = float(raw)  # type: ignore[arg-type]
         except (TypeError, ValueError):
             raise _bad(model_id, key, f"需要数字，收到 {raw!r}") from None
+        if not math.isfinite(number):
+            # NaN 与任何边界比较都是 False，会同时绕过 min 与 max（审查 P3-11）。
+            raise _bad(model_id, key, f"需要有限数字（不能是 NaN / Infinity），收到 {raw!r}")
         low_value, high_value = _as_float(low), _as_float(high)
         if (low_value is not None and number < low_value) or (
             high_value is not None and number > high_value

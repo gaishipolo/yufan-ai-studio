@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import urllib.error
 import urllib.request
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 
@@ -192,8 +193,9 @@ def _check_archive_storage(report: DoctorReport) -> None:
     )
 
     # 条件写是发布版号 CAS 的唯一支点：被静默忽略时不会有任何运行期报错
-    storage.remove(_CAS_PROBE)
     try:
+        # 清残留探针也要在 try 里：只有读权限 / 删除瞬断时不能把整份自检打崩
+        storage.remove(_CAS_PROBE)
         first = storage.create(_CAS_PROBE, {"probe": True})
         second = storage.create(_CAS_PROBE, {"probe": True})
     except Exception as exc:  # noqa: BLE001
@@ -663,24 +665,55 @@ async def _load_runtime_snapshot() -> None:
         await get_resolver().refresh(force=True)
 
 
+def _guard_sync(
+    report: DoctorReport, name: str, check: Callable[[DoctorReport], None]
+) -> None:
+    """跑一项同步检查；它自己崩了要落一条 FAIL，而不是让整份 doctor 中断。"""
+    try:
+        check(report)
+    except Exception as exc:  # noqa: BLE001 - 自检要报告而不是崩掉
+        report.add(name, "FAIL", f"检查执行异常：{type(exc).__name__}: {exc}")
+
+
+async def _guard_async(
+    report: DoctorReport, name: str, check: Callable[[DoctorReport], Awaitable[None]]
+) -> None:
+    try:
+        await check(report)
+    except Exception as exc:  # noqa: BLE001 - 自检要报告而不是崩掉
+        report.add(name, "FAIL", f"检查执行异常：{type(exc).__name__}: {exc}")
+
+
 async def run_doctor(*, sample: int = 10) -> DoctorReport:
+    """逐项隔离执行：任一项依赖不可用只影响自己，后面的检查照常跑完。
+
+    app doctor 存在的意义就是「依赖出故障时告诉人哪里坏了」；旧写法里
+    归档删除探针 / 归档不可达时的 pointer_ids / DB 不可达时的 schema 计划
+    任何一处抛异常都会让整份报告一行不打印（审查 P2-13）。
+    """
     report = DoctorReport()
     await _load_runtime_snapshot()
-    _check_ports(report)
-    _check_assembly(report)
-    await asyncio.to_thread(_check_archive_storage, report)
-    await _check_schema_head(report)
-    await _check_cache_channel(report)
-    await _check_queue_channel(report)
-    await _check_outbox_channel(report)
-    _check_metrics_exposure(report)
-    _check_flags(report)
-    _check_rate_limits(report)
-    _check_db_pool(report)
-    await _check_runtime_settings(report)
-    _check_http_channel(report)
-    await asyncio.to_thread(_check_workspace_and_blobs, report, sample)
-    await _check_modules(report)
+    _guard_sync(report, "ports", _check_ports)
+    _guard_sync(report, "runtime.assembly", _check_assembly)
+    await _guard_async(
+        report, "archive.cas", lambda r: asyncio.to_thread(_check_archive_storage, r)
+    )
+    await _guard_async(report, "schema.head", _check_schema_head)
+    await _guard_async(report, "runtime.cache", _check_cache_channel)
+    await _guard_async(report, "runtime.queue", _check_queue_channel)
+    await _guard_async(report, "runtime.outbox", _check_outbox_channel)
+    _guard_sync(report, "runtime.metrics", _check_metrics_exposure)
+    _guard_sync(report, "runtime.flags", _check_flags)
+    _guard_sync(report, "runtime.ratelimit", _check_rate_limits)
+    _guard_sync(report, "runtime.db_pool", _check_db_pool)
+    await _guard_async(report, "runtime.config", _check_runtime_settings)
+    _guard_sync(report, "runtime.http", _check_http_channel)
+    await _guard_async(
+        report,
+        "archive.workspace",
+        lambda r: asyncio.to_thread(_check_workspace_and_blobs, r, sample),
+    )
+    await _guard_async(report, "modules.doctor", _check_modules)
     return report
 
 

@@ -44,6 +44,7 @@ from typing import Protocol, runtime_checkable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.config import settings
 from core.events import DomainEvent, get_event_bus
 from core.logging import get_logger
 from core.ports.submission_ledger import lookup_recovery_external_id
@@ -94,10 +95,20 @@ def max_submit_budget_sec(kind: str) -> float | None:
 
     模型目录解析失败时退回驱动配置里显式声明的预算：后者不依赖目录装配，
     仍能守住「巡检阈值 ≥ 在途提交窗口」。两边都拿不到才返回 None。
+
+    `kind` 不是单一 `Capability` 时（如 `model_driver` 统一承接所有能力的模型），
+    向路由取全部模型、驱动配置也聚合所有能力的声明 —— 否则
+    `Capability("model_driver")` 抛的 ValueError 被吞掉，函数恒返回 None，
+    巡检阈值永远抬不到驱动声明的最长提交预算（审查 P2-6）。
     """
+    capability: Capability | None
+    try:
+        capability = Capability(kind)
+    except ValueError:
+        capability = None
     specs: tuple[ModelSpec, ...] = ()
     try:
-        specs = get_model_router().models(Capability(kind))
+        specs = get_model_router().models(capability)
     except Exception:  # noqa: BLE001 - 目录未装配：下一段用驱动配置兜底
         logger.warning("模型目录解析失败，提交预算改查驱动配置 kind=%s", kind)
     budgets = [
@@ -107,9 +118,15 @@ def max_submit_budget_sec(kind: str) -> float | None:
     ]
     if not budgets:
         try:
+            caps = (
+                [capability.value]
+                if capability is not None
+                else [item.value for item in Capability]
+            )
             budgets = [
                 value + _SUBMIT_MARGIN_SEC
-                for value in registered_submit_budgets(kind)
+                for cap in caps
+                for value in registered_submit_budgets(cap)
             ]
         except Exception:  # noqa: BLE001 - 配置本身损坏时保持 None，由调用方告警
             budgets = []
@@ -131,6 +148,30 @@ def submit_budget_sec(kind: str, model: str) -> float:
     return (max(budgets) if budgets else _DEFAULT_SUBMIT_SEC) + _SUBMIT_MARGIN_SEC
 
 
+def _sync_orphan_grace_sec(record: GenerationRecord) -> float:
+    """已提交的同步记录还能合法停在 running 的最长时间。
+
+    `mark_submitted` 之后，原实例还要在同一个 submit job 内完成结算补拉、
+    落盘与终态写入；submit job 的硬超时是「提交预算 + 余量 + 落盘预算」。
+    在这之前任何实例的启动恢复都不能把这条记录当孤儿判死，否则会把另一个
+    实例正在落盘的任务改成 failed，已付费的产物随后被终态保护丢弃。
+    超过窗口仍停在 running 的才是真孤儿（周期巡检 / 下次启动再收）。
+    """
+    return submit_budget_sec(record.kind, record.model) + float(
+        settings.generation_persist_timeout_sec
+    )
+
+
+def _sync_orphan_expired(record: GenerationRecord, now: datetime) -> bool:
+    started = record.timeout_started_at or record.created_at
+    if started is None:
+        # 既没有本轮起点也没有创建时间：无法证明它还在窗口内，按孤儿处理。
+        return True
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=UTC)
+    return now >= started + timedelta(seconds=_sync_orphan_grace_sec(record))
+
+
 def _submit_window_open(record: GenerationRecord, now: datetime) -> bool:
     """提交还在飞：记录年龄未超过驱动提交预算。
 
@@ -147,8 +188,12 @@ def _submit_window_open(record: GenerationRecord, now: datetime) -> bool:
         return False
     if started.tzinfo is None:
         started = started.replace(tzinfo=UTC)
-    deadline = started + timedelta(seconds=submit_budget_sec(record.kind, record.model))
-    return now < deadline
+    budget = submit_budget_sec(record.kind, record.model)
+    if not _supports_poll(record):
+        # 同步形态的落盘也在同一个 submit job 内：与 runner._submit_budget 同口径，
+        # 否则恢复器窗口比 job 硬超时少一段落盘预算，会在落盘阶段误判失败（审查 P2-5）。
+        budget += float(settings.generation_persist_timeout_sec)
+    return now < started + timedelta(seconds=budget)
 
 
 @runtime_checkable
@@ -372,6 +417,14 @@ async def recover_kind(
                             record.id,
                         )
                         counts["skipped"] += 1
+                elif not _sync_orphan_expired(record, now):
+                    # 另一个实例可能正在同一个 submit job 里落盘（见 _sync_orphan_grace_sec）。
+                    logger.info(
+                        "已提交的同步记录仍在落盘窗口内，跳过判死 kind=%s id=%s",
+                        kind,
+                        record.id,
+                    )
+                    counts["skipped"] += 1
                 else:
                     # 只有真的写了终态才计数：`mark_failed` 落败说明这一条
                     # 已经被别人处理（取消 / 另一实例），不该算进 sync_orphan
