@@ -10,7 +10,14 @@
  * 收窄写进类型，等于把「一定发」变成编译期断言 —— 后端哪天真不发了，
  * 读取处会直接报错，而不是在运行时变成 `undefined` 让权限判定失准。
  */
-import type { MeOut, RoleBriefOut, UserCreateIn, UserOut } from '@/shared/api/schema';
+import type {
+  FeishuDepartmentOut,
+  FeishuUserOut,
+  MeOut,
+  RoleBriefOut,
+  UserCreateIn,
+  UserOut,
+} from '@/shared/api/schema';
 
 /** 把 `K` 里的字段从可选改成必填，其余原样保留 */
 type RequiredFields<T, K extends keyof T> = Omit<T, K> & Required<Pick<T, K>>;
@@ -66,7 +73,25 @@ export interface UpdateUserPayload {
   avatarUrl?: string | null;
   phone?: string | null;
   position?: string | null;
+  /** 飞书账号 open_id；传 null 清空绑定 */
+  feishuOpenId?: string | null;
+  /** 飞书账号显示名（随 feishuOpenId 一起传） */
+  feishuName?: string | null;
   isActive?: boolean;
+}
+
+/** 飞书通讯录部门（平铺，parentId 组树；根部门 departmentId 为 "0"） */
+export type FeishuDepartment = FeishuDepartmentOut;
+
+/** 飞书通讯录成员候选项 */
+export type FeishuUser = FeishuUserOut;
+
+export interface FeishuUserListParams {
+  keyword?: string;
+  departmentId?: string;
+  page?: number;
+  pageSize?: number;
+  refresh?: boolean;
 }
 
 /** 展示名兜底：后端允许 displayName 为空串 */

@@ -16,9 +16,11 @@ from core.ports.accounts import register_account_status_checker
 from core.ports.org_directory import register_org_directory
 from core.ports.permission_directory import register_permission_directory
 from core.ports.reviewer_directory import register_reviewer_directory
+from core.ports.user_feishu import register_user_feishu_directory
 from core.ports.user_workbench import register_user_workbench
 from modules.identity.account_status import IdentityAccountStatus
 from modules.identity.cli import register as register_cli
+from modules.identity.feishu_directory import IdentityUserFeishuDirectory
 from modules.identity.health import check as health_check
 from modules.identity.org_directory import IdentityOrgDirectory
 from modules.identity.permission_directory import IdentityPermissionDirectory
@@ -48,6 +50,8 @@ register_permission_directory(IdentityPermissionDirectory())
 register_reviewer_directory(SqlReviewerDirectory())
 # 拆解模块封装模板时要读当前用户在个人资料里配的 AI 工作台账号/密码
 register_user_workbench(USER_WORKBENCH)
+# 站内信飞书加急：inbox 只认端口，按 user_id 查绑定的飞书 open_id 由本模块回答
+register_user_feishu_directory(IdentityUserFeishuDirectory())
 
 
 async def _bootstrap() -> None:

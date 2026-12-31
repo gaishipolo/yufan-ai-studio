@@ -9,6 +9,7 @@ from pydantic import Field
 from core.schema import CamelModel, UtcDateTime
 
 InboxKind = Literal["system", "direct"]
+InboxChannel = Literal["inbox", "feishu_urgent"]
 
 
 class InboxMessageOut(CamelModel):
@@ -55,8 +56,27 @@ class InboxNotificationIn(CamelModel):
     sender_name: str = Field(
         default="", max_length=64, description="发件人显示名（服务间调用可选）"
     )
+    channels: list[InboxChannel] = Field(
+        default_factory=lambda: ["inbox"],
+        max_length=2,
+        description=(
+            "通知渠道：inbox=站内信（默认；收件箱是权威记录，始终落库）；"
+            "feishu_urgent=额外发飞书应用内加急（未绑定飞书的收件人跳过）"
+        ),
+    )
+
+
+class InboxFeishuUrgentOut(CamelModel):
+    requested: int = Field(default=0, description="选择飞书加急的收件人数")
+    delivered: int = Field(default=0, description="飞书加急成功人数")
+    skipped: int = Field(default=0, description="未绑定飞书账号而跳过的人数")
+    failed: int = Field(default=0, description="发送或加急失败的人数")
+    errors: list[str] = Field(default_factory=list, description="失败原因摘要（最多 5 条）")
 
 
 class InboxNotificationOut(CamelModel):
     message_id: str = Field(description="创建的消息 ID")
     delivered: int = Field(default=0, description="实际投递的收件人数（去重后）")
+    feishu_urgent: InboxFeishuUrgentOut | None = Field(
+        default=None, description="飞书加急投递结果；未选该渠道时为 null"
+    )

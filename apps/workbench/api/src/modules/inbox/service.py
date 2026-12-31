@@ -13,14 +13,18 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.exceptions import NotFound
+from core.logging import get_logger
 from core.response import Page, PageParams
 from db.base import utcnow
 from modules.inbox.models import InboxMessage, InboxReceipt
 from modules.inbox.schema import (
+    InboxFeishuUrgentOut,
     InboxMessageOut,
     InboxNotificationOut,
     InboxReadAllOut,
 )
+
+logger = get_logger(__name__)
 
 
 class InboxService:
@@ -99,6 +103,7 @@ class InboxService:
         kind: str = "system",
         sender_id: str | None = None,
         sender_name: str = "",
+        channels: Sequence[str] | None = None,
     ) -> InboxNotificationOut:
         ids = list(dict.fromkeys(rid.strip() for rid in recipient_ids if rid and rid.strip()))
         message = InboxMessage(
@@ -116,7 +121,50 @@ class InboxService:
             self.session.add(InboxReceipt(message_id=message.id, recipient_id=recipient_id))
         message_id = message.id
         await self.session.commit()
-        return InboxNotificationOut(message_id=message_id, delivered=len(ids))
+        # 站内信已落库（权威记录）；飞书加急是额外渠道，失败不影响上面这条
+        urgent: InboxFeishuUrgentOut | None = None
+        if channels and "feishu_urgent" in set(channels):
+            urgent = await self._push_feishu_urgent(ids, title=title, body=body)
+        return InboxNotificationOut(
+            message_id=message_id, delivered=len(ids), feishu_urgent=urgent
+        )
+
+    async def _push_feishu_urgent(
+        self, recipient_ids: Sequence[str], *, title: str, body: str
+    ) -> InboxFeishuUrgentOut:
+        """给已绑定飞书的收件人发一条应用消息并做应用内加急。
+
+        未绑定飞书的收件人记入 `skipped`；单个人的发送/加急失败只记入 `failed`，
+        不能把已落库的站内信拖成 500。
+        """
+        from core.ports.user_feishu import feishu_open_ids
+        from infra import feishu
+
+        open_ids = await feishu_open_ids(recipient_ids)
+        text = f"【站内信】{title}" + (f"\n{body}" if body else "")
+        delivered = skipped = failed = 0
+        errors: list[str] = []
+        for user_id in recipient_ids:
+            open_id = open_ids.get(user_id) or ""
+            if not open_id:
+                skipped += 1
+                continue
+            try:
+                message_id = await feishu.send_text(receive_id=open_id, text=text)
+                await feishu.urgent_app(message_id=message_id, user_id=open_id)
+                delivered += 1
+            except Exception as exc:  # noqa: BLE001 - 飞书失败不能拖垮站内信
+                failed += 1
+                if len(errors) < 5:
+                    errors.append(f"{user_id}: {exc}")
+                logger.warning("飞书加急通知失败（user=%s）：%s", user_id, exc)
+        return InboxFeishuUrgentOut(
+            requested=len(recipient_ids),
+            delivered=delivered,
+            skipped=skipped,
+            failed=failed,
+            errors=errors,
+        )
 
     @staticmethod
     def _to_out(message: InboxMessage, read_at: datetime | None) -> InboxMessageOut:

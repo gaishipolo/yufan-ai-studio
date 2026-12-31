@@ -91,5 +91,6 @@ async def deliver_notifications(
             kind=payload.kind,
             sender_id=payload.sender_id,
             sender_name=payload.sender_name,
+            channels=payload.channels,
         )
     )

@@ -17857,6 +17857,164 @@
         }
       }
     },
+    "/api/v1/identity/feishu/departments": {
+      "get": {
+        "tags": [
+          "身份"
+        ],
+        "summary": "飞书通讯录部门列表",
+        "operationId": "feishu_departments_api_v1_identity_feishu_departments_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "忽略进程内缓存重新拉取通讯录",
+              "default": false,
+              "title": "Refresh"
+            },
+            "description": "忽略进程内缓存重新拉取通讯录"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FeishuDepartmentsOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/identity/feishu/users": {
+      "get": {
+        "tags": [
+          "身份"
+        ],
+        "summary": "飞书通讯录成员搜索（分页）",
+        "operationId": "feishu_users_api_v1_identity_feishu_users_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "匹配姓名 / 邮箱 / 手机号 / open_id",
+              "default": "",
+              "title": "Keyword"
+            },
+            "description": "匹配姓名 / 邮箱 / 手机号 / open_id"
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按部门筛选（含子部门）",
+              "title": "Departmentid"
+            },
+            "description": "按部门筛选（含子部门）"
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "忽略进程内缓存重新拉取通讯录",
+              "default": false,
+              "title": "Refresh"
+            },
+            "description": "忽略进程内缓存重新拉取通讯录"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "页码，从 1 开始",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "页码，从 1 开始"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "每页条数",
+              "default": 24,
+              "title": "Pagesize"
+            },
+            "description": "每页条数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Page_FeishuUserOut__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/identity/users/{user_id}": {
       "get": {
         "tags": [
@@ -28522,6 +28680,33 @@
         "type": "object",
         "title": "ApiResponse[ExportOut]"
       },
+      "ApiResponse_FeishuDepartmentsOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeishuDepartmentsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[FeishuDepartmentsOut]"
+      },
       "ApiResponse_FetchModelsOut_": {
         "properties": {
           "code": {
@@ -30270,6 +30455,33 @@
         },
         "type": "object",
         "title": "ApiResponse[Page[ExportOut]]"
+      },
+      "ApiResponse_Page_FeishuUserOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Page_FeishuUserOut_"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[Page[FeishuUserOut]]"
       },
       "ApiResponse_Page_ImageJobOut__": {
         "properties": {
@@ -38888,6 +39100,106 @@
         "title": "ExportSourceOut",
         "description": "可导出的数据源。前端据此渲染下拉，不要硬编码数据源名单。\n\n这份列表来自运行时注册表（`core.ports.export_sources` + 内置源），\n新模块注册一个源之后这里自动多一项——前端不需要跟着发版。"
       },
+      "FeishuDepartmentOut": {
+        "properties": {
+          "departmentId": {
+            "type": "string",
+            "title": "Departmentid",
+            "description": "部门 ID（open_department_id；根部门为 0）"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "部门名称"
+          },
+          "parentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parentid",
+            "description": "上级部门 ID；根部门为 null"
+          }
+        },
+        "type": "object",
+        "required": [
+          "departmentId",
+          "name"
+        ],
+        "title": "FeishuDepartmentOut",
+        "description": "飞书通讯录部门（平铺；由前端按 parentId 组树）。"
+      },
+      "FeishuDepartmentsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeishuDepartmentOut"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "部门平铺列表（根部门在前，逐层展开）"
+          }
+        },
+        "type": "object",
+        "title": "FeishuDepartmentsOut"
+      },
+      "FeishuUserOut": {
+        "properties": {
+          "openId": {
+            "type": "string",
+            "title": "Openid",
+            "description": "飞书用户 open_id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "姓名",
+            "default": ""
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email",
+            "description": "工作邮箱（取决于应用通讯录权限）"
+          },
+          "mobile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mobile",
+            "description": "手机号（取决于应用通讯录权限）"
+          },
+          "departmentIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Departmentids",
+            "description": "所属部门 ID 列表"
+          }
+        },
+        "type": "object",
+        "required": [
+          "openId"
+        ],
+        "title": "FeishuUserOut",
+        "description": "飞书通讯录成员（选人候选项）。"
+      },
       "FetchModelsIn": {
         "properties": {
           "baseUrl": {
@@ -40119,6 +40431,44 @@
         "title": "ImageRetryOut",
         "description": "重试只回 id / status。\n\n不回整份 `ImageJobOut`：持有 `image:retry:any` 的人可以帮别人重跑，\n但没有 `image:read:all`，不该顺带读到别人的 prompt（与 task 的重试同一口径）。"
       },
+      "InboxFeishuUrgentOut": {
+        "properties": {
+          "requested": {
+            "type": "integer",
+            "title": "Requested",
+            "description": "选择飞书加急的收件人数",
+            "default": 0
+          },
+          "delivered": {
+            "type": "integer",
+            "title": "Delivered",
+            "description": "飞书加急成功人数",
+            "default": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "description": "未绑定飞书账号而跳过的人数",
+            "default": 0
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed",
+            "description": "发送或加急失败的人数",
+            "default": 0
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Errors",
+            "description": "失败原因摘要（最多 5 条）"
+          }
+        },
+        "type": "object",
+        "title": "InboxFeishuUrgentOut"
+      },
       "InboxMessageOut": {
         "properties": {
           "id": {
@@ -40286,6 +40636,19 @@
             "title": "Sendername",
             "description": "发件人显示名（服务间调用可选）",
             "default": ""
+          },
+          "channels": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "inbox",
+                "feishu_urgent"
+              ]
+            },
+            "type": "array",
+            "maxItems": 2,
+            "title": "Channels",
+            "description": "通知渠道：inbox=站内信（默认；收件箱是权威记录，始终落库）；feishu_urgent=额外发飞书应用内加急（未绑定飞书的收件人跳过）"
           }
         },
         "type": "object",
@@ -40307,6 +40670,17 @@
             "title": "Delivered",
             "description": "实际投递的收件人数（去重后）",
             "default": 0
+          },
+          "feishuUrgent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxFeishuUrgentOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "飞书加急投递结果；未选该渠道时为 null"
           }
         },
         "type": "object",
@@ -42512,6 +42886,24 @@
             ],
             "title": "Position",
             "description": "职务，仅展示，未填为 null"
+          },
+          "feishuOpenId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feishuopenid",
+            "description": "绑定的飞书账号 open_id（通讯录选择）；未绑定为 null"
+          },
+          "feishuName": {
+            "type": "string",
+            "title": "Feishuname",
+            "description": "绑定的飞书账号显示名",
+            "default": ""
           },
           "isActive": {
             "type": "boolean",
@@ -47416,6 +47808,34 @@
         },
         "type": "object",
         "title": "Page[ExportOut]"
+      },
+      "Page_FeishuUserOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeishuUserOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 24
+          }
+        },
+        "type": "object",
+        "title": "Page[FeishuUserOut]"
       },
       "Page_ImageJobOut_": {
         "properties": {
@@ -65865,6 +66285,26 @@
             "title": "Position",
             "description": "职务，仅展示"
           },
+          "feishuOpenId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feishuopenid",
+            "description": "飞书账号 open_id（通讯录选择，可留空）"
+          },
+          "feishuName": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Feishuname",
+            "description": "飞书账号显示名",
+            "default": ""
+          },
           "roleIds": {
             "items": {
               "type": "string"
@@ -65954,6 +66394,24 @@
             ],
             "title": "Position",
             "description": "职务，仅展示，未填为 null"
+          },
+          "feishuOpenId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feishuopenid",
+            "description": "绑定的飞书账号 open_id（通讯录选择）；未绑定为 null"
+          },
+          "feishuName": {
+            "type": "string",
+            "title": "Feishuname",
+            "description": "绑定的飞书账号显示名",
+            "default": ""
           },
           "isActive": {
             "type": "boolean",
@@ -66078,6 +66536,32 @@
             ],
             "title": "Position",
             "description": "职务；传 null 清空"
+          },
+          "feishuOpenId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feishuopenid",
+            "description": "飞书账号 open_id；传 null 清空绑定"
+          },
+          "feishuName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feishuname",
+            "description": "飞书账号显示名（随 feishuOpenId 一起传；清空绑定时忽略）"
           },
           "isActive": {
             "anyOf": [

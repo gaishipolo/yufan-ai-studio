@@ -62,6 +62,7 @@ from modules.identity.errors import (
     CredentialInvalid,
     ExceptionLockedPermission,
     ExceptionWildcardForbidden,
+    FeishuAccountTaken,
     GroupNameTaken,
     GroupNotFound,
     LastSuperuser,
@@ -147,7 +148,16 @@ _PROFILE_FIELDS = ("display_name", "email", "avatar_url", "phone", "position")
 #   （40323）——把「能用的功能」换成了「看起来安全但没人能用」。
 # - 找回入口（邮箱）：改它就是接管账号的第一步。管理员路径沿用「目标权限不得
 #   高于自己」的严格守卫（R7-03）；自助路径还要求再验一次当前口令（update_me）。
-_DISPLAY_FIELDS = ("display_name", "avatar_url", "phone", "position")
+_DISPLAY_FIELDS = (
+    "display_name",
+    "avatar_url",
+    "phone",
+    "position",
+    # 飞书绑定也按「展示字段」档守卫（防冒充 + 不能改权限高于自己的账号）：
+    # 改别人的飞书账号等于把他的加急通知改发给另一个人。
+    "feishu_open_id",
+    "feishu_name",
+)
 _RECOVERY_FIELDS = ("email",)
 
 # `/me/sessions` 的返回上限。会话表只增不减，列表不截断的话，一个用了一年多的
@@ -318,6 +328,8 @@ def _user_fields(user: User, roles: Sequence[Role]) -> dict[str, Any]:
         "avatar_url": user.avatar_url,
         "phone": user.phone,
         "position": user.position,
+        "feishu_open_id": user.feishu_open_id,
+        "feishu_name": user.feishu_name or "",
         "is_active": user.is_active,
         "last_login_at": user.last_login_at,
         "created_at": user.created_at,
@@ -1127,6 +1139,12 @@ class IdentityService:
                     what=f"小组 {group.name}",
                 )
 
+            feishu_open_id = (payload.feishu_open_id or "").strip() or None
+            if (
+                feishu_open_id is not None
+                and await self.users.get_by_feishu_open_id(feishu_open_id) is not None
+            ):
+                raise FeishuAccountTaken()
             user = User(
                 username=payload.username,
                 display_name=payload.display_name or payload.username,
@@ -1134,6 +1152,10 @@ class IdentityService:
                 avatar_url=payload.avatar_url,
                 phone=payload.phone,
                 position=payload.position,
+                feishu_open_id=feishu_open_id,
+                feishu_name=(
+                    (payload.feishu_name or "").strip()[:64] if feishu_open_id else ""
+                ),
                 is_active=True,
             )
             # 建号也要写 `password_changed_at`：不走同一个方法就会出现「这个账号
@@ -1217,6 +1239,20 @@ class IdentityService:
         for field in _PROFILE_FIELDS:
             if field in fields:
                 setattr(user, field, fields[field])
+
+        if "feishu_open_id" in fields:
+            open_id = (fields["feishu_open_id"] or "").strip() or None
+            if open_id is not None:
+                conflict = await self.users.get_by_feishu_open_id(open_id)
+                if conflict is not None and conflict.id != user.id:
+                    raise FeishuAccountTaken()
+                user.feishu_open_id = open_id
+                user.feishu_name = (fields.get("feishu_name") or "").strip()[:64]
+            else:
+                user.feishu_open_id = None
+                user.feishu_name = ""
+        elif "feishu_name" in fields and user.feishu_open_id:
+            user.feishu_name = (fields.get("feishu_name") or "").strip()[:64]
 
         await self.session.flush()
         if fields.get("is_active") is False:

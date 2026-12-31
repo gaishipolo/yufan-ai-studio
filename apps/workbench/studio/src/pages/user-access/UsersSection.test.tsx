@@ -67,6 +67,9 @@ vi.mock('@/entities/user/api/user.queries', () => ({
   useSetUserRoles: () => ({ mutate: vi.fn(), isPending: false }),
   useResetPassword: () => ({ mutate: vi.fn(), isPending: false }),
   useDeactivateUser: () => ({ mutate: vi.fn(), isPending: false }),
+  // 用户表单里挂载了飞书选人弹窗（虽关着也会调用 hook）
+  useFeishuDepartments: () => ({ data: undefined, isLoading: false, isError: false, error: null }),
+  useFeishuUsers: () => ({ data: undefined, isLoading: false, isError: false, error: null }),
 }));
 
 vi.mock('@/entities/role/api/role.queries', () => ({

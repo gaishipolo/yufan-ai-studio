@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **472** 个接口 / **17** 个模块
+> 版本 `0.2.0`｜共 **474** 个接口 / **17** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -315,6 +315,7 @@ Authorization: Bearer <accessToken>
 | `40926` | 409 | identity | `LastSuperuser` | 系统必须保留至少一个启用的超级管理员 |
 | `40927` | 409 | identity | `GroupNameTaken` | 小组名称已被占用 |
 | `40928` | 409 | identity | `SuperuserGrantForbidden` | 超级管理员的权限恒为全部，不能在角色或个人层配置 |
+| `40929` | 409 | identity | `FeishuAccountTaken` | 该飞书账号已绑定其他用户 |
 | `40981` | 409 | library | `SharedAssetNotDeletable` | 该资产仍处于共享状态，请先撤销共享后再删除 |
 | `40982` | 409 | library | `TeamDeleteForbidden` | 团队库资产不能直接删除，请先撤销团队共享 |
 | `40983` | 409 | library | `ShareRevokePending` | 撤销共享正在审批中，通过后再删除 |
@@ -364,7 +365,7 @@ Authorization: Bearer <accessToken>
 
 | 模块 | 接口数 | 说明 |
 |---|---|---|
-| 身份 | 42 | 见下方 `4.1` |
+| 身份 | 44 | 见下方 `4.1` |
 | 任务 | 12 | 见下方 `4.2` |
 | 模型 | 1 | 见下方 `4.3` |
 | 生图 | 4 | 见下方 `4.4` |
@@ -382,10 +383,12 @@ Authorization: Bearer <accessToken>
 | 模板封装 | 40 | 见下方 `4.16` |
 | 用量看板 | 4 | 见下方 `4.17` |
 
-### 4.1 身份（42 个）
+### 4.1 身份（44 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
+| `GET` | `/api/v1/identity/feishu/departments` | 飞书通讯录部门列表 | 🔒 |
+| `GET` | `/api/v1/identity/feishu/users` | 飞书通讯录成员搜索（分页） | 🔒 |
 | `GET` | `/api/v1/identity/groups` | 小组列表（含成员与权限） | 🔒 |
 | `POST` | `/api/v1/identity/groups` | 新建小组 | 🔒 |
 | `GET` | `/api/v1/identity/groups/{group_id}` | 小组详情 | 🔒 |
@@ -428,6 +431,41 @@ Authorization: Bearer <accessToken>
 | `POST` | `/api/v1/identity/users/{user_id}/reset-password` | 管理员重置密码 | 🔒 |
 | `POST` | `/api/v1/identity/users/{user_id}/revoke-sessions` | 踢下线（吊销该用户全部会话） | 🔒 |
 | `PUT` | `/api/v1/identity/users/{user_id}/roles` | 设置用户角色（整组替换） | 🔒 |
+
+#### `GET /api/v1/identity/feishu/departments`
+
+**飞书通讯录部门列表**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `refresh` | query | `boolean` | 否 | 忽略进程内缓存重新拉取通讯录 |
+
+**响应** `ApiResponse<FeishuDepartmentsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `FeishuDepartmentOut[]` | 否 | 部门平铺列表（根部门在前，逐层展开） |
+
+#### `GET /api/v1/identity/feishu/users`
+
+**飞书通讯录成员搜索（分页）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `keyword` | query | `string` | 否 | 匹配姓名 / 邮箱 / 手机号 / open_id |
+| `departmentId` | query | `string | null` | 否 | 按部门筛选（含子部门） |
+| `refresh` | query | `boolean` | 否 | 忽略进程内缓存重新拉取通讯录 |
+| `page` | query | `number` | 否 | 页码，从 1 开始 |
+| `pageSize` | query | `number` | 否 | 每页条数 |
+
+**响应** `ApiResponse<Page<FeishuUserOut>>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `FeishuUserOut[]` | 是 | 当前页数据 |
+| `total` | `number` | 是 | 总条数（用于分页器） |
+| `page` | `number` | 是 | 当前页码，从 1 开始 |
+| `pageSize` | `number` | 是 | 每页条数 |
 
 #### `GET /api/v1/identity/groups`
 
@@ -544,6 +582,8 @@ Authorization: Bearer <accessToken>
 | `[].avatarUrl` | `string \| null` | 否 | 头像 URL，未设置为 null |
 | `[].phone` | `string \| null` | 否 | 手机号，仅展示，未填为 null |
 | `[].position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
+| `[].feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
+| `[].feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
 | `[].isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `[].lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `[].createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -648,6 +688,8 @@ Authorization: Bearer <accessToken>
 | `avatarUrl` | `string \| null` | 否 | 头像 URL，未设置为 null |
 | `phone` | `string \| null` | 否 | 手机号，仅展示，未填为 null |
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
+| `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
+| `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -684,6 +726,8 @@ Authorization: Bearer <accessToken>
 | `avatarUrl` | `string \| null` | 否 | 头像 URL，未设置为 null |
 | `phone` | `string \| null` | 否 | 手机号，仅展示，未填为 null |
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
+| `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
+| `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -1001,6 +1045,8 @@ Authorization: Bearer <accessToken>
 | `avatarUrl` | `string \| null` | 否 | 头像 URL |
 | `phone` | `string \| null` | 否 | 手机号，仅展示 |
 | `position` | `string \| null` | 否 | 职务，仅展示 |
+| `feishuOpenId` | `string \| null` | 否 | 飞书账号 open_id（通讯录选择，可留空） |
+| `feishuName` | `string` | 否 | 飞书账号显示名 |
 | `roleIds` | `string[]` | 否 | 角色 id 列表，可留空 |
 | `groupIds` | `string[]` | 否 | 建号时加入的小组 id 列表，可留空；小组不存在会报 404 |
 
@@ -1015,6 +1061,8 @@ Authorization: Bearer <accessToken>
 | `avatarUrl` | `string \| null` | 否 | 头像 URL，未设置为 null |
 | `phone` | `string \| null` | 否 | 手机号，仅展示，未填为 null |
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
+| `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
+| `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -1039,6 +1087,8 @@ Authorization: Bearer <accessToken>
 | `avatarUrl` | `string \| null` | 否 | 头像 URL，未设置为 null |
 | `phone` | `string \| null` | 否 | 手机号，仅展示，未填为 null |
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
+| `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
+| `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -1061,6 +1111,8 @@ Authorization: Bearer <accessToken>
 | `avatarUrl` | `string \| null` | 否 | 头像 URL；传 null 清空 |
 | `phone` | `string \| null` | 否 | 手机号；传 null 清空 |
 | `position` | `string \| null` | 否 | 职务；传 null 清空 |
+| `feishuOpenId` | `string \| null` | 否 | 飞书账号 open_id；传 null 清空绑定 |
+| `feishuName` | `string \| null` | 否 | 飞书账号显示名（随 feishuOpenId 一起传；清空绑定时忽略） |
 | `isActive` | `boolean \| null` | 否 | 启用/停用；不能停用自己，且必须保留一个启用的超管。不接受 null：停用请传 false，不想改就不要传这个字段 |
 
 **响应** `ApiResponse<UserOut>`（前端取 `res.data`）
@@ -1074,6 +1126,8 @@ Authorization: Bearer <accessToken>
 | `avatarUrl` | `string \| null` | 否 | 头像 URL，未设置为 null |
 | `phone` | `string \| null` | 否 | 手机号，仅展示，未填为 null |
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
+| `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
+| `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -1098,6 +1152,8 @@ Authorization: Bearer <accessToken>
 | `avatarUrl` | `string \| null` | 否 | 头像 URL，未设置为 null |
 | `phone` | `string \| null` | 否 | 手机号，仅展示，未填为 null |
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
+| `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
+| `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -1249,6 +1305,8 @@ Authorization: Bearer <accessToken>
 | `avatarUrl` | `string \| null` | 否 | 头像 URL，未设置为 null |
 | `phone` | `string \| null` | 否 | 手机号，仅展示，未填为 null |
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
+| `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
+| `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -9523,6 +9581,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `kind` | `"system" \| "direct"` | 否 | 消息类型，默认 system |
 | `senderId` | `string \| null` | 否 | 发件人用户 ID（服务间调用可选） |
 | `senderName` | `string` | 否 | 发件人显示名（服务间调用可选） |
+| `channels` | `("inbox" \| "feishu_urgent")[]` | 否 | 通知渠道：inbox=站内信（默认；收件箱是权威记录，始终落库）；feishu_urgent=额外发飞书应用内加急（未绑定飞书的收件人跳过） |
 
 **响应** `ApiResponse<InboxNotificationOut>`（前端取 `res.data`）
 
@@ -9530,6 +9589,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `messageId` | `string` | 是 | 创建的消息 ID |
 | `delivered` | `number` | 否 | 实际投递的收件人数（去重后） |
+| `feishuUrgent` | `InboxFeishuUrgentOut \| null` | 否 | 飞书加急投递结果；未选该渠道时为 null |
 
 #### `GET /api/v1/inbox/unread-count`
 
@@ -13884,6 +13944,34 @@ speaker / durationSec），另加「段落」—— 段落名来自结构段落�
 | `columns` | `string[]` | 是 | CSV 列，同时也是列顺序 |
 | `permission` | `string \| null` | 否 | 导出该源额外需要的权限码；null 表示只需 export:read |
 
+### `FeishuDepartmentOut`
+
+飞书通讯录部门（平铺；由前端按 parentId 组树）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `departmentId` | `string` | 是 | 部门 ID（open_department_id；根部门为 0） |
+| `name` | `string` | 是 | 部门名称 |
+| `parentId` | `string \| null` | 否 | 上级部门 ID；根部门为 null |
+
+### `FeishuDepartmentsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `FeishuDepartmentOut[]` | 否 | 部门平铺列表（根部门在前，逐层展开） |
+
+### `FeishuUserOut`
+
+飞书通讯录成员（选人候选项）。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `openId` | `string` | 是 | 飞书用户 open_id |
+| `name` | `string` | 否 | 姓名 |
+| `email` | `string \| null` | 否 | 工作邮箱（取决于应用通讯录权限） |
+| `mobile` | `string \| null` | 否 | 手机号（取决于应用通讯录权限） |
+| `departmentIds` | `string[]` | 否 | 所属部门 ID 列表 |
+
 ### `FetchModelsIn`
 
 拉取模型时的草稿覆盖：新供应商还没保存，只能把网关/密钥带过来。
@@ -14182,6 +14270,16 @@ speaker / durationSec），另加「段落」—— 段落名来自结构段落�
 | `id` | `string` | 是 | 生图记录 ID |
 | `status` | `string` | 是 | 重试后的状态，固定为 `queued` |
 
+### `InboxFeishuUrgentOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `requested` | `number` | 否 | 选择飞书加急的收件人数 |
+| `delivered` | `number` | 否 | 飞书加急成功人数 |
+| `skipped` | `number` | 否 | 未绑定飞书账号而跳过的人数 |
+| `failed` | `number` | 否 | 发送或加急失败的人数 |
+| `errors` | `string[]` | 否 | 失败原因摘要（最多 5 条） |
+
 ### `InboxMessageOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -14209,6 +14307,7 @@ speaker / durationSec），另加「段落」—— 段落名来自结构段落�
 | `kind` | `"system" \| "direct"` | 否 | 消息类型，默认 system |
 | `senderId` | `string \| null` | 否 | 发件人用户 ID（服务间调用可选） |
 | `senderName` | `string` | 否 | 发件人显示名（服务间调用可选） |
+| `channels` | `("inbox" \| "feishu_urgent")[]` | 否 | 通知渠道：inbox=站内信（默认；收件箱是权威记录，始终落库）；feishu_urgent=额外发飞书应用内加急（未绑定飞书的收件人跳过） |
 
 ### `InboxNotificationOut`
 
@@ -14216,6 +14315,7 @@ speaker / durationSec），另加「段落」—— 段落名来自结构段落�
 |---|---|---|---|
 | `messageId` | `string` | 是 | 创建的消息 ID |
 | `delivered` | `number` | 否 | 实际投递的收件人数（去重后） |
+| `feishuUrgent` | `InboxFeishuUrgentOut \| null` | 否 | 飞书加急投递结果；未选该渠道时为 null |
 
 ### `InboxReadAllOut`
 
@@ -14765,6 +14865,8 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `avatarUrl` | `string \| null` | 否 | 头像 URL，未设置为 null |
 | `phone` | `string \| null` | 否 | 手机号，仅展示，未填为 null |
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
+| `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
+| `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -20704,6 +20806,8 @@ null 不是 0。
 | `avatarUrl` | `string \| null` | 否 | 头像 URL |
 | `phone` | `string \| null` | 否 | 手机号，仅展示 |
 | `position` | `string \| null` | 否 | 职务，仅展示 |
+| `feishuOpenId` | `string \| null` | 否 | 飞书账号 open_id（通讯录选择，可留空） |
+| `feishuName` | `string` | 否 | 飞书账号显示名 |
 | `roleIds` | `string[]` | 否 | 角色 id 列表，可留空 |
 | `groupIds` | `string[]` | 否 | 建号时加入的小组 id 列表，可留空；小组不存在会报 404 |
 
@@ -20718,6 +20822,8 @@ null 不是 0。
 | `avatarUrl` | `string \| null` | 否 | 头像 URL，未设置为 null |
 | `phone` | `string \| null` | 否 | 手机号，仅展示，未填为 null |
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
+| `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
+| `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -20738,6 +20844,8 @@ null 不是 0。
 | `avatarUrl` | `string \| null` | 否 | 头像 URL；传 null 清空 |
 | `phone` | `string \| null` | 否 | 手机号；传 null 清空 |
 | `position` | `string \| null` | 否 | 职务；传 null 清空 |
+| `feishuOpenId` | `string \| null` | 否 | 飞书账号 open_id；传 null 清空绑定 |
+| `feishuName` | `string \| null` | 否 | 飞书账号显示名（随 feishuOpenId 一起传；清空绑定时忽略） |
 | `isActive` | `boolean \| null` | 否 | 启用/停用；不能停用自己，且必须保留一个启用的超管。不接受 null：停用请传 false，不想改就不要传这个字段 |
 
 ### `ValidationError`

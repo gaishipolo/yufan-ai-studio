@@ -173,6 +173,14 @@ class UsernameTaken(AppError):
     http_status = 409
 
 
+class FeishuAccountTaken(AppError):
+    """同一个飞书账号（open_id）只能绑定一个系统用户，否则加急通知会发错人。"""
+
+    code = errors.code(409, 9)
+    message = "该飞书账号已绑定其他用户"
+    http_status = 409
+
+
 class RoleCodeTaken(AppError):
     code = errors.code(409, 2)
     message = "角色标识已存在"
@@ -223,6 +231,7 @@ __all__ = [
     "CredentialInvalid",
     "ExceptionLockedPermission",
     "ExceptionWildcardForbidden",
+    "FeishuAccountTaken",
     "GroupNameTaken",
     "GroupNotFound",
     "LastSuperuser",

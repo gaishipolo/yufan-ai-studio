@@ -65,6 +65,16 @@ class User(Base, UUIDMixin, TimestampMixin):
     workbench_password_enc: Mapped[str] = mapped_column(
         String(1024), default="", server_default="", nullable=False
     )
+    #: 绑定的飞书账号 open_id（同一应用内唯一）与显示名快照；加急通知按 open_id 发消息。
+    #: 一个飞书账号只能绑定一个系统用户（唯一约束），避免通知发错人。
+    feishu_open_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    feishu_name: Mapped[str] = mapped_column(
+        String(64), default="", server_default="", nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("feishu_open_id", name="uq_users_feishu_open_id"),
+    )
 
     def __repr__(self) -> str:  # pragma: no cover
         return f"<User {self.id} {self.username!r} active={self.is_active}>"

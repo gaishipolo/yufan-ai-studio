@@ -1092,6 +1092,36 @@ export interface ExportSourceOut {
   permission?: string | null;
 }
 
+/** 飞书通讯录部门（平铺；由前端按 parentId 组树）。 */
+export interface FeishuDepartmentOut {
+  /** 部门 ID（open_department_id；根部门为 0） */
+  departmentId: string;
+  /** 部门名称 */
+  name: string;
+  /** 上级部门 ID；根部门为 null */
+  parentId?: string | null;
+}
+
+/** FeishuDepartmentsOut */
+export interface FeishuDepartmentsOut {
+  /** 部门平铺列表（根部门在前，逐层展开） */
+  items?: FeishuDepartmentOut[];
+}
+
+/** 飞书通讯录成员（选人候选项）。 */
+export interface FeishuUserOut {
+  /** 飞书用户 open_id */
+  openId: string;
+  /** 姓名 */
+  name?: string;
+  /** 工作邮箱（取决于应用通讯录权限） */
+  email?: string | null;
+  /** 手机号（取决于应用通讯录权限） */
+  mobile?: string | null;
+  /** 所属部门 ID 列表 */
+  departmentIds?: string[];
+}
+
 /** 拉取模型时的草稿覆盖：新供应商还没保存，只能把网关/密钥带过来。
 
 留空 = 用已保存的配置（编辑老供应商时不必重填密钥）。 */
@@ -1415,6 +1445,20 @@ export interface ImageRetryOut {
   status: string;
 }
 
+/** InboxFeishuUrgentOut */
+export interface InboxFeishuUrgentOut {
+  /** 选择飞书加急的收件人数 */
+  requested?: number;
+  /** 飞书加急成功人数 */
+  delivered?: number;
+  /** 未绑定飞书账号而跳过的人数 */
+  skipped?: number;
+  /** 发送或加急失败的人数 */
+  failed?: number;
+  /** 失败原因摘要（最多 5 条） */
+  errors?: string[];
+}
+
 /** InboxMessageOut */
 export interface InboxMessageOut {
   /** 消息 ID */
@@ -1457,6 +1501,8 @@ export interface InboxNotificationIn {
   senderId?: string | null;
   /** 发件人显示名（服务间调用可选） */
   senderName?: string;
+  /** 通知渠道：inbox=站内信（默认；收件箱是权威记录，始终落库）；feishu_urgent=额外发飞书应用内加急（未绑定飞书的收件人跳过） */
+  channels?: ("inbox" | "feishu_urgent")[];
 }
 
 /** InboxNotificationOut */
@@ -1465,6 +1511,8 @@ export interface InboxNotificationOut {
   messageId: string;
   /** 实际投递的收件人数（去重后） */
   delivered?: number;
+  /** 飞书加急投递结果；未选该渠道时为 null */
+  feishuUrgent?: InboxFeishuUrgentOut | null;
 }
 
 /** InboxReadAllOut */
@@ -1970,6 +2018,10 @@ export interface MeOut {
   phone?: string | null;
   /** 职务，仅展示，未填为 null */
   position?: string | null;
+  /** 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null */
+  feishuOpenId?: string | null;
+  /** 绑定的飞书账号显示名 */
+  feishuName?: string;
   /** 是否启用；停用后无法登录且令牌立即失效 */
   isActive?: boolean;
   /** 最后登录时间，从未登录为 null */
@@ -7395,6 +7447,10 @@ export interface UserCreateIn {
   phone?: string | null;
   /** 职务，仅展示 */
   position?: string | null;
+  /** 飞书账号 open_id（通讯录选择，可留空） */
+  feishuOpenId?: string | null;
+  /** 飞书账号显示名 */
+  feishuName?: string;
   /** 角色 id 列表，可留空 */
   roleIds?: string[];
   /** 建号时加入的小组 id 列表，可留空；小组不存在会报 404 */
@@ -7417,6 +7473,10 @@ export interface UserOut {
   phone?: string | null;
   /** 职务，仅展示，未填为 null */
   position?: string | null;
+  /** 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null */
+  feishuOpenId?: string | null;
+  /** 绑定的飞书账号显示名 */
+  feishuName?: string;
   /** 是否启用；停用后无法登录且令牌立即失效 */
   isActive?: boolean;
   /** 最后登录时间，从未登录为 null */
@@ -7445,6 +7505,10 @@ export interface UserUpdateIn {
   phone?: string | null;
   /** 职务；传 null 清空 */
   position?: string | null;
+  /** 飞书账号 open_id；传 null 清空绑定 */
+  feishuOpenId?: string | null;
+  /** 飞书账号显示名（随 feishuOpenId 一起传；清空绑定时忽略） */
+  feishuName?: string | null;
   /** 启用/停用；不能停用自己，且必须保留一个启用的超管。不接受 null：停用请传 false，不想改就不要传这个字段 */
   isActive?: boolean | null;
 }
@@ -7735,6 +7799,10 @@ export interface EndpointData {
   "GET /api/v1/health": HealthOut;
   /** 就绪探针（检查依赖） */
   "GET /api/v1/health/ready": ReadyOut;
+  /** 飞书通讯录部门列表 */
+  "GET /api/v1/identity/feishu/departments": FeishuDepartmentsOut;
+  /** 飞书通讯录成员搜索（分页） */
+  "GET /api/v1/identity/feishu/users": Page<FeishuUserOut>;
   /** 小组列表（含成员与权限） */
   "GET /api/v1/identity/groups": GroupOut[];
   /** 新建小组 */

@@ -92,6 +92,7 @@ from core.ports.template_catalog import has_template_catalog
 from core.ports.template_directory import has_template_directory
 from core.ports.template_usage import has_template_usage
 from core.ports.usage_metrics import has_usage_metrics
+from core.ports.user_feishu import has_user_feishu_directory
 from core.ports.user_workbench import has_user_workbench
 from core.ports.yyt_materials import has_yyt_materials_source
 from core.ports.yyt_metrics import has_yyt_metrics_source
@@ -381,6 +382,14 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         "直接落云端 RDS）",
         when_unregistered="notify_users() 返回 0（中性值）：业务动作照常，只是没发通知",
         is_registered=has_notification_sender,
+    ),
+    PortSpec(
+        name="user-feishu",
+        module="core.ports.user_feishu",
+        protocol="UserFeishuDirectory",
+        implementer="modules/identity（读 users.feishu_open_id）",
+        when_unregistered="返回空映射：飞书加急通道把收件人按「未绑定飞书」跳过，站内信照常投递",
+        is_registered=has_user_feishu_directory,
     ),
 )
 

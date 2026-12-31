@@ -32,8 +32,16 @@ from modules.identity.dependencies import (
     IdentityUpdateDep,
     IdentityUserPermissionManageDep,
 )
+from modules.identity.feishu_directory import (
+    list_departments as list_feishu_departments,
+)
+from modules.identity.feishu_directory import (
+    search_directory as search_feishu_users,
+)
 from modules.identity.schema import (
     EffectivePermissionsOut,
+    FeishuDepartmentsOut,
+    FeishuUserOut,
     GroupCreateIn,
     GroupMembersIn,
     GroupOut,
@@ -226,6 +234,39 @@ async def list_users(
         group_id=group_id,
     )
     return ApiResponse.ok(page)
+
+
+# --------------------------------------------------------------------------- #
+# 飞书通讯录（用户表单的飞书账号选择器）
+# --------------------------------------------------------------------------- #
+@router.get("/feishu/departments", summary="飞书通讯录部门列表")
+async def feishu_departments(
+    actor: IdentityReadDep,
+    refresh: Annotated[bool, Query(description="忽略进程内缓存重新拉取通讯录")] = False,
+) -> ApiResponse[FeishuDepartmentsOut]:
+    return ApiResponse.ok(await list_feishu_departments(refresh=refresh))
+
+
+@router.get("/feishu/users", summary="飞书通讯录成员搜索（分页）")
+async def feishu_users(
+    actor: IdentityReadDep,
+    params: PageDep,
+    keyword: Annotated[
+        str, Query(max_length=64, description="匹配姓名 / 邮箱 / 手机号 / open_id")
+    ] = "",
+    department_id: Annotated[
+        str | None, Query(alias="departmentId", description="按部门筛选（含子部门）")
+    ] = None,
+    refresh: Annotated[bool, Query(description="忽略进程内缓存重新拉取通讯录")] = False,
+) -> ApiResponse[Page[FeishuUserOut]]:
+    return ApiResponse.ok(
+        await search_feishu_users(
+            keyword=keyword,
+            department_id=department_id,
+            page=params,
+            refresh=refresh,
+        )
+    )
 
 
 @router.post(

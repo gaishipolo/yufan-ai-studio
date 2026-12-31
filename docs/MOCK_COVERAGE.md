@@ -2,7 +2,7 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 472 条（来自 `schema.ts` 的 `EndpointData`），
+后端端点 474 条（来自 `schema.ts` 的 `EndpointData`），
 已注册 mock 路由 139 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 142 条。
 
@@ -46,6 +46,8 @@
 | GET | `/api/v1/exports/sources` |
 | GET | `/api/v1/health` |
 | GET | `/api/v1/health/ready` |
+| GET | `/api/v1/identity/feishu/departments` |
+| GET | `/api/v1/identity/feishu/users` |
 | GET | `/api/v1/identity/me/logins` |
 | DELETE | `/api/v1/identity/me/sessions` |
 | GET | `/api/v1/identity/me/sessions` |
@@ -365,4 +367,4 @@
 | GET | `/api/v1/yyt/tasks/report` |
 | GET | `/api/v1/yyt/tasks/states` |
 
-（未命中 330 条；已命中 142 条不在本表重复列出。）
+（未命中 332 条；已命中 142 条不在本表重复列出。）

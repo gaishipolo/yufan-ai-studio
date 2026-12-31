@@ -267,7 +267,7 @@ capabilities:
 
   - id: inbox
     name: 站内信（消息中心）
-    purpose: 云端唯一的消息主库：收件箱、未读数、已读与服务间通知投递；创意服经远端代理访问
+    purpose: 云端唯一的消息主库：收件箱、未读数、已读与服务间通知投递（可选飞书应用内加急）；创意服经远端代理访问
     packages:
       - apps/workbench/api/src/modules/inbox
     entrypoints:
@@ -277,7 +277,19 @@ capabilities:
       - api/src/api/remote_proxy.py
     docs:
       - docs/adr/0031-inbox-cloud-master-and-identity-remote.md
-    reuse_hint: 业务模块发站内信走 core.ports.notifications.notify_users()（不要 import inbox）；创意服接云端配 IDENTITY_REMOTE_BASE_URL / INBOX_REMOTE_BASE_URL，由 RemoteProxyMiddleware 转发
+    reuse_hint: 业务模块发站内信走 core.ports.notifications.notify_users()（不要 import inbox）；创意服接云端配 IDENTITY_REMOTE_BASE_URL / INBOX_REMOTE_BASE_URL，由 RemoteProxyMiddleware 转发；加急渠道用 POST /inbox/notifications 的 channels=["feishu_urgent"]（需收件人已绑定飞书）
+
+  - id: feishu
+    name: 飞书自建应用
+    purpose: 飞书通讯录快照（部门/成员）、按 open_id 发应用消息与应用内加急；配置复用运维页「飞书通知」组
+    packages:
+      - api/src/infra/feishu
+    entrypoints:
+      - api/src/infra/feishu/__init__.py
+      - api/src/core/ports/user_feishu.py
+    docs:
+      - docs/adr/0032-feishu-account-bind-and-urgent-notify.md
+    reuse_hint: 调飞书走 infra.feishu（directory_snapshot / send_text / urgent_app）；业务模块按 user_id 查飞书绑定走 core.ports.user_feishu.feishu_open_ids；不要再自己建 httpx client 或直读 FEISHU_* 配置
 
 products:
   - id: workbench

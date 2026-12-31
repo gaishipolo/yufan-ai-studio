@@ -188,3 +188,93 @@ def test_notify_users_port_delivers_locally(
     assert len(hit) == 1
     assert hit[0]["body"] == "via port"
     assert hit[0]["source"] == "test"
+
+
+def _bind_feishu(
+    client: TestClient, admin: dict[str, str], user_id: str, open_id: str, name: str = "飞书用户"
+) -> None:
+    resp = client.patch(
+        f"/api/v1/identity/users/{user_id}",
+        json={"feishuOpenId": open_id, "feishuName": name},
+        headers=admin,
+    )
+    assert resp.status_code == 200, resp.text
+
+
+def test_feishu_urgent_channel_calls_feishu_for_bound_recipients(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _enable_service_token(monkeypatch)
+    from infra import feishu
+
+    admin = admin_headers(client)
+    open_id = f"ou_{suffix()}"
+    _bind_feishu(client, admin, "u_002", open_id, "编辑")
+    calls: dict[str, list[tuple[str, ...]]] = {"send": [], "urgent": []}
+
+    async def fake_send(*, receive_id: str, text: str, receive_id_type: str = "open_id") -> str:
+        calls["send"].append((receive_id, text))
+        return "om_msg_1"
+
+    async def fake_urgent(*, message_id: str, user_id: str, user_id_type: str = "open_id") -> None:
+        calls["urgent"].append((message_id, user_id))
+
+    monkeypatch.setattr(feishu, "send_text", fake_send)
+    monkeypatch.setattr(feishu, "urgent_app", fake_urgent)
+
+    title = f"加急通知-{suffix()}"
+    resp = _notify(
+        client,
+        recipientIds=["u_002", "u_003"],
+        title=title,
+        channels=["inbox", "feishu_urgent"],
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+    assert data["delivered"] == 2
+    urgent = data["feishuUrgent"]
+    assert urgent["requested"] == 2
+    assert urgent["delivered"] == 1
+    assert urgent["skipped"] == 1  # u_003 未绑定飞书
+    assert urgent["failed"] == 0
+    assert calls["send"][0][0] == open_id
+    assert title in calls["send"][0][1]
+    assert calls["urgent"] == [("om_msg_1", open_id)]
+
+    # 站内信照常落库
+    editor = login(client, "editor", "editor@12345")
+    assert any(m["title"] == title for m in _messages(client, editor))
+
+    # 默认不带 channels：不触发飞书
+    calls["send"].clear()
+    plain = _notify(client, recipientIds=["u_002"], title=f"普通-{suffix()}")
+    assert plain.json()["data"]["feishuUrgent"] is None
+    assert calls["send"] == []
+
+
+def test_feishu_urgent_channel_failure_does_not_break_inbox(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _enable_service_token(monkeypatch)
+    from infra import feishu
+
+    admin = admin_headers(client)
+    _bind_feishu(client, admin, "u_002", f"ou_{suffix()}")
+
+    async def boom_send(**kwargs: object) -> str:
+        raise feishu.FeishuError("飞书发送消息失败（code=99991663）")
+
+    monkeypatch.setattr(feishu, "send_text", boom_send)
+    title = f"失败加急-{suffix()}"
+    resp = _notify(
+        client, recipientIds=["u_002"], title=title, channels=["feishu_urgent"]
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()["data"]
+    assert data["delivered"] == 1
+    urgent = data["feishuUrgent"]
+    assert urgent["failed"] == 1
+    assert urgent["delivered"] == 0
+    assert urgent["errors"]
+    editor = login(client, "editor", "editor@12345")
+    assert any(m["title"] == title for m in _messages(client, editor))

@@ -22,6 +22,7 @@ import {
   checkPassword,
 } from '@/entities/user/model/validation';
 import type { User } from '@/entities/user/model/types';
+import { FeishuUserPicker } from './FeishuUserPicker';
 
 /**
  * 新建 / 编辑用户。
@@ -73,6 +74,9 @@ export function UserFormModal({
   const [phone, setPhone] = useState('');
   const [position, setPosition] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
+  const [feishuOpenId, setFeishuOpenId] = useState('');
+  const [feishuName, setFeishuName] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [roleIds, setRoleIds] = useState<string[]>([]);
   const [groupIds, setGroupIds] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
@@ -87,6 +91,9 @@ export function UserFormModal({
     setPhone(user?.phone ?? '');
     setPosition(user?.position ?? '');
     setAvatarUrl(user?.avatarUrl ?? '');
+    setFeishuOpenId(user?.feishuOpenId ?? '');
+    setFeishuName(user?.feishuName ?? '');
+    setPickerOpen(false);
     setRoleIds(user?.roles.map((role) => role.id) ?? []);
     setGroupIds([]);
     setFormError(null);
@@ -146,6 +153,10 @@ export function UserFormModal({
             phone: phone.trim() || null,
             position: position.trim() || null,
             avatarUrl: avatarUrl.trim() || null,
+            // 只在飞书绑定真的变了时才带上这两个字段（避免每次编辑都多写审计字段）
+            ...((feishuOpenId || '') !== (user.feishuOpenId ?? '')
+              ? { feishuOpenId: feishuOpenId || null, feishuName: feishuOpenId ? feishuName : '' }
+              : {}),
           },
         },
         {
@@ -167,6 +178,7 @@ export function UserFormModal({
         email: email.trim() || null,
         phone: phone.trim() || null,
         position: position.trim() || null,
+        ...(feishuOpenId ? { feishuOpenId, feishuName } : {}),
         roleIds,
         groupIds,
       },
@@ -310,6 +322,44 @@ export function UserFormModal({
             />
           </FormField>
         </div>
+
+        <FormField label="飞书账号" htmlFor="user-feishu">
+          <div className="flex items-center gap-2">
+            <TextInput
+              id="user-feishu"
+              className="flex-1"
+              value={feishuName || feishuOpenId}
+              placeholder="未绑定"
+              readOnly
+            />
+            <Button size="sm" onClick={() => setPickerOpen(true)} disabled={pending}>
+              {feishuOpenId ? '更换' : '选择'}
+            </Button>
+            {feishuOpenId && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setFeishuOpenId('');
+                  setFeishuName('');
+                }}
+                disabled={pending}
+              >
+                清除
+              </Button>
+            )}
+          </div>
+        </FormField>
+
+        <FeishuUserPicker
+          open={pickerOpen}
+          onClose={() => setPickerOpen(false)}
+          onSelect={(picked) => {
+            setFeishuOpenId(picked.openId);
+            setFeishuName(picked.name);
+            setPickerOpen(false);
+          }}
+        />
 
         {/* 建号接口（CreateUserIn）不接收 avatarUrl，只在编辑时可设。
             头像旁边就有实时预览：留空时预览画的就是昵称首字。 */}

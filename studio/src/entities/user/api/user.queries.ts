@@ -38,6 +38,36 @@ export function usePermissionTree() {
   });
 }
 
+/** 飞书通讯录部门列表：只在选人弹窗打开时拉 */
+export function useFeishuDepartments(enabled: boolean) {
+  return useQuery({
+    queryKey: [...userKeys.all, 'feishu', 'departments'] as const,
+    queryFn: () => userApi.feishuDepartments(),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+/** 飞书通讯录成员搜索：keyword / departmentId 变化即重查（切页保留上一页数据） */
+export function useFeishuUsers(params: {
+  keyword: string;
+  departmentId: string | null;
+  enabled: boolean;
+}) {
+  return useQuery({
+    queryKey: [...userKeys.all, 'feishu', 'users', params.keyword, params.departmentId] as const,
+    queryFn: () =>
+      userApi.feishuUsers({
+        keyword: params.keyword || undefined,
+        departmentId: params.departmentId ?? undefined,
+        pageSize: 50,
+      }),
+    enabled: params.enabled,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  });
+}
+
 export function useCreateUser() {
   const qc = useQueryClient();
   return useMutation({

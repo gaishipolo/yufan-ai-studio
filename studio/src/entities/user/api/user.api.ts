@@ -1,8 +1,9 @@
 import { api } from '@/shared/api/http';
-import type { PermissionTreeOut } from '@/shared/api/schema';
+import type { FeishuDepartmentsOut, FeishuUserOut, Page, PermissionTreeOut } from '@/shared/api/schema';
 import { createRestResource } from '@/shared/api/rest';
 import type {
   CreateUserPayload,
+  FeishuUserListParams,
   UpdateUserPayload,
   User,
   UserListParams,
@@ -47,6 +48,17 @@ export const userApi = {
    * 拼出来的树在人多时会**静默少人**，而树是导航 —— 少一行等于少一个能配权限的人。
    */
   permissionTree: () => api.get<PermissionTreeOut>('/identity/permission-tree'),
+
+  /** 飞书通讯录部门平铺列表（选人弹窗左侧部门树） */
+  feishuDepartments: (refresh = false) =>
+    api.get<FeishuDepartmentsOut>(
+      '/identity/feishu/departments',
+      refresh ? { refresh: true } : undefined,
+    ),
+
+  /** 飞书通讯录成员搜索（分页；按姓名/手机号/邮箱/open_id + 部门筛选） */
+  feishuUsers: (params: FeishuUserListParams) =>
+    api.get<Page<FeishuUserOut>>('/identity/feishu/users', params as Record<string, unknown>),
 };
 
 /* 这里曾经还有一个 `identityApi`（me / updateProfile / changePassword），

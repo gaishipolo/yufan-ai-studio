@@ -54,6 +54,10 @@ class UserOut(CamelORMModel):
     avatar_url: str | None = Field(default=None, description="头像 URL，未设置为 null")
     phone: str | None = Field(default=None, description="手机号，仅展示，未填为 null")
     position: str | None = Field(default=None, description="职务，仅展示，未填为 null")
+    feishu_open_id: str | None = Field(
+        default=None, description="绑定的飞书账号 open_id（通讯录选择）；未绑定为 null"
+    )
+    feishu_name: str = Field(default="", description="绑定的飞书账号显示名")
     is_active: bool = Field(default=True, description="是否启用；停用后无法登录且令牌立即失效")
     last_login_at: UtcDateTime | None = Field(
         default=None, description="最后登录时间，从未登录为 null"
@@ -107,6 +111,10 @@ class UserCreateIn(CamelModel):
     avatar_url: str | None = Field(default=None, max_length=512, description="头像 URL")
     phone: str | None = Field(default=None, max_length=32, description="手机号，仅展示")
     position: str | None = Field(default=None, max_length=64, description="职务，仅展示")
+    feishu_open_id: str | None = Field(
+        default=None, max_length=64, description="飞书账号 open_id（通讯录选择，可留空）"
+    )
+    feishu_name: str = Field(default="", max_length=64, description="飞书账号显示名")
     role_ids: list[str] = Field(default_factory=list, description="角色 id 列表，可留空")
     group_ids: list[str] = Field(
         default_factory=list,
@@ -142,6 +150,14 @@ class UserUpdateIn(CamelModel):
     )
     position: str | None = Field(
         default=None, max_length=64, description="职务；传 null 清空"
+    )
+    feishu_open_id: str | None = Field(
+        default=None, max_length=64, description="飞书账号 open_id；传 null 清空绑定"
+    )
+    feishu_name: str | None = Field(
+        default=None,
+        max_length=64,
+        description="飞书账号显示名（随 feishuOpenId 一起传；清空绑定时忽略）",
     )
     @field_validator("display_name", mode="before")
     @classmethod
@@ -596,8 +612,35 @@ class PasswordPolicyOut(CamelModel):
     message: str = Field(description="可直接展示的一句话，前端不要自己拼")
 
 
+class FeishuDepartmentOut(CamelModel):
+    """飞书通讯录部门（平铺；由前端按 parentId 组树）。"""
+
+    department_id: str = Field(description="部门 ID（open_department_id；根部门为 0）")
+    name: str = Field(description="部门名称")
+    parent_id: str | None = Field(default=None, description="上级部门 ID；根部门为 null")
+
+
+class FeishuDepartmentsOut(CamelModel):
+    items: list[FeishuDepartmentOut] = Field(
+        default_factory=list, description="部门平铺列表（根部门在前，逐层展开）"
+    )
+
+
+class FeishuUserOut(CamelModel):
+    """飞书通讯录成员（选人候选项）。"""
+
+    open_id: str = Field(description="飞书用户 open_id")
+    name: str = Field(default="", description="姓名")
+    email: str | None = Field(default=None, description="工作邮箱（取决于应用通讯录权限）")
+    mobile: str | None = Field(default=None, description="手机号（取决于应用通讯录权限）")
+    department_ids: list[str] = Field(default_factory=list, description="所属部门 ID 列表")
+
+
 __all__ = [
     "EffectivePermissionsOut",
+    "FeishuDepartmentOut",
+    "FeishuDepartmentsOut",
+    "FeishuUserOut",
     "GroupCreateIn",
     "GroupLayerOut",
     "GroupMembersIn",

@@ -53,6 +53,11 @@ class UserRepository(BaseRepository[User]):
             select(User).where(User.username == username.strip().lower())
         )
 
+    async def get_by_feishu_open_id(self, open_id: str) -> User | None:
+        return await self.session.scalar(
+            select(User).where(User.feishu_open_id == open_id.strip())
+        )
+
     async def page(
         self,
         params: PageParams,

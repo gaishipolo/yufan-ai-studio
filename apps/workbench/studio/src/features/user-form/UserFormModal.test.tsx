@@ -8,10 +8,32 @@ import { UserFormModal } from './UserFormModal';
 
 /* 取数层只留 mutate：这里验的是「表单拦不拦、拦完发什么」，不验网络 */
 const mutations = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn() }));
+const feishuMocks = vi.hoisted(() => ({
+  departments: {
+    data: {
+      items: [
+        { departmentId: '0', name: '全员', parentId: null },
+        { departmentId: 'od_1', name: '内容部', parentId: '0' },
+      ],
+    },
+  },
+  users: {
+    data: {
+      items: [
+        { openId: 'ou_1', name: '张三', email: 'zhang@example.com', departmentIds: ['od_1'] },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 50,
+    },
+  },
+}));
 
 vi.mock('@/entities/user/api/user.queries', () => ({
   useCreateUser: () => ({ mutate: mutations.create, isPending: false }),
   useUpdateUser: () => ({ mutate: mutations.update, isPending: false }),
+  useFeishuDepartments: () => feishuMocks.departments,
+  useFeishuUsers: () => feishuMocks.users,
 }));
 
 const EXISTING: User = {
@@ -222,6 +244,29 @@ describe('UserFormModal', () => {
       });
     });
 
+    it('从飞书通讯录选人后随创建提交 feishuOpenId / feishuName', async () => {
+      const user = userEvent.setup();
+      renderModal();
+
+      await user.type(screen.getByLabelText(/登录名/), 'Alice');
+      await user.type(screen.getByLabelText(/初始密码/), 'alice12345');
+      await user.click(screen.getByRole('button', { name: '选择' }));
+
+      expect(screen.getByText('选择飞书账号')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '内容部' })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /张三/ }));
+
+      expect(screen.getByLabelText(/飞书账号/)).toHaveValue('张三');
+      await submit(user);
+
+      expect(mutations.create).toHaveBeenCalledTimes(1);
+      expect(mutations.create.mock.calls[0][0]).toMatchObject({
+        username: 'alice',
+        feishuOpenId: 'ou_1',
+        feishuName: '张三',
+      });
+    });
+
     it('没有分组时多选给出空态，不影响创建', async () => {
       const user = userEvent.setup();
       renderModal(null, { roles: ROLES });
@@ -332,6 +377,20 @@ describe('UserFormModal', () => {
       await submit(user);
 
       expect(mutations.update.mock.calls[0][0].payload.avatarUrl).toBeNull();
+    });
+
+    it('清除飞书绑定：提交 feishuOpenId=null 与空名字', async () => {
+      const user = userEvent.setup();
+      renderModal({ ...EXISTING, feishuOpenId: 'ou_1', feishuName: '张三' });
+
+      expect(screen.getByLabelText(/飞书账号/)).toHaveValue('张三');
+      await user.click(screen.getByRole('button', { name: '清除' }));
+      await submit(user);
+
+      expect(mutations.update.mock.calls[0][0].payload).toMatchObject({
+        feishuOpenId: null,
+        feishuName: '',
+      });
     });
 
     it('非法头像地址被拦下', async () => {
