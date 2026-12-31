@@ -349,7 +349,7 @@ describe('UserFormModal', () => {
       expect(screen.getByLabelText(/登录名/)).toBeDisabled();
     });
 
-    it('保存时把 avatarUrl 一起提交（后端 PATCH 支持该字段）', async () => {
+    it('保存时把 avatarUrl 一起提交，且未改动的字段不再重复提交', async () => {
       const user = userEvent.setup();
       renderModal(EXISTING);
 
@@ -359,13 +359,24 @@ describe('UserFormModal', () => {
       await submit(user);
 
       expect(mutations.update).toHaveBeenCalledTimes(1);
-      expect(mutations.update.mock.calls[0][0]).toMatchObject({
+      expect(mutations.update.mock.calls[0][0]).toEqual({
         id: 'u_2',
-        payload: {
-          displayName: '小编',
-          email: 'editor@example.com',
-          avatarUrl: 'https://cdn.example.com/new.png',
-        },
+        payload: { avatarUrl: 'https://cdn.example.com/new.png' },
+      });
+    });
+
+    it('只改昵称时不带未变更的 email（编辑自己不会触发改邮箱/me 拦截）', async () => {
+      const user = userEvent.setup();
+      renderModal(EXISTING);
+
+      const displayName = screen.getByLabelText(/昵称/);
+      await user.clear(displayName);
+      await user.type(displayName, '新小编');
+      await submit(user);
+
+      expect(mutations.update.mock.calls[0][0]).toEqual({
+        id: 'u_2',
+        payload: { displayName: '新小编' },
       });
     });
 
@@ -387,7 +398,7 @@ describe('UserFormModal', () => {
       await user.click(screen.getByRole('button', { name: '清除' }));
       await submit(user);
 
-      expect(mutations.update.mock.calls[0][0].payload).toMatchObject({
+      expect(mutations.update.mock.calls[0][0].payload).toEqual({
         feishuOpenId: null,
         feishuName: '',
       });

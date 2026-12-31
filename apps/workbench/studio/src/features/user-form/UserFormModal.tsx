@@ -21,7 +21,7 @@ import {
   checkEmail,
   checkPassword,
 } from '@/entities/user/model/validation';
-import type { User } from '@/entities/user/model/types';
+import type { UpdateUserPayload, User } from '@/entities/user/model/types';
 import { FeishuUserPicker } from './FeishuUserPicker';
 
 /**
@@ -144,21 +144,26 @@ export function UserFormModal({
     }
 
     if (isEdit && user) {
+      // 只提交真正改动过的字段：后端 update_user 按「请求里写了哪些字段」判风险等级，
+      // 未改的 email 被带上时，编辑自己会被拦成「改自己邮箱请走 /me」，
+      // 编辑别人也会被误判成严格守卫档。
+      const payload: UpdateUserPayload = {};
+      const nextDisplayName = displayName.trim();
+      if (nextDisplayName !== (user.displayName ?? '')) payload.displayName = nextDisplayName;
+      const nextEmail = email.trim();
+      if (nextEmail !== (user.email ?? '')) payload.email = nextEmail || null;
+      const nextPhone = phone.trim();
+      if (nextPhone !== (user.phone ?? '')) payload.phone = nextPhone || null;
+      const nextPosition = position.trim();
+      if (nextPosition !== (user.position ?? '')) payload.position = nextPosition || null;
+      const nextAvatarUrl = avatarUrl.trim();
+      if (nextAvatarUrl !== (user.avatarUrl ?? '')) payload.avatarUrl = nextAvatarUrl || null;
+      if ((feishuOpenId || '') !== (user.feishuOpenId ?? '')) {
+        payload.feishuOpenId = feishuOpenId || null;
+        payload.feishuName = feishuOpenId ? feishuName : '';
+      }
       updateUser.mutate(
-        {
-          id: user.id,
-          payload: {
-            displayName: displayName.trim(),
-            email: email.trim() || null,
-            phone: phone.trim() || null,
-            position: position.trim() || null,
-            avatarUrl: avatarUrl.trim() || null,
-            // 只在飞书绑定真的变了时才带上这两个字段（避免每次编辑都多写审计字段）
-            ...((feishuOpenId || '') !== (user.feishuOpenId ?? '')
-              ? { feishuOpenId: feishuOpenId || null, feishuName: feishuOpenId ? feishuName : '' }
-              : {}),
-          },
-        },
+        { id: user.id, payload },
         {
           onSuccess: () => {
             toast('用户资料已更新', 'success');
