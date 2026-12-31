@@ -16,12 +16,14 @@ from core.exceptions import NotFound
 from core.logging import get_logger
 from core.response import Page, PageParams
 from db.base import utcnow
-from modules.inbox.models import InboxMessage, InboxReceipt
+from modules.inbox.models import InboxMessage, InboxReceipt, InboxTodo
 from modules.inbox.schema import (
     InboxFeishuUrgentOut,
     InboxMessageOut,
     InboxNotificationOut,
     InboxReadAllOut,
+    InboxRecentItemOut,
+    InboxTodoOut,
 )
 
 logger = get_logger(__name__)
@@ -48,7 +50,7 @@ class InboxService:
         items = [self._to_out(message, read_at) for message, read_at in rows]
         return Page.create(items, int(total or 0), page)
 
-    async def unread_count(self, user_id: str) -> int:
+    async def unread_message_count(self, user_id: str) -> int:
         total = await self.session.scalar(
             select(func.count())
             .select_from(InboxReceipt)
@@ -58,6 +60,168 @@ class InboxService:
             )
         )
         return int(total or 0)
+
+    async def pending_todo_count(self, user_id: str) -> int:
+        total = await self.session.scalar(
+            select(func.count())
+            .select_from(InboxTodo)
+            .where(
+                InboxTodo.user_id == user_id,
+                InboxTodo.status == "pending",
+            )
+        )
+        return int(total or 0)
+
+    async def recent_unread(self, user_id: str, limit: int = 3) -> list[InboxRecentItemOut]:
+        """最近未读：未读消息 + 待处理待办，按创建时间倒序取前 limit 条。"""
+        message_stmt = (
+            select(InboxMessage)
+            .join(InboxReceipt, InboxReceipt.message_id == InboxMessage.id)
+            .where(
+                InboxReceipt.recipient_id == user_id,
+                InboxReceipt.read_at.is_(None),
+            )
+            .order_by(InboxMessage.created_at.desc(), InboxMessage.id.desc())
+            .limit(limit)
+        )
+        messages = (await self.session.scalars(message_stmt)).all()
+        todo_stmt = (
+            select(InboxTodo)
+            .where(InboxTodo.user_id == user_id, InboxTodo.status == "pending")
+            .order_by(InboxTodo.created_at.desc(), InboxTodo.id.desc())
+            .limit(limit)
+        )
+        todos = (await self.session.scalars(todo_stmt)).all()
+        items: list[InboxRecentItemOut] = [
+            InboxRecentItemOut(
+                kind="message",
+                id=item.id,
+                title=item.title,
+                source=item.source,
+                created_at=item.created_at,
+                link_url=item.link_url,
+            )
+            for item in messages
+        ] + [
+            InboxRecentItemOut(
+                kind="todo",
+                id=item.id,
+                title=item.title,
+                source=item.source,
+                created_at=item.created_at,
+                link_url=item.link_url,
+            )
+            for item in todos
+        ]
+        items.sort(key=lambda entry: entry.created_at, reverse=True)
+        return items[:limit]
+
+    async def list_todos(
+        self, user_id: str, page: PageParams, *, status: str | None = None
+    ) -> Page[InboxTodoOut]:
+        stmt = select(InboxTodo).where(InboxTodo.user_id == user_id)
+        if status in ("pending", "done"):
+            stmt = stmt.where(InboxTodo.status == status)
+        else:
+            stmt = stmt.where(InboxTodo.status != "cancelled")
+        stmt = stmt.order_by(InboxTodo.created_at.desc(), InboxTodo.id.desc())
+        total = await self.session.scalar(select(func.count()).select_from(stmt.subquery()))
+        rows = (
+            await self.session.scalars(stmt.offset(page.offset).limit(page.limit))
+        ).all()
+        return Page.create([self._todo_out(item) for item in rows], int(total or 0), page)
+
+    async def set_todo_status(
+        self, user_id: str, todo_id: str, *, done: bool
+    ) -> InboxTodoOut:
+        todo = await self.session.scalar(
+            select(InboxTodo).where(
+                InboxTodo.id == todo_id,
+                InboxTodo.user_id == user_id,
+            )
+        )
+        if todo is None or todo.status == "cancelled":
+            raise NotFound("待办不存在")
+        if done and todo.status != "done":
+            todo.status = "done"
+            todo.done_at = utcnow()
+        elif not done and todo.status == "done":
+            todo.status = "pending"
+            todo.done_at = None
+        out = self._todo_out(todo)
+        await self.session.commit()
+        return out
+
+    async def open_todo(
+        self,
+        *,
+        user_id: str,
+        title: str,
+        body: str = "",
+        link_url: str | None = None,
+        source: str = "",
+        task_order_id: str | None = None,
+        step_id: str | None = None,
+    ) -> str:
+        todo = InboxTodo(
+            user_id=user_id,
+            title=title[:200],
+            body=body,
+            link_url=link_url,
+            source=source,
+            task_order_id=task_order_id,
+            step_id=step_id,
+            status="pending",
+        )
+        self.session.add(todo)
+        await self.session.flush()
+        todo_id = todo.id
+        await self.session.commit()
+        return todo_id
+
+    async def close_step_todos(self, step_id: str, *, cancelled: bool = False) -> int:
+        result = await self.session.execute(
+            update(InboxTodo)
+            .where(InboxTodo.step_id == step_id, InboxTodo.status == "pending")
+            .values(
+                status="cancelled" if cancelled else "done",
+                done_at=utcnow(),
+            )
+        )
+        await self.session.commit()
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    async def close_order_todos(
+        self, task_order_id: str, *, cancelled: bool = False
+    ) -> int:
+        result = await self.session.execute(
+            update(InboxTodo)
+            .where(
+                InboxTodo.task_order_id == task_order_id,
+                InboxTodo.status == "pending",
+            )
+            .values(
+                status="cancelled" if cancelled else "done",
+                done_at=utcnow(),
+            )
+        )
+        await self.session.commit()
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    @staticmethod
+    def _todo_out(todo: InboxTodo) -> InboxTodoOut:
+        return InboxTodoOut(
+            id=todo.id,
+            title=todo.title,
+            body=todo.body,
+            link_url=todo.link_url,
+            source=todo.source,
+            task_order_id=todo.task_order_id,
+            step_id=todo.step_id,
+            status=todo.status,  # type: ignore[arg-type]
+            created_at=todo.created_at,
+            done_at=todo.done_at,
+        )
 
     async def mark_read(self, user_id: str, message_id: str) -> InboxMessageOut:
         receipt = await self.session.scalar(

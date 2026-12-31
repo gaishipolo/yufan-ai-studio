@@ -71,6 +71,11 @@ class User(Base, UUIDMixin, TimestampMixin):
     feishu_name: Mapped[str] = mapped_column(
         String(64), default="", server_default="", nullable=False
     )
+    #: 岗位（多选，逗号分隔的枚举码）：supervisor 主管 / director 编导 / shooter 拍摄 /
+    #: editor 剪辑 / aigc AIGC。只用于任务单等选人场景的候选筛选，不参与权限判定。
+    job_roles: Mapped[str] = mapped_column(
+        String(128), default="", server_default="", nullable=False
+    )
 
     __table_args__ = (
         UniqueConstraint("feishu_open_id", name="uq_users_feishu_open_id"),

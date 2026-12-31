@@ -140,7 +140,15 @@ def test_inbox_requires_inbox_read_permission(client: TestClient) -> None:
     code = f"noinbox{suffix()}"
     user, headers, _role = make_user(client, admin, code, ["task:read"])
     assert user["username"] == code
-    # 团队基础权限从 viewer 派生，包含 inbox:read：新账号默认能看自己的收件箱
+    # 团队基础权限从 viewer 派生，包含 inbox:read；角色给页面码 page:inbox 后生效
+    # （inbox:read 受页面门控：缺 page:inbox 时接口 403）。
+    assert client.get(f"{INBOX}/messages", headers=headers).status_code == 403
+    granted = client.put(
+        f"/api/v1/identity/roles/{_role['id']}/permissions",
+        json={"permissions": ["task:read", "page:inbox"]},
+        headers=admin,
+    )
+    assert granted.status_code == 200, granted.text
     assert client.get(f"{INBOX}/messages", headers=headers).status_code == 200
 
     # 给这个人单独关掉 inbox:read（个人例外 deny）→ 下一个请求立刻 403

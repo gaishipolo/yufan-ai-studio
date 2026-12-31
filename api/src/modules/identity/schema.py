@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field, field_validator, model_validator
 
 from core.schema import CamelModel, CamelORMModel, UtcDateTime
@@ -25,6 +27,9 @@ USERNAME_PATTERN = r"^[a-zA-Z0-9_.-]{3,64}$"
 # 邮箱只做「能发出去」的最低限度校验：不追求 RFC 5322 全集（那件事没有正确答案），
 # 只拦住空格、缺 @、缺域名后缀这类必然发不出去的输入。
 EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$"
+
+#: 岗位枚举：只用于任务单/待办等选人场景的候选筛选，不参与权限判定。
+JobRole = Literal["supervisor", "director", "shooter", "editor", "aigc"]
 
 
 class LoginIn(CamelModel):
@@ -58,6 +63,13 @@ class UserOut(CamelORMModel):
         default=None, description="绑定的飞书账号 open_id（通讯录选择）；未绑定为 null"
     )
     feishu_name: str = Field(default="", description="绑定的飞书账号显示名")
+    job_roles: list[JobRole] = Field(
+        default_factory=list,
+        description=(
+            "岗位（多选）：supervisor 主管 / director 编导 / "
+            "shooter 拍摄 / editor 剪辑 / aigc"
+        ),
+    )
     is_active: bool = Field(default=True, description="是否启用；停用后无法登录且令牌立即失效")
     last_login_at: UtcDateTime | None = Field(
         default=None, description="最后登录时间，从未登录为 null"
@@ -115,6 +127,9 @@ class UserCreateIn(CamelModel):
         default=None, max_length=64, description="飞书账号 open_id（通讯录选择，可留空）"
     )
     feishu_name: str = Field(default="", max_length=64, description="飞书账号显示名")
+    job_roles: list[JobRole] = Field(
+        default_factory=list, description="岗位（多选），可留空"
+    )
     role_ids: list[str] = Field(default_factory=list, description="角色 id 列表，可留空")
     group_ids: list[str] = Field(
         default_factory=list,
@@ -158,6 +173,9 @@ class UserUpdateIn(CamelModel):
         default=None,
         max_length=64,
         description="飞书账号显示名（随 feishuOpenId 一起传；清空绑定时忽略）",
+    )
+    job_roles: list[JobRole] | None = Field(
+        default=None, description="岗位（多选，整组替换）；传 null 或空数组清空"
     )
     @field_validator("display_name", mode="before")
     @classmethod

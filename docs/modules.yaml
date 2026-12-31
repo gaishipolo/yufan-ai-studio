@@ -5,7 +5,7 @@ version: 1
 capabilities:
   - id: identity
     name: 鉴权、账号与权限
-    purpose: 登录会话、用户/角色/权限点、权限点目录、组织与账号状态
+    purpose: 登录会话、用户/角色/权限点、权限点目录、组织、岗位（job_roles）与账号状态
     packages:
       - api/src/modules/identity
       - api/src/core/security.py
@@ -266,18 +266,36 @@ capabilities:
     reuse_hint: 素材入库/引用/删除校验复用 library 及 core/ports/library_*，业务模块不要另存整文件资产
 
   - id: inbox
-    name: 站内信（消息中心）
-    purpose: 云端唯一的消息主库：收件箱、未读数、已读与服务间通知投递（可选飞书应用内加急）；创意服经远端代理访问
+    name: 站内信与待办（消息中心）
+    purpose: 云端唯一的消息与待办主库：收件箱、合并未读数（未读消息 + 待处理待办）、已读、待办完成/重开、铃铛汇总与服务间通知投递（可选飞书应用内加急）；创意服经远端代理访问
     packages:
       - apps/workbench/api/src/modules/inbox
+      - studio/src/entities/inbox
+      - studio/src/pages/inbox
+      - studio/src/widgets/notification-bell
     entrypoints:
       - apps/workbench/api/src/modules/inbox/__init__.py
       - apps/workbench/api/src/modules/inbox/router.py
       - api/src/core/ports/notifications.py
+      - api/src/core/ports/todos.py
       - api/src/api/remote_proxy.py
     docs:
       - docs/adr/0031-inbox-cloud-master-and-identity-remote.md
-    reuse_hint: 业务模块发站内信走 core.ports.notifications.notify_users()（不要 import inbox）；创意服接云端配 IDENTITY_REMOTE_BASE_URL / INBOX_REMOTE_BASE_URL，由 RemoteProxyMiddleware 转发；加急渠道用 POST /inbox/notifications 的 channels=["feishu_urgent"]（需收件人已绑定飞书）
+      - docs/adr/0033-inbox-todos-and-task-orders.md
+    reuse_hint: 业务模块发站内信走 core.ports.notifications.notify_users()、开关待办走 core.ports.todos 的 open_todo()/close_step_todos()/close_order_todos()（不要 import inbox）；未读总数口径 = 未读消息 + 待处理待办（GET /inbox/unread-count 与 /inbox/summary）；创意服接云端配 IDENTITY_REMOTE_BASE_URL / INBOX_REMOTE_BASE_URL，由 RemoteProxyMiddleware 转发；加急渠道用 POST /inbox/notifications 的 channels=["feishu_urgent"]（需收件人已绑定飞书）；前端铃铛在 shared TopBar（NotificationBell），消息页路由 /messages 归属共享模块 studio/src/modules/inbox，入口权限是页面码 page:inbox（inbox:read 归它门控）
+
+  - id: task-order
+    name: 通用任务单
+    purpose: 任务单 + 可自定义步骤（每步执行人、审核人）的建单、改单/改步骤、提交、审核（通过/驳回）、取消与状态流转，自动开关关联待办并在整单完成时通知发起人
+    packages:
+      - apps/workbench/api/src/modules/task_order
+    entrypoints:
+      - apps/workbench/api/src/modules/task_order/__init__.py
+      - apps/workbench/api/src/modules/task_order/router.py
+      - apps/workbench/api/src/modules/task_order/service.py
+    docs:
+      - docs/adr/0033-inbox-todos-and-task-orders.md
+    reuse_hint: 业务事件接任务单/待办优先扩展 task_order 服务与 core.ports.todos，不另建平行待办表；权限点 task_order:read/create/manage（管理员全权，其他按授予），提交/审核/取消是参与人自助（服务层校验执行人/审核人/发起人）；创意服不建任务单表，模块按 module_available 门控
 
   - id: feishu
     name: 飞书自建应用
@@ -304,6 +322,7 @@ products:
       - task
       - template_pack
       - inbox
+      - task_order
 
   - id: creative
     name: 创意（拆解 / 混剪 / 柚柚兔）

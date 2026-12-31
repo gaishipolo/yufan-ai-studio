@@ -1521,10 +1521,66 @@ export interface InboxReadAllOut {
   updated?: number;
 }
 
+/** InboxRecentItemOut */
+export interface InboxRecentItemOut {
+  /** 条目类型：message 未读消息 / todo 待处理待办 */
+  kind: "message" | "todo";
+  /** 消息或待办的 ID */
+  id: string;
+  /** 标题 */
+  title: string;
+  /** 来源 */
+  source?: string;
+  /** 创建时间（UTC） */
+  createdAt: string;
+  /** 点击跳转的站内路径（可选） */
+  linkUrl?: string | null;
+}
+
+/** InboxSummaryOut */
+export interface InboxSummaryOut {
+  /** 未读总数 = 未读消息 + 待处理待办 */
+  count?: number;
+  /** 未读消息数 */
+  unreadMessages?: number;
+  /** 待处理待办数 */
+  pendingTodos?: number;
+  /** 最近 3 条未读（未读消息 + 待处理待办，按时间倒序） */
+  recent?: InboxRecentItemOut[];
+}
+
+/** InboxTodoOut */
+export interface InboxTodoOut {
+  /** 待办 ID */
+  id: string;
+  /** 待办标题 */
+  title: string;
+  /** 说明 */
+  body?: string;
+  /** 点击跳转的站内路径 */
+  linkUrl?: string | null;
+  /** 来源：task_order 等 */
+  source?: string;
+  /** 关联任务单 ID */
+  taskOrderId?: string | null;
+  /** 关联任务单步骤 ID */
+  stepId?: string | null;
+  /** pending / done / cancelled */
+  status?: "pending" | "done" | "cancelled";
+  /** 创建时间（UTC） */
+  createdAt: string;
+  /** 完成时间；未完成为 null */
+  doneAt?: string | null;
+}
+
 /** InboxUnreadCountOut */
 export interface InboxUnreadCountOut {
-  /** 未读消息数 */
+  /** 未读总数 = 未读消息 + 待处理待办 */
   count?: number;
+  /** 未读消息数 */
+  messages?: number;
+  /** 待处理待办数 */
+  todos?: number;
 }
 
 /** 生成入库结果。`created=False` = 命中幂等（sourceKey 重复或内容相同）。
@@ -2022,6 +2078,8 @@ export interface MeOut {
   feishuOpenId?: string | null;
   /** 绑定的飞书账号显示名 */
   feishuName?: string;
+  /** 岗位（多选）：supervisor 主管 / director 编导 / shooter 拍摄 / editor 剪辑 / aigc */
+  jobRoles?: ("supervisor" | "director" | "shooter" | "editor" | "aigc")[];
   /** 是否启用；停用后无法登录且令牌立即失效 */
   isActive?: boolean;
   /** 最后登录时间，从未登录为 null */
@@ -4712,6 +4770,110 @@ export interface TaskListOut {
   stats?: TaskStats;
   /** 当前账号能否查看他人任务；false 时前端应收起「全部」选项 */
   canReadAll?: boolean;
+}
+
+/** TaskOrderCreateIn */
+export interface TaskOrderCreateIn {
+  /** 任务单标题 */
+  title: string;
+  /** 说明 */
+  description?: string;
+  /** 优先级 */
+  priority?: "low" | "normal" | "high";
+  /** 截止时间（UTC） */
+  dueAt?: string | null;
+  /** 步骤列表（按顺序执行） */
+  steps: TaskOrderStepIn[];
+}
+
+/** TaskOrderOut */
+export interface TaskOrderOut {
+  /** 任务单 ID */
+  id: string;
+  /** 标题 */
+  title: string;
+  /** 说明 */
+  description?: string;
+  /** 状态 */
+  status?: "open" | "completed" | "cancelled";
+  /** 优先级 */
+  priority?: "low" | "normal" | "high";
+  /** 发起人用户 ID */
+  creatorId: string;
+  /** 当前步骤执行人用户 ID */
+  assigneeId?: string | null;
+  /** 当前待审核人用户 ID */
+  reviewerId?: string | null;
+  /** 截止时间 */
+  dueAt?: string | null;
+  /** 创建时间（UTC） */
+  createdAt: string;
+  /** 更新时间（UTC） */
+  updatedAt: string;
+  /** 步骤列表 */
+  steps?: TaskOrderStepOut[];
+}
+
+/** TaskOrderReviewIn */
+export interface TaskOrderReviewIn {
+  /** true 通过 / false 驳回（退回执行人修改） */
+  approve: boolean;
+  /** 审核意见 */
+  note?: string;
+}
+
+/** TaskOrderStepIn */
+export interface TaskOrderStepIn {
+  /** 步骤名（自由填写，如 写脚本 / 审核 / 剪辑） */
+  name: string;
+  /** 执行人用户 ID */
+  assigneeId?: string | null;
+  /** 审核人用户 ID；不填则提交即完成该步骤 */
+  reviewerId?: string | null;
+}
+
+/** TaskOrderStepOut */
+export interface TaskOrderStepOut {
+  /** 步骤 ID */
+  id: string;
+  /** 步骤序号（从 1 开始） */
+  seq: number;
+  /** 步骤名 */
+  name: string;
+  /** 执行人用户 ID */
+  assigneeId?: string | null;
+  /** 审核人用户 ID */
+  reviewerId?: string | null;
+  /** 步骤状态 */
+  status?: "pending" | "in_progress" | "waiting_review" | "done" | "cancelled";
+  /** 最近一次审核意见 */
+  reviewNote?: string;
+  /** 提交审核时间 */
+  submittedAt?: string | null;
+  /** 完成时间 */
+  completedAt?: string | null;
+}
+
+/** TaskOrderStepUpdateIn */
+export interface TaskOrderStepUpdateIn {
+  /** 步骤名 */
+  name?: string | null;
+  /** 执行人；显式传 null 清空，不传不改 */
+  assigneeId?: string | null;
+  /** 审核人；显式传 null 清空，不传不改 */
+  reviewerId?: string | null;
+}
+
+/** TaskOrderUpdateIn */
+export interface TaskOrderUpdateIn {
+  /** 标题 */
+  title?: string | null;
+  /** 说明 */
+  description?: string | null;
+  /** 优先级 */
+  priority?: "low" | "normal" | "high" | null;
+  /** 截止时间；显式传 null 清空，不传不改 */
+  dueAt?: string | null;
 }
 
 /** TaskReportOut */
@@ -7451,6 +7613,8 @@ export interface UserCreateIn {
   feishuOpenId?: string | null;
   /** 飞书账号显示名 */
   feishuName?: string;
+  /** 岗位（多选），可留空 */
+  jobRoles?: ("supervisor" | "director" | "shooter" | "editor" | "aigc")[];
   /** 角色 id 列表，可留空 */
   roleIds?: string[];
   /** 建号时加入的小组 id 列表，可留空；小组不存在会报 404 */
@@ -7477,6 +7641,8 @@ export interface UserOut {
   feishuOpenId?: string | null;
   /** 绑定的飞书账号显示名 */
   feishuName?: string;
+  /** 岗位（多选）：supervisor 主管 / director 编导 / shooter 拍摄 / editor 剪辑 / aigc */
+  jobRoles?: ("supervisor" | "director" | "shooter" | "editor" | "aigc")[];
   /** 是否启用；停用后无法登录且令牌立即失效 */
   isActive?: boolean;
   /** 最后登录时间，从未登录为 null */
@@ -7509,6 +7675,8 @@ export interface UserUpdateIn {
   feishuOpenId?: string | null;
   /** 飞书账号显示名（随 feishuOpenId 一起传；清空绑定时忽略） */
   feishuName?: string | null;
+  /** 岗位（多选，整组替换）；传 null 或空数组清空 */
+  jobRoles?: ("supervisor" | "director" | "shooter" | "editor" | "aigc")[] | null;
   /** 启用/停用；不能停用自己，且必须保留一个启用的超管。不接受 null：停用请传 false，不想改就不要传这个字段 */
   isActive?: boolean | null;
 }
@@ -7901,7 +8069,15 @@ export interface EndpointData {
   "POST /api/v1/inbox/messages/{message_id}/read": InboxMessageOut;
   /** 投递站内通知（服务间，X-Inbox-Service-Token 校验） */
   "POST /api/v1/inbox/notifications": InboxNotificationOut;
-  /** 未读消息数 */
+  /** 铃铛汇总：未读总数 + 最近 3 条未读 */
+  "GET /api/v1/inbox/summary": InboxSummaryOut;
+  /** 我的待办（分页，可按状态筛选） */
+  "GET /api/v1/inbox/todos": Page<InboxTodoOut>;
+  /** 完成待办 */
+  "POST /api/v1/inbox/todos/{todo_id}/complete": InboxTodoOut;
+  /** 重新打开待办 */
+  "POST /api/v1/inbox/todos/{todo_id}/reopen": InboxTodoOut;
+  /** 未读总数（未读消息 + 待处理待办） */
   "GET /api/v1/inbox/unread-count": InboxUnreadCountOut;
   /** 资产库列表（分页 + 分面） */
   "GET /api/v1/library/assets": LibraryAssetPage;
@@ -8187,6 +8363,22 @@ export interface EndpointData {
   "GET /api/v1/models": core__response__ApiResponse_ModelListOut___1;
   /** 分镜模板列表 */
   "GET /api/v1/storyboards": StoryboardListOut;
+  /** 任务单列表 */
+  "GET /api/v1/task-orders": Page<TaskOrderOut>;
+  /** 创建任务单 */
+  "POST /api/v1/task-orders": TaskOrderOut;
+  /** 任务单详情 */
+  "GET /api/v1/task-orders/{order_id}": TaskOrderOut;
+  /** 修改任务单基本信息 */
+  "PATCH /api/v1/task-orders/{order_id}": TaskOrderOut;
+  /** 取消任务单（发起人或管理员） */
+  "POST /api/v1/task-orders/{order_id}/cancel": TaskOrderOut;
+  /** 调整步骤（改名 / 执行人 / 审核人） */
+  "PATCH /api/v1/task-orders/{order_id}/steps/{step_id}": TaskOrderOut;
+  /** 审核步骤（审核人） */
+  "POST /api/v1/task-orders/{order_id}/steps/{step_id}/review": TaskOrderOut;
+  /** 提交步骤（执行人） */
+  "POST /api/v1/task-orders/{order_id}/steps/{step_id}/submit": TaskOrderOut;
   /** 批量删除任务 */
   "DELETE /api/v1/tasks": DeleteTasksOut;
   /** 任务列表 */

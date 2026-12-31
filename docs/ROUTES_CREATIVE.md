@@ -2,7 +2,7 @@
 
 # 前端路由清单
 
-共 26 条路由，来自 7 个模块。
+共 27 条路由，来自 8 个模块。
 
 > 路由由产品应用的 `src/registry.ts` 自动发现；
 > 新增模块只需写 `module.ts`，本文件由 `npm run gen:routes` 重新生成。
@@ -12,6 +12,7 @@
 | `/asr` | asr | shell | `page:asr` | 运维 / 语音识别配置 |
 | `/llm` | llm | shell | `page:llm` | 运维 / LLM 配置 |
 | `/login` | auth | bare | — | — |
+| `/messages` | inbox | shell | `page:inbox` | — |
 | `/mixcut/assets` | mixcut | shell | `page:mixcut-assets` | 混剪 / 镜头库 |
 | `/mixcut/create` | mixcut | shell | `page:mixcut-create` | 混剪 / 创建工单 |
 | `/mixcut/library` | mixcut | shell | `page:mixcut-tasks` | 混剪 / 成片库 |
@@ -69,6 +70,7 @@
 | --- | --- | --- | --- |
 | asr | 1 | 1 | 0 |
 | auth | 1 | 0 | 1 |
+| inbox | 1 | 0 | 0 |
 | llm | 1 | 1 | 0 |
 | mixcut | 5 | 5 | 1 |
 | ops | 1 | 1 | 0 |

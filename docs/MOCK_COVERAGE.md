@@ -2,7 +2,7 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 474 条（来自 `schema.ts` 的 `EndpointData`），
+后端端点 486 条（来自 `schema.ts` 的 `EndpointData`），
 已注册 mock 路由 139 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 142 条。
 
@@ -62,6 +62,10 @@
 | POST | `/api/v1/inbox/messages/{}/read` |
 | POST | `/api/v1/inbox/messages/read-all` |
 | POST | `/api/v1/inbox/notifications` |
+| GET | `/api/v1/inbox/summary` |
+| GET | `/api/v1/inbox/todos` |
+| POST | `/api/v1/inbox/todos/{}/complete` |
+| POST | `/api/v1/inbox/todos/{}/reopen` |
 | GET | `/api/v1/inbox/unread-count` |
 | GET | `/api/v1/library/assets/{}/preview` |
 | GET | `/api/v1/library/assets/{}/stream` |
@@ -154,6 +158,14 @@
 | GET | `/api/v1/model-driver/tasks/{}` |
 | POST | `/api/v1/model-driver/tasks/{}/cancel` |
 | POST | `/api/v1/model-driver/tasks/{}/retry` |
+| GET | `/api/v1/task-orders` |
+| POST | `/api/v1/task-orders` |
+| GET | `/api/v1/task-orders/{}` |
+| PATCH | `/api/v1/task-orders/{}` |
+| POST | `/api/v1/task-orders/{}/cancel` |
+| PATCH | `/api/v1/task-orders/{}/steps/{}` |
+| POST | `/api/v1/task-orders/{}/steps/{}/review` |
+| POST | `/api/v1/task-orders/{}/steps/{}/submit` |
 | POST | `/api/v1/tasks/{}/desubtitle` |
 | GET | `/api/v1/teardown/adapters` |
 | PUT | `/api/v1/teardown/adapters/{}/enabled` |
@@ -367,4 +379,4 @@
 | GET | `/api/v1/yyt/tasks/report` |
 | GET | `/api/v1/yyt/tasks/states` |
 
-（未命中 332 条；已命中 142 条不在本表重复列出。）
+（未命中 344 条；已命中 142 条不在本表重复列出。）

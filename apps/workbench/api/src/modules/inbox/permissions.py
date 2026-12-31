@@ -13,6 +13,7 @@ SPECS: tuple[PermissionSpec, ...] = (
         PERM_READ,
         "查看个人消息",
         group="消息中心",
-        description="查看自己的站内信收件箱与未读数、标记已读",
+        description="查看自己的站内信与待办、未读数与待办汇总、标记已读、完成/重新打开待办",
+        pages=("page:inbox",),
     ),
 )

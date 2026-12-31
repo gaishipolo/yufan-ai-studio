@@ -25,12 +25,14 @@ from core.pages import PAGE_PREFIX
 from core.permissions import PermissionSpec, builtin_role_extras
 from core.product_modules import module_available
 
-#: 站内信读权限属于工作台产品模块 inbox。创意服产品组合下权限目录里没有这个码，
-#: 不能写进内置角色：否则创意服启动同步会往旧库 role_permissions 多写一行
-#: `inbox:read`（随后又被 prune_stale_permissions 当成未知码删掉），
+#: 站内信读权限与「消息与待办」页面码属于工作台产品模块 inbox。创意服产品组合下
+#: 权限目录里没有这两个码，不能写进内置角色：否则创意服启动同步会往旧库
+#: role_permissions 多写一行（随后又被 prune_stale_permissions 当成未知码删掉），
 #: 且保存角色时会被判成「无法识别的权限点」。所以按模块可用性决定是否进模板。
+#: 页面码一并写进内置角色：接口码 inbox:read 受页面门控，缺 page:inbox 时
+#: editor / viewer 的收件箱接口会全部 403。
 _INBOX_PERMISSIONS: Final[tuple[str, ...]] = (
-    ("inbox:read",) if module_available("inbox") else ()
+    ("inbox:read", "page:inbox") if module_available("inbox") else ()
 )
 
 # ---------- 权限码 ----------

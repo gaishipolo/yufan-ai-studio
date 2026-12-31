@@ -6,6 +6,7 @@ import { productHomePath } from '@/shared/registry/first-accessible';
 import { productForPath } from '@/shared/registry/products';
 import { useRegistry } from '@/shared/registry/use-registry';
 import { useSubject } from '@/shared/access/use-access';
+import { NotificationBell } from '@/widgets/notification-bell/NotificationBell';
 import { UserMenu } from '@/widgets/user-menu/UserMenu';
 import { ProductSwitch } from './ProductSwitch';
 import { ThemeSwitch } from './ThemeSwitch';
@@ -54,6 +55,7 @@ export function TopBar() {
           </div>
           <ThemeSwitch />
           <Slot name="topbar.actions" />
+          <NotificationBell />
           <UserMenu />
         </div>
       </div>

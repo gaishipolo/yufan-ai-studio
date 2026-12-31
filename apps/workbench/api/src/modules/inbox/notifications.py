@@ -8,6 +8,46 @@ from db.session import get_session_factory
 from modules.inbox.service import InboxService
 
 
+class LocalTodoWriter:
+    """`core.ports.todos.TodoWriter` 的云端实现：写 inbox_todos（独立会话）。"""
+
+    async def open_todo(
+        self,
+        *,
+        user_id: str,
+        title: str,
+        body: str = "",
+        link_url: str | None = None,
+        source: str = "",
+        task_order_id: str | None = None,
+        step_id: str | None = None,
+    ) -> str | None:
+        async with get_session_factory()() as session:
+            return await InboxService(session).open_todo(
+                user_id=user_id,
+                title=title,
+                body=body,
+                link_url=link_url,
+                source=source,
+                task_order_id=task_order_id,
+                step_id=step_id,
+            )
+
+    async def close_step_todos(self, step_id: str, *, cancelled: bool = False) -> int:
+        async with get_session_factory()() as session:
+            return await InboxService(session).close_step_todos(
+                step_id, cancelled=cancelled
+            )
+
+    async def close_order_todos(
+        self, task_order_id: str, *, cancelled: bool = False
+    ) -> int:
+        async with get_session_factory()() as session:
+            return await InboxService(session).close_order_todos(
+                task_order_id, cancelled=cancelled
+            )
+
+
 class LocalNotificationSender:
     """`core.ports.notifications.NotificationSender` 的云端实现。"""
 

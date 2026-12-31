@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 
@@ -21,6 +21,8 @@ from modules.inbox.schema import (
     InboxNotificationIn,
     InboxNotificationOut,
     InboxReadAllOut,
+    InboxSummaryOut,
+    InboxTodoOut,
     InboxUnreadCountOut,
 )
 
@@ -39,12 +41,73 @@ async def list_messages(
     return ApiResponse.ok(await service.list_for(actor.id, page, unread_only=unread_only))
 
 
-@router.get("/unread-count", summary="未读消息数")
+@router.get("/unread-count", summary="未读总数（未读消息 + 待处理待办）")
 async def unread_count(
     actor: InboxReaderDep,
     service: InboxServiceDep,
 ) -> ApiResponse[InboxUnreadCountOut]:
-    return ApiResponse.ok(InboxUnreadCountOut(count=await service.unread_count(actor.id)))
+    messages = await service.unread_message_count(actor.id)
+    todos = await service.pending_todo_count(actor.id)
+    return ApiResponse.ok(
+        InboxUnreadCountOut(count=messages + todos, messages=messages, todos=todos)
+    )
+
+
+@router.get("/summary", summary="铃铛汇总：未读总数 + 最近 3 条未读")
+async def inbox_summary(
+    actor: InboxReaderDep,
+    service: InboxServiceDep,
+) -> ApiResponse[InboxSummaryOut]:
+    messages = await service.unread_message_count(actor.id)
+    todos = await service.pending_todo_count(actor.id)
+    recent = await service.recent_unread(actor.id, limit=3)
+    return ApiResponse.ok(
+        InboxSummaryOut(
+            count=messages + todos,
+            unread_messages=messages,
+            pending_todos=todos,
+            recent=recent,
+        )
+    )
+
+
+@router.get("/todos", summary="我的待办（分页，可按状态筛选）")
+async def list_todos(
+    actor: InboxReaderDep,
+    page: PageDep,
+    service: InboxServiceDep,
+    status: Annotated[
+        Literal["pending", "done"] | None,
+        Query(description="pending=待处理 / done=已完成；不传=全部（不含已取消）"),
+    ] = None,
+) -> ApiResponse[Page[InboxTodoOut]]:
+    return ApiResponse.ok(await service.list_todos(actor.id, page, status=status))
+
+
+@router.post(
+    "/todos/{todo_id}/complete",
+    summary="完成待办",
+    dependencies=[Depends(rate_limit("inbox.todo-complete", limit=60))],
+)
+async def complete_todo(
+    todo_id: str,
+    actor: InboxReaderDep,
+    service: InboxServiceDep,
+) -> ApiResponse[InboxTodoOut]:
+    return ApiResponse.ok(await service.set_todo_status(actor.id, todo_id, done=True))
+
+
+@router.post(
+    "/todos/{todo_id}/reopen",
+    summary="重新打开待办",
+    dependencies=[Depends(rate_limit("inbox.todo-reopen", limit=60))],
+)
+async def reopen_todo(
+    todo_id: str,
+    actor: InboxReaderDep,
+    service: InboxServiceDep,
+) -> ApiResponse[InboxTodoOut]:
+    return ApiResponse.ok(await service.set_todo_status(actor.id, todo_id, done=False))
 
 
 @router.post(

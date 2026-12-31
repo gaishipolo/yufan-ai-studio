@@ -91,6 +91,7 @@ from core.ports.teardown_reports import has_teardown_reports_source
 from core.ports.template_catalog import has_template_catalog
 from core.ports.template_directory import has_template_directory
 from core.ports.template_usage import has_template_usage
+from core.ports.todos import has_todo_writer
 from core.ports.usage_metrics import has_usage_metrics
 from core.ports.user_feishu import has_user_feishu_directory
 from core.ports.user_workbench import has_user_workbench
@@ -390,6 +391,16 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         implementer="modules/identity（读 users.feishu_open_id）",
         when_unregistered="返回空映射：飞书加急通道把收件人按「未绑定飞书」跳过，站内信照常投递",
         is_registered=has_user_feishu_directory,
+    ),
+    PortSpec(
+        name="todo-writer",
+        module="core.ports.todos",
+        protocol="TodoWriter",
+        implementer="apps/workbench/api/src/modules/inbox（import 期注册 LocalTodoWriter，"
+        "写 inbox_todos 表）",
+        when_unregistered="返回中性值：open_todo 返回 None、关闭返回 0；任务单流程照常，"
+        "只是不落待办",
+        is_registered=has_todo_writer,
     ),
 )
 

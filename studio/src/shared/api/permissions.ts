@@ -22,6 +22,14 @@ export interface PermissionGroup {
 
 export const PERMISSION_GROUPS: PermissionGroup[] = [
   {
+    group: '任务单',
+    items: [
+      { code: 'task_order:create', name: '创建任务单', description: '新建任务单及其步骤' },
+      { code: 'task_order:manage', name: '管理任务单', description: '修改任务单、调整步骤指派与取消；提交/审核由对应执行人、审核人自助完成' },
+      { code: 'task_order:read', name: '查看任务单', description: '查看任务单列表与详情' },
+    ],
+  },
+  {
     group: '内容生产',
     items: [
       { code: 'catalog:read', name: '查看模型目录', description: '' },
@@ -79,7 +87,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
   {
     group: '消息中心',
     items: [
-      { code: 'inbox:read', name: '查看个人消息', description: '查看自己的站内信收件箱与未读数、标记已读' },
+      { code: 'inbox:read', name: '查看个人消息', description: '查看自己的站内信与待办、未读数与待办汇总、标记已读、完成/重新打开待办' },
     ],
   },
   {
@@ -163,6 +171,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     items: [
       { code: 'page:asr', name: '语音识别配置', description: '关联接口：asr_config:read, asr_config:write', requires: ['asr_config:read', 'asr_config:write'], route: '/asr' },
       { code: 'page:image', name: '生图', description: '关联接口：catalog:read, image:create, image:delete, image:read, image:read:all, image:retry:any', requires: ['catalog:read', 'image:create', 'image:delete', 'image:read', 'image:read:all', 'image:retry:any'], route: '/image' },
+      { code: 'page:inbox', name: '消息与待办', description: '关联接口：inbox:read', requires: ['inbox:read'], route: '/messages' },
       { code: 'page:library', name: '资产库', description: '关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:pack:member:any, library:pack:member:remove:any, library:pack:update:any, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update', requires: ['library:case:read', 'library:create', 'library:delete', 'library:delete:any', 'library:draft:review', 'library:generation:ingest', 'library:pack:member:any', 'library:pack:member:remove:any', 'library:pack:update:any', 'library:read', 'library:share', 'library:share:approve', 'library:share:approve:group', 'library:share:approve:team', 'library:share:direct', 'library:tag:manage', 'library:update'], route: '/library' },
       { code: 'page:llm', name: 'LLM 配置', description: '关联接口：llm_config:read, llm_config:write', requires: ['llm_config:read', 'llm_config:write'], route: '/llm' },
       { code: 'page:mixcut-assets', name: '镜头库', description: '混剪镜头素材的分类、标签与引用', requires: ['mixcut:asset:classify', 'mixcut:asset:manage', 'mixcut:asset:read', 'mixcut:taxonomy:manage'], route: '/mixcut/assets' },
@@ -264,6 +273,7 @@ export const PERMISSION_CODES = [
   'model_driver:retry:any',
   'page:asr',
   'page:image',
+  'page:inbox',
   'page:library',
   'page:llm',
   'page:mixcut-assets',
@@ -300,6 +310,9 @@ export const PERMISSION_CODES = [
   'task:read:all',
   'task:retry:any',
   'task:update',
+  'task_order:create',
+  'task_order:manage',
+  'task_order:read',
   'teardown:analyze',
   'teardown:manage',
   'teardown:read',

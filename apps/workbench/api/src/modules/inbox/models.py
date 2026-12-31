@@ -48,3 +48,27 @@ class InboxReceipt(Base, UUIDMixin, TimestampMixin):
             name="uq_inbox_receipts_message_recipient",
         ),
     )
+
+
+class InboxTodo(Base, UUIDMixin, TimestampMixin):
+    """待办：任务单等业务指派给某个用户的待处理事项。
+
+    `status`：`pending` 待处理 / `done` 已完成 / `cancelled` 已取消（流程关闭或撤销）。
+    `task_order_id` / `step_id` 指向来源任务单与步骤；`link_url` 是点击跳转的站内路径。
+    """
+
+    __tablename__ = "inbox_todos"
+
+    user_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    link_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    source: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    task_order_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    step_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(
+        String(16), default="pending", nullable=False, index=True
+    )
+    done_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )

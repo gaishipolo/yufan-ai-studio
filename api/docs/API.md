@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **474** 个接口 / **17** 个模块
+> 版本 `0.2.0`｜共 **486** 个接口 / **18** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -73,6 +73,14 @@ Authorization: Bearer <accessToken>
 `GET /api/v1/identity/me` 返回的 `permissions` 就是这个列表的子集。
 持有 `*` 表示超级管理员，所有权限点都成立。
 
+**任务单**
+
+| 权限码 | 名称 | 说明 |
+|---|---|---|
+| `task_order:create` | 创建任务单 | 新建任务单及其步骤 |
+| `task_order:manage` | 管理任务单 | 修改任务单、调整步骤指派与取消；提交/审核由对应执行人、审核人自助完成 |
+| `task_order:read` | 查看任务单 | 查看任务单列表与详情 |
+
 **内容生产**
 
 | 权限码 | 名称 | 说明 |
@@ -132,7 +140,7 @@ Authorization: Bearer <accessToken>
 
 | 权限码 | 名称 | 说明 |
 |---|---|---|
-| `inbox:read` | 查看个人消息 | 查看自己的站内信收件箱与未读数、标记已读 |
+| `inbox:read` | 查看个人消息 | 查看自己的站内信与待办、未读数与待办汇总、标记已读、完成/重新打开待办 |
 
 **混剪**
 
@@ -216,6 +224,7 @@ Authorization: Bearer <accessToken>
 |---|---|---|
 | `page:asr` | 语音识别配置 | 关联接口：asr_config:read, asr_config:write |
 | `page:image` | 生图 | 关联接口：catalog:read, image:create, image:delete, image:read, image:read:all, image:retry:any |
+| `page:inbox` | 消息与待办 | 关联接口：inbox:read |
 | `page:library` | 资产库 | 关联接口：library:case:read, library:create, library:delete, library:delete:any, library:draft:review, library:generation:ingest, library:pack:member:any, library:pack:member:remove:any, library:pack:update:any, library:read, library:share, library:share:approve, library:share:approve:group, library:share:approve:team, library:share:direct, library:tag:manage, library:update |
 | `page:llm` | LLM 配置 | 关联接口：llm_config:read, llm_config:write |
 | `page:mixcut-assets` | 镜头库 | 混剪镜头素材的分类、标签与引用 |
@@ -376,12 +385,13 @@ Authorization: Bearer <accessToken>
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
-| 消息中心 | 5 | 见下方 `4.12` |
+| 消息中心 | 9 | 见下方 `4.12` |
 | 资产库 | 49 | 见下方 `4.13` |
 | LLM 配置 | 7 | 见下方 `4.14` |
 | 模型驱动 | 14 | 见下方 `4.15` |
-| 模板封装 | 40 | 见下方 `4.16` |
-| 用量看板 | 4 | 见下方 `4.17` |
+| 任务单 | 8 | 见下方 `4.16` |
+| 模板封装 | 40 | 见下方 `4.17` |
+| 用量看板 | 4 | 见下方 `4.18` |
 
 ### 4.1 身份（44 个）
 
@@ -584,6 +594,7 @@ Authorization: Bearer <accessToken>
 | `[].position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
 | `[].feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
 | `[].feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
+| `[].jobRoles` | `("supervisor" \| "director" \| "shooter" \| "editor" \| "aigc")[]` | 否 | 岗位（多选）：supervisor 主管 / director 编导 / shooter 拍摄 / editor 剪辑 / aigc |
 | `[].isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `[].lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `[].createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -690,6 +701,7 @@ Authorization: Bearer <accessToken>
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
 | `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
 | `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
+| `jobRoles` | `("supervisor" \| "director" \| "shooter" \| "editor" \| "aigc")[]` | 否 | 岗位（多选）：supervisor 主管 / director 编导 / shooter 拍摄 / editor 剪辑 / aigc |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -728,6 +740,7 @@ Authorization: Bearer <accessToken>
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
 | `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
 | `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
+| `jobRoles` | `("supervisor" \| "director" \| "shooter" \| "editor" \| "aigc")[]` | 否 | 岗位（多选）：supervisor 主管 / director 编导 / shooter 拍摄 / editor 剪辑 / aigc |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -1047,6 +1060,7 @@ Authorization: Bearer <accessToken>
 | `position` | `string \| null` | 否 | 职务，仅展示 |
 | `feishuOpenId` | `string \| null` | 否 | 飞书账号 open_id（通讯录选择，可留空） |
 | `feishuName` | `string` | 否 | 飞书账号显示名 |
+| `jobRoles` | `("supervisor" \| "director" \| "shooter" \| "editor" \| "aigc")[]` | 否 | 岗位（多选），可留空 |
 | `roleIds` | `string[]` | 否 | 角色 id 列表，可留空 |
 | `groupIds` | `string[]` | 否 | 建号时加入的小组 id 列表，可留空；小组不存在会报 404 |
 
@@ -1063,6 +1077,7 @@ Authorization: Bearer <accessToken>
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
 | `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
 | `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
+| `jobRoles` | `("supervisor" \| "director" \| "shooter" \| "editor" \| "aigc")[]` | 否 | 岗位（多选）：supervisor 主管 / director 编导 / shooter 拍摄 / editor 剪辑 / aigc |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -1089,6 +1104,7 @@ Authorization: Bearer <accessToken>
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
 | `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
 | `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
+| `jobRoles` | `("supervisor" \| "director" \| "shooter" \| "editor" \| "aigc")[]` | 否 | 岗位（多选）：supervisor 主管 / director 编导 / shooter 拍摄 / editor 剪辑 / aigc |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -1113,6 +1129,7 @@ Authorization: Bearer <accessToken>
 | `position` | `string \| null` | 否 | 职务；传 null 清空 |
 | `feishuOpenId` | `string \| null` | 否 | 飞书账号 open_id；传 null 清空绑定 |
 | `feishuName` | `string \| null` | 否 | 飞书账号显示名（随 feishuOpenId 一起传；清空绑定时忽略） |
+| `jobRoles` | `("supervisor" \| "director" \| "shooter" \| "editor" \| "aigc")[] \| null` | 否 | 岗位（多选，整组替换）；传 null 或空数组清空 |
 | `isActive` | `boolean \| null` | 否 | 启用/停用；不能停用自己，且必须保留一个启用的超管。不接受 null：停用请传 false，不想改就不要传这个字段 |
 
 **响应** `ApiResponse<UserOut>`（前端取 `res.data`）
@@ -1128,6 +1145,7 @@ Authorization: Bearer <accessToken>
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
 | `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
 | `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
+| `jobRoles` | `("supervisor" \| "director" \| "shooter" \| "editor" \| "aigc")[]` | 否 | 岗位（多选）：supervisor 主管 / director 编导 / shooter 拍摄 / editor 剪辑 / aigc |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -1154,6 +1172,7 @@ Authorization: Bearer <accessToken>
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
 | `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
 | `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
+| `jobRoles` | `("supervisor" \| "director" \| "shooter" \| "editor" \| "aigc")[]` | 否 | 岗位（多选）：supervisor 主管 / director 编导 / shooter 拍摄 / editor 剪辑 / aigc |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -1307,6 +1326,7 @@ Authorization: Bearer <accessToken>
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
 | `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
 | `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
+| `jobRoles` | `("supervisor" \| "director" \| "shooter" \| "editor" \| "aigc")[]` | 否 | 岗位（多选）：supervisor 主管 / director 编导 / shooter 拍摄 / editor 剪辑 / aigc |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -9503,7 +9523,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 **响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
-### 4.12 消息中心（5 个）
+### 4.12 消息中心（9 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -9511,7 +9531,11 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/inbox/messages/read-all` | 全部标记已读 | 🔒 |
 | `POST` | `/api/v1/inbox/messages/{message_id}/read` | 标记一条消息已读（幂等） | 🔒 |
 | `POST` | `/api/v1/inbox/notifications` | 投递站内通知（服务间，X-Inbox-Service-Token 校验） | 公开 |
-| `GET` | `/api/v1/inbox/unread-count` | 未读消息数 | 🔒 |
+| `GET` | `/api/v1/inbox/summary` | 铃铛汇总：未读总数 + 最近 3 条未读 | 🔒 |
+| `GET` | `/api/v1/inbox/todos` | 我的待办（分页，可按状态筛选） | 🔒 |
+| `POST` | `/api/v1/inbox/todos/{todo_id}/complete` | 完成待办 | 🔒 |
+| `POST` | `/api/v1/inbox/todos/{todo_id}/reopen` | 重新打开待办 | 🔒 |
+| `GET` | `/api/v1/inbox/unread-count` | 未读总数（未读消息 + 待处理待办） | 🔒 |
 
 #### `GET /api/v1/inbox/messages`
 
@@ -9591,15 +9615,95 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `delivered` | `number` | 否 | 实际投递的收件人数（去重后） |
 | `feishuUrgent` | `InboxFeishuUrgentOut \| null` | 否 | 飞书加急投递结果；未选该渠道时为 null |
 
+#### `GET /api/v1/inbox/summary`
+
+**铃铛汇总：未读总数 + 最近 3 条未读**
+
+**响应** `ApiResponse<InboxSummaryOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `count` | `number` | 否 | 未读总数 = 未读消息 + 待处理待办 |
+| `unreadMessages` | `number` | 否 | 未读消息数 |
+| `pendingTodos` | `number` | 否 | 待处理待办数 |
+| `recent` | `InboxRecentItemOut[]` | 否 | 最近 3 条未读（未读消息 + 待处理待办，按时间倒序） |
+
+#### `GET /api/v1/inbox/todos`
+
+**我的待办（分页，可按状态筛选）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `status` | query | `"pending" | "done" | null` | 否 | pending=待处理 / done=已完成；不传=全部（不含已取消） |
+| `page` | query | `number` | 否 | 页码，从 1 开始 |
+| `pageSize` | query | `number` | 否 | 每页条数 |
+
+**响应** `ApiResponse<Page<InboxTodoOut>>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `InboxTodoOut[]` | 是 | 当前页数据 |
+| `total` | `number` | 是 | 总条数（用于分页器） |
+| `page` | `number` | 是 | 当前页码，从 1 开始 |
+| `pageSize` | `number` | 是 | 每页条数 |
+
+#### `POST /api/v1/inbox/todos/{todo_id}/complete`
+
+**完成待办**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `todo_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<InboxTodoOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 待办 ID |
+| `title` | `string` | 是 | 待办标题 |
+| `body` | `string` | 否 | 说明 |
+| `linkUrl` | `string \| null` | 否 | 点击跳转的站内路径 |
+| `source` | `string` | 否 | 来源：task_order 等 |
+| `taskOrderId` | `string \| null` | 否 | 关联任务单 ID |
+| `stepId` | `string \| null` | 否 | 关联任务单步骤 ID |
+| `status` | `"pending" \| "done" \| "cancelled"` | 否 | pending / done / cancelled |
+| `createdAt` | `string` | 是 | 创建时间（UTC） |
+| `doneAt` | `string \| null` | 否 | 完成时间；未完成为 null |
+
+#### `POST /api/v1/inbox/todos/{todo_id}/reopen`
+
+**重新打开待办**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `todo_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<InboxTodoOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 待办 ID |
+| `title` | `string` | 是 | 待办标题 |
+| `body` | `string` | 否 | 说明 |
+| `linkUrl` | `string \| null` | 否 | 点击跳转的站内路径 |
+| `source` | `string` | 否 | 来源：task_order 等 |
+| `taskOrderId` | `string \| null` | 否 | 关联任务单 ID |
+| `stepId` | `string \| null` | 否 | 关联任务单步骤 ID |
+| `status` | `"pending" \| "done" \| "cancelled"` | 否 | pending / done / cancelled |
+| `createdAt` | `string` | 是 | 创建时间（UTC） |
+| `doneAt` | `string \| null` | 否 | 完成时间；未完成为 null |
+
 #### `GET /api/v1/inbox/unread-count`
 
-**未读消息数**
+**未读总数（未读消息 + 待处理待办）**
 
 **响应** `ApiResponse<InboxUnreadCountOut>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `count` | `number` | 否 | 未读消息数 |
+| `count` | `number` | 否 | 未读总数 = 未读消息 + 待处理待办 |
+| `messages` | `number` | 否 | 未读消息数 |
+| `todos` | `number` | 否 | 待处理待办数 |
 
 ### 4.13 资产库（49 个）
 
@@ -11552,7 +11656,249 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `message` | `string` | 否 |  |
 | `data` | `modules__model_driver__schema__TaskOut \| null` | 否 |  |
 
-### 4.16 模板封装（40 个）
+### 4.16 任务单（8 个）
+
+| 方法 | 路径 | 说明 | 鉴权 |
+|---|---|---|---|
+| `POST` | `/api/v1/task-orders` | 创建任务单 | 🔒 |
+| `GET` | `/api/v1/task-orders` | 任务单列表 | 🔒 |
+| `GET` | `/api/v1/task-orders/{order_id}` | 任务单详情 | 🔒 |
+| `PATCH` | `/api/v1/task-orders/{order_id}` | 修改任务单基本信息 | 🔒 |
+| `POST` | `/api/v1/task-orders/{order_id}/cancel` | 取消任务单（发起人或管理员） | 🔒 |
+| `PATCH` | `/api/v1/task-orders/{order_id}/steps/{step_id}` | 调整步骤（改名 / 执行人 / 审核人） | 🔒 |
+| `POST` | `/api/v1/task-orders/{order_id}/steps/{step_id}/review` | 审核步骤（审核人） | 🔒 |
+| `POST` | `/api/v1/task-orders/{order_id}/steps/{step_id}/submit` | 提交步骤（执行人） | 🔒 |
+
+#### `POST /api/v1/task-orders`
+
+**创建任务单**
+
+**请求体** `TaskOrderCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string` | 是 | 任务单标题 |
+| `description` | `string` | 否 | 说明 |
+| `priority` | `"low" \| "normal" \| "high"` | 否 | 优先级 |
+| `dueAt` | `string \| null` | 否 | 截止时间（UTC） |
+| `steps` | `TaskOrderStepIn[]` | 是 | 步骤列表（按顺序执行） |
+
+**响应** `ApiResponse<TaskOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 任务单 ID |
+| `title` | `string` | 是 | 标题 |
+| `description` | `string` | 否 | 说明 |
+| `status` | `"open" \| "completed" \| "cancelled"` | 否 | 状态 |
+| `priority` | `"low" \| "normal" \| "high"` | 否 | 优先级 |
+| `creatorId` | `string` | 是 | 发起人用户 ID |
+| `assigneeId` | `string \| null` | 否 | 当前步骤执行人用户 ID |
+| `reviewerId` | `string \| null` | 否 | 当前待审核人用户 ID |
+| `dueAt` | `string \| null` | 否 | 截止时间 |
+| `createdAt` | `string` | 是 | 创建时间（UTC） |
+| `updatedAt` | `string` | 是 | 更新时间（UTC） |
+| `steps` | `TaskOrderStepOut[]` | 否 | 步骤列表 |
+
+#### `GET /api/v1/task-orders`
+
+**任务单列表**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `status` | query | `"open" | "completed" | "cancelled" | null` | 否 | 按状态筛选：open / completed / cancelled |
+| `assigneeId` | query | `string | null` | 否 | 按当前执行人筛选 |
+| `creatorId` | query | `string | null` | 否 | 按发起人筛选 |
+| `page` | query | `number` | 否 | 页码，从 1 开始 |
+| `pageSize` | query | `number` | 否 | 每页条数 |
+
+**响应** `ApiResponse<Page<TaskOrderOut>>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `TaskOrderOut[]` | 是 | 当前页数据 |
+| `total` | `number` | 是 | 总条数（用于分页器） |
+| `page` | `number` | 是 | 当前页码，从 1 开始 |
+| `pageSize` | `number` | 是 | 每页条数 |
+
+#### `GET /api/v1/task-orders/{order_id}`
+
+**任务单详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `order_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TaskOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 任务单 ID |
+| `title` | `string` | 是 | 标题 |
+| `description` | `string` | 否 | 说明 |
+| `status` | `"open" \| "completed" \| "cancelled"` | 否 | 状态 |
+| `priority` | `"low" \| "normal" \| "high"` | 否 | 优先级 |
+| `creatorId` | `string` | 是 | 发起人用户 ID |
+| `assigneeId` | `string \| null` | 否 | 当前步骤执行人用户 ID |
+| `reviewerId` | `string \| null` | 否 | 当前待审核人用户 ID |
+| `dueAt` | `string \| null` | 否 | 截止时间 |
+| `createdAt` | `string` | 是 | 创建时间（UTC） |
+| `updatedAt` | `string` | 是 | 更新时间（UTC） |
+| `steps` | `TaskOrderStepOut[]` | 否 | 步骤列表 |
+
+#### `PATCH /api/v1/task-orders/{order_id}`
+
+**修改任务单基本信息**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `order_id` | path | `string` | 是 |  |
+
+**请求体** `TaskOrderUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string \| null` | 否 | 标题 |
+| `description` | `string \| null` | 否 | 说明 |
+| `priority` | `"low" \| "normal" \| "high" \| null` | 否 | 优先级 |
+| `dueAt` | `string \| null` | 否 | 截止时间；显式传 null 清空，不传不改 |
+
+**响应** `ApiResponse<TaskOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 任务单 ID |
+| `title` | `string` | 是 | 标题 |
+| `description` | `string` | 否 | 说明 |
+| `status` | `"open" \| "completed" \| "cancelled"` | 否 | 状态 |
+| `priority` | `"low" \| "normal" \| "high"` | 否 | 优先级 |
+| `creatorId` | `string` | 是 | 发起人用户 ID |
+| `assigneeId` | `string \| null` | 否 | 当前步骤执行人用户 ID |
+| `reviewerId` | `string \| null` | 否 | 当前待审核人用户 ID |
+| `dueAt` | `string \| null` | 否 | 截止时间 |
+| `createdAt` | `string` | 是 | 创建时间（UTC） |
+| `updatedAt` | `string` | 是 | 更新时间（UTC） |
+| `steps` | `TaskOrderStepOut[]` | 否 | 步骤列表 |
+
+#### `POST /api/v1/task-orders/{order_id}/cancel`
+
+**取消任务单（发起人或管理员）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `order_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TaskOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 任务单 ID |
+| `title` | `string` | 是 | 标题 |
+| `description` | `string` | 否 | 说明 |
+| `status` | `"open" \| "completed" \| "cancelled"` | 否 | 状态 |
+| `priority` | `"low" \| "normal" \| "high"` | 否 | 优先级 |
+| `creatorId` | `string` | 是 | 发起人用户 ID |
+| `assigneeId` | `string \| null` | 否 | 当前步骤执行人用户 ID |
+| `reviewerId` | `string \| null` | 否 | 当前待审核人用户 ID |
+| `dueAt` | `string \| null` | 否 | 截止时间 |
+| `createdAt` | `string` | 是 | 创建时间（UTC） |
+| `updatedAt` | `string` | 是 | 更新时间（UTC） |
+| `steps` | `TaskOrderStepOut[]` | 否 | 步骤列表 |
+
+#### `PATCH /api/v1/task-orders/{order_id}/steps/{step_id}`
+
+**调整步骤（改名 / 执行人 / 审核人）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `order_id` | path | `string` | 是 |  |
+| `step_id` | path | `string` | 是 |  |
+
+**请求体** `TaskOrderStepUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 | 步骤名 |
+| `assigneeId` | `string \| null` | 否 | 执行人；显式传 null 清空，不传不改 |
+| `reviewerId` | `string \| null` | 否 | 审核人；显式传 null 清空，不传不改 |
+
+**响应** `ApiResponse<TaskOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 任务单 ID |
+| `title` | `string` | 是 | 标题 |
+| `description` | `string` | 否 | 说明 |
+| `status` | `"open" \| "completed" \| "cancelled"` | 否 | 状态 |
+| `priority` | `"low" \| "normal" \| "high"` | 否 | 优先级 |
+| `creatorId` | `string` | 是 | 发起人用户 ID |
+| `assigneeId` | `string \| null` | 否 | 当前步骤执行人用户 ID |
+| `reviewerId` | `string \| null` | 否 | 当前待审核人用户 ID |
+| `dueAt` | `string \| null` | 否 | 截止时间 |
+| `createdAt` | `string` | 是 | 创建时间（UTC） |
+| `updatedAt` | `string` | 是 | 更新时间（UTC） |
+| `steps` | `TaskOrderStepOut[]` | 否 | 步骤列表 |
+
+#### `POST /api/v1/task-orders/{order_id}/steps/{step_id}/review`
+
+**审核步骤（审核人）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `order_id` | path | `string` | 是 |  |
+| `step_id` | path | `string` | 是 |  |
+
+**请求体** `TaskOrderReviewIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `approve` | `boolean` | 是 | true 通过 / false 驳回（退回执行人修改） |
+| `note` | `string` | 否 | 审核意见 |
+
+**响应** `ApiResponse<TaskOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 任务单 ID |
+| `title` | `string` | 是 | 标题 |
+| `description` | `string` | 否 | 说明 |
+| `status` | `"open" \| "completed" \| "cancelled"` | 否 | 状态 |
+| `priority` | `"low" \| "normal" \| "high"` | 否 | 优先级 |
+| `creatorId` | `string` | 是 | 发起人用户 ID |
+| `assigneeId` | `string \| null` | 否 | 当前步骤执行人用户 ID |
+| `reviewerId` | `string \| null` | 否 | 当前待审核人用户 ID |
+| `dueAt` | `string \| null` | 否 | 截止时间 |
+| `createdAt` | `string` | 是 | 创建时间（UTC） |
+| `updatedAt` | `string` | 是 | 更新时间（UTC） |
+| `steps` | `TaskOrderStepOut[]` | 否 | 步骤列表 |
+
+#### `POST /api/v1/task-orders/{order_id}/steps/{step_id}/submit`
+
+**提交步骤（执行人）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `order_id` | path | `string` | 是 |  |
+| `step_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<TaskOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 任务单 ID |
+| `title` | `string` | 是 | 标题 |
+| `description` | `string` | 否 | 说明 |
+| `status` | `"open" \| "completed" \| "cancelled"` | 否 | 状态 |
+| `priority` | `"low" \| "normal" \| "high"` | 否 | 优先级 |
+| `creatorId` | `string` | 是 | 发起人用户 ID |
+| `assigneeId` | `string \| null` | 否 | 当前步骤执行人用户 ID |
+| `reviewerId` | `string \| null` | 否 | 当前待审核人用户 ID |
+| `dueAt` | `string \| null` | 否 | 截止时间 |
+| `createdAt` | `string` | 是 | 创建时间（UTC） |
+| `updatedAt` | `string` | 是 | 更新时间（UTC） |
+| `steps` | `TaskOrderStepOut[]` | 否 | 步骤列表 |
+
+### 4.17 模板封装（40 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -12749,7 +13095,7 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `frameImageModel` | `string` | 否 |  |
 | `latest` | `SpecVersionOut \| null` | 否 |  |
 
-### 4.17 用量看板（4 个）
+### 4.18 用量看板（4 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -14323,11 +14669,48 @@ speaker / durationSec），另加「段落」—— 段落名来自结构段落�
 |---|---|---|---|
 | `updated` | `number` | 否 | 本次标记为已读的条数 |
 
+### `InboxRecentItemOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `kind` | `"message" \| "todo"` | 是 | 条目类型：message 未读消息 / todo 待处理待办 |
+| `id` | `string` | 是 | 消息或待办的 ID |
+| `title` | `string` | 是 | 标题 |
+| `source` | `string` | 否 | 来源 |
+| `createdAt` | `string` | 是 | 创建时间（UTC） |
+| `linkUrl` | `string \| null` | 否 | 点击跳转的站内路径（可选） |
+
+### `InboxSummaryOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `count` | `number` | 否 | 未读总数 = 未读消息 + 待处理待办 |
+| `unreadMessages` | `number` | 否 | 未读消息数 |
+| `pendingTodos` | `number` | 否 | 待处理待办数 |
+| `recent` | `InboxRecentItemOut[]` | 否 | 最近 3 条未读（未读消息 + 待处理待办，按时间倒序） |
+
+### `InboxTodoOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 待办 ID |
+| `title` | `string` | 是 | 待办标题 |
+| `body` | `string` | 否 | 说明 |
+| `linkUrl` | `string \| null` | 否 | 点击跳转的站内路径 |
+| `source` | `string` | 否 | 来源：task_order 等 |
+| `taskOrderId` | `string \| null` | 否 | 关联任务单 ID |
+| `stepId` | `string \| null` | 否 | 关联任务单步骤 ID |
+| `status` | `"pending" \| "done" \| "cancelled"` | 否 | pending / done / cancelled |
+| `createdAt` | `string` | 是 | 创建时间（UTC） |
+| `doneAt` | `string \| null` | 否 | 完成时间；未完成为 null |
+
 ### `InboxUnreadCountOut`
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `count` | `number` | 否 | 未读消息数 |
+| `count` | `number` | 否 | 未读总数 = 未读消息 + 待处理待办 |
+| `messages` | `number` | 否 | 未读消息数 |
+| `todos` | `number` | 否 | 待处理待办数 |
 
 ### `IngestOut`
 
@@ -14867,6 +15250,7 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
 | `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
 | `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
+| `jobRoles` | `("supervisor" \| "director" \| "shooter" \| "editor" \| "aigc")[]` | 否 | 岗位（多选）：supervisor 主管 / director 编导 / shooter 拍摄 / editor 剪辑 / aigc |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -17872,6 +18256,79 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `stats` | `TaskStats` | 否 | 侧边栏角标用的分组计数 |
 | `canReadAll` | `boolean` | 否 | 当前账号能否查看他人任务；false 时前端应收起「全部」选项 |
 
+### `TaskOrderCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string` | 是 | 任务单标题 |
+| `description` | `string` | 否 | 说明 |
+| `priority` | `"low" \| "normal" \| "high"` | 否 | 优先级 |
+| `dueAt` | `string \| null` | 否 | 截止时间（UTC） |
+| `steps` | `TaskOrderStepIn[]` | 是 | 步骤列表（按顺序执行） |
+
+### `TaskOrderOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 任务单 ID |
+| `title` | `string` | 是 | 标题 |
+| `description` | `string` | 否 | 说明 |
+| `status` | `"open" \| "completed" \| "cancelled"` | 否 | 状态 |
+| `priority` | `"low" \| "normal" \| "high"` | 否 | 优先级 |
+| `creatorId` | `string` | 是 | 发起人用户 ID |
+| `assigneeId` | `string \| null` | 否 | 当前步骤执行人用户 ID |
+| `reviewerId` | `string \| null` | 否 | 当前待审核人用户 ID |
+| `dueAt` | `string \| null` | 否 | 截止时间 |
+| `createdAt` | `string` | 是 | 创建时间（UTC） |
+| `updatedAt` | `string` | 是 | 更新时间（UTC） |
+| `steps` | `TaskOrderStepOut[]` | 否 | 步骤列表 |
+
+### `TaskOrderReviewIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `approve` | `boolean` | 是 | true 通过 / false 驳回（退回执行人修改） |
+| `note` | `string` | 否 | 审核意见 |
+
+### `TaskOrderStepIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 | 步骤名（自由填写，如 写脚本 / 审核 / 剪辑） |
+| `assigneeId` | `string \| null` | 否 | 执行人用户 ID |
+| `reviewerId` | `string \| null` | 否 | 审核人用户 ID；不填则提交即完成该步骤 |
+
+### `TaskOrderStepOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 步骤 ID |
+| `seq` | `number` | 是 | 步骤序号（从 1 开始） |
+| `name` | `string` | 是 | 步骤名 |
+| `assigneeId` | `string \| null` | 否 | 执行人用户 ID |
+| `reviewerId` | `string \| null` | 否 | 审核人用户 ID |
+| `status` | `"pending" \| "in_progress" \| "waiting_review" \| "done" \| "cancelled"` | 否 | 步骤状态 |
+| `reviewNote` | `string` | 否 | 最近一次审核意见 |
+| `submittedAt` | `string \| null` | 否 | 提交审核时间 |
+| `completedAt` | `string \| null` | 否 | 完成时间 |
+
+### `TaskOrderStepUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string \| null` | 否 | 步骤名 |
+| `assigneeId` | `string \| null` | 否 | 执行人；显式传 null 清空，不传不改 |
+| `reviewerId` | `string \| null` | 否 | 审核人；显式传 null 清空，不传不改 |
+
+### `TaskOrderUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string \| null` | 否 | 标题 |
+| `description` | `string \| null` | 否 | 说明 |
+| `priority` | `"low" \| "normal" \| "high" \| null` | 否 | 优先级 |
+| `dueAt` | `string \| null` | 否 | 截止时间；显式传 null 清空，不传不改 |
+
 ### `TaskReportOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -20808,6 +21265,7 @@ null 不是 0。
 | `position` | `string \| null` | 否 | 职务，仅展示 |
 | `feishuOpenId` | `string \| null` | 否 | 飞书账号 open_id（通讯录选择，可留空） |
 | `feishuName` | `string` | 否 | 飞书账号显示名 |
+| `jobRoles` | `("supervisor" \| "director" \| "shooter" \| "editor" \| "aigc")[]` | 否 | 岗位（多选），可留空 |
 | `roleIds` | `string[]` | 否 | 角色 id 列表，可留空 |
 | `groupIds` | `string[]` | 否 | 建号时加入的小组 id 列表，可留空；小组不存在会报 404 |
 
@@ -20824,6 +21282,7 @@ null 不是 0。
 | `position` | `string \| null` | 否 | 职务，仅展示，未填为 null |
 | `feishuOpenId` | `string \| null` | 否 | 绑定的飞书账号 open_id（通讯录选择）；未绑定为 null |
 | `feishuName` | `string` | 否 | 绑定的飞书账号显示名 |
+| `jobRoles` | `("supervisor" \| "director" \| "shooter" \| "editor" \| "aigc")[]` | 否 | 岗位（多选）：supervisor 主管 / director 编导 / shooter 拍摄 / editor 剪辑 / aigc |
 | `isActive` | `boolean` | 否 | 是否启用；停用后无法登录且令牌立即失效 |
 | `lastLoginAt` | `string \| null` | 否 | 最后登录时间，从未登录为 null |
 | `createdAt` | `string` | 是 | 创建时间（UTC） |
@@ -20846,6 +21305,7 @@ null 不是 0。
 | `position` | `string \| null` | 否 | 职务；传 null 清空 |
 | `feishuOpenId` | `string \| null` | 否 | 飞书账号 open_id；传 null 清空绑定 |
 | `feishuName` | `string \| null` | 否 | 飞书账号显示名（随 feishuOpenId 一起传；清空绑定时忽略） |
+| `jobRoles` | `("supervisor" \| "director" \| "shooter" \| "editor" \| "aigc")[] \| null` | 否 | 岗位（多选，整组替换）；传 null 或空数组清空 |
 | `isActive` | `boolean \| null` | 否 | 启用/停用；不能停用自己，且必须保留一个启用的超管。不接受 null：停用请传 false，不想改就不要传这个字段 |
 
 ### `ValidationError`

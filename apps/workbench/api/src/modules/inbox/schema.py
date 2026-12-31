@@ -32,11 +32,53 @@ class InboxMessageOut(CamelModel):
 
 
 class InboxUnreadCountOut(CamelModel):
-    count: int = Field(default=0, description="未读消息数")
+    count: int = Field(default=0, description="未读总数 = 未读消息 + 待处理待办")
+    messages: int = Field(default=0, description="未读消息数")
+    todos: int = Field(default=0, description="待处理待办数")
+
+
+InboxTodoStatus = Literal["pending", "done", "cancelled"]
+InboxRecentKind = Literal["message", "todo"]
+
+
+class InboxTodoOut(CamelModel):
+    id: str = Field(description="待办 ID")
+    title: str = Field(description="待办标题")
+    body: str = Field(default="", description="说明")
+    link_url: str | None = Field(default=None, description="点击跳转的站内路径")
+    source: str = Field(default="", description="来源：task_order 等")
+    task_order_id: str | None = Field(default=None, description="关联任务单 ID")
+    step_id: str | None = Field(default=None, description="关联任务单步骤 ID")
+    status: InboxTodoStatus = Field(default="pending", description="pending / done / cancelled")
+    created_at: UtcDateTime = Field(description="创建时间（UTC）")
+    done_at: UtcDateTime | None = Field(default=None, description="完成时间；未完成为 null")
+
+
+class InboxRecentItemOut(CamelModel):
+    kind: InboxRecentKind = Field(description="条目类型：message 未读消息 / todo 待处理待办")
+    id: str = Field(description="消息或待办的 ID")
+    title: str = Field(description="标题")
+    source: str = Field(default="", description="来源")
+    created_at: UtcDateTime = Field(description="创建时间（UTC）")
+    link_url: str | None = Field(default=None, description="点击跳转的站内路径（可选）")
+
+
+class InboxSummaryOut(CamelModel):
+    count: int = Field(default=0, description="未读总数 = 未读消息 + 待处理待办")
+    unread_messages: int = Field(default=0, description="未读消息数")
+    pending_todos: int = Field(default=0, description="待处理待办数")
+    recent: list[InboxRecentItemOut] = Field(
+        default_factory=list,
+        description="最近 3 条未读（未读消息 + 待处理待办，按时间倒序）",
+    )
 
 
 class InboxReadAllOut(CamelModel):
     updated: int = Field(default=0, description="本次标记为已读的条数")
+
+
+def _default_channels() -> list[InboxChannel]:
+    return ["inbox"]
 
 
 class InboxNotificationIn(CamelModel):
@@ -57,7 +99,7 @@ class InboxNotificationIn(CamelModel):
         default="", max_length=64, description="发件人显示名（服务间调用可选）"
     )
     channels: list[InboxChannel] = Field(
-        default_factory=lambda: ["inbox"],
+        default_factory=_default_channels,
         max_length=2,
         description=(
             "通知渠道：inbox=站内信（默认；收件箱是权威记录，始终落库）；"

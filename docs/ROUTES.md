@@ -2,7 +2,7 @@
 
 # 前端路由清单
 
-共 13 条路由，来自 12 个模块。
+共 14 条路由，来自 13 个模块。
 
 > 路由由产品应用的 `src/registry.ts` 自动发现；
 > 新增模块只需写 `module.ts`，本文件由 `npm run gen:routes` 重新生成。
@@ -14,6 +14,7 @@
 | `/library` | library | shell | `page:library` | 资产与数据 / 资产库 |
 | `/llm` | llm | shell | `page:llm` | 运维 / LLM 配置 |
 | `/login` | auth | bare | — | — |
+| `/messages` | inbox | shell | `page:inbox` | — |
 | `/ops` | ops | shell | `page:ops` | 运维 / 运维面板 |
 | `/storyboards` | storyboards | shell | `page:storyboards` | 模板与镜头 / 分镜模板库 |
 | `/studio` | studio | shell | `page:studio` | 创作 / 生成工作台 |
@@ -50,6 +51,7 @@
 | asr | 1 | 1 | 0 |
 | auth | 1 | 0 | 1 |
 | image | 1 | 1 | 0 |
+| inbox | 1 | 0 | 0 |
 | library | 1 | 1 | 0 |
 | llm | 1 | 1 | 0 |
 | ops | 1 | 1 | 0 |

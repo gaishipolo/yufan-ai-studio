@@ -157,6 +157,8 @@ _DISPLAY_FIELDS = (
     # 改别人的飞书账号等于把他的加急通知改发给另一个人。
     "feishu_open_id",
     "feishu_name",
+    # 岗位同样是展示/选人属性：按展示字段档守卫（不能改权限高于自己的账号）
+    "job_roles",
 )
 _RECOVERY_FIELDS = ("email",)
 
@@ -319,6 +321,10 @@ def _workbench_fields(user: User) -> dict[str, Any]:
     }
 
 
+def _job_roles_of(user: User) -> list[str]:
+    return [code for code in (user.job_roles or "").split(",") if code]
+
+
 def _user_fields(user: User, roles: Sequence[Role]) -> dict[str, Any]:
     return {
         "id": user.id,
@@ -330,6 +336,7 @@ def _user_fields(user: User, roles: Sequence[Role]) -> dict[str, Any]:
         "position": user.position,
         "feishu_open_id": user.feishu_open_id,
         "feishu_name": user.feishu_name or "",
+        "job_roles": _job_roles_of(user),
         "is_active": user.is_active,
         "last_login_at": user.last_login_at,
         "created_at": user.created_at,
@@ -1156,6 +1163,7 @@ class IdentityService:
                 feishu_name=(
                     (payload.feishu_name or "").strip()[:64] if feishu_open_id else ""
                 ),
+                job_roles=",".join(dict.fromkeys(payload.job_roles)),
                 is_active=True,
             )
             # 建号也要写 `password_changed_at`：不走同一个方法就会出现「这个账号
@@ -1253,6 +1261,10 @@ class IdentityService:
                 user.feishu_name = ""
         elif "feishu_name" in fields and user.feishu_open_id:
             user.feishu_name = (fields.get("feishu_name") or "").strip()[:64]
+
+        if "job_roles" in fields:
+            roles_payload = fields.get("job_roles") or []
+            user.job_roles = ",".join(dict.fromkeys(str(code) for code in roles_payload))
 
         await self.session.flush()
         if fields.get("is_active") is False:
