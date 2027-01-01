@@ -21,6 +21,20 @@ capabilities:
       - docs/PERMISSION_PAGES.md
     reuse_hint: 当前用户走 api/deps 与 CurrentUser，角色权限走 core/permissions，跨模块查账号/组织/权限走 core/ports；禁止 import identity 模块
 
+  - id: creative-access-catalog
+    name: 创意权限目录（共享）
+    purpose: 创意产品（混剪 / 创意拆解 / 数据复盘）的权限点与页面码单一来源：云端用户与权限统一配置，创意服只信任云端 /identity/me
+    packages:
+      - api/src/core/creative_catalog.py
+      - api/src/modules/creative_access
+    entrypoints:
+      - api/src/core/creative_catalog.py
+      - api/src/modules/creative_access/__init__.py
+      - api/src/modules/identity/remote_principal.py
+    docs:
+      - docs/adr/0035-creative-permissions-in-cloud-catalog.md
+    reuse_hint: 创意模块（apps/creative/api/src/modules/{mixcut,teardown,yyt}）从 core.creative_catalog 取 PermissionSpec/PageSpec 组装 ModuleSpec；云端通过公共模块 creative_access（catalog_only + catalog_permissions）把创意权限并进目录，勿在别处重复声明；改创意权限/页面码只改 core.creative_catalog.py；创意服不再从本地旧库合并权限（改权限在云端用户与权限页操作）
+
   - id: cross-module-ports
     name: 跨模块注入口（Port）
     purpose: 业务模块互不 import 时的依赖倒置登记与解析

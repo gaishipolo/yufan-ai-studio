@@ -4,8 +4,7 @@
 """
 
 from api.module import ModuleSpec
-from core.pages import PageSpec
-from core.permissions import PermissionSpec
+from core.creative_catalog import MIXCUT_PAGES, MIXCUT_PERMISSIONS
 from core.ports.library_asset_observer import register_library_asset_observer
 from core.ports.library_references import (
     LibraryReferenceSource,
@@ -55,85 +54,7 @@ module = ModuleSpec(
     tags=["混剪"],
     description="混剪：镜头库、框架、工单、审片",
     order=45,
-    permissions=(
-        PermissionSpec(
-            "mixcut:asset:read",
-            "查看镜头库",
-            description="含 AI 分类任务历史与逐条结果（与 `mixcut:asset:classify` 任一即可读）。",
-            group="混剪",
-            pages=("page:mixcut-assets", "page:mixcut-create"),
-        ),
-        PermissionSpec(
-            "mixcut:asset:manage",
-            "管理镜头（加入 / 移出 / 改类别标签）",
-            group="混剪",
-            pages=("page:mixcut-assets",),
-        ),
-        PermissionSpec(
-            "mixcut:asset:classify",
-            "发起、取消 AI 分类任务并应用分类建议",
-            description=(
-                "AI 分类会逐条调用付费视频模型（单次最多 50 条，后台每批 10 条自动分批），因此与"
-                "「管理镜头」分开：能改素材标签不等于能花钱调用模型。"
-            ),
-            group="混剪",
-            pages=("page:mixcut-assets",),
-        ),
-        PermissionSpec(
-            "mixcut:taxonomy:manage",
-            "管理镜头库的类别与标签",
-            group="混剪",
-            pages=("page:mixcut-assets",),
-        ),
-        PermissionSpec(
-            "mixcut:framework:read",
-            "查看自己的混剪框架",
-            group="混剪",
-            pages=("page:mixcut-create",),
-        ),
-        PermissionSpec(
-            "mixcut:framework:write",
-            "新建、编辑、删除自己的混剪框架",
-            group="混剪",
-            pages=("page:mixcut-create",),
-        ),
-        PermissionSpec(
-            "mixcut:framework:manage:any",
-            "管理所有人的混剪框架",
-            group="混剪",
-            pages=("page:mixcut-create",),
-        ),
-        PermissionSpec(
-            "mixcut:order:create",
-            "创建混剪工单",
-            group="混剪",
-            pages=("page:mixcut-create",),
-        ),
-        PermissionSpec(
-            "mixcut:order:read",
-            "查看自己或被指派的混剪工单",
-            group="混剪",
-            pages=("page:mixcut-tasks", "page:mixcut-review"),
-        ),
-        PermissionSpec(
-            "mixcut:order:read:any",
-            "查看所有混剪工单",
-            group="混剪",
-            pages=("page:mixcut-tasks", "page:mixcut-review"),
-        ),
-        PermissionSpec(
-            "mixcut:order:update",
-            "提交、重试、取消自己的混剪工单",
-            group="混剪",
-            pages=("page:mixcut-tasks",),
-        ),
-        PermissionSpec(
-            "mixcut:review",
-            "审核混剪成片",
-            group="混剪",
-            pages=("page:mixcut-review",),
-        ),
-    ),
+    permissions=MIXCUT_PERMISSIONS,
     bootstrap=bootstrap,
     doctor=health_check,
     seed=seed_defaults,
@@ -148,30 +69,5 @@ module = ModuleSpec(
         "mixcut.classify.sweep",
     ),
     library_reference_sources=LIBRARY_REFERENCE_SOURCES,
-    pages=(
-        PageSpec(
-            code="page:mixcut-assets",
-            name="镜头库",
-            route="/mixcut/assets",
-            description="混剪镜头素材的分类、标签与引用",
-        ),
-        PageSpec(
-            code="page:mixcut-create",
-            name="创建工单",
-            route="/mixcut/create",
-            description="用框架或自定义配置创建混剪工单",
-        ),
-        PageSpec(
-            code="page:mixcut-tasks",
-            name="混剪任务中心",
-            route="/mixcut/tasks",
-            description="查看混剪工单与生成进度",
-        ),
-        PageSpec(
-            code="page:mixcut-review",
-            name="混剪审片",
-            route="/mixcut/review",
-            description="审核混剪成片并通过入库",
-        ),
-    ),
+    pages=MIXCUT_PAGES,
 )

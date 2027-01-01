@@ -113,6 +113,12 @@ class ModuleSpec:
     order: int = 100
     description: str = ""
     permissions: tuple[PermissionSpec, ...] = ()
+    # 代管其它产品的权限目录（只声明、不判定）：例如云端工作台要在「用户与权限」页配置创意服的
+    # mixcut/teardown/yyt 权限，而判定点与实现只在创意服。
+    # 前缀不受模块名约束，仅 catalog_only 模块可用。
+    catalog_permissions: tuple[PermissionSpec, ...] = ()
+    # 只提供权限/页面目录、不暴露任何路由的公共模块（跳过「必须有路由」守卫）。
+    catalog_only: bool = False
     # 本模块负责的前端页面，以及每个页面依赖的接口权限点（`core.pages`）。
     #
     # 页面声明放在**后端**而不是只写在前端路由表里，原因有二：

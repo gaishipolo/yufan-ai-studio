@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -99,6 +99,7 @@ def _now() -> datetime:
 
 def _seed() -> None:
     now = _now()
+    earlier = now - timedelta(days=10)
 
     async def run() -> None:
         async with get_session_factory()() as session:
@@ -210,8 +211,8 @@ def _seed() -> None:
                     status="completed",
                     plan={"period": "2026-11-01 ~ 2026-11-07"},
                     item_count=1,
-                    created_at=now.replace(day=1),
-                    updated_at=now.replace(day=1),
+                    created_at=earlier,
+                    updated_at=earlier,
                 )
             )
             # 额外报告给主批次条目引用

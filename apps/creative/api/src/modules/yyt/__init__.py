@@ -3,8 +3,7 @@
 from collections.abc import AsyncIterator
 
 from api.module import ModuleSpec
-from core.pages import PageSpec
-from core.permissions import PermissionSpec, register_role_permissions
+from core.creative_catalog import YYT_PAGES, YYT_PERMISSIONS
 from core.ports.yyt_materials import YytMaterialsPage, register_yyt_materials_source
 from core.ports.yyt_metrics import register_yyt_metrics_source
 
@@ -57,21 +56,8 @@ class _YytMaterialsSource:
 register_yyt_materials_source(_YytMaterialsSource())
 register_yyt_metrics_source(YytMetricsSourceImpl())
 
-# 全部登录用户可看：内置编辑/只读角色默认获得只读权限与两个页面码（超管 * 自动可见）。
-register_role_permissions(
-    "editor",
-    "yyt:read",
-    "page:yyt-reports",
-    "page:yyt-tasks",
-    "page:yyt-analytics",
-)
-register_role_permissions(
-    "viewer",
-    "yyt:read",
-    "page:yyt-reports",
-    "page:yyt-tasks",
-    "page:yyt-analytics",
-)
+# 内置角色的数据复盘默认权限统一由公共模块 modules.creative_access 注册
+# （定义见 core.creative_catalog）。
 
 module = ModuleSpec(
     name="yyt",
@@ -79,46 +65,8 @@ module = ModuleSpec(
     tags=["数据复盘"],
     description="数据复盘：柚柚兔投放报表、任务进度与投放日明细透视",
     order=47,
-    permissions=(
-        PermissionSpec(
-            "yyt:read",
-            "查看柚柚兔投放报表、任务进度与复盘分析",
-            group="数据复盘",
-            pages=("page:yyt-reports", "page:yyt-tasks", "page:yyt-analytics"),
-        ),
-    ),
-    pages=(
-        PageSpec(
-            code="page:yyt-reports",
-            name="投放报表",
-            route="/yyt/reports",
-            description="柚柚兔投放报表只读视图（平台/账户筛选 + 大盘与趋势）",
-        ),
-        PageSpec(
-            code="page:yyt-tasks",
-            name="任务与审核",
-            route="/yyt/tasks",
-            description="柚柚兔任务与审核进度只读视图",
-        ),
-        PageSpec(
-            code="page:yyt-analytics",
-            name="复盘分析",
-            route="/yyt/analytics",
-            description="成片×日投放复盘分析（透视与下钻，读本地落库数据）",
-        ),
-        PageSpec(
-            code="page:teardown-performance",
-            name="表现分析",
-            route="/teardown/performance",
-            description="表现分析看板：达标口径、排行、元素透视、阈值复盘与素材明细",
-        ),
-        PageSpec(
-            code="page:yyt-review",
-            name="内容复盘",
-            route="/yyt/review",
-            description="内容复盘决策工作台：显著结论、维度提升度与置信区间、单片诊断",
-        ),
-    ),
+    permissions=YYT_PERMISSIONS,
+    pages=YYT_PAGES,
     jobs=("yyt.sync",),
     periodic=("yyt.daily.sync",),
 )

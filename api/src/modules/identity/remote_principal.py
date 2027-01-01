@@ -2,8 +2,12 @@
 
 在这个模式下创意服**不本地验签**（不持有云端 `JWT_SECRET`）：每个带令牌的请求
 把原始令牌交给云端 `GET /identity/me` 复核，账号停用 / 改密 / 会话吊销与云端
-实时一致。本地库只用来补齐云端没有的创意权限码（`mixcut:*` / `teardown:*`），
-其余权限全部以云端为准。
+实时一致。
+
+权限也完全以云端为准：创意权限（`mixcut:*` / `teardown:*` / `yyt:*`）与页面码
+由云端共享目录（`core.creative_catalog` + 公共模块 `creative_access`）统一声明，
+云端「用户与权限」页配置后在 `/identity/me` 里完成页面门控并下发。创意服不再
+读旧库叠加权限——否则云端撤销的权限会被旧库重新补回来。
 
 没配 `IDENTITY_REMOTE_BASE_URL` 时不注册本解析器（见 `modules/identity/__init__`）。
 """
@@ -23,9 +27,6 @@ from infra.http import get_http
 
 logger = get_logger(__name__)
 
-#: 只从本地库合并这两种前缀的权限码（云端 role_permissions 里没有创意权限）。
-CREATIVE_PERMISSION_PREFIXES: tuple[str, ...] = ("mixcut:", "teardown:")
-
 
 class RemoteIdentityPrincipalResolver:
     """令牌 → 云端 `/identity/me` → `CurrentUser`。
@@ -43,7 +44,7 @@ class RemoteIdentityPrincipalResolver:
         return None
 
     async def resolve_token(
-        self, token: str, session: AsyncSession
+        self, token: str, session: AsyncSession | None
     ) -> CurrentUser | None:
         if not token:
             return None
@@ -72,9 +73,7 @@ class RemoteIdentityPrincipalResolver:
         user_id = str(data.get("id") or "")
         if not user_id:
             return None
-        permissions = {str(code) for code in (data.get("permissions") or [])}
-        if "*" not in permissions:
-            permissions |= await self._creative_permissions(user_id, session)
+        permissions = frozenset(str(code) for code in (data.get("permissions") or []))
         roles = tuple(
             str(item.get("code") or "")
             for item in (data.get("roles") or [])
@@ -84,29 +83,5 @@ class RemoteIdentityPrincipalResolver:
             id=user_id,
             name=str(data.get("displayName") or data.get("username") or ""),
             roles=roles,
-            permissions=frozenset(permissions),
+            permissions=permissions,
         )
-
-    async def _creative_permissions(
-        self, user_id: str, session: AsyncSession | None
-    ) -> set[str]:
-        """从本地库合并创意权限：只取 mixcut:* / teardown:*，其余以云端为准。"""
-        if session is None:
-            return set()
-        try:
-            from modules.identity.service import IdentityService
-
-            identity = await IdentityService(session).resolve_identity(user_id)
-        except Exception as exc:  # noqa: BLE001 - 本地库异常不能把云端校验结果也拖垮
-            logger.warning("合并本地创意权限失败（user=%s）：%s", user_id, exc)
-            return set()
-        if identity is None:
-            return set()
-        if "*" in identity.permissions:
-            # 本地超管：只把两个创意前缀放行（其余仍以云端为准）
-            return {f"{prefix}*" for prefix in CREATIVE_PERMISSION_PREFIXES}
-        return {
-            code
-            for code in identity.permissions
-            if code.startswith(CREATIVE_PERMISSION_PREFIXES)
-        }

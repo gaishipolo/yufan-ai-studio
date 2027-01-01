@@ -258,6 +258,6 @@ def test_every_module_route_is_visible_to_permission_check() -> None:
     empty = [
         spec.name
         for spec in discover_modules()
-        if not list(iter_api_routes(spec.router.routes))
+        if not spec.catalog_only and not list(iter_api_routes(spec.router.routes))
     ]
     assert not empty, f"这些模块的路由一条都展开不出来（权限核对会静默跳过）-> {empty}"

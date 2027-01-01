@@ -131,6 +131,8 @@ def discover_modules(package_name: str = MODULES_PACKAGE) -> tuple[ModuleSpec, .
     for spec in specs:
         if spec.permissions:
             catalog.declare(*spec.permissions)
+        if spec.catalog_permissions:
+            catalog.declare(*spec.catalog_permissions)
 
     # 页面目录：先收页面，再把页面权限点并进同一个权限目录。
     # 两件事必须一起做 —— 只收页面而不进目录，管理员在角色界面根本勾不到它；

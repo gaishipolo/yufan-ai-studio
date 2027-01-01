@@ -3,8 +3,8 @@
 覆盖：
 - 代理中间件：路径/查询串/方法/请求头/请求体透传、响应透传、非挂载路径走本地、
   上游失败 → 502 统一信封、前缀按边界匹配（不会误吞 `/identity2`）；
-- `RemoteIdentityPrincipalResolver`：`/identity/me` 载荷 → CurrentUser、
-  401 → None、5xx/网络错误 → Unavailable、本地创意权限合并（只并 mixcut/teardown）；
+- `RemoteIdentityPrincipalResolver`：`/identity/me` 载荷 → CurrentUser（权限原样以云端为准，
+  含创意权限与页面码）、401 → None、5xx/网络错误 → Unavailable；
 - `api.authn.resolve_token_principal` 在无解析器时走本地验签（与改造前一致）。
 """
 
@@ -204,37 +204,39 @@ def test_remote_principal_raises_unavailable_on_network_error(
         asyncio.run(resolver.resolve_token("raw-token", None))  # type: ignore[arg-type]
 
 
-def test_remote_principal_merges_only_creative_permissions(
+def test_remote_principal_keeps_cloud_creative_permissions_without_local_db(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from types import SimpleNamespace
-
     from core.config import settings
     from modules.identity.remote_principal import RemoteIdentityPrincipalResolver
-    from modules.identity.service import IdentityService
 
     monkeypatch.setattr(settings, "identity_remote_base_url", "http://cloud.example/api/v1")
+    cloud_permissions = [
+        "task:read",
+        "mixcut:order:read",
+        "page:mixcut-tasks",
+        "page:teardown-library",
+        "yyt:read",
+    ]
     payload = {
         "id": "u_002",
         "username": "editor",
         "displayName": "编辑",
         "roles": [],
-        "permissions": ["task:read"],
+        "permissions": cloud_permissions,
     }
 
-    async def fake_resolve(self, user_id: str, **kwargs: object) -> object:
-        assert user_id == "u_002"
-        return SimpleNamespace(
-            permissions=frozenset({"task:read", "mixcut:order:read", "teardown:read"})
-        )
+    class _BoomSession:
+        async def execute(self, *args: object, **kwargs: object) -> None:  # pragma: no cover
+            raise AssertionError("创意权限以云端为准，不应再查本地旧库")
 
-    monkeypatch.setattr(IdentityService, "resolve_identity", fake_resolve)
     resolver = RemoteIdentityPrincipalResolver(client=_mock_client(_me_handler(payload)))
-    user = asyncio.run(resolver.resolve_token("raw-token", object()))  # type: ignore[arg-type]
+    user = asyncio.run(
+        resolver.resolve_token("raw-token", _BoomSession())  # type: ignore[arg-type]
+    )
 
     assert user is not None
-    # 云端权限 + 本地创意权限；本地 task:read 不合并（不在创意前缀里）
-    assert user.permissions == frozenset({"task:read", "mixcut:order:read", "teardown:read"})
+    assert user.permissions == frozenset(cloud_permissions)
     assert "*" not in user.permissions
 
 

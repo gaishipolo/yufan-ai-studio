@@ -19,7 +19,7 @@
 
 1. **消息数据唯一主库放云端 RDS**：新增工作台产品模块 `apps/workbench/api/src/modules/inbox`（表 `inbox_messages` + `inbox_receipts`，只在工作台产品组合下加载）。创意服配置 `INBOX_REMOTE_BASE_URL` 后，`/api/v1/inbox/*` 由 `RemoteProxyMiddleware` 整体转发到云端（透传用户 `Authorization` 令牌），创意服本地不落消息数据。**迁移在创意服产品组合下为 no-op**（检查 `module_available("inbox")` 为假则跳过建表），创意服旧库不新增任何表（共用迁移链只推进 `alembic_version` 一行版本号）。
 2. **账号以云端 identity 为唯一权威源**：创意服配置 `IDENTITY_REMOTE_BASE_URL` 后，`/api/v1/identity/*`（登录、刷新、登出、改密、会话、用户与角色管理）经 `RemoteProxyMiddleware` 整体转发到云端。请求主体解析改用 `RemoteIdentityPrincipalResolver`：用原始令牌调云端 `GET /identity/me`（创意服**不本地验签、不需要与云端共用 `JWT_SECRET`**），账号停用 / 改密 / 会话吊销即时生效。切换后创意服原有本地签发的令牌不被云端接受，用户需重新登录一次。
-3. **创意权限保留本地叠加**：云端 `/identity/me` 返回的权限里没有 `mixcut:*` / `teardown:*`，远程解析器再合并创意服本地库解析出的这两个前缀的权限码（其余权限以云端为准；云端返回 `*` 时不合并）。本地用户不存在的账号（如云端新增的 3 个）只拿云端权限，需要同步用户到旧库并授权后才拥有创意权限。
+3. ~~**创意权限保留本地叠加**~~（**已被 ADR-0035 取代**）：创意权限（含页面码与 yyt）现由云端共享目录统一声明与配置，创意服只信任云端 `/identity/me`，不再合并旧库权限。
 4. **服务间通知通道**：云端 `POST /inbox/notifications` 用 `X-Inbox-Service-Token` 请求头校验（配置 `INBOX_SERVICE_TOKEN`；未配置即一律拒绝）。新增注入点 `core.ports.notifications`（`notify_users()`，业务模块不 import inbox 模块）；云端 `inbox` 模块注册本地发送器直接落库，未注册时返回 0（中性值）。创意服侧的「事件触发通知」留待下一期（届时注册远程发送器调云端接口）。
 5. **本期明确不做**：用户间私信、业务事件触发接入（任务 / 拆解完成等通知）、前端铃铛与消息页。本 ADR 只落框架与通道，后续在此之上迭代。
 

@@ -488,7 +488,11 @@ def test_module_spec_name_matches_directory() -> None:
 
 
 def test_every_module_exposes_routes() -> None:
-    empty = [spec.name for spec in discover_modules() if not spec.router.routes]
+    empty = [
+        spec.name
+        for spec in discover_modules()
+        if not spec.catalog_only and not spec.router.routes
+    ]
     assert not empty, f"模块没有任何路由（可能是漏了 include_router）-> {empty}"
 
 
@@ -505,6 +509,8 @@ def test_permissions_are_declared_by_owners() -> None:
     declared: set[str] = set()
     for spec in discover_modules():
         declared |= set(spec.permission_codes())
+        # 代管目录（catalog_permissions）也是声明：云端工作台靠它配置创意服的权限点。
+        declared |= {item.code for item in spec.catalog_permissions}
         # 页面权限同样进目录（管理员要在角色界面勾它），但它在 `pages` 里声明，
         # 不在 `permissions` 里 —— 两边都收才不会把 9 个页面码判成「无人声明」。
         declared |= set(spec.page_codes())
@@ -521,15 +527,26 @@ def test_every_module_declares_permissions() -> None:
     只有显式标记 `public=True` 的模块（健康检查等）可以豁免。
     """
     missing = [
-        spec.name for spec in discover_modules() if not spec.public and not spec.permission_codes()
+        spec.name
+        for spec in discover_modules()
+        if not spec.public
+        and not spec.catalog_only
+        and not spec.permission_codes()
+        and not spec.catalog_permissions
     ]
     assert not missing, f"以下模块没有声明任何权限点 -> {missing}"
 
 
 def test_permission_codes_are_namespaced_by_module() -> None:
-    """权限码前缀必须与模块名一致，否则角色配置界面无法按模块分组。"""
+    """权限码前缀必须与模块名一致，否则角色配置界面无法按模块分组。
+
+    `catalog_permissions`（代管目录）不在此列：它本来就是为别的产品声明权限，
+    只允许出现在 catalog_only 模块上。
+    """
     mismatched: list[str] = []
     for spec in discover_modules():
+        if spec.catalog_permissions and not spec.catalog_only:
+            mismatched.append(f"{spec.name} 代管了权限目录却不是 catalog_only")
         for code in spec.permission_codes():
             if not code.startswith(f"{spec.name}:"):
                 mismatched.append(f"{spec.name} -> {code}")
