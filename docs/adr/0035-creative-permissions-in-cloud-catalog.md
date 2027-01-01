@@ -1,7 +1,7 @@
 # ADR-0035：创意权限目录上云统一配置，创意服只信任云端 /identity/me
 
-- 状态：**已接受**（2026-12-31，用户确认云端统一配置；存量授权迁移方式待用户确认）
-- 实现状态：**已实现**（2026-12-31，代码与测试；生产数据迁移待在建档前确认）
+- 状态：**已接受**（2027-01-01，用户确认云端统一配置与「按角色整体并入」存量迁移方案）
+- 实现状态：**已实现**（2027-01-01）
 - 领域：identity / creative（mixcut / teardown / yyt） / api 装配
 - 关联：ADR-0031（其决策 3 被本文取代）
 
@@ -19,9 +19,9 @@
    - 创意三个模块（`mixcut` / `teardown` / `yyt`）改为从 `core.creative_catalog` 取各自的 PermissionSpec/PageSpec 常量组装 ModuleSpec（判定点 `require(...)` 留在原处），保证两端声明逐字一致、目录去重不冲突。
    - `ModuleSpec` 新增 `catalog_permissions` 与 `catalog_only`：`discover_modules` 会声明 `catalog_permissions`；架构守卫允许 `catalog_only` 模块没有路由，且 `catalog_permissions` 不受「权限前缀=模块名」约束（只允许 catalog_only 模块使用）。`permission_codes()`（自有权限）与页面码声明语义不变。
 3. **创意服权限完全信任云端**：`RemoteIdentityPrincipalResolver` 删除本地旧库权限合并（`_creative_permissions`），`/identity/me` 返回什么权限就用什么（含创意接口码与页面码）。云端撤销权限后下一个请求立即生效；不再存在「云端关了但旧库又补回来」。未配 `IDENTITY_REMOTE_BASE_URL` 的本地开发/测试仍走本地解析。
-4. **存量授权一次性迁移到云端（方式待用户确认）**：部署时执行生产授权数据迁移（迁移前先备份云端 `role_permissions` / `permission_grants`）。个人创意授权无论如何都按用户名从旧库迁到云端 `permission_grants`（allow；部署时以现库为准，约 20+ 条，涉及 `yflingjing123` / `yfluyuanxin123` / `yfwanjing123` / `yfzhuyi123`；遇到非 user 作用域或非 allow 直接中止）。内置角色部分有两种方案待选：
-   - **方案 A（按角色整体并入）**：把创意旧库 `role_permissions` 的创意权限按同名内置角色（editor / viewer）并入云端角色；现有 editor 用户（含云端独有账号 `yfdongke123` / `yfrunxia123`）与新任 editor 都会获得完整创意权限（含 `mixcut:asset:classify` / `mixcut:review` 等付费与审片权）。
-   - **方案 B（只补旧库已有用户）**：不改云端内置角色的创意权限；只给创意旧库里存在的用户按用户名做个人创意授权（等同上云前访问范围）；云端内置角色默认不含混剪权限，新账号/新角色需在云端「用户与权限」手动配置。
+4. **存量授权一次性迁移到云端（用户确认：按角色整体并入）**：部署时先备份云端 `role_permissions` / `permission_grants` 到 `/tmp/pre-creative-perms-<时间>-auth-backup.json`（备份失败中止），再执行生产授权数据迁移：
+   - 把创意旧库 `role_permissions` 的创意权限按同名内置角色（editor / viewer）并入云端角色权限；现有 editor 用户（含云端独有账号 `yfdongke123` / `yfrunxia123`）与新任 editor 都会获得完整创意权限（含 `mixcut:asset:classify` / `mixcut:review` 等付费与审片权）；
+   - 把创意旧库 `permission_grants` 中创意权限的个人授权（allow；部署时以现库为准，约 20+ 条，涉及 `yflingjing123` / `yfluyuanxin123` / `yfwanjing123` / `yfzhuyi123`）按用户名映射并入云端用户授权；遇到非 user 作用域或非 allow 的创意授权直接中止迁移，不静默丢弃；
    - 之后创意权限只在云端「用户与权限」页配置；旧库 identity 表不再参与请求鉴权（worker 用的 `org_directory` / `reviewer_directory` 等端口本期仍读旧库，后续再远程化）。
 5. **不改前端**：`studio/src/shared/api/permissions.ts` 此前全量导出已包含全部创意权限码与页面码，云端用户与权限页的权限树直接来自后端 `GET /identity/permissions`，后端目录补齐即可勾选保存。
 
@@ -31,6 +31,7 @@
 - **保留本地叠加 + 在创意服另做本地配置页**：两套权限源，云端撤销会被旧库补回；创意服后端路径都被代理到云端，账号管理割裂。
 - **云端直接加载创意模块（mixcut/teardown/yyt）**：它们依赖创意服本地库表与任务队列，云上没有这些表，且产品拆分要求云端只跑工作台 → 用 catalog_only 公共目录声明即可。
 - **把混剪等付费/审片权限写成内置角色代码默认值**：旧库里 editor 有混剪权限属于历史角色配置而非代码声明；写成默认会让新环境/新角色默认拿到付费模型调用与审片权 → 用一次性数据迁移保留现状，代码默认只保留原本声明的 teardown/yyt 项。
+- **只给旧库已有用户补个人创意授权（不并入内置角色）**：会造成几十个用户各写几十条个人授权、角色与个人权限混杂且新 editor 仍无创意权限 → 用户确认按角色整体并入（已在部署前明确告知云端独有 editor 账号会随角色获得创意权限）。
 
 ## 后果
 
