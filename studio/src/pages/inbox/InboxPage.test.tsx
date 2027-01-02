@@ -84,7 +84,7 @@ vi.mock('@/shared/lib/toast', () => ({ toast: vi.fn() }));
 
 function LocationProbe() {
   const location = useLocation();
-  return <div>{location.search}</div>;
+  return <div>{location.pathname + location.search}</div>;
 }
 
 function renderPage(
@@ -104,6 +104,7 @@ function renderPage(
               </>
             }
           />
+          <Route path="*" element={<LocationProbe />} />
         </Routes>
       </AccessProvider>
     </MemoryRouter>,
@@ -309,5 +310,54 @@ describe('InboxPage', () => {
       feishuUrgent: true,
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('消息展开后：有 linkUrl 显示查看详情并跳转，无 linkUrl 不显示入口', async () => {
+    const user = userEvent.setup();
+    state.messages.data = {
+      items: [MESSAGE_UNREAD, MESSAGE_READ],
+      total: 2,
+      page: 1,
+      pageSize: 10,
+    };
+    renderPage();
+    await user.click(screen.getByRole('button', { name: /任务单已完成：春季新品/ }));
+    const open = screen.getByRole('button', { name: '查看详情' });
+    expect(open).toBeInTheDocument();
+    await user.click(open);
+    expect(await screen.findByText('/task-orders/o_1')).toBeInTheDocument();
+  });
+
+  it('消息没有 linkUrl 时展开不显示查看详情', async () => {
+    const user = userEvent.setup();
+    state.messages.data = { items: [MESSAGE_READ], total: 1, page: 1, pageSize: 10 };
+    renderPage();
+    await user.click(screen.getByRole('button', { name: /已读的旧消息/ }));
+    expect(screen.queryByRole('button', { name: '查看详情' })).not.toBeInTheDocument();
+  });
+
+  it('待办有 linkUrl 时显示去处理并跳到对应站内页', async () => {
+    const user = userEvent.setup();
+    state.todos.data = {
+      items: [
+        {
+          id: 't_link',
+          title: '卡审待处理 · 通勤外套',
+          body: '送审单 Q0001 已提交',
+          source: 'teardown',
+          linkUrl: '/teardown/compliance',
+          status: 'pending',
+          createdAt: new Date(Date.now() - 60_000).toISOString(),
+          doneAt: null,
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+    };
+    renderPage('/messages?tab=todos');
+    await user.click(screen.getByRole('button', { name: '去处理' }));
+    expect(await screen.findByText('/teardown/compliance')).toBeInTheDocument();
+    expect(state.completeTodo.mutate).not.toHaveBeenCalled();
   });
 });

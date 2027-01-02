@@ -1,10 +1,10 @@
 """站内信通知注入点：业务模块发站内信时不 import inbox 模块。
 
 - 注册方：`apps/workbench/api/src/modules/inbox`（工作台产品模块，import 期注册
-  本地实现，直接落云端 RDS）。
+  本地实现，直接落云端 RDS）；创意服 `apps/creative/api/src/modules/teardown`
+  在配置 `INBOX_REMOTE_BASE_URL` 时注册远端发送器，调云端 `/inbox/notifications`。
 - 未注册时 `notify_users()` 返回 0（中性值）：只影响「有没有发出通知」，不影响
-  业务动作本身。
-- 创意服本期未注册实现（事件触发通知留待下一期），调用同样返回 0。
+  业务动作本身；远端失败也只记日志、返回 0。
 """
 
 from __future__ import annotations

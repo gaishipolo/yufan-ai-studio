@@ -11,6 +11,7 @@ from core.context import CurrentUser
 from core.exceptions import BadRequest, InvalidState, NotFound
 from core.ports.org_directory import user_names
 from db.base import utcnow
+from modules.teardown import notifications
 from modules.teardown.compliance_schema import (
     CardSubmissionCountsOut,
     CardSubmissionCreateIn,
@@ -242,6 +243,9 @@ async def create_submission(
     )
     session.add(row)
     await session.commit()
+    await notifications.notify_submission_created(
+        session, actor.id, row, script, version
+    )
     return await get_submission(session, row.id)
 
 
@@ -270,8 +274,15 @@ async def record_submission_result(
     row.result_by = actor.id
     row.result_at = utcnow()
     row.updated_at = utcnow()
+    review = None
     if row.status == "approved":
         # 第二道闸门：卡审通过自动为这个版本生成审稿单 P（同一版本只建一张）
-        await create_review_order_from_q(session, actor, row)
+        review = await create_review_order_from_q(session, actor, row)
     await session.commit()
+    script = await session.get(TeardownContentScript, row.script_id)
+    version = await session.get(TeardownContentScriptVersion, row.version_id)
+    if script is not None and version is not None:
+        await notifications.notify_submission_result(
+            session, actor.id, row, script, version, review
+        )
     return await get_submission(session, row.id)

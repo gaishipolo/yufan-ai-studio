@@ -1775,6 +1775,16 @@ export interface InboxRecipientOut {
   roleNames?: string[];
 }
 
+/** InboxRecipientRefOut */
+export interface InboxRecipientRefOut {
+  /** 用户 ID */
+  id: string;
+  /** 显示名或账号 */
+  name?: string;
+  /** 登录账号（按名字解析时返回） */
+  username?: string;
+}
+
 /** InboxRecipientRoleOut */
 export interface InboxRecipientRoleOut {
   /** 角色 ID */
@@ -1795,6 +1805,63 @@ export interface InboxSendIn {
   body?: string;
   /** 是否同时发飞书应用内加急（未绑定飞书的收件人自动跳过） */
   feishuUrgent?: boolean;
+}
+
+/** InboxServiceRecipientsIn */
+export interface InboxServiceRecipientsIn {
+  /** 按权限码取启用用户（任一命中） */
+  permissionCodes?: string[];
+  /** 按姓名/账号精确匹配启用用户 */
+  names?: string[];
+  /** 排除的用户 ID */
+  excludeUserIds?: string[];
+}
+
+/** InboxServiceRecipientsOut */
+export interface InboxServiceRecipientsOut {
+  items?: InboxRecipientRefOut[];
+}
+
+/** InboxServiceTodoCloseIn */
+export interface InboxServiceTodoCloseIn {
+  /** 按待办 ID 关闭（与 source+refKey 二选一） */
+  todoId?: string | null;
+  /** 来源 */
+  source?: string;
+  /** 业务幂等/关闭键 */
+  refKey?: string;
+  /** 可选：只关闭该用户的待办 */
+  userId?: string | null;
+  /** true=取消（流程撤销），false=完成 */
+  cancelled?: boolean;
+}
+
+/** InboxServiceTodoCloseOut */
+export interface InboxServiceTodoCloseOut {
+  /** 本次关闭的待办条数 */
+  closed?: number;
+}
+
+/** InboxServiceTodoIn */
+export interface InboxServiceTodoIn {
+  /** 收件人用户 ID */
+  userId: string;
+  /** 待办标题 */
+  title: string;
+  /** 说明 */
+  body?: string;
+  /** 点击跳转的站内路径 */
+  linkUrl?: string | null;
+  /** 来源：teardown 等 */
+  source?: string;
+  /** 业务幂等/关闭键：同 source + ref_key + user_id 为同一条待办 */
+  refKey: string;
+}
+
+/** InboxServiceTodoOut */
+export interface InboxServiceTodoOut {
+  /** 待办 ID */
+  id: string;
 }
 
 /** InboxSummaryOut */
@@ -8385,6 +8452,12 @@ export interface EndpointData {
   "GET /api/v1/inbox/recipient-roles": InboxRecipientRoleOut[];
   /** 可选接收人（启用用户，分页，需 inbox:send） */
   "GET /api/v1/inbox/recipients": Page<InboxRecipientOut>;
+  /** 服务间取人（X-Inbox-Service-Token 校验；按权限码或姓名精确匹配启用用户） */
+  "POST /api/v1/inbox/service/recipients": InboxServiceRecipientsOut;
+  /** 服务间开/更新待办（X-Inbox-Service-Token 校验，按 source+refKey+userId 幂等） */
+  "POST /api/v1/inbox/service/todos": InboxServiceTodoOut;
+  /** 服务间关闭待办（X-Inbox-Service-Token 校验；按 todoId 或 source+refKey） */
+  "POST /api/v1/inbox/service/todos/close": InboxServiceTodoCloseOut;
   /** 铃铛汇总：未读总数 + 最近 3 条未读 */
   "GET /api/v1/inbox/summary": InboxSummaryOut;
   /** 我的待办（分页，可按状态筛选） */

@@ -11,6 +11,7 @@ from core.context import CurrentUser
 from core.exceptions import BadRequest, Forbidden, InvalidState, NotFound
 from core.ports.org_directory import user_names
 from db.base import utcnow
+from modules.teardown import notifications
 from modules.teardown.content_script_schema import ContentScriptVersionOut
 from modules.teardown.content_script_service import version_out
 from modules.teardown.models import (
@@ -521,4 +522,10 @@ async def decide_review(
         note=note,
     )
     await session.commit()
+    script = await session.get(TeardownContentScript, row.script_id)
+    version = await session.get(TeardownContentScriptVersion, row.version_id)
+    if script is not None and version is not None:
+        await notifications.notify_review_decided(
+            session, actor.id, row, script, version, row.status, note
+        )
     return await get_review_order(session, row.id)

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from db.base import Base, TimestampMixin, UUIDMixin
@@ -55,6 +55,8 @@ class InboxTodo(Base, UUIDMixin, TimestampMixin):
 
     `status`：`pending` 待处理 / `done` 已完成 / `cancelled` 已取消（流程关闭或撤销）。
     `task_order_id` / `step_id` 指向来源任务单与步骤；`link_url` 是点击跳转的站内路径。
+    `ref_key` 是跨端业务事件（如创意拆解 Q/P/W）的幂等与关闭键：
+    `source + ref_key + user_id` 相同即同一条待办；任务单旧数据为 null，语义不变。
     """
 
     __tablename__ = "inbox_todos"
@@ -64,6 +66,7 @@ class InboxTodo(Base, UUIDMixin, TimestampMixin):
     body: Mapped[str] = mapped_column(Text, default="", nullable=False)
     link_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     source: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    ref_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
     task_order_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     step_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     status: Mapped[str] = mapped_column(
@@ -71,4 +74,8 @@ class InboxTodo(Base, UUIDMixin, TimestampMixin):
     )
     done_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+    __table_args__ = (
+        Index("ix_inbox_todos_source_ref_key", "source", "ref_key"),
     )

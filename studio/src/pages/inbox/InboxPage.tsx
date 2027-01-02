@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Bell, Check, ListTodo, RotateCcw, Send } from 'lucide-react';
 import { SendMessageModal } from '@/features/inbox/SendMessageModal';
 import {
@@ -39,6 +39,7 @@ type InboxTab = 'messages' | 'todos';
  * 入口在顶栏铃铛（「查看全部」以及最近未读条目），因此不占侧栏导航。
  */
 export default function InboxPage() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab: InboxTab = searchParams.get('tab') === 'todos' ? 'todos' : 'messages';
 
@@ -161,6 +162,11 @@ export default function InboxPage() {
                     message={message}
                     expanded={expandedId === message.id}
                     onToggle={() => toggleMessage(message)}
+                    onOpen={
+                      message.linkUrl
+                        ? () => navigate(message.linkUrl ?? '/messages')
+                        : undefined
+                    }
                   />
                 </li>
               ))}
@@ -219,6 +225,11 @@ export default function InboxPage() {
                     reopening={reopenTodo.isPending && reopenTodo.variables === todo.id}
                     onComplete={() => completeTodo.mutate(todo.id)}
                     onReopen={() => reopenTodo.mutate(todo.id)}
+                    onOpen={
+                      todo.linkUrl
+                        ? () => navigate(todo.linkUrl ?? '/messages?tab=todos')
+                        : undefined
+                    }
                   />
                 ))}
               </ul>
@@ -242,52 +253,63 @@ function MessageRow({
   message,
   expanded,
   onToggle,
+  onOpen,
 }: {
   message: InboxMessage;
   expanded: boolean;
   onToggle: () => void;
+  onOpen?: () => void;
 }) {
   const unread = !message.readAt;
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={expanded}
-      className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-panel-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
-    >
-      <span
-        aria-hidden
-        className={cn(
-          'mt-1.5 h-2 w-2 shrink-0 rounded-full',
-          unread ? 'bg-danger' : 'bg-transparent',
-        )}
-      />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-baseline justify-between gap-3">
-          <span
-            className={cn(
-              'min-w-0 truncate text-body text-ink',
-              unread ? 'font-semibold' : 'font-normal',
-            )}
-          >
-            {message.title}
+    <div>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-panel-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
+      >
+        <span
+          aria-hidden
+          className={cn(
+            'mt-1.5 h-2 w-2 shrink-0 rounded-full',
+            unread ? 'bg-danger' : 'bg-transparent',
+          )}
+        />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline justify-between gap-3">
+            <span
+              className={cn(
+                'min-w-0 truncate text-body text-ink',
+                unread ? 'font-semibold' : 'font-normal',
+              )}
+            >
+              {message.title}
+            </span>
+            <span className="shrink-0 text-micro tabular-nums text-ink-mute">
+              {formatDateTime(message.createdAt)}
+            </span>
           </span>
-          <span className="shrink-0 text-micro tabular-nums text-ink-mute">
-            {formatDateTime(message.createdAt)}
-          </span>
+          {message.body && (
+            <span
+              className={cn(
+                'mt-1 block text-meta leading-relaxed text-ink-soft',
+                expanded ? 'whitespace-pre-wrap break-words' : 'line-clamp-1 text-ink-mute',
+              )}
+            >
+              {message.body}
+            </span>
+          )}
         </span>
-        {message.body && (
-          <span
-            className={cn(
-              'mt-1 block text-meta leading-relaxed text-ink-soft',
-              expanded ? 'whitespace-pre-wrap break-words' : 'line-clamp-1 text-ink-mute',
-            )}
-          >
-            {message.body}
-          </span>
-        )}
-      </span>
-    </button>
+      </button>
+      {expanded && message.linkUrl && onOpen && (
+        <div className="px-4 pb-3 pl-9">
+          <Button size="sm" variant="secondary" onClick={onOpen}>
+            查看详情
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -297,12 +319,14 @@ function TodoRow({
   reopening,
   onComplete,
   onReopen,
+  onOpen,
 }: {
   todo: InboxTodo;
   completing: boolean;
   reopening: boolean;
   onComplete: () => void;
   onReopen: () => void;
+  onOpen?: () => void;
 }) {
   const done = todo.status === 'done';
   return (
@@ -320,29 +344,36 @@ function TodoRow({
             : `创建于 ${formatDateTime(todo.createdAt)}`}
         </p>
       </div>
-      {done ? (
-        <Button
-          size="sm"
-          variant="ghost"
-          icon={<RotateCcw size={13} aria-hidden />}
-          loading={reopening}
-          disabled={reopening}
-          onClick={onReopen}
-        >
-          重新打开
-        </Button>
-      ) : (
-        <Button
-          size="sm"
-          variant="secondary"
-          icon={<Check size={13} aria-hidden />}
-          loading={completing}
-          disabled={completing}
-          onClick={onComplete}
-        >
-          完成
-        </Button>
-      )}
+      <div className="flex shrink-0 items-center gap-1.5">
+        {todo.linkUrl && onOpen && (
+          <Button size="sm" variant="ghost" onClick={onOpen}>
+            去处理
+          </Button>
+        )}
+        {done ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<RotateCcw size={13} aria-hidden />}
+            loading={reopening}
+            disabled={reopening}
+            onClick={onReopen}
+          >
+            重新打开
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<Check size={13} aria-hidden />}
+            loading={completing}
+            disabled={completing}
+            onClick={onComplete}
+          >
+            完成
+          </Button>
+        )}
+      </div>
     </li>
   );
 }

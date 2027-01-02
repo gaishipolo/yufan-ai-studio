@@ -16,6 +16,7 @@ from core.exceptions import BadRequest, InvalidState, NotFound
 from core.ports.org_directory import user_names
 from db.base import utcnow
 from infra.storage.base import ObjectStorage
+from modules.teardown import notifications
 from modules.teardown.content_script_schema import ContentScriptBenchmarkOut
 from modules.teardown.content_script_service import version_out
 from modules.teardown.deliverable_schema import (
@@ -444,10 +445,13 @@ async def create_deliverable(
         recheck_status=None,
     )
     session.add(row)
-    if work.status != "delivered":
+    transitioned = work.status != "delivered"
+    if transitioned:
         work.status = "delivered"
         work.updated_at = utcnow()
     await session.commit()
+    if transitioned:
+        await notifications.close_work_order_dispatch(work.id)
     return await get_deliverable(session, row.id)
 
 

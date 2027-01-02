@@ -25,6 +25,7 @@ from modules.inbox.schema import (
     InboxReadAllOut,
     InboxRecentItemOut,
     InboxRecipientOut,
+    InboxRecipientRefOut,
     InboxRecipientRoleOut,
     InboxSendIn,
     InboxTodoOut,
@@ -166,13 +167,37 @@ class InboxService:
         source: str = "",
         task_order_id: str | None = None,
         step_id: str | None = None,
+        ref_key: str | None = None,
     ) -> str:
+        key = (ref_key or "").strip()[:80] or None
+        src = source[:32]
+        if key:
+            existing = await self.session.scalar(
+                select(InboxTodo)
+                .where(
+                    InboxTodo.source == src,
+                    InboxTodo.ref_key == key,
+                    InboxTodo.user_id == user_id,
+                )
+                .order_by(InboxTodo.created_at.desc(), InboxTodo.id.desc())
+                .limit(1)
+            )
+            if existing is not None:
+                existing.title = title[:200]
+                existing.body = body
+                existing.link_url = link_url
+                existing.status = "pending"
+                existing.done_at = None
+                existing.updated_at = utcnow()
+                await self.session.commit()
+                return existing.id
         todo = InboxTodo(
             user_id=user_id,
             title=title[:200],
             body=body,
             link_url=link_url,
-            source=source,
+            source=src,
+            ref_key=key,
             task_order_id=task_order_id,
             step_id=step_id,
             status="pending",
@@ -211,6 +236,98 @@ class InboxService:
         )
         await self.session.commit()
         return int(getattr(result, "rowcount", 0) or 0)
+
+    async def close_ref_todos(
+        self,
+        source: str,
+        ref_key: str,
+        *,
+        user_id: str | None = None,
+        cancelled: bool = False,
+    ) -> int:
+        key = (ref_key or "").strip()[:80]
+        if not key:
+            return 0
+        stmt = update(InboxTodo).where(
+            InboxTodo.source == source[:32],
+            InboxTodo.ref_key == key,
+            InboxTodo.status == "pending",
+        )
+        uid = (user_id or "").strip()
+        if uid:
+            stmt = stmt.where(InboxTodo.user_id == uid)
+        result = await self.session.execute(
+            stmt.values(
+                status="cancelled" if cancelled else "done",
+                done_at=utcnow(),
+            )
+        )
+        await self.session.commit()
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    async def close_todo(self, todo_id: str, *, cancelled: bool = False) -> int:
+        todo = await self.session.get(InboxTodo, todo_id)
+        if todo is None or todo.status != "pending":
+            return 0
+        todo.status = "cancelled" if cancelled else "done"
+        todo.done_at = utcnow()
+        todo.updated_at = utcnow()
+        await self.session.commit()
+        return 1
+
+    async def service_recipients(
+        self,
+        *,
+        permission_codes: Sequence[str],
+        names: Sequence[str],
+        exclude_user_ids: Sequence[str] = (),
+    ) -> list[InboxRecipientRefOut]:
+        """服务间取人：按权限码（任一命中）与姓名/账号精确匹配启用用户并去重。"""
+        from core.ports.reviewer_directory import get_reviewer_directory
+        from core.ports.user_directory import search_active_users
+
+        codes = list(
+            dict.fromkeys(
+                code.strip() for code in permission_codes if code and code.strip()
+            )
+        )
+        wanted_names = list(
+            dict.fromkeys(name.strip() for name in names if name and name.strip())
+        )
+        if not codes and not wanted_names:
+            raise BadRequest("至少提供权限码或名字")
+        excluded = {
+            uid.strip() for uid in exclude_user_ids if uid and uid.strip()
+        }
+        found: dict[str, InboxRecipientRefOut] = {}
+
+        directory = get_reviewer_directory()
+        if directory is not None and codes:
+            for code in codes:
+                for ref in await directory.reviewers(self.session, code):
+                    if ref.id in excluded:
+                        continue
+                    found.setdefault(
+                        ref.id,
+                        InboxRecipientRefOut(id=ref.id, name=ref.name, username=""),
+                    )
+
+        for name in wanted_names:
+            rows, _ = await search_active_users(
+                self.session, keyword=name, offset=0, limit=50
+            )
+            needle = name.casefold()
+            for row in rows:
+                if row.id in excluded:
+                    continue
+                if row.username.casefold() != needle and row.name.casefold() != needle:
+                    continue
+                found[row.id] = InboxRecipientRefOut(
+                    id=row.id,
+                    name=row.name or row.username,
+                    username=row.username,
+                )
+        return sorted(found.values(), key=lambda item: (item.name, item.id))
 
     @staticmethod
     def _todo_out(todo: InboxTodo) -> InboxTodoOut:

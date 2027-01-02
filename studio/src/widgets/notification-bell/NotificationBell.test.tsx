@@ -35,6 +35,7 @@ function renderBell(permissions: string[] = ['inbox:read']) {
         <Routes>
           <Route path="/" element={<NotificationBell />} />
           <Route path="/messages" element={<LocationProbe />} />
+          <Route path="*" element={<LocationProbe />} />
         </Routes>
       </AccessProvider>
     </MemoryRouter>,
@@ -121,7 +122,7 @@ describe('NotificationBell', () => {
     expect(await screen.findByText('/messages')).toBeInTheDocument();
   });
 
-  it('点待办条目进入消息页的待办页签，且不标记已读', async () => {
+  it('点带 linkUrl 的待办条目跳到该链接，且不标记已读', async () => {
     const user = userEvent.setup();
     state.summary.data = { count: 2, unreadMessages: 1, pendingTodos: 1, recent: RECENT };
     renderBell();
@@ -130,7 +131,42 @@ describe('NotificationBell', () => {
     await user.click(screen.getByRole('button', { name: /写脚本：春季新品/ }));
 
     expect(state.markRead).not.toHaveBeenCalled();
+    expect(await screen.findByText('/task-orders/o_1')).toBeInTheDocument();
+  });
+
+  it('待办条目没有 linkUrl 时进入消息页待办页签', async () => {
+    const user = userEvent.setup();
+    state.summary.data = {
+      count: 1,
+      unreadMessages: 0,
+      pendingTodos: 1,
+      recent: [{ ...RECENT[0], linkUrl: null }],
+    };
+    renderBell();
+
+    await user.click(screen.getByRole('button', { name: /消息与待办/ }));
+    await user.click(screen.getByRole('button', { name: /写脚本：春季新品/ }));
+
     expect(await screen.findByText('/messages?tab=todos')).toBeInTheDocument();
+  });
+
+  it('消息条目带 linkUrl 时标记已读并优先跳链接', async () => {
+    const user = userEvent.setup();
+    state.summary.data = {
+      count: 1,
+      unreadMessages: 1,
+      pendingTodos: 0,
+      recent: [
+        { ...RECENT[1], linkUrl: '/teardown/scripts/s-1' },
+      ],
+    };
+    renderBell();
+
+    await user.click(screen.getByRole('button', { name: /消息与待办/ }));
+    await user.click(screen.getByRole('button', { name: /任务单已完成：春季新品/ }));
+
+    expect(state.markRead).toHaveBeenCalledWith('m_1');
+    expect(await screen.findByText('/teardown/scripts/s-1')).toBeInTheDocument();
   });
 
   it('查看全部进入消息页；Esc 收起下拉', async () => {

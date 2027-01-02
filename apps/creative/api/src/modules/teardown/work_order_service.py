@@ -12,6 +12,7 @@ from core.context import CurrentUser
 from core.exceptions import BadRequest, InvalidState, NotFound
 from core.ports.org_directory import user_names
 from db.base import utcnow
+from modules.teardown import notifications
 from modules.teardown.models import (
     TeardownCardSubmission,
     TeardownContentScript,
@@ -454,6 +455,7 @@ async def create_work_order(
     )
     session.add(row)
     await session.flush()
+    segments: list[TeardownWorkOrderSegment] = []
     for index, item in enumerate(raw_segments, start=1):
         key = str(item.get("key") or "").strip()[:8]
         assign = item.get("assign") if isinstance(item.get("assign"), dict) else {}
@@ -462,22 +464,25 @@ async def create_work_order(
             mode = ""
         raw_assignee = assign.get("assigneeId")
         assignee = raw_assignee.strip()[:80] if isinstance(raw_assignee, str) else ""
-        session.add(
-            TeardownWorkOrderSegment(
-                work_order_id=row.id,
-                segment_key=key,
-                seq=index,
-                title=_segment_title(key)[:120],
-                method=mode,
-                assignee_id=assignee,
-                due_at="",
-                status="pending",
-                library_asset_id="",
-                material_id="",
-                note="",
-            )
+        segment = TeardownWorkOrderSegment(
+            work_order_id=row.id,
+            segment_key=key,
+            seq=index,
+            title=_segment_title(key)[:120],
+            method=mode,
+            assignee_id=assignee,
+            due_at="",
+            status="pending",
+            library_asset_id="",
+            material_id="",
+            note="",
         )
+        session.add(segment)
+        segments.append(segment)
     await session.commit()
+    await notifications.notify_work_order_created(
+        session, actor.id, row, script, version, segments
+    )
     return await get_work_order(session, row.id)
 
 
@@ -490,6 +495,7 @@ async def update_work_order(
     row = await _load_order(session, work_order_id)
     if row.status == "cancelled":
         raise InvalidState("已取消的制作单不能再修改")
+    old_status = row.status or ""
     updates = payload.model_dump(exclude_unset=True)
     if "status" in updates and updates["status"] is not None:
         status = str(updates["status"])
@@ -502,6 +508,8 @@ async def update_work_order(
         row.note = (updates["note"] or "").strip()[:500]
     row.updated_at = utcnow()
     await session.commit()
+    if row.status in ("delivered", "cancelled") and old_status != row.status:
+        await notifications.close_work_order_dispatch(row.id)
     return await get_work_order(session, row.id)
 
 
@@ -522,6 +530,9 @@ async def update_segments(
         )
     )
     by_id = {seg.id: seg for seg in rows}
+    before_names = {
+        (seg.assignee_id or "").strip() for seg in rows if (seg.assignee_id or "").strip()
+    }
     for patch in payload.segments:
         seg = by_id.get(patch.id)
         if seg is None:
@@ -556,4 +567,21 @@ async def update_segments(
         seg.updated_at = utcnow()
     row.updated_at = utcnow()
     await session.commit()
+    after_names = {
+        (seg.assignee_id or "").strip() for seg in rows if (seg.assignee_id or "").strip()
+    }
+    added = sorted(after_names - before_names)
+    removed = sorted(before_names - after_names)
+    if added or removed:
+        script = await session.get(TeardownContentScript, row.script_id)
+        version = await session.get(TeardownContentScriptVersion, row.version_id)
+        if script is not None and version is not None:
+            await notifications.notify_segments_dispatched(
+                session,
+                row,
+                script,
+                version,
+                added_names=added,
+                removed_names=removed,
+            )
     return await get_work_order(session, row.id)

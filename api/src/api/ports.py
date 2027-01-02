@@ -381,7 +381,8 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         module="core.ports.notifications",
         protocol="NotificationSender",
         implementer="apps/workbench/api/src/modules/inbox（import 期注册 LocalNotificationSender，"
-        "直接落云端 RDS）",
+        "直接落云端 RDS）；创意服 apps/creative/api/src/modules/teardown（配置 "
+        "INBOX_REMOTE_BASE_URL 时注册远端发送器，调云端 /inbox/notifications）",
         when_unregistered="notify_users() 返回 0（中性值）：业务动作照常，只是没发通知",
         is_registered=has_notification_sender,
     ),
@@ -398,8 +399,9 @@ PORT_CATALOG: tuple[PortSpec, ...] = (
         module="core.ports.todos",
         protocol="TodoWriter",
         implementer="apps/workbench/api/src/modules/inbox（import 期注册 LocalTodoWriter，"
-        "写 inbox_todos 表）",
-        when_unregistered="返回中性值：open_todo 返回 None、关闭返回 0；任务单流程照常，"
+        "写 inbox_todos 表）；创意服 apps/creative/api/src/modules/teardown（配置 "
+        "INBOX_REMOTE_BASE_URL 时注册远端实现，调云端 /inbox/service/todos）",
+        when_unregistered="返回中性值：open_todo 返回 None、关闭返回 0；业务流程照常，"
         "只是不落待办",
         is_registered=has_todo_writer,
     ),

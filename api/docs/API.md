@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **503** 个接口 / **18** 个模块
+> 版本 `0.2.0`｜共 **506** 个接口 / **18** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -394,7 +394,7 @@ Authorization: Bearer <accessToken>
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
-| 消息中心 | 12 | 见下方 `4.12` |
+| 消息中心 | 15 | 见下方 `4.12` |
 | 资产库 | 49 | 见下方 `4.13` |
 | LLM 配置 | 7 | 见下方 `4.14` |
 | 模型驱动 | 14 | 见下方 `4.15` |
@@ -10095,7 +10095,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 
 **响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
-### 4.12 消息中心（12 个）
+### 4.12 消息中心（15 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -10106,6 +10106,9 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/inbox/notifications` | 投递站内通知（服务间，X-Inbox-Service-Token 校验） | 公开 |
 | `GET` | `/api/v1/inbox/recipient-roles` | 接收人角色筛选项（需 inbox:send） | 🔒 |
 | `GET` | `/api/v1/inbox/recipients` | 可选接收人（启用用户，分页，需 inbox:send） | 🔒 |
+| `POST` | `/api/v1/inbox/service/recipients` | 服务间取人（X-Inbox-Service-Token 校验；按权限码或姓名精确匹配启用用户） | 公开 |
+| `POST` | `/api/v1/inbox/service/todos` | 服务间开/更新待办（X-Inbox-Service-Token 校验，按 source+refKey+userId 幂等） | 公开 |
+| `POST` | `/api/v1/inbox/service/todos/close` | 服务间关闭待办（X-Inbox-Service-Token 校验；按 todoId 或 source+refKey） | 公开 |
 | `GET` | `/api/v1/inbox/summary` | 铃铛汇总：未读总数 + 最近 3 条未读 | 🔒 |
 | `GET` | `/api/v1/inbox/todos` | 我的待办（分页，可按状态筛选） | 🔒 |
 | `POST` | `/api/v1/inbox/todos/{todo_id}/complete` | 完成待办 | 🔒 |
@@ -10242,6 +10245,65 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `total` | `number` | 是 | 总条数（用于分页器） |
 | `page` | `number` | 是 | 当前页码，从 1 开始 |
 | `pageSize` | `number` | 是 | 每页条数 |
+
+#### `POST /api/v1/inbox/service/recipients`
+
+**服务间取人（X-Inbox-Service-Token 校验；按权限码或姓名精确匹配启用用户）**
+
+**请求体** `InboxServiceRecipientsIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `permissionCodes` | `string[]` | 否 | 按权限码取启用用户（任一命中） |
+| `names` | `string[]` | 否 | 按姓名/账号精确匹配启用用户 |
+| `excludeUserIds` | `string[]` | 否 | 排除的用户 ID |
+
+**响应** `ApiResponse<InboxServiceRecipientsOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `InboxRecipientRefOut[]` | 否 |  |
+
+#### `POST /api/v1/inbox/service/todos`
+
+**服务间开/更新待办（X-Inbox-Service-Token 校验，按 source+refKey+userId 幂等）**
+
+**请求体** `InboxServiceTodoIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `userId` | `string` | 是 | 收件人用户 ID |
+| `title` | `string` | 是 | 待办标题 |
+| `body` | `string` | 否 | 说明 |
+| `linkUrl` | `string \| null` | 否 | 点击跳转的站内路径 |
+| `source` | `string` | 否 | 来源：teardown 等 |
+| `refKey` | `string` | 是 | 业务幂等/关闭键：同 source + ref_key + user_id 为同一条待办 |
+
+**响应** `ApiResponse<InboxServiceTodoOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 待办 ID |
+
+#### `POST /api/v1/inbox/service/todos/close`
+
+**服务间关闭待办（X-Inbox-Service-Token 校验；按 todoId 或 source+refKey）**
+
+**请求体** `InboxServiceTodoCloseIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `todoId` | `string \| null` | 否 | 按待办 ID 关闭（与 source+refKey 二选一） |
+| `source` | `string` | 否 | 来源 |
+| `refKey` | `string` | 否 | 业务幂等/关闭键 |
+| `userId` | `string \| null` | 否 | 可选：只关闭该用户的待办 |
+| `cancelled` | `boolean` | 否 | true=取消（流程撤销），false=完成 |
+
+**响应** `ApiResponse<InboxServiceTodoCloseOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `closed` | `number` | 否 | 本次关闭的待办条数 |
 
 #### `GET /api/v1/inbox/summary`
 
@@ -15537,6 +15599,14 @@ select 项的一个互斥选项。
 | `jobRoles` | `string[]` | 否 | 岗位 |
 | `roleNames` | `string[]` | 否 | 所属角色名 |
 
+### `InboxRecipientRefOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 用户 ID |
+| `name` | `string` | 否 | 显示名或账号 |
+| `username` | `string` | 否 | 登录账号（按名字解析时返回） |
+
 ### `InboxRecipientRoleOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -15553,6 +15623,53 @@ select 项的一个互斥选项。
 | `title` | `string` | 是 | 标题 |
 | `body` | `string` | 否 | 正文 |
 | `feishuUrgent` | `boolean` | 否 | 是否同时发飞书应用内加急（未绑定飞书的收件人自动跳过） |
+
+### `InboxServiceRecipientsIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `permissionCodes` | `string[]` | 否 | 按权限码取启用用户（任一命中） |
+| `names` | `string[]` | 否 | 按姓名/账号精确匹配启用用户 |
+| `excludeUserIds` | `string[]` | 否 | 排除的用户 ID |
+
+### `InboxServiceRecipientsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `InboxRecipientRefOut[]` | 否 |  |
+
+### `InboxServiceTodoCloseIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `todoId` | `string \| null` | 否 | 按待办 ID 关闭（与 source+refKey 二选一） |
+| `source` | `string` | 否 | 来源 |
+| `refKey` | `string` | 否 | 业务幂等/关闭键 |
+| `userId` | `string \| null` | 否 | 可选：只关闭该用户的待办 |
+| `cancelled` | `boolean` | 否 | true=取消（流程撤销），false=完成 |
+
+### `InboxServiceTodoCloseOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `closed` | `number` | 否 | 本次关闭的待办条数 |
+
+### `InboxServiceTodoIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `userId` | `string` | 是 | 收件人用户 ID |
+| `title` | `string` | 是 | 待办标题 |
+| `body` | `string` | 否 | 说明 |
+| `linkUrl` | `string \| null` | 否 | 点击跳转的站内路径 |
+| `source` | `string` | 否 | 来源：teardown 等 |
+| `refKey` | `string` | 是 | 业务幂等/关闭键：同 source + ref_key + user_id 为同一条待办 |
+
+### `InboxServiceTodoOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 | 待办 ID |
 
 ### `InboxSummaryOut`
 

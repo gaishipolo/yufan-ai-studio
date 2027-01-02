@@ -8,8 +8,15 @@
 """
 
 from api.module import ModuleSpec
+from core.config import settings
 from core.creative_catalog import TEARDOWN_PAGES, TEARDOWN_PERMISSIONS
+from core.ports.notifications import (
+    has_notification_sender,
+    register_notification_sender,
+)
+from core.ports.todos import has_todo_writer, register_todo_writer
 from modules.teardown.cli import register as register_cli
+from modules.teardown.remote_inbox import RemoteNotificationSender, RemoteTodoWriter
 from modules.teardown.router import router
 from modules.teardown.seed import bootstrap, seed_defaults
 from modules.teardown.selfcheck import doctor_check as health_check
@@ -17,6 +24,14 @@ from modules.teardown.worker import recover_interrupted
 
 # 副作用导入：注册 teardown.analyze handler 与周期 gc；漏了会启动期核对失败。
 from modules.teardown import maintenance, worker, yyt_links  # noqa: E402,F401  isort: skip
+
+# 创意服接云端消息主库：配置了 INBOX_REMOTE_BASE_URL 时注册远端通知/待办写入器；
+# 云端（工作台产品）已由 inbox 模块注册本地实现，这里不覆盖。
+if settings.inbox_remote_base_url.strip():
+    if not has_notification_sender():
+        register_notification_sender(RemoteNotificationSender())
+    if not has_todo_writer():
+        register_todo_writer(RemoteTodoWriter())
 
 # 创意拆解的内置角色默认权限统一由公共模块 modules.creative_access 注册
 # （定义见 core.creative_catalog）。

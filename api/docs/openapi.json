@@ -20506,6 +20506,129 @@
         }
       }
     },
+    "/api/v1/inbox/service/todos": {
+      "post": {
+        "tags": [
+          "消息中心"
+        ],
+        "summary": "服务间开/更新待办（X-Inbox-Service-Token 校验，按 source+refKey+userId 幂等）",
+        "operationId": "service_open_todo_api_v1_inbox_service_todos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InboxServiceTodoIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_InboxServiceTodoOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inbox/service/todos/close": {
+      "post": {
+        "tags": [
+          "消息中心"
+        ],
+        "summary": "服务间关闭待办（X-Inbox-Service-Token 校验；按 todoId 或 source+refKey）",
+        "operationId": "service_close_todos_api_v1_inbox_service_todos_close_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InboxServiceTodoCloseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_InboxServiceTodoCloseOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inbox/service/recipients": {
+      "post": {
+        "tags": [
+          "消息中心"
+        ],
+        "summary": "服务间取人（X-Inbox-Service-Token 校验；按权限码或姓名精确匹配启用用户）",
+        "operationId": "service_recipients_api_v1_inbox_service_recipients_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InboxServiceRecipientsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_InboxServiceRecipientsOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/library/assets": {
       "get": {
         "tags": [
@@ -30388,6 +30511,87 @@
         },
         "type": "object",
         "title": "ApiResponse[InboxReadAllOut]"
+      },
+      "ApiResponse_InboxServiceRecipientsOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxServiceRecipientsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[InboxServiceRecipientsOut]"
+      },
+      "ApiResponse_InboxServiceTodoCloseOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxServiceTodoCloseOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[InboxServiceTodoCloseOut]"
+      },
+      "ApiResponse_InboxServiceTodoOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InboxServiceTodoOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[InboxServiceTodoOut]"
       },
       "ApiResponse_InboxSummaryOut_": {
         "properties": {
@@ -43592,6 +43796,32 @@
         ],
         "title": "InboxRecipientOut"
       },
+      "InboxRecipientRefOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "用户 ID"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "显示名或账号",
+            "default": ""
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "description": "登录账号（按名字解析时返回）",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "InboxRecipientRefOut"
+      },
       "InboxRecipientRoleOut": {
         "properties": {
           "id": {
@@ -43657,6 +43887,189 @@
           "title"
         ],
         "title": "InboxSendIn"
+      },
+      "InboxServiceRecipientsIn": {
+        "properties": {
+          "permissionCodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Permissioncodes",
+            "description": "按权限码取启用用户（任一命中）"
+          },
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Names",
+            "description": "按姓名/账号精确匹配启用用户"
+          },
+          "excludeUserIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Excludeuserids",
+            "description": "排除的用户 ID"
+          }
+        },
+        "type": "object",
+        "title": "InboxServiceRecipientsIn"
+      },
+      "InboxServiceRecipientsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InboxRecipientRefOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "title": "InboxServiceRecipientsOut"
+      },
+      "InboxServiceTodoCloseIn": {
+        "properties": {
+          "todoId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Todoid",
+            "description": "按待办 ID 关闭（与 source+refKey 二选一）"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Source",
+            "description": "来源",
+            "default": ""
+          },
+          "refKey": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Refkey",
+            "description": "业务幂等/关闭键",
+            "default": ""
+          },
+          "userId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Userid",
+            "description": "可选：只关闭该用户的待办"
+          },
+          "cancelled": {
+            "type": "boolean",
+            "title": "Cancelled",
+            "description": "true=取消（流程撤销），false=完成",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "InboxServiceTodoCloseIn"
+      },
+      "InboxServiceTodoCloseOut": {
+        "properties": {
+          "closed": {
+            "type": "integer",
+            "title": "Closed",
+            "description": "本次关闭的待办条数",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "InboxServiceTodoCloseOut"
+      },
+      "InboxServiceTodoIn": {
+        "properties": {
+          "userId": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Userid",
+            "description": "收件人用户 ID"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "description": "待办标题"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Body",
+            "description": "说明",
+            "default": ""
+          },
+          "linkUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linkurl",
+            "description": "点击跳转的站内路径"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Source",
+            "description": "来源：teardown 等",
+            "default": ""
+          },
+          "refKey": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Refkey",
+            "description": "业务幂等/关闭键：同 source + ref_key + user_id 为同一条待办"
+          }
+        },
+        "type": "object",
+        "required": [
+          "userId",
+          "title",
+          "refKey"
+        ],
+        "title": "InboxServiceTodoIn"
+      },
+      "InboxServiceTodoOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "待办 ID"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "InboxServiceTodoOut"
       },
       "InboxSummaryOut": {
         "properties": {

@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Query
 
 from api.deps import PageDep, rate_limit, require
 from core.context import CurrentUser
+from core.exceptions import BadRequest
 from core.response import ApiResponse, Page
 from modules.inbox.dependencies import InboxServiceDep, require_inbox_service_token
 from modules.inbox.schema import (
@@ -24,6 +25,12 @@ from modules.inbox.schema import (
     InboxRecipientOut,
     InboxRecipientRoleOut,
     InboxSendIn,
+    InboxServiceRecipientsIn,
+    InboxServiceRecipientsOut,
+    InboxServiceTodoCloseIn,
+    InboxServiceTodoCloseOut,
+    InboxServiceTodoIn,
+    InboxServiceTodoOut,
     InboxSummaryOut,
     InboxTodoOut,
     InboxUnreadCountOut,
@@ -197,3 +204,64 @@ async def deliver_notifications(
             channels=payload.channels,
         )
     )
+
+
+@router.post(
+    "/service/todos",
+    summary="服务间开/更新待办（X-Inbox-Service-Token 校验，按 source+refKey+userId 幂等）",
+    dependencies=[Depends(require_inbox_service_token)],
+)
+async def service_open_todo(
+    payload: InboxServiceTodoIn,
+    service: InboxServiceDep,
+) -> ApiResponse[InboxServiceTodoOut]:
+    todo_id = await service.open_todo(
+        user_id=payload.user_id,
+        title=payload.title,
+        body=payload.body,
+        link_url=payload.link_url,
+        source=payload.source,
+        ref_key=payload.ref_key,
+    )
+    return ApiResponse.ok(InboxServiceTodoOut(id=todo_id))
+
+
+@router.post(
+    "/service/todos/close",
+    summary="服务间关闭待办（X-Inbox-Service-Token 校验；按 todoId 或 source+refKey）",
+    dependencies=[Depends(require_inbox_service_token)],
+)
+async def service_close_todos(
+    payload: InboxServiceTodoCloseIn,
+    service: InboxServiceDep,
+) -> ApiResponse[InboxServiceTodoCloseOut]:
+    todo_id = (payload.todo_id or "").strip()
+    if todo_id:
+        closed = await service.close_todo(todo_id, cancelled=payload.cancelled)
+    elif payload.source.strip() and payload.ref_key.strip():
+        closed = await service.close_ref_todos(
+            payload.source,
+            payload.ref_key,
+            user_id=payload.user_id,
+            cancelled=payload.cancelled,
+        )
+    else:
+        raise BadRequest("需提供 todoId 或 source + refKey")
+    return ApiResponse.ok(InboxServiceTodoCloseOut(closed=closed))
+
+
+@router.post(
+    "/service/recipients",
+    summary="服务间取人（X-Inbox-Service-Token 校验；按权限码或姓名精确匹配启用用户）",
+    dependencies=[Depends(require_inbox_service_token)],
+)
+async def service_recipients(
+    payload: InboxServiceRecipientsIn,
+    service: InboxServiceDep,
+) -> ApiResponse[InboxServiceRecipientsOut]:
+    items = await service.service_recipients(
+        permission_codes=payload.permission_codes,
+        names=payload.names,
+        exclude_user_ids=payload.exclude_user_ids,
+    )
+    return ApiResponse.ok(InboxServiceRecipientsOut(items=items))

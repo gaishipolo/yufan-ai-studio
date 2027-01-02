@@ -2,7 +2,7 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 503 条（来自 `schema.ts` 的 `EndpointData`），
+后端端点 506 条（来自 `schema.ts` 的 `EndpointData`），
 已注册 mock 路由 139 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 142 条。
 
@@ -65,6 +65,9 @@
 | POST | `/api/v1/inbox/notifications` |
 | GET | `/api/v1/inbox/recipient-roles` |
 | GET | `/api/v1/inbox/recipients` |
+| POST | `/api/v1/inbox/service/recipients` |
+| POST | `/api/v1/inbox/service/todos` |
+| POST | `/api/v1/inbox/service/todos/close` |
 | GET | `/api/v1/inbox/summary` |
 | GET | `/api/v1/inbox/todos` |
 | POST | `/api/v1/inbox/todos/{}/complete` |
@@ -396,4 +399,4 @@
 | GET | `/api/v1/yyt/tasks/report` |
 | GET | `/api/v1/yyt/tasks/states` |
 
-（未命中 361 条；已命中 142 条不在本表重复列出。）
+（未命中 364 条；已命中 142 条不在本表重复列出。）

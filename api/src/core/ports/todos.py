@@ -1,8 +1,12 @@
 """待办写入注入点：任务单等业务模块产生 / 关闭待办，不 import inbox 模块。
 
-- 实现方：apps/workbench/api/src/modules/inbox（写 inbox_todos 表，import 期注册）。
-- 未注册时返回中性值：open_todo 返回 None；close_* 返回 0 —— 任务单流程照常，
+- 实现方：云端 apps/workbench/api/src/modules/inbox（写 inbox_todos 表，import 期注册），
+  创意服 apps/creative/api/src/modules/teardown（配置 INBOX_REMOTE_BASE_URL 时注册远端实现，
+  调云端 /inbox/service/todos）。
+- 未注册时返回中性值：open_todo 返回 None；close_* 返回 0 —— 业务流程照常，
   只是不落待办。
+- `ref_key` 是跨端业务事件的幂等/关闭键（同 source + ref_key + user_id 即同一条待办）；
+  任务单旧调用不传 ref_key，语义不变。
 """
 
 from __future__ import annotations
@@ -14,7 +18,9 @@ from core.ports.host import Port
 __all__ = [
     "TodoWriter",
     "close_order_todos",
+    "close_ref_todos",
     "close_step_todos",
+    "close_todo",
     "has_todo_writer",
     "open_todo",
     "register_todo_writer",
@@ -23,7 +29,7 @@ __all__ = [
 
 
 class TodoWriter(Protocol):
-    """待办写入协议：开一条待办 / 关闭某步骤或某任务单下未完成的待办。"""
+    """待办写入协议：开一条待办 / 关闭某步骤、某任务单或业务事件下未完成的待办。"""
 
     async def open_todo(
         self,
@@ -35,6 +41,7 @@ class TodoWriter(Protocol):
         source: str = "",
         task_order_id: str | None = None,
         step_id: str | None = None,
+        ref_key: str | None = None,
     ) -> str | None: ...
 
     async def close_step_todos(self, step_id: str, *, cancelled: bool = False) -> int: ...
@@ -42,6 +49,17 @@ class TodoWriter(Protocol):
     async def close_order_todos(
         self, task_order_id: str, *, cancelled: bool = False
     ) -> int: ...
+
+    async def close_ref_todos(
+        self,
+        source: str,
+        ref_key: str,
+        *,
+        user_id: str | None = None,
+        cancelled: bool = False,
+    ) -> int: ...
+
+    async def close_todo(self, todo_id: str, *, cancelled: bool = False) -> int: ...
 
 
 #: 待办写入注入口。单例：待办的权威落库只能有一处。
@@ -71,8 +89,9 @@ async def open_todo(
     source: str = "",
     task_order_id: str | None = None,
     step_id: str | None = None,
+    ref_key: str | None = None,
 ) -> str | None:
-    """给某个用户开一条待办；没有注册实现时返回 None。"""
+    """给某个用户开一条待办（有 ref_key 时按 source + ref_key + user_id 幂等更新）。"""
     writer = _writer.single()
     if writer is None:
         return None
@@ -84,6 +103,7 @@ async def open_todo(
         source=source,
         task_order_id=task_order_id,
         step_id=step_id,
+        ref_key=ref_key,
     )
 
 
@@ -101,3 +121,27 @@ async def close_order_todos(task_order_id: str, *, cancelled: bool = False) -> i
     if writer is None:
         return 0
     return await writer.close_order_todos(task_order_id, cancelled=cancelled)
+
+
+async def close_ref_todos(
+    source: str,
+    ref_key: str,
+    *,
+    user_id: str | None = None,
+    cancelled: bool = False,
+) -> int:
+    """关闭某业务事件（source + ref_key，可选限定 user_id）下未完成待办；无实现返回 0。"""
+    writer = _writer.single()
+    if writer is None:
+        return 0
+    return await writer.close_ref_todos(
+        source, ref_key, user_id=user_id, cancelled=cancelled
+    )
+
+
+async def close_todo(todo_id: str, *, cancelled: bool = False) -> int:
+    """按待办 ID 关闭；没有注册实现时返回 0。"""
+    writer = _writer.single()
+    if writer is None:
+        return 0
+    return await writer.close_todo(todo_id, cancelled=cancelled)

@@ -147,3 +147,62 @@ class InboxNotificationOut(CamelModel):
     feishu_urgent: InboxFeishuUrgentOut | None = Field(
         default=None, description="飞书加急投递结果；未选该渠道时为 null"
     )
+
+
+class InboxServiceTodoIn(CamelModel):
+    user_id: str = Field(min_length=1, max_length=32, description="收件人用户 ID")
+    title: str = Field(min_length=1, max_length=200, description="待办标题")
+    body: str = Field(default="", max_length=4000, description="说明")
+    link_url: str | None = Field(
+        default=None, max_length=512, description="点击跳转的站内路径"
+    )
+    source: str = Field(default="", max_length=32, description="来源：teardown 等")
+    ref_key: str = Field(
+        min_length=1,
+        max_length=80,
+        description="业务幂等/关闭键：同 source + ref_key + user_id 为同一条待办",
+    )
+
+
+class InboxServiceTodoOut(CamelModel):
+    id: str = Field(description="待办 ID")
+
+
+class InboxServiceTodoCloseIn(CamelModel):
+    todo_id: str | None = Field(
+        default=None, max_length=32, description="按待办 ID 关闭（与 source+refKey 二选一）"
+    )
+    source: str = Field(default="", max_length=32, description="来源")
+    ref_key: str = Field(default="", max_length=80, description="业务幂等/关闭键")
+    user_id: str | None = Field(
+        default=None, max_length=32, description="可选：只关闭该用户的待办"
+    )
+    cancelled: bool = Field(
+        default=False, description="true=取消（流程撤销），false=完成"
+    )
+
+
+class InboxServiceTodoCloseOut(CamelModel):
+    closed: int = Field(default=0, description="本次关闭的待办条数")
+
+
+class InboxServiceRecipientsIn(CamelModel):
+    permission_codes: list[str] = Field(
+        default_factory=list, max_length=20, description="按权限码取启用用户（任一命中）"
+    )
+    names: list[str] = Field(
+        default_factory=list, max_length=100, description="按姓名/账号精确匹配启用用户"
+    )
+    exclude_user_ids: list[str] = Field(
+        default_factory=list, max_length=100, description="排除的用户 ID"
+    )
+
+
+class InboxRecipientRefOut(CamelModel):
+    id: str = Field(description="用户 ID")
+    name: str = Field(default="", description="显示名或账号")
+    username: str = Field(default="", description="登录账号（按名字解析时返回）")
+
+
+class InboxServiceRecipientsOut(CamelModel):
+    items: list[InboxRecipientRefOut] = Field(default_factory=list)

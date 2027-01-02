@@ -21,6 +21,7 @@ class LocalTodoWriter:
         source: str = "",
         task_order_id: str | None = None,
         step_id: str | None = None,
+        ref_key: str | None = None,
     ) -> str | None:
         async with get_session_factory()() as session:
             return await InboxService(session).open_todo(
@@ -31,6 +32,7 @@ class LocalTodoWriter:
                 source=source,
                 task_order_id=task_order_id,
                 step_id=step_id,
+                ref_key=ref_key,
             )
 
     async def close_step_todos(self, step_id: str, *, cancelled: bool = False) -> int:
@@ -46,6 +48,23 @@ class LocalTodoWriter:
             return await InboxService(session).close_order_todos(
                 task_order_id, cancelled=cancelled
             )
+
+    async def close_ref_todos(
+        self,
+        source: str,
+        ref_key: str,
+        *,
+        user_id: str | None = None,
+        cancelled: bool = False,
+    ) -> int:
+        async with get_session_factory()() as session:
+            return await InboxService(session).close_ref_todos(
+                source, ref_key, user_id=user_id, cancelled=cancelled
+            )
+
+    async def close_todo(self, todo_id: str, *, cancelled: bool = False) -> int:
+        async with get_session_factory()() as session:
+            return await InboxService(session).close_todo(todo_id, cancelled=cancelled)
 
 
 class LocalNotificationSender:

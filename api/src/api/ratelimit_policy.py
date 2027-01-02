@@ -276,6 +276,33 @@ EXEMPT_WRITE_ROUTES: Mapping[str, Exemption] = {
         ),
         review_by=NEAR_TERM,
     ),
+    "POST /inbox/service/todos": Exemption(
+        why=(
+            "服务间待办开关：apps/workbench/api/src/modules/inbox/dependencies.py 的 "
+            "require_inbox_service_token 校验 X-Inbox-Service-Token（与 "
+            "INBOX_SERVICE_TOKEN 比对，未配置一律拒绝）；没有登录主体，"
+            "不能用按用户计数的 rate_limit"
+        ),
+        review_by=NEAR_TERM,
+    ),
+    "POST /inbox/service/todos/close": Exemption(
+        why=(
+            "服务间待办关闭：apps/workbench/api/src/modules/inbox/dependencies.py 的 "
+            "require_inbox_service_token 校验 X-Inbox-Service-Token（与 "
+            "INBOX_SERVICE_TOKEN 比对，未配置一律拒绝）；没有登录主体，"
+            "不能用按用户计数的 rate_limit"
+        ),
+        review_by=NEAR_TERM,
+    ),
+    "POST /inbox/service/recipients": Exemption(
+        why=(
+            "服务间取人：apps/workbench/api/src/modules/inbox/dependencies.py 的 "
+            "require_inbox_service_token 校验 X-Inbox-Service-Token（与 "
+            "INBOX_SERVICE_TOKEN 比对，未配置一律拒绝）；没有登录主体，"
+            "不能用按用户计数的 rate_limit"
+        ),
+        review_by=NEAR_TERM,
+    ),
 }
 
 
