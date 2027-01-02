@@ -136,11 +136,9 @@ export default function WorkOrdersPage() {
             </ul>
           </Panel>
         )}
-        {totalPages > 1 && (
-          <div className="mt-3">
-            <Pager page={page} totalPages={totalPages} busy={q.isFetching} onChange={setPage} />
-          </div>
-        )}
+        <div className="mt-3">
+          <Pager page={page} totalPages={totalPages} busy={q.isFetching} onChange={setPage} />
+        </div>
       </div>
 
       <CreateWorkOrderModal open={createOpen} onClose={() => setCreateOpen(false)} />

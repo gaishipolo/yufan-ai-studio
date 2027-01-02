@@ -174,16 +174,14 @@ export default function ContentScriptListPage() {
             </ul>
           </Panel>
         )}
-        {totalPages > 1 && (
-          <div className="mt-3">
-            <Pager
-              page={page}
-              totalPages={totalPages}
-              busy={q.isFetching}
-              onChange={setPage}
-            />
-          </div>
-        )}
+        <div className="mt-3">
+          <Pager
+            page={page}
+            totalPages={totalPages}
+            busy={q.isFetching}
+            onChange={setPage}
+          />
+        </div>
       </div>
 
       <Modal open={newOpen} onClose={() => setNewOpen(false)} title="新建脚本" width={460}>

@@ -19,7 +19,10 @@ const spies = vi.hoisted(() => ({
   createRule: vi.fn(),
   updateRule: vi.fn(),
   importRules: vi.fn(),
+  scriptParams: { current: {} as Record<string, unknown> },
   scripts: { current: [] as ContentScriptOut[] },
+  scriptsError: { current: false },
+  scriptsRefetch: vi.fn(),
   scriptDetail: { current: null as ContentScriptDetailOut | null },
   checks: { current: [] as ComplianceCheckSummaryOut[] },
   runCheck: vi.fn(),
@@ -55,13 +58,16 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useCreateComplianceRule: () => ({ mutateAsync: spies.createRule, isPending: false }),
   useUpdateComplianceRule: () => ({ mutateAsync: spies.updateRule, isPending: false }),
   useImportComplianceRules: () => ({ mutateAsync: spies.importRules, isPending: false }),
-  useContentScripts: () => ({
-    data: { items: spies.scripts.current, total: spies.scripts.current.length },
-    isLoading: false,
-    isError: false,
-    error: null,
-    refetch: vi.fn(),
-  }),
+  useContentScripts: (params: Record<string, unknown>) => {
+    spies.scriptParams.current = params;
+    return {
+      data: { items: spies.scripts.current, total: spies.scripts.current.length },
+      isLoading: false,
+      isError: spies.scriptsError.current,
+      error: spies.scriptsError.current ? new Error('脚本服务不可用') : null,
+      refetch: spies.scriptsRefetch,
+    };
+  },
   useContentScript: () => ({
     data: spies.scriptDetail.current,
     isLoading: false,
@@ -154,7 +160,10 @@ beforeEach(() => {
   spies.createRule.mockReset();
   spies.updateRule.mockReset();
   spies.importRules.mockReset();
+  spies.scriptParams.current = {};
   spies.scripts.current = [];
+  spies.scriptsError.current = false;
+  spies.scriptsRefetch.mockReset();
   spies.scriptDetail.current = null;
   spies.checks.current = [];
   spies.runCheck.mockReset();
@@ -404,5 +413,28 @@ describe('卡审台', () => {
     expect(screen.getByText('Q0001')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '通过' })).toBeNull();
     expect(screen.queryByRole('button', { name: '驳回' })).toBeNull();
+  });
+
+  it('预检工作台：脚本按标题搜索，加载失败展示错误态并可重试', async () => {
+    renderPage(['*']);
+    fireEvent.change(screen.getByLabelText('搜索脚本'), { target: { value: ' 外套 ' } });
+    await waitFor(() =>
+      expect(spies.scriptParams.current).toMatchObject({
+        scope: 'all',
+        q: '外套',
+        page: 1,
+        pageSize: 100,
+      }),
+    );
+  });
+
+  it('预检工作台：脚本加载失败时展示错误与重试，而非空数据', () => {
+    spies.scriptsError.current = true;
+    renderPage(['*']);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('脚本加载失败');
+    expect(screen.getByLabelText('选择脚本')).toHaveDisplayValue('脚本加载失败');
+    fireEvent.click(screen.getByRole('button', { name: /重试/ }));
+    expect(spies.scriptsRefetch).toHaveBeenCalledTimes(1);
   });
 });

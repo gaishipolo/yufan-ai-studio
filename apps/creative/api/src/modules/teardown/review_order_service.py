@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
-from core.exceptions import BadRequest, Forbidden, InvalidState, NotFound
+from core.exceptions import BadRequest, Forbidden, InvalidState, NotFound, StateChanged
 from core.ports.org_directory import user_names
 from db.base import utcnow
 from modules.teardown import notifications
 from modules.teardown.content_script_schema import ContentScriptVersionOut
-from modules.teardown.content_script_service import version_out
+from modules.teardown.content_script_service import framework_code_of, version_out
 from modules.teardown.models import (
     TeardownCardSubmission,
     TeardownContentScript,
@@ -155,6 +155,16 @@ async def _load_order(session: AsyncSession, review_id: str) -> TeardownReviewOr
     return row
 
 
+async def _load_order_for_update(
+    session: AsyncSession, review_id: str
+) -> TeardownReviewOrder:
+    """写操作加载：行锁串行化认领/勾选/批注/结论，避免并发覆盖。"""
+    row = await session.get(TeardownReviewOrder, review_id, with_for_update=True)
+    if row is None:
+        raise NotFound("审稿单不存在")
+    return row
+
+
 async def _enrich_orders(
     session: AsyncSession, rows: list[TeardownReviewOrder]
 ) -> list[ReviewOrderSummaryOut]:
@@ -220,7 +230,7 @@ async def _enrich_orders(
                 version_no=int(version.version_no) if version is not None else 0,
                 q_id=row.q_id or "",
                 q_code=q.code if q is not None else "",
-                framework_code=script.framework_code if script is not None else "",
+                framework_code=framework_code_of(version.segments) if version is not None else "",
                 round_no=int(row.round_no or 1),
                 status=row.status or "pending",
                 assignee_id=row.assignee_id or "",
@@ -360,41 +370,136 @@ def _ensure_not_other_assignee(row: TeardownReviewOrder, actor: CurrentUser) -> 
         raise Forbidden("该审稿单已由其他人认领")
 
 
+async def _update_review_row(
+    session: AsyncSession, row: TeardownReviewOrder, values: dict[str, Any]
+) -> None:
+    """带乐观版本条件更新审稿单；并发冲突回滚并抛 StateChanged(409)。"""
+    base = int(row.version or 0)
+    now = utcnow()
+    result = await session.execute(
+        update(TeardownReviewOrder)
+        .where(
+            TeardownReviewOrder.id == row.id,
+            TeardownReviewOrder.version == base,
+        )
+        .values(**values, version=base + 1, updated_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if int(getattr(result, "rowcount", 0) or 0) != 1:
+        await session.rollback()
+        raise StateChanged("审稿单已被其他人更新，请刷新后重试")
+    row.version = base + 1
+    row.updated_at = now
+
+
 async def _ensure_editor(
     session: AsyncSession, row: TeardownReviewOrder, actor: CurrentUser
 ) -> None:
-    """写操作前置：必须是未结束、没被别人认领；未认领时自动认领并进入审阅中。"""
+    """写操作前置：必须是未结束、没被别人认领；未认领时条件更新原子认领。"""
     _ensure_active(row)
     _ensure_not_other_assignee(row, actor)
+    now = utcnow()
     if not row.assignee_id:
+        base = int(row.version or 0)
         old_status = row.status or ""
-        row.assignee_id = actor.id
+        values: dict[str, Any] = {
+            "assignee_id": actor.id,
+            "version": base + 1,
+            "updated_at": now,
+        }
         if row.first_opened_at is None:
-            row.first_opened_at = utcnow()
+            values["first_opened_at"] = now
+        if row.status == "pending":
+            values["status"] = "in_review"
+        result = await session.execute(
+            update(TeardownReviewOrder)
+            .where(
+                TeardownReviewOrder.id == row.id,
+                TeardownReviewOrder.assignee_id == "",
+                TeardownReviewOrder.version == base,
+            )
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        if int(getattr(result, "rowcount", 0) or 0) != 1:
+            review_pk = row.id
+            await session.rollback()
+            fresh = await session.get(TeardownReviewOrder, review_pk)
+            if (
+                fresh is not None
+                and fresh.assignee_id
+                and fresh.assignee_id != actor.id
+                and not _is_super(actor)
+            ):
+                raise Forbidden("该审稿单已由其他人认领")
+            raise StateChanged("审稿单已被更新，请刷新后重试")
+        row.assignee_id = actor.id
+        row.version = base + 1
+        row.updated_at = now
+        if row.first_opened_at is None:
+            row.first_opened_at = now
         if row.status == "pending":
             row.status = "in_review"
         _add_event(session, row, actor, action="claimed", from_status=old_status)
     elif row.first_opened_at is None:
-        row.first_opened_at = utcnow()
+        row.first_opened_at = now
 
 
 async def claim_review_order(
     session: AsyncSession, actor: CurrentUser, review_id: str
 ) -> ReviewOrderDetailOut:
-    row = await _load_order(session, review_id)
+    row = await _load_order_for_update(session, review_id)
     _ensure_active(row)
     _ensure_not_other_assignee(row, actor)
+    now = utcnow()
     if row.assignee_id != actor.id:
+        base = int(row.version or 0)
+        expected = row.assignee_id
         old_status = row.status or ""
-        row.assignee_id = actor.id
+        values: dict[str, Any] = {
+            "assignee_id": actor.id,
+            "version": base + 1,
+            "updated_at": now,
+        }
         if row.first_opened_at is None:
-            row.first_opened_at = utcnow()
+            values["first_opened_at"] = now
+        if row.status == "pending":
+            values["status"] = "in_review"
+        result = await session.execute(
+            update(TeardownReviewOrder)
+            .where(
+                TeardownReviewOrder.id == row.id,
+                TeardownReviewOrder.assignee_id == expected,
+                TeardownReviewOrder.version == base,
+            )
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        if int(getattr(result, "rowcount", 0) or 0) != 1:
+            review_pk = row.id
+            await session.rollback()
+            fresh = await session.get(TeardownReviewOrder, review_pk)
+            if (
+                fresh is not None
+                and fresh.assignee_id
+                and fresh.assignee_id != actor.id
+                and not _is_super(actor)
+            ):
+                raise Forbidden("该审稿单已由其他人认领")
+            raise StateChanged("审稿单已被更新，请刷新后重试")
+        row.assignee_id = actor.id
+        row.version = base + 1
+        row.updated_at = now
+        if row.first_opened_at is None:
+            row.first_opened_at = now
         if row.status == "pending":
             row.status = "in_review"
         _add_event(session, row, actor, action="claimed", from_status=old_status)
     elif row.first_opened_at is None:
-        row.first_opened_at = utcnow()
-    row.updated_at = utcnow()
+        row.first_opened_at = now
+        row.updated_at = now
+    else:
+        row.updated_at = now
     await session.commit()
     return await get_review_order(session, row.id)
 
@@ -405,7 +510,7 @@ async def update_gates(
     review_id: str,
     payload: ReviewOrderGatesUpdateIn,
 ) -> ReviewOrderDetailOut:
-    row = await _load_order(session, review_id)
+    row = await _load_order_for_update(session, review_id)
     await _ensure_editor(session, row, actor)
     gates = _normalize_gates(row.gates)
     checklist = _normalize_checklist(row.checklist)
@@ -419,9 +524,11 @@ async def update_gates(
         for key in CHECKLIST_KEYS:
             if key in patch and patch[key] is not None:
                 checklist[key] = bool(patch[key])
+    await _update_review_row(
+        session, row, {"gates": gates, "checklist": checklist}
+    )
     row.gates = gates
     row.checklist = checklist
-    row.updated_at = utcnow()
     await session.commit()
     return await get_review_order(session, row.id)
 
@@ -432,7 +539,7 @@ async def add_comment(
     review_id: str,
     payload: ReviewCommentIn,
 ) -> ReviewOrderDetailOut:
-    row = await _load_order(session, review_id)
+    row = await _load_order_for_update(session, review_id)
     await _ensure_editor(session, row, actor)
     field = payload.field
     segment = (payload.segment_key or "").strip()
@@ -456,7 +563,7 @@ async def add_comment(
             author_id=actor.id,
         )
     )
-    row.updated_at = utcnow()
+    await _update_review_row(session, row, {})
     await session.commit()
     return await get_review_order(session, row.id)
 
@@ -467,7 +574,7 @@ async def delete_comment(
     review_id: str,
     comment_id: str,
 ) -> ReviewOrderDetailOut:
-    row = await _load_order(session, review_id)
+    row = await _load_order_for_update(session, review_id)
     await _ensure_editor(session, row, actor)
     comment = await session.get(TeardownReviewComment, comment_id)
     if comment is None or comment.review_id != row.id:
@@ -475,7 +582,7 @@ async def delete_comment(
     if comment.author_id != actor.id and not _is_super(actor):
         raise Forbidden("只能删除自己的批注")
     await session.delete(comment)
-    row.updated_at = utcnow()
+    await _update_review_row(session, row, {})
     await session.commit()
     return await get_review_order(session, row.id)
 
@@ -486,7 +593,7 @@ async def decide_review(
     review_id: str,
     payload: ReviewDecisionIn,
 ) -> ReviewOrderDetailOut:
-    row = await _load_order(session, review_id)
+    row = await _load_order_for_update(session, review_id)
     await _ensure_editor(session, row, actor)
     old_status = row.status or ""
     note = (payload.summary_note or "").strip()[:1000]
@@ -495,7 +602,7 @@ async def decide_review(
         checklist = _normalize_checklist(row.checklist)
         if not all(gates.values()) or not all(checklist.values()):
             raise InvalidState("三关和 6 项检查单全部通过后才能通过")
-        row.status = "approved"
+        new_status = "approved"
     else:
         annotation_count = int(
             await session.scalar(
@@ -509,10 +616,20 @@ async def decide_review(
         )
         if annotation_count == 0:
             raise InvalidState("退回修改前至少添加一条段+字段批注")
-        row.status = "returned"
-    row.finished_at = utcnow()
+        new_status = "returned"
+    finished_at = utcnow()
+    await _update_review_row(
+        session,
+        row,
+        {
+            "status": new_status,
+            "finished_at": finished_at,
+            "summary_note": note,
+        },
+    )
+    row.status = new_status
+    row.finished_at = finished_at
     row.summary_note = note
-    row.updated_at = utcnow()
     _add_event(
         session,
         row,

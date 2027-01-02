@@ -36,6 +36,7 @@ import { SegmentCard } from './SegmentCard';
 import { SubmitCardModal } from './SubmitCardModal';
 import { VersionCompareModal } from './VersionCompareModal';
 import {
+  MAX_BENCHMARKS_PER_SEGMENT,
   SEGMENT_KEYS,
   SEGMENT_META,
   newSegment,
@@ -294,12 +295,21 @@ function ScriptEditor({
     setSegments((prev) => prev.filter((seg) => seg.uid !== uid));
   };
   const addSegment = (key: SegmentKey) => {
-    setSegments((prev) => [...prev, newSegment(key)]);
+    setSegments((prev) =>
+      prev.some((seg) => seg.key === key) ? prev : [...prev, newSegment(key)],
+    );
   };
   const addBenchmark = (uid: string, benchmark: ContentScriptBenchmarkIn) => {
+    const target = segments.find((seg) => seg.uid === uid);
+    if (target && target.benchmark.length >= MAX_BENCHMARKS_PER_SEGMENT) {
+      toast(`每段最多 ${MAX_BENCHMARKS_PER_SEGMENT} 条对标`, 'error');
+      return;
+    }
     setSegments((prev) =>
       prev.map((seg) =>
-        seg.uid === uid ? { ...seg, benchmark: [...seg.benchmark, benchmark] } : seg,
+        seg.uid === uid && seg.benchmark.length < MAX_BENCHMARKS_PER_SEGMENT
+          ? { ...seg, benchmark: [...seg.benchmark, benchmark] }
+          : seg,
       ),
     );
   };
@@ -339,17 +349,22 @@ function ScriptEditor({
         {dirty && <Chip tone="warn">有未保存修改</Chip>}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {canEdit &&
-            SEGMENT_KEYS.map((key) => (
-              <Button
-                key={key}
-                size="sm"
-                variant="ghost"
-                icon={<Plus size={13} />}
-                onClick={() => addSegment(key)}
-              >
-                添加{SEGMENT_META[key].short}
-              </Button>
-            ))}
+            SEGMENT_KEYS.map((key) => {
+              const exists = segments.some((seg) => seg.key === key);
+              return (
+                <Button
+                  key={key}
+                  size="sm"
+                  variant="ghost"
+                  icon={<Plus size={13} />}
+                  disabled={exists}
+                  title={exists ? '该段位已存在' : undefined}
+                  onClick={() => addSegment(key)}
+                >
+                  添加{SEGMENT_META[key].short}
+                </Button>
+              );
+            })}
           {canEdit && (
             <Button
               size="sm"
@@ -389,6 +404,9 @@ function ScriptEditor({
                 segment={segment}
                 index={index}
                 readOnly={!canEdit}
+                unavailableKeys={segments
+                  .filter((other) => other.uid !== segment.uid)
+                  .map((other) => other.key)}
                 onChange={(patch) => patchSegment(segment.uid, patch)}
                 onRemove={() => removeSegment(segment.uid)}
                 onPickBenchmark={() => setPickingUid(segment.uid)}

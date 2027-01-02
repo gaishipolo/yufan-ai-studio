@@ -394,6 +394,17 @@ def test_update_work_order_and_segments_with_permissions(
     assert client.get(ORDERS, headers=reader).status_code == 200
     assert client.get(ELIGIBLE, headers=reader).status_code == 200
     assert client.get(f"{ORDERS}/{w_id}", headers=reader).status_code == 200
+    # 列表支持按制作单编号 / 脚本标题搜索
+    by_code = client.get(ORDERS, params={"q": w["code"]}, headers=reader)
+    assert by_code.status_code == 200, by_code.text
+    assert [item["id"] for item in by_code.json()["data"]["items"]] == [w_id]
+    by_title = client.get(
+        ORDERS, params={"q": TITLE_PREFIX + "派发更新演示"}, headers=reader
+    )
+    assert by_title.status_code == 200, by_title.text
+    assert w_id in [item["id"] for item in by_title.json()["data"]["items"]]
+    missed = client.get(ORDERS, params={"q": "不存在的制作单关键字"}, headers=reader)
+    assert missed.json()["data"]["total"] == 0
     assert (
         client.post(ORDERS, json={"versionId": v1}, headers=reader).status_code == 403
     )
@@ -563,3 +574,40 @@ def test_update_work_order_and_segments_with_permissions(
     recreated = client.post(ORDERS, json={"versionId": v1}, headers=producer)
     assert recreated.status_code == 201, recreated.text
     assert recreated.json()["data"]["code"] != w["code"]
+
+
+def test_active_work_order_unique_index_blocks_same_version(
+    client: TestClient, clean_work_orders: None
+) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    admin = admin_headers(client)
+    script = _create_script(client, admin, "有效单唯一约束")
+    v1 = script["currentVersion"]["id"]
+    _approve_version(client, admin, v1)
+    created = client.post(ORDERS, json={"versionId": v1}, headers=admin)
+    assert created.status_code == 201, created.text
+
+    async def insert_duplicate() -> bool:
+        async with get_session_factory()() as session:
+            session.add(
+                TeardownWorkOrder(
+                    code="W9999",
+                    script_id=script["id"],
+                    version_id=v1,
+                    q_id="",
+                    p_id="",
+                    owner_id="u_001",
+                    due_at="",
+                    note="",
+                    status="pending_dispatch",
+                )
+            )
+            try:
+                await session.commit()
+            except IntegrityError:
+                await session.rollback()
+                return True
+        return False
+
+    assert asyncio.run(insert_duplicate()) is True

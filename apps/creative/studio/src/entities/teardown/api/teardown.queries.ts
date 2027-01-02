@@ -1601,6 +1601,8 @@ export function useSubmitCardSubmissionResult() {
       teardownApi.compliance.submitResult(id, body),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: complianceKeys.submissionsRoot });
+      // Q 通过会自动生成审稿单 P（以及 P 列表计数变化）
+      void qc.invalidateQueries({ queryKey: ['teardown', 'review-orders'] });
     },
   });
 }
@@ -1678,7 +1680,11 @@ export function useDecideReviewOrder() {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: ReviewDecisionIn }) =>
       teardownApi.reviewOrders.decide(id, body),
-    onSuccess: (data) => syncReviewOrderDetail(qc, data),
+    onSuccess: (data) => {
+      syncReviewOrderDetail(qc, data);
+      // P 通过 / 退回会改变可下单版本列表
+      void qc.invalidateQueries({ queryKey: ['teardown', 'work-orders'] });
+    },
   });
 }
 
@@ -1698,6 +1704,8 @@ function syncWorkOrderDetail(
 ): void {
   qc.setQueryData(workOrderKeys.item(data.id), data);
   void qc.invalidateQueries({ queryKey: ['teardown', 'work-orders', 'list'] });
+  // 取消制作单会让版本重新进入可下单列表
+  void qc.invalidateQueries({ queryKey: workOrderKeys.eligible() });
 }
 
 export function useWorkOrders(params: Record<string, unknown>, enabled = true) {

@@ -8774,6 +8774,19 @@
             "description": "制作单状态筛选"
           },
           {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "description": "搜制作单编号/脚本标题",
+              "default": "",
+              "title": "Q"
+            },
+            "description": "搜制作单编号/脚本标题"
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,

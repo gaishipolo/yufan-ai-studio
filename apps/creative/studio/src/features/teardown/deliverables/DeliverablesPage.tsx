@@ -126,11 +126,9 @@ export default function DeliverablesPage() {
             </ul>
           </Panel>
         )}
-        {totalPages > 1 && (
-          <div className="mt-3">
-            <Pager page={page} totalPages={totalPages} busy={q.isFetching} onChange={setPage} />
-          </div>
-        )}
+        <div className="mt-3">
+          <Pager page={page} totalPages={totalPages} busy={q.isFetching} onChange={setPage} />
+        </div>
       </div>
 
       {createOpen && <CreateDeliverableModal onClose={() => setCreateOpen(false)} />}

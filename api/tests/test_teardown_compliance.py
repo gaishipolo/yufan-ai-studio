@@ -616,3 +616,92 @@ def test_compliance_rule_import_and_permissions(
     assert all(
         hit["field"] != "subtitle" for hit in hits if hit["ruleCode"] == literal_rule["code"]
     )
+
+
+def test_submission_result_stale_concurrent_writes_are_rejected(
+    client: TestClient, clean_compliance: None
+) -> None:
+    """并发录入同一 Q 的结果：旧快照请求被条件 UPDATE 拒绝，Q 状态与 P 数量一致。"""
+    from core.context import CurrentUser
+    from core.exceptions import InvalidState
+    from db.session import get_session_factory
+    from modules.teardown import card_submission_service
+    from modules.teardown.compliance_schema import CardSubmissionResultIn
+    from modules.teardown.models import TeardownCardSubmission
+
+    admin = admin_headers(client)
+    me = client.get("/api/v1/identity/me", headers=admin)
+    assert me.status_code == 200, me.text
+    me_data = me.json()["data"]
+    actor = CurrentUser(
+        id=me_data["id"],
+        name=me_data.get("displayName") or me_data.get("username") or "admin",
+        permissions=frozenset({"*"}),
+    )
+
+    def make_submission(title: str) -> tuple[str, str]:
+        script = _script(client, admin, title, [_segment("A", content="普通口播文案")])
+        version_id = script["currentVersion"]["id"]
+        resp = client.post(
+            SUBMISSIONS,
+            json={"versionId": version_id, "platform": "抖音"},
+            headers=admin,
+        )
+        assert resp.status_code == 201, resp.text
+        return version_id, resp.json()["data"]["id"]
+
+    # 场景 A：先通过，后到的旧快照驳回必须失败，最终 Q=approved 且仅 1 张 P
+    v_a, q_a = make_submission("结果并发通过")
+
+    async def approve_then_stale_reject() -> None:
+        sf = get_session_factory()
+        async with sf() as s1, sf() as s2:
+            stale = await s2.get(TeardownCardSubmission, q_a)
+            assert stale is not None and stale.status == "submitted"
+            await s2.commit()  # 释放只读事务，但身份映射仍保留旧快照
+            await card_submission_service.record_submission_result(
+                s1, actor, q_a, CardSubmissionResultIn(result="approved")
+            )
+            with pytest.raises(InvalidState):
+                await card_submission_service.record_submission_result(
+                    s2,
+                    actor,
+                    q_a,
+                    CardSubmissionResultIn(result="rejected", reject_text="驳回"),
+                )
+
+    asyncio.run(approve_then_stale_reject())
+    q_a_row = client.get(f"{SUBMISSIONS}/{q_a}", headers=admin).json()["data"]
+    assert q_a_row["status"] == "approved"
+    p_a = client.get(
+        "/api/v1/teardown/review-orders", params={"versionId": v_a}, headers=admin
+    )
+    assert p_a.json()["data"]["total"] == 1
+
+    # 场景 B：先驳回，后到的旧快照通过必须失败，最终 Q=rejected 且 0 张 P
+    v_b, q_b = make_submission("结果并发驳回")
+
+    async def reject_then_stale_approve() -> None:
+        sf = get_session_factory()
+        async with sf() as s1, sf() as s2:
+            stale = await s2.get(TeardownCardSubmission, q_b)
+            assert stale is not None and stale.status == "submitted"
+            await s2.commit()
+            await card_submission_service.record_submission_result(
+                s1,
+                actor,
+                q_b,
+                CardSubmissionResultIn(result="rejected", reject_text="原文违规"),
+            )
+            with pytest.raises(InvalidState):
+                await card_submission_service.record_submission_result(
+                    s2, actor, q_b, CardSubmissionResultIn(result="approved")
+                )
+
+    asyncio.run(reject_then_stale_approve())
+    q_b_row = client.get(f"{SUBMISSIONS}/{q_b}", headers=admin).json()["data"]
+    assert q_b_row["status"] == "rejected"
+    p_b = client.get(
+        "/api/v1/teardown/review-orders", params={"versionId": v_b}, headers=admin
+    )
+    assert p_b.json()["data"]["total"] == 0

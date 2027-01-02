@@ -4,7 +4,7 @@
 
 ## 怎么写
 
-1. 复制 `TEMPLATE.md` 为 `NNNN-kebab-case.md`，编号顺延（当前最大 0041）。
+1. 复制 `TEMPLATE.md` 为 `NNNN-kebab-case.md`，编号顺延（当前最大 0042）。
 2. 状态写 **提议 / 已接受 / 已被取代**（被取代时写清取代者）；实现后补实现状态与验证测试。
 3. 必须写「否决的替代方案」：哪怕只是「不做」也要写原因。
 4. 在本页索引表登记一行；`scripts/check_agents.py` 校验编号连续、索引齐全与模板章节。
@@ -55,3 +55,4 @@
 | [0039-work-order-p0-locked-version-segment-dispatch.md](0039-work-order-p0-locked-version-segment-dispatch.md) | 制作单按 V9.2 05 落地 P0：锁版本、段位派发与已有素材引用 | 已接受并实现（第 4 批：制作单 P0） |
 | [0040-deliverable-p0-backfill-lineage.md](0040-deliverable-p0-backfill-lineage.md) | 成片按 V9.2 06 落地 P0：多成片回填、文件上传与 F→W→P→Q→S·v→对标谱系 | 已接受并实现（第 5 批：成片 P0） |
 | [0041-inbox-service-todos-and-creative-events.md](0041-inbox-service-todos-and-creative-events.md) | 跨端消息/待办接入：云端待办服务接口、创意服事件与云端取人 | 已接受并实现（第 6 批：P0 收尾） |
+| [0042-p0-review-fixes-sequence-lock-and-concurrency.md](0042-p0-review-fixes-sequence-lock-and-concurrency.md) | P0 审查修复：K 序列回填、锁版本字段派生、并发不变量与输入边界 | 已接受并实现（第 1–6 批收尾修复） |

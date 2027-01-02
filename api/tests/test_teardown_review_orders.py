@@ -588,3 +588,123 @@ def test_review_claim_gates_comments_decision_and_recheck(
     assert final_list.json()["data"]["total"] == 2
     assert final_list.json()["data"]["counts"]["approved"] == 1
     assert final_list.json()["data"]["counts"]["returned"] == 1
+
+
+def _pending_review(client: TestClient, admin: dict[str, str], title: str) -> str:
+    script = _create_script(client, admin, title)
+    q = _submit_q(client, admin, script["currentVersion"]["id"])
+    _set_q_result(client, admin, q["id"], "approved")
+    listed = client.get(ORDERS, params={"scriptId": script["id"]}, headers=admin)
+    assert listed.status_code == 200, listed.text
+    return listed.json()["data"]["items"][0]["id"]
+
+
+def _me_actor(client: TestClient, headers: dict[str, str], permissions: set[str]):
+    from core.context import CurrentUser
+
+    me = client.get("/api/v1/identity/me", headers=headers)
+    assert me.status_code == 200, me.text
+    data = me.json()["data"]
+    return CurrentUser(
+        id=data["id"],
+        name=data.get("displayName") or data.get("username") or "",
+        permissions=frozenset(permissions),
+    )
+
+
+def test_concurrent_review_claim_only_one_reviewer_wins(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_reviews: None,
+) -> None:
+    from core.exceptions import Forbidden, StateChanged
+    from modules.teardown import review_order_service
+    from modules.teardown.models import TeardownReviewOrder
+
+    admin = admin_headers(client)
+    p_id = _pending_review(client, admin, "并发认领")
+    h1 = _user_headers(
+        client,
+        admin,
+        ["teardown:read", "teardown:review", "page:teardown-reviews"],
+    )
+    h2 = _user_headers(
+        client,
+        admin,
+        ["teardown:read", "teardown:review", "page:teardown-reviews"],
+    )
+    perms = {"teardown:read", "teardown:review", "page:teardown-reviews"}
+    actor1 = _me_actor(client, h1, perms)
+    actor2 = _me_actor(client, h2, perms)
+
+    async def scenario() -> None:
+        sf = get_session_factory()
+        async with sf() as s1, sf() as s2:
+            stale = [
+                await s1.get(TeardownReviewOrder, p_id),
+                await s2.get(TeardownReviewOrder, p_id),
+            ]
+
+            async def fake_load(session: object, review_id: str) -> TeardownReviewOrder:
+                assert review_id == p_id
+                return stale.pop(0)
+
+            monkeypatch.setattr(review_order_service, "_load_order_for_update", fake_load)
+            await review_order_service.claim_review_order(s1, actor1, p_id)
+            with pytest.raises((Forbidden, StateChanged)):
+                await review_order_service.claim_review_order(s2, actor2, p_id)
+
+    asyncio.run(scenario())
+    detail = client.get(f"{ORDERS}/{p_id}", headers=admin).json()["data"]
+    assert detail["assigneeId"] == actor1.id
+
+
+def test_concurrent_review_gates_stale_update_is_rejected(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    clean_reviews: None,
+) -> None:
+    from core.exceptions import StateChanged
+    from modules.teardown import review_order_service
+    from modules.teardown.models import TeardownReviewOrder
+    from modules.teardown.review_order_schema import (
+        ReviewGatesPatchIn,
+        ReviewOrderGatesUpdateIn,
+    )
+
+    admin = admin_headers(client)
+    p_id = _pending_review(client, admin, "并发勾选")
+    claimed = client.post(f"{ORDERS}/{p_id}/claim", headers=admin)
+    assert claimed.status_code == 200, claimed.text
+    actor = _me_actor(client, admin, {"*"})
+
+    async def scenario() -> None:
+        sf = get_session_factory()
+        async with sf() as s1, sf() as s2:
+            stale = [
+                await s1.get(TeardownReviewOrder, p_id),
+                await s2.get(TeardownReviewOrder, p_id),
+            ]
+
+            async def fake_load(session: object, review_id: str) -> TeardownReviewOrder:
+                assert review_id == p_id
+                return stale.pop(0)
+
+            monkeypatch.setattr(review_order_service, "_load_order_for_update", fake_load)
+            await review_order_service.update_gates(
+                s1,
+                actor,
+                p_id,
+                ReviewOrderGatesUpdateIn(gates=ReviewGatesPatchIn(case_video=True)),
+            )
+            with pytest.raises(StateChanged):
+                await review_order_service.update_gates(
+                    s2,
+                    actor,
+                    p_id,
+                    ReviewOrderGatesUpdateIn(gates=ReviewGatesPatchIn(framework=True)),
+                )
+
+    asyncio.run(scenario())
+    detail = client.get(f"{ORDERS}/{p_id}", headers=admin).json()["data"]
+    assert detail["gates"] == {"caseVideo": True, "framework": False, "script": False}

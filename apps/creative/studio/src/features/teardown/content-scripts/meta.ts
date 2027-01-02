@@ -21,6 +21,9 @@ export interface EditableSegment {
 
 export const SEGMENT_KEYS: SegmentKey[] = ['A', 'B', 'C', 'D'];
 
+/** 每段最多对标条数：与后端 ContentScriptSegmentIn.benchmark(max_length=10) 对齐 */
+export const MAX_BENCHMARKS_PER_SEGMENT = 10;
+
 export const SEGMENT_META: Record<SegmentKey, { name: string; short: string; label: string }> = {
   A: { name: '开头钩子', short: 'A 开头', label: 'A 开头钩子' },
   B: { name: '开头补充', short: 'B 开头补充', label: 'B 开头补充' },

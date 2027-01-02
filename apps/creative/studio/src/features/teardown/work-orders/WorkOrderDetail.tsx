@@ -394,7 +394,13 @@ function WorkOrderDetailBody({
             ) : undefined
           }
         />
-        {deliverables.length === 0 ? (
+        {deliverablesQ.isError ? (
+          <ErrorState
+            title="成片加载失败"
+            error={deliverablesQ.error}
+            onRetry={() => void deliverablesQ.refetch()}
+          />
+        ) : deliverables.length === 0 ? (
           <p className="text-meta text-ink-mute">本单还没有成片。</p>
         ) : (
           <ul className="flex flex-col gap-1.5">

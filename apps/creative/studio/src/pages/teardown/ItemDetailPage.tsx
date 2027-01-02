@@ -45,6 +45,7 @@ import { saveBlob } from '@/shared/lib/download';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
 import type { ContentScriptBenchmarkIn, ContentScriptSegmentIn } from '@/shared/api/schema';
 import { teardownApi } from '@app/entities/teardown/api/teardown.api';
+import { MAX_BENCHMARKS_PER_SEGMENT } from '@app/features/teardown/content-scripts/meta';
 import {
   teardownKeys,
   useBackfillCreative,
@@ -866,8 +867,8 @@ export default function ItemDetailPage() {
     itemId: itemId ?? '',
     segmentIndex: seg.index,
     shotId: '',
-    label: seg.label ?? '',
-    itemTitle: item?.title ?? '',
+    label: (seg.label ?? '').slice(0, 80),
+    itemTitle: (item?.title ?? '').slice(0, 160),
     startSec: seg.startSec,
     endSec: seg.endSec,
     excerpt: segmentExcerptFor(seg),
@@ -893,8 +894,10 @@ export default function ItemDetailPage() {
         key = 'C';
       }
       const list = grouped.get(key) ?? [];
-      list.push(benchmarkForSegment(seg, activeReport));
-      grouped.set(key, list);
+      if (list.length < MAX_BENCHMARKS_PER_SEGMENT) {
+        list.push(benchmarkForSegment(seg, activeReport));
+        grouped.set(key, list);
+      }
     }
     const order: ('A' | 'B' | 'C' | 'D')[] = ['A', 'B', 'C', 'D'];
     const segments: ContentScriptSegmentIn[] = order
@@ -922,13 +925,17 @@ export default function ItemDetailPage() {
     if (!res || !activeReport || selectedShotIndexes.length === 0) return;
     const chosen = (res.shots ?? []).filter((shot) => selectedShotIndexes.includes(shot.index));
     if (chosen.length === 0) return;
+    if (chosen.length > MAX_BENCHMARKS_PER_SEGMENT) {
+      toast(`每段最多引用 ${MAX_BENCHMARKS_PER_SEGMENT} 条对标`, 'error');
+      return;
+    }
     const benchmarks: ContentScriptBenchmarkIn[] = chosen.map((shot) => ({
       reportId: activeReport.id,
       itemId: itemId ?? '',
       segmentIndex: shot.segmentIndex ?? 0,
       shotId: shot.shotId ?? '',
       label: `镜 ${shot.index}`,
-      itemTitle: item?.title ?? '',
+      itemTitle: (item?.title ?? '').slice(0, 160),
       startSec: shot.startSec,
       endSec: shot.endSec,
       excerpt: (shot.transcriptZh || shot.transcriptOriginal || '').trim().slice(0, 180),
@@ -1913,13 +1920,19 @@ export default function ItemDetailPage() {
                             size="sm"
                             icon={<NotebookPen size={13} />}
                             loading={createScript.isPending}
-                            disabled={!canWriteScript || selectedShotIndexes.length === 0}
+                            disabled={
+                              !canWriteScript ||
+                              selectedShotIndexes.length === 0 ||
+                              selectedShotIndexes.length > MAX_BENCHMARKS_PER_SEGMENT
+                            }
                             title={
                               !canWriteScript
                                 ? '需要创意脚本编辑权限'
                                 : selectedShotIndexes.length === 0
                                   ? '先选镜头'
-                                  : '把所选镜头作为参考引用进新脚本'
+                                  : selectedShotIndexes.length > MAX_BENCHMARKS_PER_SEGMENT
+                                    ? `每段最多引用 ${MAX_BENCHMARKS_PER_SEGMENT} 条对标`
+                                    : '把所选镜头作为参考引用进新脚本'
                             }
                             onClick={() => void quoteSelectedShots()}
                           >

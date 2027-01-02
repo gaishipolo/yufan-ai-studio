@@ -57,12 +57,13 @@ async def list_work_orders(
         ],
         Query(description="制作单状态筛选"),
     ] = "all",
+    q: Annotated[str, Query(max_length=80, description="搜制作单编号/脚本标题")] = "",
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(alias="pageSize", ge=1, le=100)] = 20,
 ) -> ApiResponse[WorkOrderListOut]:
     return ApiResponse.ok(
         await work_order_service.list_work_orders(
-            session, status=status, page=page, page_size=page_size
+            session, status=status, q=q, page=page, page_size=page_size
         )
     )
 

@@ -940,7 +940,7 @@ def test_scene_boundaries_table_upgrades_and_downgrades(migrated: Path) -> None:
     command.upgrade(config, "head")
     assert table_exists()
     heads = ScriptDirectory.from_config(config).get_heads()
-    assert heads == ["c9e4f1a7d2b6"], heads
+    assert heads == ["d2a6c9e4f1b7"], heads
 
 
 def test_cut_effects_column_is_nullable_and_old_rows_stay_null(
@@ -1472,6 +1472,9 @@ def test_compliance_rules_seeded_on_migration(migrated: Path) -> None:
             "SELECT code, risk_level, match_type, field_scope, source_channel, source_ref,"
             " terms FROM teardown_compliance_rules ORDER BY code"
         ).fetchall()
+        k_sequence = conn.execute(
+            "SELECT next_value FROM teardown_object_sequences WHERE kind = 'K'"
+        ).fetchone()
     finally:
         conn.close()
     assert {
@@ -1491,3 +1494,85 @@ def test_compliance_rules_seeded_on_migration(migrated: Path) -> None:
     assert all("visual_prompt" not in row[3] for row in rows if row not in visual)
     assert rows[7][0] == "K-0008" and rows[7][5] == "extreme_word"
     assert any("最低价" in term for term in json.loads(rows[7][6]))
+    # 种子占用 K-0001..K-0012，序列必须推进到 13，后续取号才不会撞唯一约束
+    assert k_sequence == (13,)
+
+
+def test_repair_migration_heals_legacy_c9e_db(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """模拟旧版迁移升到 c9e 的库：缺 K 序列、缺审稿 version 列与在途唯一索引，修复迁移全部补齐。"""
+    import asyncio
+    import sqlite3
+
+    from core.config import reload_settings
+    from db import session as db_session
+
+    db_file = tmp_path / "k-seq-repair.db"
+    monkeypatch.setenv("DB_URL", f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    reload_settings()
+    db_session.reset_state_for_tests()
+    try:
+        config = _config()
+        command.upgrade(config, "c9e4f1a7d2b6")
+        conn = sqlite3.connect(db_file)
+        try:
+            conn.execute("DELETE FROM teardown_object_sequences WHERE kind = 'K'")
+            # 旧版 a7c3 / f4d2 迁移没有这两项（原地修正只影响新库），先删掉模拟旧库结构
+            conn.execute("DROP INDEX IF EXISTS uq_teardown_work_orders_active_version")
+            conn.execute("ALTER TABLE teardown_review_orders DROP COLUMN version")
+            conn.commit()
+        finally:
+            conn.close()
+        command.upgrade(config, "head")
+        conn = sqlite3.connect(db_file)
+        try:
+            seq = conn.execute(
+                "SELECT next_value FROM teardown_object_sequences WHERE kind = 'K'"
+            ).fetchone()
+            rule_count = conn.execute(
+                "SELECT COUNT(*) FROM teardown_compliance_rules"
+            ).fetchone()[0]
+            review_version = next(
+                (
+                    row
+                    for row in conn.execute("PRAGMA table_info(teardown_review_orders)")
+                    if row[1] == "version"
+                ),
+                None,
+            )
+            wo_index = next(
+                (
+                    row
+                    for row in conn.execute("PRAGMA index_list(teardown_work_orders)")
+                    if row[1] == "uq_teardown_work_orders_active_version"
+                ),
+                None,
+            )
+            wo_index_sql = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type = 'index' "
+                "AND name = 'uq_teardown_work_orders_active_version'"
+            ).fetchone()
+        finally:
+            conn.close()
+        from modules.teardown.object_code import next_object_code
+
+        async def take() -> str:
+            async with db_session.get_session_factory()() as session:
+                code = await next_object_code(session, "K")
+                await session.rollback()
+                return code
+
+        issued = asyncio.run(take())
+    finally:
+        reload_settings()
+        db_session.reset_state_for_tests()
+
+    assert rule_count == 12
+    assert seq == (13,)
+    assert issued == "K-0013"
+    assert review_version is not None
+    assert review_version[3] == 1
+    assert str(review_version[4]).strip("'") == "0"
+    assert wo_index is not None and wo_index[2] == 1 and wo_index[4] == 1
+    assert wo_index_sql is not None and "status != 'cancelled'" in wo_index_sql[0]

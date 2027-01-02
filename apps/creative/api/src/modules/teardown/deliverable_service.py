@@ -18,7 +18,7 @@ from db.base import utcnow
 from infra.storage.base import ObjectStorage
 from modules.teardown import notifications
 from modules.teardown.content_script_schema import ContentScriptBenchmarkOut
-from modules.teardown.content_script_service import version_out
+from modules.teardown.content_script_service import framework_code_of, version_out
 from modules.teardown.deliverable_schema import (
     DeliverableCreateIn,
     DeliverableDetailOut,
@@ -165,7 +165,7 @@ async def _enrich(
                 script_title=script.title if script is not None else "",
                 version_id=row.version_id or "",
                 version_no=int(version.version_no) if version is not None else 0,
-                framework_code=script.framework_code if script is not None else "",
+                framework_code=framework_code_of(version.segments) if version is not None else "",
                 link_url=row.link_url or "",
                 storage_key=row.storage_key or "",
                 file_name=row.file_name or "",
@@ -362,7 +362,7 @@ async def _lineage(
         version_out_model = LineageVersionOut(
             id=version.id,
             version_no=int(version.version_no or 0),
-            framework_code=script.framework_code if script is not None else "",
+            framework_code=framework_code_of(version.segments),
             segments=list(payload.segments),
         )
         seen: set[tuple[Any, ...]] = set()

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
@@ -13,6 +13,7 @@ from core.exceptions import BadRequest, InvalidState, NotFound
 from core.ports.org_directory import user_names
 from db.base import utcnow
 from modules.teardown import notifications
+from modules.teardown.content_script_service import framework_code_of
 from modules.teardown.models import (
     TeardownCardSubmission,
     TeardownContentScript,
@@ -22,6 +23,7 @@ from modules.teardown.models import (
     TeardownWorkOrderSegment,
 )
 from modules.teardown.object_code import next_object_code
+from modules.teardown.search import escape_like
 from modules.teardown.work_order_schema import (
     WorkOrderCountsOut,
     WorkOrderCreateIn,
@@ -168,7 +170,7 @@ async def list_eligible_versions(session: AsyncSession) -> list[WorkOrderEligibl
                 version_id=version.id,
                 version_no=int(version.version_no or 0),
                 category=script.category or "",
-                framework_code=script.framework_code or "",
+                framework_code=framework_code_of(version.segments),
                 q_id=submission.id,
                 q_code=submission.code or "",
                 p_id=order.id,
@@ -268,7 +270,7 @@ async def _enrich_orders(
                 script_title=script.title if script is not None else "",
                 version_id=row.version_id or "",
                 version_no=int(version.version_no) if version is not None else 0,
-                framework_code=script.framework_code if script is not None else "",
+                framework_code=framework_code_of(version.segments) if version is not None else "",
                 q_code=submissions.get(row.q_id).code if submissions.get(row.q_id) else "",
                 p_code=reviews.get(row.p_id).code if reviews.get(row.p_id) else "",
                 owner_id=row.owner_id or "",
@@ -288,6 +290,7 @@ async def list_work_orders(
     session: AsyncSession,
     *,
     status: str = "all",
+    q: str = "",
     page: int = 1,
     page_size: int = 20,
 ) -> WorkOrderListOut:
@@ -309,6 +312,18 @@ async def list_work_orders(
     conditions: list[Any] = []
     if status in VALID_ORDER_STATUSES:
         conditions.append(TeardownWorkOrder.status == status)
+    keyword = (q or "").strip()
+    if keyword:
+        like = f"%{escape_like(keyword)}%"
+        script_ids = select(TeardownContentScript.id).where(
+            TeardownContentScript.title.ilike(like, escape="\\")
+        )
+        conditions.append(
+            or_(
+                TeardownWorkOrder.code.ilike(like, escape="\\"),
+                TeardownWorkOrder.script_id.in_(script_ids),
+            )
+        )
     total = int(
         await session.scalar(
             select(func.count(TeardownWorkOrder.id)).where(*conditions)
@@ -404,7 +419,12 @@ async def create_work_order(
     version = await session.get(TeardownContentScriptVersion, payload.version_id)
     if version is None:
         raise NotFound("脚本版本不存在")
-    script = await session.get(TeardownContentScript, version.script_id)
+    # 锁脚本行串行化同版本并发下单：后到的请求会看到先提交的有效 W 并拒绝
+    script = await session.scalar(
+        select(TeardownContentScript)
+        .where(TeardownContentScript.id == version.script_id)
+        .with_for_update()
+    )
     if script is None:
         raise NotFound("脚本不存在")
     if script.current_version_id != version.id:

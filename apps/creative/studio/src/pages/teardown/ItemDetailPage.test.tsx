@@ -368,6 +368,42 @@ describe('视频详情与拆解报告（mock）', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/teardown/scripts/s-new'));
   });
 
+
+  it('按报告生成骨架：单段位对标最多 10 条，超长标题/标签按后端上限截断', async () => {
+    spies.createContentScriptAsync.mockResolvedValue({ id: 's-cap' });
+    const base = store.getReport('r-it-01-1');
+    const baseSeg = base.result!.structureSegments[0]!;
+    spies.reportOverrideState.value = {
+      result: {
+        ...base.result,
+        structureSegments: Array.from({ length: 12 }, (_, index) => ({
+          ...baseSeg,
+          index: 100 + index,
+          label: `超长段落标签${index}${'长'.repeat(90)}`,
+          stage: 'body',
+          startSec: index,
+          endSec: index + 1,
+        })),
+      },
+    };
+    spies.itemOverrideState.value = { title: '长'.repeat(200) };
+    renderDetail('it-01');
+    fireEvent.click(screen.getByRole('button', { name: '按报告生成骨架' }));
+    await waitFor(() => expect(spies.createContentScriptAsync).toHaveBeenCalledTimes(1));
+    const [payload] = spies.createContentScriptAsync.mock.calls[0] as [
+      {
+        segments: {
+          key: string;
+          benchmark?: { label?: string; itemTitle?: string }[];
+        }[];
+      },
+    ];
+    const cSeg = payload.segments.find((seg) => seg.key === 'C');
+    expect(cSeg?.benchmark).toHaveLength(10);
+    expect(cSeg?.benchmark?.[0]?.label?.length).toBeLessThanOrEqual(80);
+    expect(cSeg?.benchmark?.[0]?.itemTitle?.length).toBeLessThanOrEqual(160);
+  });
+
   it('勾选镜头后点「引用到脚本」：新建脚本并预填对标镜头', async () => {
     spies.createContentScriptAsync.mockResolvedValue({ id: 's-quote' });
     renderDetail('it-01');

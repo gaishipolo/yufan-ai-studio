@@ -155,11 +155,9 @@ export function RulesPanel({ canManage }: { canManage: boolean }) {
             })}
           </ul>
         )}
-        {totalPages > 1 && (
-          <div className="mt-3">
-            <Pager page={page} totalPages={totalPages} busy={q.isFetching} onChange={setPage} />
-          </div>
-        )}
+        <div className="mt-3">
+          <Pager page={page} totalPages={totalPages} busy={q.isFetching} onChange={setPage} />
+        </div>
       </div>
 
       <RuleFormModal open={formOpen} rule={editing} onClose={() => setFormOpen(false)} />

@@ -19,8 +19,10 @@ export function CreateDeliverableModal({
   const navigate = useNavigate();
   const create = useCreateDeliverable();
   const upload = useUploadDeliverableFile();
+  const [workKeyword, setWorkKeyword] = useState('');
+  const keyword = workKeyword.trim();
   const worksQ = useWorkOrders(
-    { status: 'all', page: 1, pageSize: 100 },
+    { status: 'all', q: keyword, page: 1, pageSize: 100 },
     !fixedWorkOrderId,
   );
   const workOptions = (worksQ.data?.items ?? []).filter(
@@ -88,6 +90,14 @@ export function CreateDeliverableModal({
       <div className="flex max-h-[72vh] flex-col gap-3 overflow-y-auto p-4.5">
         {!fixedWorkOrderId && (
           <FormField label="所属制作单" htmlFor="deliverable-work-order" required>
+            <TextInput
+              aria-label="搜索制作单"
+              value={workKeyword}
+              onChange={(e) => setWorkKeyword(e.target.value)}
+              maxLength={80}
+              placeholder="按制作单号或脚本标题搜索"
+              className="mb-1.5"
+            />
             <Select
               id="deliverable-work-order"
               value={workOrderId}
@@ -96,7 +106,15 @@ export function CreateDeliverableModal({
                   value: '',
                   label: worksQ.isLoading
                     ? '制作单加载中…'
-                    : workOptionPlaceholder(workOptions.length),
+                    : worksQ.isError
+                      ? '制作单加载失败'
+                      : workOptions.length
+                        ? keyword
+                          ? '选择匹配制作单'
+                          : '选择制作单'
+                        : keyword
+                          ? '没有匹配的制作单'
+                          : '暂无可回填的制作单',
                 },
                 ...workOptions.map((item) => ({
                   value: item.id,
@@ -105,6 +123,14 @@ export function CreateDeliverableModal({
               ]}
               onChange={(e) => setWorkOrderId(e.target.value)}
             />
+            {worksQ.isError && (
+              <div className="mt-1 flex items-center justify-between gap-2 text-meta text-danger">
+                <span>制作单加载失败</span>
+                <Button size="sm" variant="ghost" onClick={() => void worksQ.refetch()}>
+                  重试
+                </Button>
+              </div>
+            )}
           </FormField>
         )}
         <FormField label="成片链接" htmlFor="deliverable-link">
@@ -181,6 +207,3 @@ export function CreateDeliverableModal({
   );
 }
 
-function workOptionPlaceholder(count: number): string {
-  return count > 0 ? '选择制作单' : '暂无可回填的制作单';
-}

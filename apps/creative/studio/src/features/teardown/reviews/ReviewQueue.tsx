@@ -113,11 +113,9 @@ export function ReviewQueue({ selectedId }: { selectedId?: string }) {
             })}
           </ul>
         )}
-        {totalPages > 1 && (
-          <div className="mt-3">
-            <Pager page={page} totalPages={totalPages} busy={q.isFetching} onChange={setPage} />
-          </div>
-        )}
+        <div className="mt-3">
+          <Pager page={page} totalPages={totalPages} busy={q.isFetching} onChange={setPage} />
+        </div>
       </div>
     </Panel>
   );

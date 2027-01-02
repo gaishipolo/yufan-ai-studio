@@ -9210,6 +9210,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `status` | query | `"all" | "pending_dispatch" | "preparing" | "waiting_material" | "rework" | "delivered" | "cancelled"` | 否 | 制作单状态筛选 |
+| `q` | query | `string` | 否 | 搜制作单编号/脚本标题 |
 | `page` | query | `number` | 否 |  |
 | `pageSize` | query | `number` | 否 |  |
 

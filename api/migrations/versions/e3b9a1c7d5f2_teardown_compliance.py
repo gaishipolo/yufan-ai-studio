@@ -220,6 +220,14 @@ def _seed_rules() -> None:
             }
         )
     op.bulk_insert(rules_table, rows)
+    # 种子占用 K-0001..K-0012，编号序列必须推进到 13，否则后续新建/导入规则
+    # 首次取号会再次生成 K-0001 撞唯一约束。
+    seq_table = sa.table(
+        "teardown_object_sequences",
+        sa.column("kind", sa.String),
+        sa.column("next_value", sa.Integer),
+    )
+    op.bulk_insert(seq_table, [{"kind": "K", "next_value": len(rows) + 1}])
 
 
 def upgrade() -> None:

@@ -76,12 +76,23 @@ def _segment_dict(seg: ContentScriptSegmentIn) -> dict[str, Any]:
 
 
 def _segments_json(segments: list[ContentScriptSegmentIn]) -> list[dict[str, Any]]:
+    keys = [str(seg.key) for seg in segments]
+    if len(keys) != len(set(keys)):
+        duplicated = sorted({key for key in keys if keys.count(key) > 1})
+        raise BadRequest(f"段位不能重复：{'、'.join(duplicated)}")
     return [_segment_dict(seg) for seg in segments]
 
 
-def _framework_code(segments: list[dict[str, Any]]) -> str:
-    code = "+".join(str(seg.get("key") or "") for seg in segments)
-    return code[:40]
+def framework_code_of(raw: Any) -> str:
+    """由段位快照派生框架码（A+C+D），供锁定版本的单据展示使用。"""
+    if not isinstance(raw, list):
+        return ""
+    keys = [
+        str(item.get("key") or "")
+        for item in raw
+        if isinstance(item, dict) and str(item.get("key") or "").strip()
+    ]
+    return "+".join(keys)[:40]
 
 
 def _segments_out(raw: Any) -> list[ContentScriptSegmentOut]:
@@ -244,7 +255,7 @@ async def create_script(
         owner_id=actor.id,
         title=title,
         category=category,
-        framework_code=_framework_code(segments),
+        framework_code=framework_code_of(segments),
         status=STATUS_DRAFT,
     )
     session.add(row)
@@ -301,7 +312,7 @@ async def save_script_version(
     await session.flush()
     row.current_version_id = version.id
     row.current_version_no = version.version_no
-    row.framework_code = _framework_code(segments)
+    row.framework_code = framework_code_of(segments)
     row.updated_at = utcnow()
     await session.commit()
     return await get_script_detail(session, row.id)

@@ -25,6 +25,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -1063,6 +1064,8 @@ class TeardownReviewOrder(Base, UUIDMixin, TimestampMixin):
     first_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     summary_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    #: 乐观版本号：认领/勾选/批注/结论并发写时按版本条件更新，防止覆盖
+    version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
 class TeardownReviewComment(Base, UUIDMixin, TimestampMixin):
@@ -1104,6 +1107,13 @@ class TeardownWorkOrder(Base, UUIDMixin, TimestampMixin):
         Index("ix_teardown_work_orders_script", "script_id"),
         Index("ix_teardown_work_orders_version", "version_id"),
         Index("ix_teardown_work_orders_status", "status"),
+        Index(
+            "uq_teardown_work_orders_active_version",
+            "version_id",
+            unique=True,
+            sqlite_where=text("status != 'cancelled'"),
+            postgresql_where=text("status != 'cancelled'"),
+        ),
         UniqueConstraint("code", name="uq_teardown_work_orders_code"),
     )
 

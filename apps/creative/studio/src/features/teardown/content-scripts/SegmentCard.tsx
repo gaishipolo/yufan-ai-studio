@@ -2,6 +2,7 @@ import type { ContentScriptBenchmarkIn } from '@/shared/api/schema';
 import { Button, Select, TextInput } from '@/shared/ui';
 import {
   ASSIGN_OPTIONS,
+  MAX_BENCHMARKS_PER_SEGMENT,
   SEGMENT_KEYS,
   SEGMENT_META,
   assignLabel,
@@ -15,6 +16,8 @@ export interface SegmentCardProps {
   segment: EditableSegment;
   index: number;
   readOnly?: boolean;
+  /** 已被其它段占用的段位 key（不允许改名撞车） */
+  unavailableKeys?: SegmentKey[];
   onChange?: (patch: Partial<EditableSegment>) => void;
   onRemove?: () => void;
   onPickBenchmark?: () => void;
@@ -29,6 +32,7 @@ export function SegmentCard({
   segment,
   index,
   readOnly = false,
+  unavailableKeys = [],
   onChange,
   onRemove,
   onPickBenchmark,
@@ -50,7 +54,9 @@ export function SegmentCard({
           <Select
             aria-label={`第 ${index + 1} 段段位`}
             value={segment.key}
-            options={SEGMENT_KEYS.map((key) => ({ value: key, label: SEGMENT_META[key].label }))}
+            options={SEGMENT_KEYS.filter(
+              (key) => key === segment.key || !unavailableKeys.includes(key),
+            ).map((key) => ({ value: key, label: SEGMENT_META[key].label }))}
             onChange={(e) => onChange?.({ key: e.target.value as SegmentKey })}
             className="w-40"
           />
@@ -58,7 +64,17 @@ export function SegmentCard({
         <span className="text-meta text-ink-mute">对标 {segment.benchmark.length}</span>
         {!readOnly && (
           <div className="ml-auto flex items-center gap-1">
-            <Button size="sm" variant="ghost" onClick={onPickBenchmark}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={segment.benchmark.length >= MAX_BENCHMARKS_PER_SEGMENT}
+              title={
+                segment.benchmark.length >= MAX_BENCHMARKS_PER_SEGMENT
+                  ? `每段最多 ${MAX_BENCHMARKS_PER_SEGMENT} 条对标`
+                  : undefined
+              }
+              onClick={onPickBenchmark}
+            >
               选对标
             </Button>
             <Button size="sm" variant="ghost" onClick={onRemove} aria-label={`删除第 ${index + 1} 段`}>

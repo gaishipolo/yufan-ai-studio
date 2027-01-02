@@ -68,6 +68,14 @@ def upgrade() -> None:
         ["version_id"],
         unique=False,
     )
+    op.create_index(
+        "uq_teardown_work_orders_active_version",
+        "teardown_work_orders",
+        ["version_id"],
+        unique=True,
+        sqlite_where=sa.text("status != 'cancelled'"),
+        postgresql_where=sa.text("status != 'cancelled'"),
+    )
     op.create_table(
         "teardown_work_order_segments",
         sa.Column("id", sa.String(length=32), nullable=False),

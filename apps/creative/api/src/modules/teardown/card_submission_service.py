@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.context import CurrentUser
@@ -262,16 +262,36 @@ async def record_submission_result(
         reject_text = (payload.reject_text or "").strip()
         if not reject_text:
             raise BadRequest("驳回必须填写驳回原文")
-        row.status = "rejected"
-        row.reject_text = reject_text[:2000]
-        row.reject_attachments = _clean_attachments(list(payload.reject_attachments))
+        new_status = "rejected"
+        stored_text = reject_text[:2000]
+        stored_attachments = _clean_attachments(list(payload.reject_attachments))
     else:
-        row.status = "approved"
-        row.reject_text = ""
-        row.reject_attachments = []
-    row.result_by = actor.id
-    row.result_at = utcnow()
-    row.updated_at = utcnow()
+        new_status = "approved"
+        stored_text = ""
+        stored_attachments = []
+    now = utcnow()
+    # 条件 UPDATE 原子占用「审核中」状态：并发请求只有一个 rowcount=1，
+    # 避免通过/驳回互相覆盖，也避免驳回后仍生成 P。
+    updated = await session.execute(
+        update(TeardownCardSubmission)
+        .where(
+            TeardownCardSubmission.id == submission_id,
+            TeardownCardSubmission.status == "submitted",
+        )
+        .values(
+            status=new_status,
+            reject_text=stored_text,
+            reject_attachments=stored_attachments,
+            result_by=actor.id,
+            result_at=now,
+            updated_at=now,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if int(getattr(updated, "rowcount", 0) or 0) != 1:
+        await session.rollback()
+        raise InvalidState("只能给审核中的送审单录入结果")
+    await session.refresh(row)
     review = None
     if row.status == "approved":
         # 第二道闸门：卡审通过自动为这个版本生成审稿单 P（同一版本只建一张）

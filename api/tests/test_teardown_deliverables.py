@@ -577,3 +577,55 @@ def test_deliverable_validation_and_permissions(
     )
     assert blocked.status_code == 409, blocked.text
     assert "已取消" in blocked.json()["message"]
+
+
+def test_locked_documents_keep_version_framework_code(
+    client: TestClient, clean_deliverables: None
+) -> None:
+    admin = admin_headers(client)
+    script = _create_script(client, admin, "锁版本框架码")
+    script_id = script["id"]
+    v1 = script["currentVersion"]["id"]
+    _approve_version(client, admin, v1)
+    work = client.post(WORK_ORDERS, json={"versionId": v1}, headers=admin)
+    assert work.status_code == 201, work.text
+    w = work.json()["data"]
+    w_id = w["id"]
+    assert w["frameworkCode"] == "A+C+D"
+    created = client.post(
+        DELIVERABLES,
+        json={
+            "workOrderId": w_id,
+            "linkUrl": "https://example.com/framework",
+            "actualMethod": "mixcut",
+        },
+        headers=admin,
+    )
+    assert created.status_code == 201, created.text
+    f_id = created.json()["data"]["id"]
+
+    # 保存 v2 改成 A+B：脚本当前框架码更新，但旧 P/W/F/谱系必须保持 v1 的 A+C+D
+    saved = client.post(
+        f"{SCRIPTS}/{script_id}/versions",
+        json={
+            "segments": [_segment("A", "新版 A"), _segment("B", "新版 B")],
+            "references": [],
+        },
+        headers=admin,
+    )
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["data"]["frameworkCode"] == "A+B"
+
+    order = client.get(
+        REVIEWS, params={"versionId": v1}, headers=admin
+    ).json()["data"]["items"][0]
+    assert order["frameworkCode"] == "A+C+D"
+    p_detail = client.get(f"{REVIEWS}/{order['id']}", headers=admin)
+    assert p_detail.json()["data"]["frameworkCode"] == "A+C+D"
+    w_after = client.get(f"{WORK_ORDERS}/{w_id}", headers=admin)
+    assert w_after.json()["data"]["frameworkCode"] == "A+C+D"
+    d_item = client.get(DELIVERABLES, params={"workOrderId": w_id}, headers=admin)
+    assert d_item.json()["data"]["items"][0]["frameworkCode"] == "A+C+D"
+    d_detail = client.get(f"{DELIVERABLES}/{f_id}", headers=admin)
+    lineage = d_detail.json()["data"]["lineage"]
+    assert lineage["version"]["frameworkCode"] == "A+C+D"

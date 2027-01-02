@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
 import type { ComplianceCheckOut } from '@/shared/api/schema';
-import { Button, EmptyState, Panel, PanelHeader, Select, Skeleton } from '@/shared/ui';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  Panel,
+  PanelHeader,
+  Select,
+  Skeleton,
+  TextInput,
+} from '@/shared/ui';
 import {
   useComplianceChecks,
   useContentScript,
@@ -13,7 +22,9 @@ import { CheckStats, HitList } from './ComplianceHits';
 type CheckingMode = 'version' | 'formal' | 'text' | null;
 
 export function PrecheckPanel() {
-  const scriptsQ = useContentScripts({ scope: 'all', q: '', page: 1, pageSize: 100 });
+  const [scriptKeyword, setScriptKeyword] = useState('');
+  const keyword = scriptKeyword.trim();
+  const scriptsQ = useContentScripts({ scope: 'all', q: keyword, page: 1, pageSize: 100 });
   const scripts = scriptsQ.data?.items ?? [];
   const [scriptId, setScriptId] = useState('');
   const [versionId, setVersionId] = useState('');
@@ -81,13 +92,28 @@ export function PrecheckPanel() {
     <Panel>
       <PanelHeader title="预检工作台" meta={result ? (result.passed ? '通过' : '未通过') : undefined} />
       <div className="flex flex-col gap-2">
+        <TextInput
+          aria-label="搜索脚本"
+          value={scriptKeyword}
+          onChange={(e) => setScriptKeyword(e.target.value)}
+          maxLength={80}
+          placeholder="按标题搜索脚本"
+        />
         <Select
           aria-label="选择脚本"
           value={scriptId}
           options={[
             {
               value: '',
-              label: scriptsQ.isLoading ? '脚本加载中…' : scripts.length ? '选择脚本' : '还没有脚本',
+              label: scriptsQ.isLoading
+                ? '脚本加载中…'
+                : scriptsQ.isError
+                  ? '脚本加载失败'
+                  : scripts.length
+                    ? '选择脚本'
+                    : keyword
+                      ? '没有匹配的脚本'
+                      : '还没有脚本',
             },
             ...scripts.map((script) => ({
               value: script.id,
@@ -159,7 +185,13 @@ export function PrecheckPanel() {
       </div>
 
       <div className="mt-3">
-        {detailQ.isLoading || scriptsQ.isLoading ? (
+        {scriptsQ.isError ? (
+          <ErrorState
+            title="脚本加载失败"
+            error={scriptsQ.error}
+            onRetry={() => void scriptsQ.refetch()}
+          />
+        ) : detailQ.isLoading || scriptsQ.isLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : result ? (
           <div className="flex flex-col gap-2">

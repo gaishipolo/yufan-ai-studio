@@ -481,4 +481,30 @@ describe('审稿台', () => {
     expect(screen.getByText(/已退回修改，等待编导改稿/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '退回修改' })).toBeNull();
   });
+
+  it('队列处理完当前页最后一条后页码回退到有效页，不显示假空态', async () => {
+    spies.orders.current = Array.from({ length: 31 }, (_, index) =>
+      summary({
+        id: `p-${index}`,
+        code: `P${String(index + 1).padStart(4, '0')}`,
+      }),
+    );
+    spies.counts.current = { total: 31, pending: 31, recheck: 0, returned: 0, approved: 0 };
+    const tree = () => (
+      <AccessProvider subject={{ ...GUEST_SUBJECT, id: 'u-1', permissions: ['*'] }}>
+        <MemoryRouter>
+          <ReviewsPage />
+        </MemoryRouter>
+      </AccessProvider>
+    );
+    const { rerender } = render(tree());
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    expect(spies.queueParams.current).toMatchObject({ page: 2 });
+
+    // 模拟该页最后一条被处理后：总数降到 0，当前仍停在 page=2
+    spies.orders.current = [];
+    spies.counts.current = { total: 0, pending: 0, recheck: 0, returned: 0, approved: 0 };
+    rerender(tree());
+    await waitFor(() => expect(spies.queueParams.current).toMatchObject({ page: 1 }));
+  });
 });

@@ -247,6 +247,19 @@ def test_content_script_validation_and_old_routes_removed(
         headers=headers,
     )
     assert bad_key.status_code == 422, bad_key.text
+    duplicated = client.post(
+        API,
+        json={
+            "title": f"{TITLE_PREFIX}重复段位",
+            "segments": [
+                {**_segment("A"), "key": "A"},
+                {**_segment("C"), "key": "A"},
+            ],
+        },
+        headers=headers,
+    )
+    assert duplicated.status_code == 400, duplicated.text
+    assert "段位不能重复" in duplicated.text
 
     # 旧脚本库接口已下线
     assert client.get("/api/v1/teardown/creative-scripts", headers=headers).status_code == 404
