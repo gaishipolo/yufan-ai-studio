@@ -1094,3 +1094,52 @@ class TeardownReviewEvent(Base, UUIDMixin, TimestampMixin):
     to_status: Mapped[str] = mapped_column(String(20), default="", nullable=False)
     actor_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     note: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+
+
+class TeardownWorkOrder(Base, UUIDMixin, TimestampMixin):
+    """制作单 W（V9.2 05）：只绑定 Q 通过且 P 通过的最新版本，锁定版本按段派发。"""
+
+    __tablename__ = "teardown_work_orders"
+    __table_args__ = (
+        Index("ix_teardown_work_orders_script", "script_id"),
+        Index("ix_teardown_work_orders_version", "version_id"),
+        Index("ix_teardown_work_orders_status", "status"),
+        UniqueConstraint("code", name="uq_teardown_work_orders_code"),
+    )
+
+    code: Mapped[str] = mapped_column(String(16), nullable=False)
+    script_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    version_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    q_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    p_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    #: 整单交期 YYYY-MM-DD；空 = 未定
+    due_at: Mapped[str] = mapped_column(String(10), default="", nullable=False)
+    note: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    #: pending_dispatch / preparing / waiting_material / rework / delivered / cancelled
+    status: Mapped[str] = mapped_column(String(20), default="pending_dispatch", nullable=False)
+
+
+class TeardownWorkOrderSegment(Base, UUIDMixin, TimestampMixin):
+    """制作单段位：建单时由锁定版本快照复制段位清单，之后不随脚本改版变化。"""
+
+    __tablename__ = "teardown_work_order_segments"
+    __table_args__ = (Index("ix_teardown_work_order_segments_order", "work_order_id"),)
+
+    work_order_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    segment_key: Mapped[str] = mapped_column(String(8), default="", nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    title: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    #: aigc / live / edit / existing；空 = 暂未选做法
+    method: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    #: 执行人（P0 自由文本名称/称呼，不绑定系统账号）
+    assignee_id: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    #: 段交期 YYYY-MM-DD；空 = 沿用整单交期
+    due_at: Mapped[str] = mapped_column(String(10), default="", nullable=False)
+    #: pending / in_progress / delivered / accepted
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    #: P0 引用现有资产库的素材 ID（不复制文件）
+    library_asset_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    #: P1 M-ID，本批固定留空
+    material_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    note: Mapped[str] = mapped_column(String(500), default="", nullable=False)

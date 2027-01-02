@@ -8,6 +8,9 @@ import type {
   ReviewCommentIn,
   ReviewDecisionIn,
   ReviewOrderGatesUpdateIn,
+  WorkOrderCreateIn,
+  WorkOrderSegmentsUpdateIn,
+  WorkOrderUpdateIn,
   ContentScriptCreateIn,
   ContentScriptVersionCreateIn,
   ReviewExperimentCreateIn,
@@ -1674,5 +1677,77 @@ export function useDecideReviewOrder() {
     mutationFn: ({ id, body }: { id: string; body: ReviewDecisionIn }) =>
       teardownApi.reviewOrders.decide(id, body),
     onSuccess: (data) => syncReviewOrderDetail(qc, data),
+  });
+}
+
+/* ---------------- 制作单（V9.2 05：制作单 W / 段位派发） ---------------- */
+
+export const workOrderKeys = {
+  root: ['teardown', 'work-orders'] as const,
+  list: (params: Record<string, unknown>) =>
+    ['teardown', 'work-orders', 'list', params] as const,
+  eligible: () => ['teardown', 'work-orders', 'eligible'] as const,
+  item: (id: string) => ['teardown', 'work-orders', 'item', id] as const,
+};
+
+function syncWorkOrderDetail(
+  qc: ReturnType<typeof useQueryClient>,
+  data: { id: string },
+): void {
+  qc.setQueryData(workOrderKeys.item(data.id), data);
+  void qc.invalidateQueries({ queryKey: ['teardown', 'work-orders', 'list'] });
+}
+
+export function useWorkOrders(params: Record<string, unknown>, enabled = true) {
+  return useQuery({
+    queryKey: workOrderKeys.list(params),
+    queryFn: () => teardownApi.workOrders.list(params),
+    enabled,
+  });
+}
+
+export function useEligibleVersions(enabled = true) {
+  return useQuery({
+    queryKey: workOrderKeys.eligible(),
+    queryFn: () => teardownApi.workOrders.eligible(),
+    enabled,
+  });
+}
+
+export function useWorkOrder(id: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: workOrderKeys.item(id ?? ''),
+    queryFn: () => teardownApi.workOrders.get(id as string),
+    enabled: Boolean(id) && enabled,
+  });
+}
+
+export function useCreateWorkOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: WorkOrderCreateIn) => teardownApi.workOrders.create(body),
+    onSuccess: (data) => {
+      qc.setQueryData(workOrderKeys.item(data.id), data);
+      void qc.invalidateQueries({ queryKey: ['teardown', 'work-orders', 'list'] });
+      void qc.invalidateQueries({ queryKey: workOrderKeys.eligible() });
+    },
+  });
+}
+
+export function useUpdateWorkOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: WorkOrderUpdateIn }) =>
+      teardownApi.workOrders.update(id, body),
+    onSuccess: (data) => syncWorkOrderDetail(qc, data),
+  });
+}
+
+export function useUpdateWorkOrderSegments() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: WorkOrderSegmentsUpdateIn }) =>
+      teardownApi.workOrders.updateSegments(id, body),
+    onSuccess: (data) => syncWorkOrderDetail(qc, data),
   });
 }

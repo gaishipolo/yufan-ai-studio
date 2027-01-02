@@ -7721,6 +7721,148 @@ export interface VideoTagSelectionIn {
   tagIds?: string[];
 }
 
+/** WorkOrderCountsOut */
+export interface WorkOrderCountsOut {
+  total?: number;
+  pendingDispatch?: number;
+  preparing?: number;
+  waitingMaterial?: number;
+  rework?: number;
+  delivered?: number;
+  cancelled?: number;
+}
+
+/** WorkOrderCreateIn */
+export interface WorkOrderCreateIn {
+  versionId: string;
+  dueAt?: string;
+  note?: string;
+}
+
+/** WorkOrderEligibleVersionOut */
+export interface WorkOrderEligibleVersionOut {
+  scriptId: string;
+  scriptTitle?: string;
+  versionId: string;
+  versionNo?: number;
+  category?: string;
+  frameworkCode?: string;
+  qId?: string;
+  qCode?: string;
+  pId?: string;
+  pCode?: string;
+  ownerId?: string;
+  ownerName?: string;
+  pFinishedAt?: string | null;
+  segmentKeys?: string[];
+}
+
+/** WorkOrderListOut */
+export interface WorkOrderListOut {
+  items?: WorkOrderSummaryOut[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  counts?: WorkOrderCountsOut;
+}
+
+/** WorkOrderOut */
+export interface WorkOrderOut {
+  id: string;
+  code: string;
+  scriptId: string;
+  scriptTitle?: string;
+  versionId: string;
+  versionNo?: number;
+  frameworkCode?: string;
+  qCode?: string;
+  pCode?: string;
+  ownerId?: string;
+  ownerName?: string;
+  dueAt?: string;
+  note?: string;
+  status?: string;
+  progress?: WorkOrderProgressOut;
+  createdAt: string;
+  updatedAt: string;
+  qId?: string;
+  pId?: string;
+  segments?: WorkOrderSegmentOut[];
+}
+
+/** WorkOrderProgressOut */
+export interface WorkOrderProgressOut {
+  total?: number;
+  pending?: number;
+  inProgress?: number;
+  delivered?: number;
+  accepted?: number;
+}
+
+/** WorkOrderSegmentOut */
+export interface WorkOrderSegmentOut {
+  id: string;
+  workOrderId?: string;
+  segmentKey?: string;
+  seq?: number;
+  title?: string;
+  content?: string;
+  visual?: string;
+  subtitle?: string;
+  method?: string;
+  assigneeId?: string;
+  dueAt?: string;
+  effectiveDueAt?: string;
+  status?: string;
+  libraryAssetId?: string;
+  materialId?: string;
+  note?: string;
+}
+
+/** WorkOrderSegmentPatchIn */
+export interface WorkOrderSegmentPatchIn {
+  id: string;
+  method?: "" | "aigc" | "live" | "edit" | "existing" | null;
+  assigneeId?: string | null;
+  dueAt?: string | null;
+  status?: "pending" | "in_progress" | "delivered" | "accepted" | null;
+  libraryAssetId?: string | null;
+  note?: string | null;
+}
+
+/** WorkOrderSegmentsUpdateIn */
+export interface WorkOrderSegmentsUpdateIn {
+  segments: WorkOrderSegmentPatchIn[];
+}
+
+/** WorkOrderSummaryOut */
+export interface WorkOrderSummaryOut {
+  id: string;
+  code: string;
+  scriptId: string;
+  scriptTitle?: string;
+  versionId: string;
+  versionNo?: number;
+  frameworkCode?: string;
+  qCode?: string;
+  pCode?: string;
+  ownerId?: string;
+  ownerName?: string;
+  dueAt?: string;
+  note?: string;
+  status?: string;
+  progress?: WorkOrderProgressOut;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** WorkOrderUpdateIn */
+export interface WorkOrderUpdateIn {
+  status?: "pending_dispatch" | "preparing" | "waiting_material" | "rework" | "delivered" | "cancelled" | null;
+  dueAt?: string | null;
+  note?: string | null;
+}
+
 /** YytSyncRunOut */
 export interface YytSyncRunOut {
   id: string;
@@ -8798,6 +8940,18 @@ export interface EndpointData {
   "POST /api/v1/teardown/uploads/multipart/{session_id}/part-urls": TeardownUploadPartUrlOut;
   /** 服务器中转：上传一块 */
   "PUT /api/v1/teardown/uploads/multipart/{session_id}/parts/{part_number}": TeardownUploadPartOut;
+  /** 制作单列表（状态筛选 + 分页） */
+  "GET /api/v1/teardown/work-orders": WorkOrderListOut;
+  /** 建制作单（只绑 Q/P 双通过的最新版本） */
+  "POST /api/v1/teardown/work-orders": WorkOrderOut;
+  /** 可下单版本（Q+P 双通过且未建有效制作单） */
+  "GET /api/v1/teardown/work-orders/eligible-versions": WorkOrderEligibleVersionOut[];
+  /** 制作单详情 */
+  "GET /api/v1/teardown/work-orders/{work_order_id}": WorkOrderOut;
+  /** 修改制作单状态 / 交期 / 备注 */
+  "PATCH /api/v1/teardown/work-orders/{work_order_id}": WorkOrderOut;
+  /** 批量更新段位派发（做法/执行人/交期/状态/素材/备注） */
+  "PATCH /api/v1/teardown/work-orders/{work_order_id}/segments": WorkOrderOut;
   /** 提交柚柚兔详情解析结果（服务端下载或返回需中转） */
   "POST /api/v1/teardown/youyou/items": TeardownYouyouSubmitOut;
   /** 扩展中转上传柚柚兔原片 */

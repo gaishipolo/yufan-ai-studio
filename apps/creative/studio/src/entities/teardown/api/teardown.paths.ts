@@ -180,6 +180,15 @@ export const teardownPaths = {
     decision: (id: string) => P + '/review-orders/' + enc(id) + '/decision',
   },
 
+  /* 制作单（V9.2 05）：制作单 W / 段位派发 */
+  workOrders: {
+    list: P + '/work-orders',
+    eligible: P + '/work-orders/eligible-versions',
+    create: P + '/work-orders',
+    item: (id: string) => P + '/work-orders/' + enc(id),
+    segments: (id: string) => P + '/work-orders/' + enc(id) + '/segments',
+  },
+
   shareLinks: P + '/share-links',
   shareLink: (id: string) => P + '/share-links/' + enc(id),
   shareLinkRevoke: (id: string) => P + '/share-links/' + enc(id) + '/revoke',

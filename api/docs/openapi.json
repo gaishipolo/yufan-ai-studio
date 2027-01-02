@@ -8711,6 +8711,323 @@
         }
       }
     },
+    "/api/v1/teardown/work-orders/eligible-versions": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·制作单"
+        ],
+        "summary": "可下单版本（Q+P 双通过且未建有效制作单）",
+        "operationId": "list_eligible_versions_api_v1_teardown_work_orders_eligible_versions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_WorkOrderEligibleVersionOut__"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teardown/work-orders": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·制作单"
+        ],
+        "summary": "制作单列表（状态筛选 + 分页）",
+        "operationId": "list_work_orders_api_v1_teardown_work_orders_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "pending_dispatch",
+                "preparing",
+                "waiting_material",
+                "rework",
+                "delivered",
+                "cancelled"
+              ],
+              "type": "string",
+              "description": "制作单状态筛选",
+              "default": "all",
+              "title": "Status"
+            },
+            "description": "制作单状态筛选"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Pagesize"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkOrderListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·制作单"
+        ],
+        "summary": "建制作单（只绑 Q/P 双通过的最新版本）",
+        "operationId": "create_work_order_api_v1_teardown_work_orders_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkOrderCreateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkOrderOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/work-orders/{work_order_id}": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·制作单"
+        ],
+        "summary": "制作单详情",
+        "operationId": "get_work_order_api_v1_teardown_work_orders__work_order_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "work_order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Work Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkOrderOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·制作单"
+        ],
+        "summary": "修改制作单状态 / 交期 / 备注",
+        "operationId": "update_work_order_api_v1_teardown_work_orders__work_order_id__patch",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "work_order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Work Order Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkOrderUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkOrderOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/work-orders/{work_order_id}/segments": {
+      "patch": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·制作单"
+        ],
+        "summary": "批量更新段位派发（做法/执行人/交期/状态/素材/备注）",
+        "operationId": "update_work_order_segments_api_v1_teardown_work_orders__work_order_id__segments_patch",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "work_order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Work Order Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkOrderSegmentsUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_WorkOrderOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/capture/batches": {
       "get": {
         "tags": [
@@ -34786,6 +35103,60 @@
         "type": "object",
         "title": "ApiResponse[UserOut]"
       },
+      "ApiResponse_WorkOrderListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkOrderListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[WorkOrderListOut]"
+      },
+      "ApiResponse_WorkOrderOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkOrderOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[WorkOrderOut]"
+      },
       "ApiResponse_YytSyncStatusOut_": {
         "properties": {
           "code": {
@@ -36113,6 +36484,37 @@
         },
         "type": "object",
         "title": "ApiResponse[list[UserOut]]"
+      },
+      "ApiResponse_list_WorkOrderEligibleVersionOut__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WorkOrderEligibleVersionOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[list[WorkOrderEligibleVersionOut]]"
       },
       "ApiResponse_list_str__": {
         "properties": {
@@ -68343,6 +68745,679 @@
           "groupId"
         ],
         "title": "VideoTagSelectionIn"
+      },
+      "WorkOrderCountsOut": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "pendingDispatch": {
+            "type": "integer",
+            "title": "Pendingdispatch",
+            "default": 0
+          },
+          "preparing": {
+            "type": "integer",
+            "title": "Preparing",
+            "default": 0
+          },
+          "waitingMaterial": {
+            "type": "integer",
+            "title": "Waitingmaterial",
+            "default": 0
+          },
+          "rework": {
+            "type": "integer",
+            "title": "Rework",
+            "default": 0
+          },
+          "delivered": {
+            "type": "integer",
+            "title": "Delivered",
+            "default": 0
+          },
+          "cancelled": {
+            "type": "integer",
+            "title": "Cancelled",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "WorkOrderCountsOut"
+      },
+      "WorkOrderCreateIn": {
+        "properties": {
+          "versionId": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Versionid"
+          },
+          "dueAt": {
+            "type": "string",
+            "maxLength": 10,
+            "title": "Dueat",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "versionId"
+        ],
+        "title": "WorkOrderCreateIn"
+      },
+      "WorkOrderEligibleVersionOut": {
+        "properties": {
+          "scriptId": {
+            "type": "string",
+            "title": "Scriptid"
+          },
+          "scriptTitle": {
+            "type": "string",
+            "title": "Scripttitle",
+            "default": ""
+          },
+          "versionId": {
+            "type": "string",
+            "title": "Versionid"
+          },
+          "versionNo": {
+            "type": "integer",
+            "title": "Versionno",
+            "default": 0
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": ""
+          },
+          "frameworkCode": {
+            "type": "string",
+            "title": "Frameworkcode",
+            "default": ""
+          },
+          "qId": {
+            "type": "string",
+            "title": "Qid",
+            "default": ""
+          },
+          "qCode": {
+            "type": "string",
+            "title": "Qcode",
+            "default": ""
+          },
+          "pId": {
+            "type": "string",
+            "title": "Pid",
+            "default": ""
+          },
+          "pCode": {
+            "type": "string",
+            "title": "Pcode",
+            "default": ""
+          },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid",
+            "default": ""
+          },
+          "ownerName": {
+            "type": "string",
+            "title": "Ownername",
+            "default": ""
+          },
+          "pFinishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pfinishedat"
+          },
+          "segmentKeys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Segmentkeys"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scriptId",
+          "versionId"
+        ],
+        "title": "WorkOrderEligibleVersionOut"
+      },
+      "WorkOrderListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorkOrderSummaryOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 20
+          },
+          "counts": {
+            "$ref": "#/components/schemas/WorkOrderCountsOut"
+          }
+        },
+        "type": "object",
+        "title": "WorkOrderListOut"
+      },
+      "WorkOrderOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "scriptId": {
+            "type": "string",
+            "title": "Scriptid"
+          },
+          "scriptTitle": {
+            "type": "string",
+            "title": "Scripttitle",
+            "default": ""
+          },
+          "versionId": {
+            "type": "string",
+            "title": "Versionid"
+          },
+          "versionNo": {
+            "type": "integer",
+            "title": "Versionno",
+            "default": 0
+          },
+          "frameworkCode": {
+            "type": "string",
+            "title": "Frameworkcode",
+            "default": ""
+          },
+          "qCode": {
+            "type": "string",
+            "title": "Qcode",
+            "default": ""
+          },
+          "pCode": {
+            "type": "string",
+            "title": "Pcode",
+            "default": ""
+          },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid",
+            "default": ""
+          },
+          "ownerName": {
+            "type": "string",
+            "title": "Ownername",
+            "default": ""
+          },
+          "dueAt": {
+            "type": "string",
+            "title": "Dueat",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "pending_dispatch"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/WorkOrderProgressOut"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "qId": {
+            "type": "string",
+            "title": "Qid",
+            "default": ""
+          },
+          "pId": {
+            "type": "string",
+            "title": "Pid",
+            "default": ""
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/WorkOrderSegmentOut"
+            },
+            "type": "array",
+            "title": "Segments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "scriptId",
+          "versionId",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "WorkOrderOut"
+      },
+      "WorkOrderProgressOut": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending",
+            "default": 0
+          },
+          "inProgress": {
+            "type": "integer",
+            "title": "Inprogress",
+            "default": 0
+          },
+          "delivered": {
+            "type": "integer",
+            "title": "Delivered",
+            "default": 0
+          },
+          "accepted": {
+            "type": "integer",
+            "title": "Accepted",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "WorkOrderProgressOut"
+      },
+      "WorkOrderSegmentOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "workOrderId": {
+            "type": "string",
+            "title": "Workorderid",
+            "default": ""
+          },
+          "segmentKey": {
+            "type": "string",
+            "title": "Segmentkey",
+            "default": ""
+          },
+          "seq": {
+            "type": "integer",
+            "title": "Seq",
+            "default": 0
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "content": {
+            "type": "string",
+            "title": "Content",
+            "default": ""
+          },
+          "visual": {
+            "type": "string",
+            "title": "Visual",
+            "default": ""
+          },
+          "subtitle": {
+            "type": "string",
+            "title": "Subtitle",
+            "default": ""
+          },
+          "method": {
+            "type": "string",
+            "title": "Method",
+            "default": ""
+          },
+          "assigneeId": {
+            "type": "string",
+            "title": "Assigneeid",
+            "default": ""
+          },
+          "dueAt": {
+            "type": "string",
+            "title": "Dueat",
+            "default": ""
+          },
+          "effectiveDueAt": {
+            "type": "string",
+            "title": "Effectivedueat",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "pending"
+          },
+          "libraryAssetId": {
+            "type": "string",
+            "title": "Libraryassetid",
+            "default": ""
+          },
+          "materialId": {
+            "type": "string",
+            "title": "Materialid",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "WorkOrderSegmentOut"
+      },
+      "WorkOrderSegmentPatchIn": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "",
+                  "aigc",
+                  "live",
+                  "edit",
+                  "existing"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "assigneeId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigneeid"
+          },
+          "dueAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dueat"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "in_progress",
+                  "delivered",
+                  "accepted"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "libraryAssetId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Libraryassetid"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "WorkOrderSegmentPatchIn"
+      },
+      "WorkOrderSegmentsUpdateIn": {
+        "properties": {
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/WorkOrderSegmentPatchIn"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Segments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "segments"
+        ],
+        "title": "WorkOrderSegmentsUpdateIn"
+      },
+      "WorkOrderSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "scriptId": {
+            "type": "string",
+            "title": "Scriptid"
+          },
+          "scriptTitle": {
+            "type": "string",
+            "title": "Scripttitle",
+            "default": ""
+          },
+          "versionId": {
+            "type": "string",
+            "title": "Versionid"
+          },
+          "versionNo": {
+            "type": "integer",
+            "title": "Versionno",
+            "default": 0
+          },
+          "frameworkCode": {
+            "type": "string",
+            "title": "Frameworkcode",
+            "default": ""
+          },
+          "qCode": {
+            "type": "string",
+            "title": "Qcode",
+            "default": ""
+          },
+          "pCode": {
+            "type": "string",
+            "title": "Pcode",
+            "default": ""
+          },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid",
+            "default": ""
+          },
+          "ownerName": {
+            "type": "string",
+            "title": "Ownername",
+            "default": ""
+          },
+          "dueAt": {
+            "type": "string",
+            "title": "Dueat",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "pending_dispatch"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/WorkOrderProgressOut"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "scriptId",
+          "versionId",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "WorkOrderSummaryOut"
+      },
+      "WorkOrderUpdateIn": {
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pending_dispatch",
+                  "preparing",
+                  "waiting_material",
+                  "rework",
+                  "delivered",
+                  "cancelled"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "dueAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dueat"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "title": "WorkOrderUpdateIn"
       },
       "YytSyncRunOut": {
         "properties": {

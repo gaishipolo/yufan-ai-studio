@@ -117,6 +117,7 @@ from modules.teardown.service import TeardownService
 from modules.teardown.share_router import router as share_router
 from modules.teardown.upload_router import router as upload_router
 from modules.teardown.uploads import save_upload_stream, upload_meta
+from modules.teardown.work_order_router import router as work_order_router
 from modules.teardown.youyou_router import router as youyou_router
 from modules.teardown.yyt_batch import TeardownYytService
 
@@ -130,6 +131,7 @@ router.include_router(review_router)
 router.include_router(content_script_router)
 router.include_router(compliance_router)
 router.include_router(review_order_router)
+router.include_router(work_order_router)
 router.include_router(capture_batch_router)
 router.include_router(upload_router)
 router.include_router(youyou_router)

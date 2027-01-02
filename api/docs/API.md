@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **491** 个接口 / **18** 个模块
+> 版本 `0.2.0`｜共 **497** 个接口 / **18** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -122,6 +122,7 @@ Authorization: Bearer <accessToken>
 | `teardown:analyze` | 发起 AI 拆解、拆片对比与同款脚本（会调用付费模型） |  |
 | `teardown:compliance_manage` | 维护卡审规则、录入送审结果 |  |
 | `teardown:manage` | 上传/删除创意视频、编辑归类与报告标签 |  |
+| `teardown:produce` | 新建制作单、维护段位派发与成片回填 |  |
 | `teardown:read` | 查看创意拆解库、词表、模板与拆解报告 |  |
 | `teardown:review` | 认领审稿，勾选三关与检查单、批注、通过或退回 |  |
 | `teardown:script_write` | 新建/编辑创意脚本并保存版本 |  |
@@ -250,6 +251,7 @@ Authorization: Bearer <accessToken>
 | `page:teardown-reviews` | 审稿台 | 关联接口：teardown:read, teardown:review |
 | `page:teardown-scripts` | 创意脚本 | 关联接口：teardown:read, teardown:script_write |
 | `page:teardown-templates` | 拆解模板 | 关联接口：teardown:read |
+| `page:teardown-work-orders` | 制作单 | 关联接口：teardown:produce, teardown:read |
 | `page:template-specs` | 模板封装 | 关联接口：library:case:read, library:case:write, library:read, template_pack:case:read, template_pack:case:write, template_pack:create, template_pack:publish, template_pack:read |
 | `page:templates` | 模板库 | 关联接口：template_pack:read |
 | `page:usage` | 用量看板 | 按区间查看生成次数、已产出时长 / 张数、趋势与构成 |
@@ -387,7 +389,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 195 | 见下方 `4.8` |
+| 创意拆解 | 201 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3586,7 +3588,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（195 个）
+### 4.8 创意拆解（201 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3782,6 +3784,12 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `POST` | `/api/v1/teardown/uploads/multipart/{session_id}/fallback` | 直传不可用时切换服务器中转 | 🔒 |
 | `POST` | `/api/v1/teardown/uploads/multipart/{session_id}/part-urls` | 取分块预签名地址 / 已传分块 | 🔒 |
 | `PUT` | `/api/v1/teardown/uploads/multipart/{session_id}/parts/{part_number}` | 服务器中转：上传一块 | 🔒 |
+| `GET` | `/api/v1/teardown/work-orders` | 制作单列表（状态筛选 + 分页） | 🔒 |
+| `POST` | `/api/v1/teardown/work-orders` | 建制作单（只绑 Q/P 双通过的最新版本） | 🔒 |
+| `GET` | `/api/v1/teardown/work-orders/eligible-versions` | 可下单版本（Q+P 双通过且未建有效制作单） | 🔒 |
+| `GET` | `/api/v1/teardown/work-orders/{work_order_id}` | 制作单详情 | 🔒 |
+| `PATCH` | `/api/v1/teardown/work-orders/{work_order_id}` | 修改制作单状态 / 交期 / 备注 | 🔒 |
+| `PATCH` | `/api/v1/teardown/work-orders/{work_order_id}/segments` | 批量更新段位派发（做法/执行人/交期/状态/素材/备注） | 🔒 |
 | `POST` | `/api/v1/teardown/youyou/items` | 提交柚柚兔详情解析结果（服务端下载或返回需中转） | 🔒 |
 | `POST` | `/api/v1/teardown/youyou/items/{item_id}/source` | 扩展中转上传柚柚兔原片 | 🔒 |
 | `POST` | `/api/v1/teardown/youyou/links` | 粘贴柚柚兔详情链接建单条批次 | 🔒 |
@@ -9017,6 +9025,199 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `partNumber` | `number` | 是 |  |
 | `etag` | `string` | 否 |  |
 | `size` | `number` | 否 |  |
+
+#### `GET /api/v1/teardown/work-orders`
+
+**制作单列表（状态筛选 + 分页）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `status` | query | `"all" | "pending_dispatch" | "preparing" | "waiting_material" | "rework" | "delivered" | "cancelled"` | 否 | 制作单状态筛选 |
+| `page` | query | `number` | 否 |  |
+| `pageSize` | query | `number` | 否 |  |
+
+**响应** `ApiResponse<WorkOrderListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `WorkOrderSummaryOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `counts` | `WorkOrderCountsOut` | 否 |  |
+
+#### `POST /api/v1/teardown/work-orders`
+
+**建制作单（只绑 Q/P 双通过的最新版本）**
+
+**请求体** `WorkOrderCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `versionId` | `string` | 是 |  |
+| `dueAt` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+**响应** `ApiResponse<WorkOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `qCode` | `string` | 否 |  |
+| `pCode` | `string` | 否 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `dueAt` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `progress` | `WorkOrderProgressOut` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `qId` | `string` | 否 |  |
+| `pId` | `string` | 否 |  |
+| `segments` | `WorkOrderSegmentOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/work-orders/eligible-versions`
+
+**可下单版本（Q+P 双通过且未建有效制作单）**
+
+**响应** `ApiResponse<WorkOrderEligibleVersionOut[]>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `[].scriptId` | `string` | 是 |  |
+| `[].scriptTitle` | `string` | 否 |  |
+| `[].versionId` | `string` | 是 |  |
+| `[].versionNo` | `number` | 否 |  |
+| `[].category` | `string` | 否 |  |
+| `[].frameworkCode` | `string` | 否 |  |
+| `[].qId` | `string` | 否 |  |
+| `[].qCode` | `string` | 否 |  |
+| `[].pId` | `string` | 否 |  |
+| `[].pCode` | `string` | 否 |  |
+| `[].ownerId` | `string` | 否 |  |
+| `[].ownerName` | `string` | 否 |  |
+| `[].pFinishedAt` | `string \| null` | 否 |  |
+| `[].segmentKeys` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/work-orders/{work_order_id}`
+
+**制作单详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `work_order_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<WorkOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `qCode` | `string` | 否 |  |
+| `pCode` | `string` | 否 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `dueAt` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `progress` | `WorkOrderProgressOut` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `qId` | `string` | 否 |  |
+| `pId` | `string` | 否 |  |
+| `segments` | `WorkOrderSegmentOut[]` | 否 |  |
+
+#### `PATCH /api/v1/teardown/work-orders/{work_order_id}`
+
+**修改制作单状态 / 交期 / 备注**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `work_order_id` | path | `string` | 是 |  |
+
+**请求体** `WorkOrderUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | `"pending_dispatch" \| "preparing" \| "waiting_material" \| "rework" \| "delivered" \| "cancelled" \| null` | 否 |  |
+| `dueAt` | `string \| null` | 否 |  |
+| `note` | `string \| null` | 否 |  |
+
+**响应** `ApiResponse<WorkOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `qCode` | `string` | 否 |  |
+| `pCode` | `string` | 否 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `dueAt` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `progress` | `WorkOrderProgressOut` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `qId` | `string` | 否 |  |
+| `pId` | `string` | 否 |  |
+| `segments` | `WorkOrderSegmentOut[]` | 否 |  |
+
+#### `PATCH /api/v1/teardown/work-orders/{work_order_id}/segments`
+
+**批量更新段位派发（做法/执行人/交期/状态/素材/备注）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `work_order_id` | path | `string` | 是 |  |
+
+**请求体** `WorkOrderSegmentsUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `segments` | `WorkOrderSegmentPatchIn[]` | 是 |  |
+
+**响应** `ApiResponse<WorkOrderOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `qCode` | `string` | 否 |  |
+| `pCode` | `string` | 否 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `dueAt` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `progress` | `WorkOrderProgressOut` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `qId` | `string` | 否 |  |
+| `pId` | `string` | 否 |  |
+| `segments` | `WorkOrderSegmentOut[]` | 否 |  |
 
 #### `POST /api/v1/teardown/youyou/items`
 
@@ -21536,6 +21737,159 @@ null 不是 0。
 |---|---|---|---|
 | `groupId` | `string` | 是 |  |
 | `tagIds` | `string[]` | 否 |  |
+
+### `WorkOrderCountsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `total` | `number` | 否 |  |
+| `pendingDispatch` | `number` | 否 |  |
+| `preparing` | `number` | 否 |  |
+| `waitingMaterial` | `number` | 否 |  |
+| `rework` | `number` | 否 |  |
+| `delivered` | `number` | 否 |  |
+| `cancelled` | `number` | 否 |  |
+
+### `WorkOrderCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `versionId` | `string` | 是 |  |
+| `dueAt` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+### `WorkOrderEligibleVersionOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `category` | `string` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `qId` | `string` | 否 |  |
+| `qCode` | `string` | 否 |  |
+| `pId` | `string` | 否 |  |
+| `pCode` | `string` | 否 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `pFinishedAt` | `string \| null` | 否 |  |
+| `segmentKeys` | `string[]` | 否 |  |
+
+### `WorkOrderListOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `WorkOrderSummaryOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `counts` | `WorkOrderCountsOut` | 否 |  |
+
+### `WorkOrderOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `qCode` | `string` | 否 |  |
+| `pCode` | `string` | 否 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `dueAt` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `progress` | `WorkOrderProgressOut` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `qId` | `string` | 否 |  |
+| `pId` | `string` | 否 |  |
+| `segments` | `WorkOrderSegmentOut[]` | 否 |  |
+
+### `WorkOrderProgressOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `total` | `number` | 否 |  |
+| `pending` | `number` | 否 |  |
+| `inProgress` | `number` | 否 |  |
+| `delivered` | `number` | 否 |  |
+| `accepted` | `number` | 否 |  |
+
+### `WorkOrderSegmentOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `workOrderId` | `string` | 否 |  |
+| `segmentKey` | `string` | 否 |  |
+| `seq` | `number` | 否 |  |
+| `title` | `string` | 否 |  |
+| `content` | `string` | 否 |  |
+| `visual` | `string` | 否 |  |
+| `subtitle` | `string` | 否 |  |
+| `method` | `string` | 否 |  |
+| `assigneeId` | `string` | 否 |  |
+| `dueAt` | `string` | 否 |  |
+| `effectiveDueAt` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `libraryAssetId` | `string` | 否 |  |
+| `materialId` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+### `WorkOrderSegmentPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `method` | `"" \| "aigc" \| "live" \| "edit" \| "existing" \| null` | 否 |  |
+| `assigneeId` | `string \| null` | 否 |  |
+| `dueAt` | `string \| null` | 否 |  |
+| `status` | `"pending" \| "in_progress" \| "delivered" \| "accepted" \| null` | 否 |  |
+| `libraryAssetId` | `string \| null` | 否 |  |
+| `note` | `string \| null` | 否 |  |
+
+### `WorkOrderSegmentsUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `segments` | `WorkOrderSegmentPatchIn[]` | 是 |  |
+
+### `WorkOrderSummaryOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `qCode` | `string` | 否 |  |
+| `pCode` | `string` | 否 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `dueAt` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `progress` | `WorkOrderProgressOut` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+### `WorkOrderUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | `"pending_dispatch" \| "preparing" \| "waiting_material" \| "rework" \| "delivered" \| "cancelled" \| null` | 否 |  |
+| `dueAt` | `string \| null` | 否 |  |
+| `note` | `string \| null` | 否 |  |
 
 ### `YytSyncRunOut`
 

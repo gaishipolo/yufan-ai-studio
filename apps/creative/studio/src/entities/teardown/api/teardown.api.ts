@@ -18,6 +18,12 @@ import type {
   ReviewOrderDetailOut,
   ReviewOrderGatesUpdateIn,
   ReviewOrderListOut,
+  WorkOrderCreateIn,
+  WorkOrderEligibleVersionOut,
+  WorkOrderListOut,
+  WorkOrderOut,
+  WorkOrderSegmentsUpdateIn,
+  WorkOrderUpdateIn,
   ContentScriptCreateIn,
   ContentScriptDetailOut,
   ContentScriptListOut,
@@ -573,6 +579,19 @@ export const teardownApi = {
       api.delete<ReviewOrderDetailOut>(p.reviewOrders.comment(id, commentId)),
     decide: (id: string, body: ReviewDecisionIn) =>
       api.post<ReviewOrderDetailOut>(p.reviewOrders.decision(id), body),
+  },
+
+  workOrders: {
+    list: (params?: Record<string, unknown>) =>
+      api.get<WorkOrderListOut>(p.workOrders.list, params),
+    eligible: () => api.get<WorkOrderEligibleVersionOut[]>(p.workOrders.eligible),
+    create: (body: WorkOrderCreateIn) =>
+      api.post<WorkOrderOut>(p.workOrders.create, body),
+    get: (id: string) => api.get<WorkOrderOut>(p.workOrders.item(id)),
+    update: (id: string, body: WorkOrderUpdateIn) =>
+      api.patch<WorkOrderOut>(p.workOrders.item(id), body),
+    updateSegments: (id: string, body: WorkOrderSegmentsUpdateIn) =>
+      api.patch<WorkOrderOut>(p.workOrders.segments(id), body),
   },
 
   exports: {

@@ -4,7 +4,7 @@
 
 ## 怎么写
 
-1. 复制 `TEMPLATE.md` 为 `NNNN-kebab-case.md`，编号顺延（当前最大 0038）。
+1. 复制 `TEMPLATE.md` 为 `NNNN-kebab-case.md`，编号顺延（当前最大 0039）。
 2. 状态写 **提议 / 已接受 / 已被取代**（被取代时写清取代者）；实现后补实现状态与验证测试。
 3. 必须写「否决的替代方案」：哪怕只是「不做」也要写原因。
 4. 在本页索引表登记一行；`scripts/check_agents.py` 校验编号连续、索引齐全与模板章节。
@@ -52,3 +52,4 @@
 | [0036-content-scripts-v92-per-segment-versions.md](0036-content-scripts-v92-per-segment-versions.md) | 内容中心 V9.2 按页批次落地，创意脚本改为按段脚本与只增版本快照 | 已接受并实现（第 1 批：创意脚本页） |
 | [0037-compliance-console-p0-rules-checks-card-submissions.md](0037-compliance-console-p0-rules-checks-card-submissions.md) | 卡审台按 V9.2 10 落地 P0：规则库 K、文案预检与送审单 Q | 已接受并实现（第 2 批：卡审台文案版） |
 | [0038-review-console-p0-orders-gates-comments.md](0038-review-console-p0-orders-gates-comments.md) | 审稿台按 V9.2 11 落地 P0：Q 通过自动建审稿单、三关/检查单与段字段批注 | 已接受并实现（第 3 批：审稿台 P0） |
+| [0039-work-order-p0-locked-version-segment-dispatch.md](0039-work-order-p0-locked-version-segment-dispatch.md) | 制作单按 V9.2 05 落地 P0：锁版本、段位派发与已有素材引用 | 已接受并实现（第 4 批：制作单 P0） |
