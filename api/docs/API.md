@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **489** 个接口 / **18** 个模块
+> 版本 `0.2.0`｜共 **473** 个接口 / **18** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -122,6 +122,7 @@ Authorization: Bearer <accessToken>
 | `teardown:analyze` | 发起 AI 拆解、拆片对比与同款脚本（会调用付费模型） |  |
 | `teardown:manage` | 上传/删除创意视频、编辑归类与报告标签 |  |
 | `teardown:read` | 查看创意拆解库、词表、模板与拆解报告 |  |
+| `teardown:script_write` | 新建/编辑创意脚本并保存版本 |  |
 
 **数据复盘**
 
@@ -243,7 +244,7 @@ Authorization: Bearer <accessToken>
 | `page:teardown-performance` | 表现分析 | 表现分析看板：达标口径、排行、元素透视、阈值复盘与素材明细 |
 | `page:teardown-products` | 产品 | 关联接口：teardown:read |
 | `page:teardown-remake` | 翻拍片单 | 关联接口：teardown:read |
-| `page:teardown-scripts` | 脚本库 | 关联接口：teardown:analyze, teardown:manage, teardown:read |
+| `page:teardown-scripts` | 创意脚本 | 关联接口：teardown:read, teardown:script_write |
 | `page:teardown-templates` | 拆解模板 | 关联接口：teardown:read |
 | `page:template-specs` | 模板封装 | 关联接口：library:case:read, library:case:write, library:read, template_pack:case:read, template_pack:case:write, template_pack:create, template_pack:publish, template_pack:read |
 | `page:templates` | 模板库 | 关联接口：template_pack:read |
@@ -382,7 +383,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 193 | 见下方 `4.8` |
+| 创意拆解 | 177 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3581,7 +3582,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（193 个）
+### 4.8 创意拆解（177 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3631,20 +3632,11 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `PUT` | `/api/v1/teardown/competitors/{competitor_id}` | 编辑竞品 | 🔒 |
 | `DELETE` | `/api/v1/teardown/competitors/{competitor_id}` | 归档/恢复竞品 | 🔒 |
 | `POST` | `/api/v1/teardown/competitors/{competitor_id}/collect` | 收录创意到竞品 | 🔒 |
-| `GET` | `/api/v1/teardown/creative-scripts` | 脚本库列表（需改优先 / 筛选 / 搜索 / 效果排序） | 🔒 |
-| `POST` | `/api/v1/teardown/creative-scripts` | 新建脚本（草稿） | 🔒 |
-| `POST` | `/api/v1/teardown/creative-scripts/assemble` | 拼装生成：选段落模块 + brief 生成完整脚本草稿（脱敏、语速校验、卡审规则重试一次） | 🔒 |
-| `POST` | `/api/v1/teardown/creative-scripts/duplicate-check` | 实时查重：台词与库内脚本分镜 / 拆解报告句子比相似（字符二元组 Jaccard ≥ 0.45） | 🔒 |
-| `GET` | `/api/v1/teardown/creative-scripts/{script_id}` | 脚本详情（含关联成片与脚本级效果） | 🔒 |
-| `PUT` | `/api/v1/teardown/creative-scripts/{script_id}` | 保存脚本（标题 / 分类 / 分镜 / 引用，仅作者） | 🔒 |
-| `GET` | `/api/v1/teardown/creative-scripts/{script_id}/comparison` | 同结构对照（我的开头 vs 同结构赢家 + 前 3 秒播放率差值） | 🔒 |
-| `POST` | `/api/v1/teardown/creative-scripts/{script_id}/copy` | 复制改写为新草稿 | 🔒 |
-| `POST` | `/api/v1/teardown/creative-scripts/{script_id}/review` | 审核（通过 / 退回修改，可带分镜行批注） | 🔒 |
-| `POST` | `/api/v1/teardown/creative-scripts/{script_id}/submit` | 提交审核（作者；草稿 / 需改 → 待审） | 🔒 |
-| `POST` | `/api/v1/teardown/creative-scripts/{script_id}/tasks` | 派发任务（只有审核通过的脚本可以派发） | 🔒 |
-| `PATCH` | `/api/v1/teardown/creative-scripts/{script_id}/tasks/{task_id}` | 更新派发任务（状态 / 截止 / 备注） | 🔒 |
-| `POST` | `/api/v1/teardown/creative-scripts/{script_id}/videos` | 关联成片（柚柚兔 videoId） | 🔒 |
-| `DELETE` | `/api/v1/teardown/creative-scripts/{script_id}/videos/{video_id}` | 解除成片关联 | 🔒 |
+| `GET` | `/api/v1/teardown/content-scripts` | 创意脚本列表（全部 / 我的、标题搜索） | 🔒 |
+| `POST` | `/api/v1/teardown/content-scripts` | 新建创意脚本（生成 v1 版本） | 🔒 |
+| `GET` | `/api/v1/teardown/content-scripts/{script_id}` | 创意脚本详情（当前版本 + 版本历史） | 🔒 |
+| `POST` | `/api/v1/teardown/content-scripts/{script_id}/versions` | 保存新版本（旧版本只读） | 🔒 |
+| `GET` | `/api/v1/teardown/content-scripts/{script_id}/versions/{version_id}` | 创意脚本版本快照 | 🔒 |
 | `GET` | `/api/v1/teardown/creative/items` | 创意库列表 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/items/classification/batch` | 批量更新创意视频归类（1–200 条，乐观锁） | 🔒 |
 | `GET` | `/api/v1/teardown/creative/items/{item_id}` | 创意视频详情 | 🔒 |
@@ -3739,13 +3731,6 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/rule-bindings` | 拆解规则绑定（公司默认 / 按商品默认） | 🔒 |
 | `PUT` | `/api/v1/teardown/rule-bindings` | 设置规则绑定（productId 为空串 = 公司默认） | 🔒 |
 | `DELETE` | `/api/v1/teardown/rule-bindings` | 取消规则绑定（productId 为空串 = 公司默认） | 🔒 |
-| `GET` | `/api/v1/teardown/script-reference/facets` | 写作参考：筛选项（段落名 / 阶段 / 手法 / 功能标签 / 句式 / 情绪词） | 🔒 |
-| `GET` | `/api/v1/teardown/script-reference/formulas` | 写作参考：结构公式（按消耗 / 前链路播放率排序，带池内条数与段落骨架数据） | 🔒 |
-| `GET` | `/api/v1/teardown/script-reference/modules` | 写作参考：段落模块检索（段落名 / 阶段 / 手法 / 效果；未标段落用 unlabeled 开关筛） | 🔒 |
-| `GET` | `/api/v1/teardown/script-reference/modules/facets` | 写作参考：段落模块筛选项（段落名 / 阶段 / 手法；段落名不含未标段落） | 🔒 |
-| `GET` | `/api/v1/teardown/script-reference/opening-lab` | 开头实验室：开头手法 × 前 3 / 5 秒播放率 lift（复用复盘口径，只返回显著结论） | 🔒 |
-| `GET` | `/api/v1/teardown/script-reference/patterns` | 写作参考：句式样本（按痛点 / 卖点 / 证据 / 价格 / 引导五类分组） | 🔒 |
-| `GET` | `/api/v1/teardown/script-reference/sentences` | 写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序） | 🔒 |
 | `GET` | `/api/v1/teardown/scripts` | 复刻任务列表（翻拍清单，最新在前） | 🔒 |
 | `GET` | `/api/v1/teardown/scripts/{script_id}` | 同款脚本草稿详情 | 🔒 |
 | `PUT` | `/api/v1/teardown/scripts/{script_id}` | 保存同款脚本草稿 | 🔒 |
@@ -4992,433 +4977,139 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `updated` | `number` | 否 |  |
 
-#### `GET /api/v1/teardown/creative-scripts`
+#### `GET /api/v1/teardown/content-scripts`
 
-**脚本库列表（需改优先 / 筛选 / 搜索 / 效果排序）**
+**创意脚本列表（全部 / 我的、标题搜索）**
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
-| `status` | query | `string` | 否 | 草稿 / 待审 / 需改 / 通过（不传 = 全部） |
 | `scope` | query | `"all" | "mine"` | 否 | 全部 / 我的 |
-| `hasVideos` | query | `boolean | null` | 否 | 有无关联成片 |
-| `q` | query | `string` | 否 | 搜标题或台词 |
-| `sort` | query | `"fix" | "time" | "cost" | "rate3s" | "rate5s" | "rate10s"` | 否 | fix=需改优先（默认）/ time=最近更新 / cost=消耗 / rate3s\|5s\|10s=前链路播放率（ROI 不参与排序） |
-| `startDate` | query | `string | null` | 否 | 统计开始日期 YYYY-MM-DD（默认最近 30 天） |
-| `endDate` | query | `string | null` | 否 | 统计结束日期 YYYY-MM-DD（默认最近 30 天） |
+| `q` | query | `string` | 否 | 搜标题 |
 | `page` | query | `number` | 否 |  |
 | `pageSize` | query | `number` | 否 |  |
 
-**响应** `ApiResponse<CreativeScriptListOut>`（前端取 `res.data`）
+**响应** `ApiResponse<ContentScriptListOut>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `items` | `CreativeScriptOut[]` | 否 |  |
+| `items` | `ContentScriptOut[]` | 否 |  |
 | `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
 
-#### `POST /api/v1/teardown/creative-scripts`
+#### `POST /api/v1/teardown/content-scripts`
 
-**新建脚本（草稿）**
+**新建创意脚本（生成 v1 版本）**
 
-**请求体** `CreativeScriptCreateIn`
+**请求体** `ContentScriptCreateIn`
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `title` | `string` | 否 |  |
+| `title` | `string` | 是 |  |
 | `category` | `string` | 否 |  |
-| `body` | `CreativeScriptBodyIn` | 否 |  |
-| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
+| `segments` | `ContentScriptSegmentIn[]` | 否 |  |
+| `references` | `ContentScriptBenchmarkIn[]` | 否 |  |
+| `sourceRefs` | `ContentScriptSourceRefIn[]` | 否 |  |
 
-**响应** `ApiResponse<CreativeScriptOut>`（前端取 `res.data`）
+**响应** `ApiResponse<ContentScriptDetailOut>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `category` | `string` | 否 |  |
 | `ownerId` | `string` | 否 |  |
 | `ownerName` | `string` | 否 |  |
-| `title` | `string` | 否 |  |
-| `category` | `string` | 否 |  |
-| `body` | `CreativeScriptBodyIn` | 否 |  |
-| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
-| `videoCount` | `number` | 否 |  |
-| `effect` | `CreativeScriptEffectOut` | 否 |  |
-| `createdAt` | `string` | 是 |  |
-| `updatedAt` | `string` | 是 |  |
-
-#### `POST /api/v1/teardown/creative-scripts/assemble`
-
-**拼装生成：选段落模块 + brief 生成完整脚本草稿（脱敏、语速校验、卡审规则重试一次）**
-
-**请求体** `CreativeScriptAssembleIn`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `moduleIds` | `string[]` | 是 |  |
-| `brief` | `AssembleBriefIn` | 否 |  |
-
-**响应** `ApiResponse<CreativeScriptDetailOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `id` | `string` | 是 |  |
-| `ownerId` | `string` | 否 |  |
-| `ownerName` | `string` | 否 |  |
-| `title` | `string` | 否 |  |
-| `category` | `string` | 否 |  |
-| `body` | `CreativeScriptBodyIn` | 否 |  |
-| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
-| `videoCount` | `number` | 否 |  |
-| `effect` | `CreativeScriptEffectOut` | 否 |  |
-| `createdAt` | `string` | 是 |  |
-| `updatedAt` | `string` | 是 |  |
-| `videos` | `CreativeScriptVideoOut[]` | 否 |  |
-| `comments` | `ScriptCommentOut[]` | 否 |  |
-| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
-| `tasks` | `ScriptTaskOut[]` | 否 |  |
-
-#### `POST /api/v1/teardown/creative-scripts/duplicate-check`
-
-**实时查重：台词与库内脚本分镜 / 拆解报告句子比相似（字符二元组 Jaccard ≥ 0.45）**
-
-**请求体** `DuplicateCheckIn`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `scriptId` | `string` | 否 |  |
-| `lines` | `DuplicateCheckLineIn[]` | 否 |  |
-
-**响应** `ApiResponse<DuplicateCheckOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `items` | `DuplicateLineResultOut[]` | 否 |  |
-
-#### `GET /api/v1/teardown/creative-scripts/{script_id}`
-
-**脚本详情（含关联成片与脚本级效果）**
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-|---|---|---|---|---|
-| `script_id` | path | `string` | 是 |  |
-| `startDate` | query | `string | null` | 否 | 统计开始日期 YYYY-MM-DD（默认最近 30 天） |
-| `endDate` | query | `string | null` | 否 | 统计结束日期 YYYY-MM-DD（默认最近 30 天） |
-
-**响应** `ApiResponse<CreativeScriptDetailOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `id` | `string` | 是 |  |
-| `ownerId` | `string` | 否 |  |
-| `ownerName` | `string` | 否 |  |
-| `title` | `string` | 否 |  |
-| `category` | `string` | 否 |  |
-| `body` | `CreativeScriptBodyIn` | 否 |  |
-| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
-| `videoCount` | `number` | 否 |  |
-| `effect` | `CreativeScriptEffectOut` | 否 |  |
-| `createdAt` | `string` | 是 |  |
-| `updatedAt` | `string` | 是 |  |
-| `videos` | `CreativeScriptVideoOut[]` | 否 |  |
-| `comments` | `ScriptCommentOut[]` | 否 |  |
-| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
-| `tasks` | `ScriptTaskOut[]` | 否 |  |
-
-#### `PUT /api/v1/teardown/creative-scripts/{script_id}`
-
-**保存脚本（标题 / 分类 / 分镜 / 引用，仅作者）**
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-|---|---|---|---|---|
-| `script_id` | path | `string` | 是 |  |
-
-**请求体** `CreativeScriptUpdateIn`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `title` | `string \| null` | 否 |  |
-| `category` | `string \| null` | 否 |  |
-| `body` | `CreativeScriptBodyIn \| null` | 否 |  |
-| `references` | `CreativeScriptReferenceIn[] \| null` | 否 |  |
-
-**响应** `ApiResponse<CreativeScriptOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `id` | `string` | 是 |  |
-| `ownerId` | `string` | 否 |  |
-| `ownerName` | `string` | 否 |  |
-| `title` | `string` | 否 |  |
-| `category` | `string` | 否 |  |
-| `body` | `CreativeScriptBodyIn` | 否 |  |
-| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
-| `videoCount` | `number` | 否 |  |
-| `effect` | `CreativeScriptEffectOut` | 否 |  |
-| `createdAt` | `string` | 是 |  |
-| `updatedAt` | `string` | 是 |  |
-
-#### `GET /api/v1/teardown/creative-scripts/{script_id}/comparison`
-
-**同结构对照（我的开头 vs 同结构赢家 + 前 3 秒播放率差值）**
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-|---|---|---|---|---|
-| `script_id` | path | `string` | 是 |  |
-| `startDate` | query | `string | null` | 否 | 统计开始日期 YYYY-MM-DD（默认最近 30 天） |
-| `endDate` | query | `string | null` | 否 | 统计结束日期 YYYY-MM-DD（默认最近 30 天） |
-
-**响应** `ApiResponse<ScriptComparisonOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
+| `frameworkCode` | `string` | 否 |  |
+| `currentVersionId` | `string` | 否 |  |
+| `currentVersionNo` | `number` | 否 |  |
 | `status` | `string` | 否 |  |
-| `mineText` | `string` | 否 |  |
-| `mineSegment` | `string` | 否 |  |
-| `mineRate3s` | `number \| null` | 否 |  |
-| `mineMatched` | `boolean` | 否 |  |
-| `winner` | `ScriptComparisonWinnerOut \| null` | 否 |  |
-| `diff3s` | `number \| null` | 否 |  |
-| `startDate` | `string` | 否 |  |
-| `endDate` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `versions` | `ContentScriptVersionMetaOut[]` | 否 |  |
+| `currentVersion` | `ContentScriptVersionOut \| null` | 否 |  |
 
-#### `POST /api/v1/teardown/creative-scripts/{script_id}/copy`
+#### `GET /api/v1/teardown/content-scripts/{script_id}`
 
-**复制改写为新草稿**
+**创意脚本详情（当前版本 + 版本历史）**
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `script_id` | path | `string` | 是 |  |
 
-**请求体** `CreativeScriptCopyIn`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `title` | `string \| null` | 否 |  |
-
-**响应** `ApiResponse<CreativeScriptOut>`（前端取 `res.data`）
+**响应** `ApiResponse<ContentScriptDetailOut>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `category` | `string` | 否 |  |
 | `ownerId` | `string` | 否 |  |
 | `ownerName` | `string` | 否 |  |
-| `title` | `string` | 否 |  |
-| `category` | `string` | 否 |  |
-| `body` | `CreativeScriptBodyIn` | 否 |  |
-| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
-| `videoCount` | `number` | 否 |  |
-| `effect` | `CreativeScriptEffectOut` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `currentVersionId` | `string` | 否 |  |
+| `currentVersionNo` | `number` | 否 |  |
+| `status` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
+| `versions` | `ContentScriptVersionMetaOut[]` | 否 |  |
+| `currentVersion` | `ContentScriptVersionOut \| null` | 否 |  |
 
-#### `POST /api/v1/teardown/creative-scripts/{script_id}/review`
+#### `POST /api/v1/teardown/content-scripts/{script_id}/versions`
 
-**审核（通过 / 退回修改，可带分镜行批注）**
+**保存新版本（旧版本只读）**
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `script_id` | path | `string` | 是 |  |
 
-**请求体** `ScriptReviewIn`
+**请求体** `ContentScriptVersionCreateIn`
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `action` | `"approve" \| "request_changes"` | 是 |  |
-| `comments` | `ScriptCommentIn[]` | 否 |  |
-| `note` | `string` | 否 |  |
+| `segments` | `ContentScriptSegmentIn[]` | 否 |  |
+| `references` | `ContentScriptBenchmarkIn[]` | 否 |  |
+| `sourceRefs` | `ContentScriptSourceRefIn[]` | 否 |  |
 
-**响应** `ApiResponse<CreativeScriptDetailOut>`（前端取 `res.data`）
+**响应** `ApiResponse<ContentScriptDetailOut>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `category` | `string` | 否 |  |
 | `ownerId` | `string` | 否 |  |
 | `ownerName` | `string` | 否 |  |
-| `title` | `string` | 否 |  |
-| `category` | `string` | 否 |  |
-| `body` | `CreativeScriptBodyIn` | 否 |  |
-| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
-| `videoCount` | `number` | 否 |  |
-| `effect` | `CreativeScriptEffectOut` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `currentVersionId` | `string` | 否 |  |
+| `currentVersionNo` | `number` | 否 |  |
+| `status` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
 | `updatedAt` | `string` | 是 |  |
-| `videos` | `CreativeScriptVideoOut[]` | 否 |  |
-| `comments` | `ScriptCommentOut[]` | 否 |  |
-| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
-| `tasks` | `ScriptTaskOut[]` | 否 |  |
+| `versions` | `ContentScriptVersionMetaOut[]` | 否 |  |
+| `currentVersion` | `ContentScriptVersionOut \| null` | 否 |  |
 
-#### `POST /api/v1/teardown/creative-scripts/{script_id}/submit`
+#### `GET /api/v1/teardown/content-scripts/{script_id}/versions/{version_id}`
 
-**提交审核（作者；草稿 / 需改 → 待审）**
+**创意脚本版本快照**
 
 | 参数 | 位置 | 类型 | 必填 | 说明 |
 |---|---|---|---|---|
 | `script_id` | path | `string` | 是 |  |
+| `version_id` | path | `string` | 是 |  |
 
-**响应** `ApiResponse<CreativeScriptDetailOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `id` | `string` | 是 |  |
-| `ownerId` | `string` | 否 |  |
-| `ownerName` | `string` | 否 |  |
-| `title` | `string` | 否 |  |
-| `category` | `string` | 否 |  |
-| `body` | `CreativeScriptBodyIn` | 否 |  |
-| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
-| `videoCount` | `number` | 否 |  |
-| `effect` | `CreativeScriptEffectOut` | 否 |  |
-| `createdAt` | `string` | 是 |  |
-| `updatedAt` | `string` | 是 |  |
-| `videos` | `CreativeScriptVideoOut[]` | 否 |  |
-| `comments` | `ScriptCommentOut[]` | 否 |  |
-| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
-| `tasks` | `ScriptTaskOut[]` | 否 |  |
-
-#### `POST /api/v1/teardown/creative-scripts/{script_id}/tasks`
-
-**派发任务（只有审核通过的脚本可以派发）**
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-|---|---|---|---|---|
-| `script_id` | path | `string` | 是 |  |
-
-**请求体** `ScriptTaskCreateIn`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `kind` | `"shoot" \| "edit"` | 是 |  |
-| `dueDate` | `string` | 否 |  |
-| `note` | `string` | 否 |  |
-
-**响应** `ApiResponse<CreativeScriptDetailOut>`（前端取 `res.data`）
+**响应** `ApiResponse<ContentScriptVersionOut>`（前端取 `res.data`）
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `id` | `string` | 是 |  |
-| `ownerId` | `string` | 否 |  |
-| `ownerName` | `string` | 否 |  |
-| `title` | `string` | 否 |  |
-| `category` | `string` | 否 |  |
-| `body` | `CreativeScriptBodyIn` | 否 |  |
-| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
-| `videoCount` | `number` | 否 |  |
-| `effect` | `CreativeScriptEffectOut` | 否 |  |
+| `scriptId` | `string` | 是 |  |
+| `versionNo` | `number` | 是 |  |
+| `segments` | `ContentScriptSegmentOut[]` | 否 |  |
+| `references` | `ContentScriptBenchmarkOut[]` | 否 |  |
+| `sourceRefs` | `ContentScriptSourceRefOut[]` | 否 |  |
+| `createdBy` | `string` | 否 |  |
 | `createdAt` | `string` | 是 |  |
-| `updatedAt` | `string` | 是 |  |
-| `videos` | `CreativeScriptVideoOut[]` | 否 |  |
-| `comments` | `ScriptCommentOut[]` | 否 |  |
-| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
-| `tasks` | `ScriptTaskOut[]` | 否 |  |
-
-#### `PATCH /api/v1/teardown/creative-scripts/{script_id}/tasks/{task_id}`
-
-**更新派发任务（状态 / 截止 / 备注）**
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-|---|---|---|---|---|
-| `script_id` | path | `string` | 是 |  |
-| `task_id` | path | `string` | 是 |  |
-
-**请求体** `ScriptTaskUpdateIn`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `status` | `"queued" \| "in_progress" \| "submitted" \| "cancelled" \| null` | 否 |  |
-| `dueDate` | `string \| null` | 否 |  |
-| `note` | `string \| null` | 否 |  |
-
-**响应** `ApiResponse<CreativeScriptDetailOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `id` | `string` | 是 |  |
-| `ownerId` | `string` | 否 |  |
-| `ownerName` | `string` | 否 |  |
-| `title` | `string` | 否 |  |
-| `category` | `string` | 否 |  |
-| `body` | `CreativeScriptBodyIn` | 否 |  |
-| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
-| `videoCount` | `number` | 否 |  |
-| `effect` | `CreativeScriptEffectOut` | 否 |  |
-| `createdAt` | `string` | 是 |  |
-| `updatedAt` | `string` | 是 |  |
-| `videos` | `CreativeScriptVideoOut[]` | 否 |  |
-| `comments` | `ScriptCommentOut[]` | 否 |  |
-| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
-| `tasks` | `ScriptTaskOut[]` | 否 |  |
-
-#### `POST /api/v1/teardown/creative-scripts/{script_id}/videos`
-
-**关联成片（柚柚兔 videoId）**
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-|---|---|---|---|---|
-| `script_id` | path | `string` | 是 |  |
-
-**请求体** `CreativeScriptVideoIn`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `videoIds` | `string[]` | 否 |  |
-
-**响应** `ApiResponse<CreativeScriptDetailOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `id` | `string` | 是 |  |
-| `ownerId` | `string` | 否 |  |
-| `ownerName` | `string` | 否 |  |
-| `title` | `string` | 否 |  |
-| `category` | `string` | 否 |  |
-| `body` | `CreativeScriptBodyIn` | 否 |  |
-| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
-| `videoCount` | `number` | 否 |  |
-| `effect` | `CreativeScriptEffectOut` | 否 |  |
-| `createdAt` | `string` | 是 |  |
-| `updatedAt` | `string` | 是 |  |
-| `videos` | `CreativeScriptVideoOut[]` | 否 |  |
-| `comments` | `ScriptCommentOut[]` | 否 |  |
-| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
-| `tasks` | `ScriptTaskOut[]` | 否 |  |
-
-#### `DELETE /api/v1/teardown/creative-scripts/{script_id}/videos/{video_id}`
-
-**解除成片关联**
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-|---|---|---|---|---|
-| `script_id` | path | `string` | 是 |  |
-| `video_id` | path | `string` | 是 |  |
-
-**响应** `ApiResponse<CreativeScriptDetailOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `id` | `string` | 是 |  |
-| `ownerId` | `string` | 否 |  |
-| `ownerName` | `string` | 否 |  |
-| `title` | `string` | 否 |  |
-| `category` | `string` | 否 |  |
-| `body` | `CreativeScriptBodyIn` | 否 |  |
-| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
-| `videoCount` | `number` | 否 |  |
-| `effect` | `CreativeScriptEffectOut` | 否 |  |
-| `createdAt` | `string` | 是 |  |
-| `updatedAt` | `string` | 是 |  |
-| `videos` | `CreativeScriptVideoOut[]` | 否 |  |
-| `comments` | `ScriptCommentOut[]` | 否 |  |
-| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
-| `tasks` | `ScriptTaskOut[]` | 否 |  |
 
 #### `GET /api/v1/teardown/creative/items`
 
@@ -7929,154 +7620,6 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `company` | `TeardownRuleBindingItemOut \| null` | 否 |  |
 | `products` | `TeardownRuleBindingItemOut[]` | 否 |  |
-
-#### `GET /api/v1/teardown/script-reference/facets`
-
-**写作参考：筛选项（段落名 / 阶段 / 手法 / 功能标签 / 句式 / 情绪词）**
-
-**响应** `ApiResponse<ScriptReferenceFacetsOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `segments` | `string[]` | 否 |  |
-| `stages` | `string[]` | 否 |  |
-| `techniques` | `string[]` | 否 |  |
-| `functionTags` | `string[]` | 否 |  |
-| `sentenceTypes` | `string[]` | 否 |  |
-| `emotions` | `string[]` | 否 |  |
-
-#### `GET /api/v1/teardown/script-reference/formulas`
-
-**写作参考：结构公式（按消耗 / 前链路播放率排序，带池内条数与段落骨架数据）**
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-|---|---|---|---|---|
-| `sort` | query | `"cost" | "rate3s" | "rate5s" | "rate10s"` | 否 | 排序（降序）：cost 消耗 / rate3s\|5s\|10s 前链路播放率 |
-| `limit` | query | `number` | 否 | 最多几条（默认 30） |
-| `startDate` | query | `string | null` | 否 | 统计开始日期 YYYY-MM-DD（默认最近 30 天） |
-| `endDate` | query | `string | null` | 否 | 统计结束日期 YYYY-MM-DD（默认最近 30 天） |
-
-**响应** `ApiResponse<ScriptFormulaListOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `items` | `ScriptFormulaOut[]` | 否 |  |
-| `total` | `number` | 否 |  |
-| `sort` | `string` | 否 |  |
-| `startDate` | `string` | 否 |  |
-| `endDate` | `string` | 否 |  |
-
-#### `GET /api/v1/teardown/script-reference/modules`
-
-**写作参考：段落模块检索（段落名 / 阶段 / 手法 / 效果；未标段落用 unlabeled 开关筛）**
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-|---|---|---|---|---|
-| `segment` | query | `string` | 否 | 段落名（精确；未标段落不进这个筛选） |
-| `stage` | query | `"opening" | "middle" | "ending" | null` | 否 | 阶段：opening 开头 / middle 中段 / ending 结尾 |
-| `technique` | query | `string` | 否 | 手法标签（按阶段引用） |
-| `unlabeled` | query | `boolean | null` | 否 | true 只看未标段落 / false 排除未标段落（不传 = 全部） |
-| `sort` | query | `"cost" | "rate3s" | "rate5s" | "rate10s"` | 否 | 排序（降序）：cost 消耗 / rate3s\|5s\|10s 前链路播放率 |
-| `startDate` | query | `string | null` | 否 | 统计开始日期 YYYY-MM-DD（默认最近 30 天） |
-| `endDate` | query | `string | null` | 否 | 统计结束日期 YYYY-MM-DD（默认最近 30 天） |
-| `page` | query | `number` | 否 | 页码（1 起） |
-| `pageSize` | query | `number` | 否 | 每页条数（默认 20，最多 100） |
-
-**响应** `ApiResponse<ScriptModuleListOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `items` | `ScriptSegmentModuleOut[]` | 否 |  |
-| `total` | `number` | 否 |  |
-| `page` | `number` | 否 |  |
-| `pageSize` | `number` | 否 |  |
-| `sort` | `string` | 否 |  |
-| `startDate` | `string` | 否 |  |
-| `endDate` | `string` | 否 |  |
-
-#### `GET /api/v1/teardown/script-reference/modules/facets`
-
-**写作参考：段落模块筛选项（段落名 / 阶段 / 手法；段落名不含未标段落）**
-
-**响应** `ApiResponse<ScriptModuleFacetsOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `segments` | `string[]` | 否 |  |
-| `stages` | `string[]` | 否 |  |
-| `techniques` | `string[]` | 否 |  |
-
-#### `GET /api/v1/teardown/script-reference/opening-lab`
-
-**开头实验室：开头手法 × 前 3 / 5 秒播放率 lift（复用复盘口径，只返回显著结论）**
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-|---|---|---|---|---|
-| `startDate` | query | `string | null` | 否 | 统计开始日期 YYYY-MM-DD（默认最近 30 天） |
-| `endDate` | query | `string | null` | 否 | 统计结束日期 YYYY-MM-DD（默认最近 30 天） |
-
-**响应** `ApiResponse<OpeningLabOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `startDate` | `string` | 否 |  |
-| `endDate` | `string` | 否 |  |
-| `minCost` | `number` | 否 |  |
-| `poolN` | `number` | 否 |  |
-| `poolCost` | `number` | 否 |  |
-| `conclusions` | `OpeningConclusionOut[]` | 否 |  |
-
-#### `GET /api/v1/teardown/script-reference/patterns`
-
-**写作参考：句式样本（按痛点 / 卖点 / 证据 / 价格 / 引导五类分组）**
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-|---|---|---|---|---|
-| `limit` | query | `number` | 否 | 每组样本条数（默认 5） |
-| `startDate` | query | `string | null` | 否 | 统计开始日期 YYYY-MM-DD（默认最近 30 天） |
-| `endDate` | query | `string | null` | 否 | 统计结束日期 YYYY-MM-DD（默认最近 30 天） |
-
-**响应** `ApiResponse<ScriptReferencePatternsOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `groups` | `ScriptReferencePatternGroupOut[]` | 否 |  |
-| `startDate` | `string` | 否 |  |
-| `endDate` | `string` | 否 |  |
-
-#### `GET /api/v1/teardown/script-reference/sentences`
-
-**写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序）**
-
-| 参数 | 位置 | 类型 | 必填 | 说明 |
-|---|---|---|---|---|
-| `q` | query | `string` | 否 | 句子关键词 |
-| `segment` | query | `string` | 否 | 段落名（精确，空 = 不限） |
-| `stage` | query | `"opening" | "middle" | "ending" | null` | 否 | 阶段：opening 开头 / middle 中段 / ending 结尾 |
-| `technique` | query | `string` | 否 | 整条手法标签（手法·开头 / 中段 / 结尾） |
-| `functionTag` | query | `string` | 否 | 所在镜头的功能标签 |
-| `sentenceType` | query | `"question" | "exclamation" | "imperative" | "statement" | null` | 否 | 句式：疑问 / 感叹 / 祈使 / 陈述 |
-| `function` | query | `"pain" | "selling" | "proof" | "price" | "guide" | null` | 否 | 句子功能：痛点 / 卖点 / 证据 / 价格 / 引导 |
-| `isQuestion` | query | `boolean | null` | 否 | 是否提问 |
-| `hasPrice` | query | `boolean | null` | 否 | 是否含价格 |
-| `emotion` | query | `string` | 否 | 情绪词 |
-| `sort` | query | `"cost" | "rate3s" | "rate5s" | "rate10s"` | 否 | 排序（降序）：cost 消耗 / rate3s\|5s\|10s 前链路播放率；未匹配投放数据的排最后 |
-| `startDate` | query | `string | null` | 否 | 统计开始日期 YYYY-MM-DD（默认最近 30 天） |
-| `endDate` | query | `string | null` | 否 | 统计结束日期 YYYY-MM-DD（默认最近 30 天） |
-| `page` | query | `number` | 否 | 页码（1 起） |
-| `pageSize` | query | `number` | 否 | 每页条数（默认 20，最多 100） |
-
-**响应** `ApiResponse<ScriptReferenceSentenceListOut>`（前端取 `res.data`）
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `items` | `ScriptReferenceSentenceOut[]` | 否 |  |
-| `total` | `number` | 否 |  |
-| `page` | `number` | 否 |  |
-| `pageSize` | `number` | 否 |  |
-| `sort` | `string` | 否 |  |
-| `startDate` | `string` | 否 |  |
-| `endDate` | `string` | 否 |  |
 
 #### `GET /api/v1/teardown/scripts`
 
@@ -13501,24 +13044,6 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `language` | `string` | 否 |  |
 | `chain` | `string[]` | 否 |  |
 
-### `AssembleBriefIn`
-
-拼装生成入参的 brief：限长，避免任意长的文本原样进付费模型提示词。
-
-不直接给 `ScriptBriefIn` 加约束：读取历史 brief 也要 `model_validate`，
-旧数据里的长文本不能把读路径打 500；给入参单独收紧即可。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `productName` | `string` | 否 |  |
-| `sellingPoints` | `string` | 否 |  |
-| `audience` | `string` | 否 |  |
-| `extra` | `string` | 否 |  |
-| `durationSec` | `number` | 否 |  |
-| `shotIndices` | `number[]` | 否 | 复刻的连续镜头序号（1 起） |
-| `shotIds` | `string[]` | 否 | 复刻的镜头稳定编号 |
-| `insightNotes` | `string[]` | 否 |  |
-
 ### `AssetPatchIn`
 
 改名 / 换标签。**不含可见性**：共享必须走申请单，否则审批就没有意义了。
@@ -13737,6 +13262,171 @@ select 项的一个互斥选项。
 | `unchanged` | `string[]` | 否 |  |
 | `skipped` | `string[]` | 否 |  |
 
+### `ContentScriptAssignIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `mode` | `"" \| "aigc" \| "live" \| "edit" \| "existing"` | 否 |  |
+| `assigneeId` | `string \| null` | 否 |  |
+
+### `ContentScriptAssignOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `mode` | `string` | 否 |  |
+| `assigneeId` | `string \| null` | 否 |  |
+
+### `ContentScriptBenchmarkIn`
+
+对标出处：拆解报告的段落 / 镜头 + 时间码 + 原话摘录。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reportId` | `string` | 否 |  |
+| `itemId` | `string` | 否 |  |
+| `segmentIndex` | `number` | 否 |  |
+| `shotId` | `string` | 否 |  |
+| `label` | `string` | 否 |  |
+| `itemTitle` | `string` | 否 |  |
+| `startSec` | `number` | 否 |  |
+| `endSec` | `number` | 否 |  |
+| `excerpt` | `string` | 否 |  |
+
+### `ContentScriptBenchmarkOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `reportId` | `string` | 否 |  |
+| `itemId` | `string` | 否 |  |
+| `segmentIndex` | `number` | 否 |  |
+| `shotId` | `string` | 否 |  |
+| `label` | `string` | 否 |  |
+| `itemTitle` | `string` | 否 |  |
+| `startSec` | `number` | 否 |  |
+| `endSec` | `number` | 否 |  |
+| `excerpt` | `string` | 否 |  |
+
+### `ContentScriptCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `title` | `string` | 是 |  |
+| `category` | `string` | 否 |  |
+| `segments` | `ContentScriptSegmentIn[]` | 否 |  |
+| `references` | `ContentScriptBenchmarkIn[]` | 否 |  |
+| `sourceRefs` | `ContentScriptSourceRefIn[]` | 否 |  |
+
+### `ContentScriptDetailOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `category` | `string` | 否 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `currentVersionId` | `string` | 否 |  |
+| `currentVersionNo` | `number` | 否 |  |
+| `status` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `versions` | `ContentScriptVersionMetaOut[]` | 否 |  |
+| `currentVersion` | `ContentScriptVersionOut \| null` | 否 |  |
+
+### `ContentScriptListOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ContentScriptOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+
+### `ContentScriptOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 是 |  |
+| `category` | `string` | 否 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `currentVersionId` | `string` | 否 |  |
+| `currentVersionNo` | `number` | 否 |  |
+| `status` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+### `ContentScriptSegmentIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `"A" \| "B" \| "C" \| "D"` | 是 |  |
+| `benchmark` | `ContentScriptBenchmarkIn[]` | 否 |  |
+| `content` | `string` | 否 |  |
+| `visual` | `string` | 否 |  |
+| `subtitle` | `string` | 否 |  |
+| `assign` | `ContentScriptAssignIn` | 否 |  |
+
+### `ContentScriptSegmentOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 是 |  |
+| `benchmark` | `ContentScriptBenchmarkOut[]` | 否 |  |
+| `content` | `string` | 否 |  |
+| `visual` | `string` | 否 |  |
+| `subtitle` | `string` | 否 |  |
+| `assign` | `ContentScriptAssignOut` | 否 |  |
+
+### `ContentScriptSourceRefIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `kind` | `"F" \| "D" \| "V" \| "N" \| "E"` | 是 |  |
+| `id` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+### `ContentScriptSourceRefOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `kind` | `string` | 是 |  |
+| `id` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+
+### `ContentScriptVersionCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `segments` | `ContentScriptSegmentIn[]` | 否 |  |
+| `references` | `ContentScriptBenchmarkIn[]` | 否 |  |
+| `sourceRefs` | `ContentScriptSourceRefIn[]` | 否 |  |
+
+### `ContentScriptVersionMetaOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `versionNo` | `number` | 是 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
+### `ContentScriptVersionOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `versionNo` | `number` | 是 |  |
+| `segments` | `ContentScriptSegmentOut[]` | 否 |  |
+| `references` | `ContentScriptBenchmarkOut[]` | 否 |  |
+| `sourceRefs` | `ContentScriptSourceRefOut[]` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
 ### `CreateExportIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -13895,201 +13585,6 @@ select 项的一个互斥选项。
 | `all` | `number` | 否 |  |
 | `users` | `CreativeOwnerCountOut[]` | 否 |  |
 
-### `CreativeScriptAssembleIn`
-
-拼装生成：选中的段落模块（可跨成片）+ 产品 brief。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `moduleIds` | `string[]` | 是 |  |
-| `brief` | `AssembleBriefIn` | 否 |  |
-
-### `CreativeScriptBodyIn`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `shots` | `CreativeScriptShotIn[]` | 否 |  |
-
-### `CreativeScriptCopyIn`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `title` | `string \| null` | 否 |  |
-
-### `CreativeScriptCreateIn`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `title` | `string` | 否 |  |
-| `category` | `string` | 否 |  |
-| `body` | `CreativeScriptBodyIn` | 否 |  |
-| `references` | `CreativeScriptReferenceIn[]` | 否 |  |
-
-### `CreativeScriptDetailOut`
-
-详情 = 列表项 + 关联成片清单 + 批注 + 状态流水 + 派发任务。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `id` | `string` | 是 |  |
-| `ownerId` | `string` | 否 |  |
-| `ownerName` | `string` | 否 |  |
-| `title` | `string` | 否 |  |
-| `category` | `string` | 否 |  |
-| `body` | `CreativeScriptBodyIn` | 否 |  |
-| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
-| `videoCount` | `number` | 否 |  |
-| `effect` | `CreativeScriptEffectOut` | 否 |  |
-| `createdAt` | `string` | 是 |  |
-| `updatedAt` | `string` | 是 |  |
-| `videos` | `CreativeScriptVideoOut[]` | 否 |  |
-| `comments` | `ScriptCommentOut[]` | 否 |  |
-| `statusLogs` | `ScriptStatusLogOut[]` | 否 |  |
-| `tasks` | `ScriptTaskOut[]` | 否 |  |
-
-### `CreativeScriptEffectOut`
-
-脚本级效果：关联成片在区间内的聚合（口径与复盘一致，不落指标列）。
-
-`matched_count < video_count` 表示有关联成片没匹配上投放数据 —— 界面必须标注
-「关联 n 条，不代表全部投放」。ROI 只展示、不参与排序（实测 ROI 检不出差异）。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `videoCount` | `number` | 否 |  |
-| `matchedCount` | `number` | 否 |  |
-| `cost` | `number` | 否 |  |
-| `pay` | `number` | 否 |  |
-| `roi` | `number \| null` | 否 |  |
-| `plays` | `number` | 否 |  |
-| `rate3s` | `number \| null` | 否 |  |
-| `rate5s` | `number \| null` | 否 |  |
-| `rate10s` | `number \| null` | 否 |  |
-| `passed` | `number` | 否 |  |
-| `passBase` | `number` | 否 |  |
-| `startDate` | `string` | 否 |  |
-| `endDate` | `string` | 否 |  |
-
-### `CreativeScriptListOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `items` | `CreativeScriptOut[]` | 否 |  |
-| `total` | `number` | 否 |  |
-
-### `CreativeScriptOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `id` | `string` | 是 |  |
-| `ownerId` | `string` | 否 |  |
-| `ownerName` | `string` | 否 |  |
-| `title` | `string` | 否 |  |
-| `category` | `string` | 否 |  |
-| `body` | `CreativeScriptBodyIn` | 否 |  |
-| `status` | `"draft" \| "pending_review" \| "changes_requested" \| "approved"` | 否 |  |
-| `references` | `CreativeScriptReferenceOut[]` | 否 |  |
-| `videoCount` | `number` | 否 |  |
-| `effect` | `CreativeScriptEffectOut` | 否 |  |
-| `createdAt` | `string` | 是 |  |
-| `updatedAt` | `string` | 是 |  |
-
-### `CreativeScriptReferenceIn`
-
-从拆解报告引用的段落 / 镜头（带出处；报告重拆后由 04 标失效）。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `reportId` | `string` | 否 |  |
-| `itemId` | `string` | 否 |  |
-| `kind` | `"segment" \| "shot"` | 否 |  |
-| `shotId` | `string` | 否 |  |
-| `segmentIndex` | `number` | 否 |  |
-| `label` | `string` | 否 |  |
-| `excerpt` | `string` | 否 |  |
-
-### `CreativeScriptReferenceOut`
-
-引用出参：多两个派生字段 —— 来源视频标题、是否已因报告重拆而失效。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `reportId` | `string` | 否 |  |
-| `itemId` | `string` | 否 |  |
-| `kind` | `"segment" \| "shot"` | 否 |  |
-| `shotId` | `string` | 否 |  |
-| `segmentIndex` | `number` | 否 |  |
-| `label` | `string` | 否 |  |
-| `excerpt` | `string` | 否 |  |
-| `itemTitle` | `string` | 否 |  |
-| `stale` | `boolean` | 否 |  |
-
-### `CreativeScriptShotIn`
-
-一个分镜。字段沿用翻拍脚本 `ScriptBodyIn` 的口径（voiceover / visualPrompt /
-speaker / durationSec），另加「段落」—— 段落名来自结构段落词表。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `index` | `number` | 否 |  |
-| `segment` | `string` | 否 |  |
-| `durationSec` | `number` | 否 |  |
-| `speaker` | `string` | 否 |  |
-| `voiceover` | `string` | 否 |  |
-| `visualPrompt` | `string` | 否 |  |
-| `reference` | `boolean` | 否 |  |
-| `referenceSource` | `CreativeScriptShotReferenceIn \| null` | 否 |  |
-
-### `CreativeScriptShotReferenceIn`
-
-分镜行左侧展示的参考来源：报告的一段或一个镜头，可带插入/拖入的句子原文。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `reportId` | `string` | 否 |  |
-| `itemId` | `string` | 否 |  |
-| `kind` | `"segment" \| "shot"` | 否 |  |
-| `shotId` | `string` | 否 |  |
-| `shotIndex` | `number` | 否 |  |
-| `segmentIndex` | `number` | 否 |  |
-| `label` | `string` | 否 |  |
-| `excerpt` | `string` | 否 |  |
-
-### `CreativeScriptUpdateIn`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `title` | `string \| null` | 否 |  |
-| `category` | `string \| null` | 否 |  |
-| `body` | `CreativeScriptBodyIn \| null` | 否 |  |
-| `references` | `CreativeScriptReferenceIn[] \| null` | 否 |  |
-
-### `CreativeScriptVideoIn`
-
-把成片关联到脚本（成片用柚柚兔 videoId）。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `videoIds` | `string[]` | 否 |  |
-
-### `CreativeScriptVideoOut`
-
-脚本关联的一条成片（含档案名与区间内指标）。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `videoId` | `string` | 是 |  |
-| `fileName` | `string` | 否 |  |
-| `authorName` | `string` | 否 |  |
-| `launchStatusText` | `string` | 否 |  |
-| `cost` | `number` | 否 |  |
-| `pay` | `number` | 否 |  |
-| `roi` | `number \| null` | 否 |  |
-| `rate3s` | `number \| null` | 否 |  |
-| `passed` | `boolean \| null` | 否 |  |
-| `matched` | `boolean` | 否 |  |
-
 ### `CreativeTagSummaryOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -14207,57 +13702,6 @@ speaker / durationSec），另加「段落」—— 段落名来自结构段落�
 | `supportsPoll` | `boolean` | 否 |  |
 | `loaded` | `boolean` | 否 |  |
 | `error` | `string` | 否 |  |
-
-### `DuplicateCheckIn`
-
-实时查重入参：当前脚本 id（排除自己）+ 待查的台词行。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `scriptId` | `string` | 否 |  |
-| `lines` | `DuplicateCheckLineIn[]` | 否 |  |
-
-### `DuplicateCheckLineIn`
-
-实时查重的一行台词（写作台分镜）。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `shotIndex` | `number` | 否 |  |
-| `segment` | `string` | 否 |  |
-| `voiceover` | `string` | 否 |  |
-
-### `DuplicateCheckOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `items` | `DuplicateLineResultOut[]` | 否 |  |
-
-### `DuplicateLineResultOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `shotIndex` | `number` | 否 |  |
-| `matches` | `DuplicateMatchOut[]` | 否 |  |
-
-### `DuplicateMatchOut`
-
-一条撞车候选：库内脚本分镜（script）或拆解报告句子（sentence）。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `kind` | `string` | 否 |  |
-| `similarity` | `number` | 否 |  |
-| `text` | `string` | 否 |  |
-| `scriptId` | `string` | 否 |  |
-| `scriptTitle` | `string` | 否 |  |
-| `shotIndex` | `number` | 否 |  |
-| `segment` | `string` | 否 |  |
-| `reportId` | `string` | 否 |  |
-| `itemId` | `string` | 否 |  |
-| `itemTitle` | `string` | 否 |  |
-| `segmentLabel` | `string` | 否 |  |
-| `sentenceIndex` | `number` | 否 |  |
 
 ### `EffectivePermissionsOut`
 
@@ -16498,52 +15942,6 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 |---|---|---|---|
 | `ok` | `boolean` | 否 |  |
 
-### `OpeningConclusionOut`
-
-一条显著的开头手法结论：手法 × 指标（rate_3s / rate_5s），带样本量、消耗、计算式。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `term` | `string` | 是 |  |
-| `metric` | `string` | 是 |  |
-| `metricName` | `string` | 否 |  |
-| `n` | `number` | 否 |  |
-| `cost` | `number` | 否 |  |
-| `value` | `number \| null` | 否 |  |
-| `base` | `number \| null` | 否 |  |
-| `lift` | `number \| null` | 否 |  |
-| `ciLow` | `number \| null` | 否 |  |
-| `ciHigh` | `number \| null` | 否 |  |
-| `formula` | `string` | 否 |  |
-| `samples` | `OpeningSampleOut[]` | 否 |  |
-
-### `OpeningLabOut`
-
-开头实验室：只返回显著结论（置信区间不含 1.0）；不显著条目完全不出现。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `startDate` | `string` | 否 |  |
-| `endDate` | `string` | 否 |  |
-| `minCost` | `number` | 否 |  |
-| `poolN` | `number` | 否 |  |
-| `poolCost` | `number` | 否 |  |
-| `conclusions` | `OpeningConclusionOut[]` | 否 |  |
-
-### `OpeningSampleOut`
-
-开头实验室结论里的成片样本：首句 + 首镜画面 + 跳转原报告用。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `itemId` | `string` | 是 |  |
-| `reportId` | `string` | 否 |  |
-| `title` | `string` | 否 |  |
-| `firstSentence` | `string` | 否 |  |
-| `firstSegment` | `string` | 否 |  |
-| `shotImageUrl` | `string` | 否 |  |
-| `cost` | `number` | 否 |  |
-
 ### `OrgOptionOut`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -17486,230 +16884,6 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `shotIds` | `string[]` | 否 | 复刻的镜头稳定编号 |
 | `insightNotes` | `string[]` | 否 |  |
 
-### `ScriptCommentIn`
-
-一条批注：落在某个分镜行（1 起，0 = 整条脚本）。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `shotIndex` | `number` | 否 |  |
-| `text` | `string` | 否 |  |
-
-### `ScriptCommentOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `id` | `string` | 是 |  |
-| `shotIndex` | `number` | 否 |  |
-| `text` | `string` | 否 |  |
-| `authorId` | `string` | 否 |  |
-| `authorName` | `string` | 否 |  |
-| `createdAt` | `string` | 是 |  |
-
-### `ScriptComparisonOut`
-
-同结构对照：我的开头 vs 同结构赢家；没有样本时 status 非 ok，不编造。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `status` | `string` | 否 |  |
-| `mineText` | `string` | 否 |  |
-| `mineSegment` | `string` | 否 |  |
-| `mineRate3s` | `number \| null` | 否 |  |
-| `mineMatched` | `boolean` | 否 |  |
-| `winner` | `ScriptComparisonWinnerOut \| null` | 否 |  |
-| `diff3s` | `number \| null` | 否 |  |
-| `startDate` | `string` | 否 |  |
-| `endDate` | `string` | 否 |  |
-
-### `ScriptComparisonWinnerOut`
-
-同结构赢家：同结构、消耗过复盘门槛（¥500）的成片里前 3 秒播放率最高的一条。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `reportId` | `string` | 是 |  |
-| `itemId` | `string` | 是 |  |
-| `itemTitle` | `string` | 否 |  |
-| `text` | `string` | 否 |  |
-| `segmentLabel` | `string` | 否 |  |
-| `cost` | `number` | 否 |  |
-| `rate3s` | `number \| null` | 否 |  |
-| `rate5s` | `number \| null` | 否 |  |
-| `rate10s` | `number \| null` | 否 |  |
-
-### `ScriptFormulaListOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `items` | `ScriptFormulaOut[]` | 否 |  |
-| `total` | `number` | 否 |  |
-| `sort` | `string` | 否 |  |
-| `startDate` | `string` | 否 |  |
-| `endDate` | `string` | 否 |  |
-
-### `ScriptFormulaOut`
-
-结构公式：段落序列相同的一组报告，带池内条数与区间内的效果聚合。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `formula` | `string` | 是 |  |
-| `segments` | `ScriptFormulaSegmentOut[]` | 否 |  |
-| `videoCount` | `number` | 否 |  |
-| `matchedCount` | `number` | 否 |  |
-| `cost` | `number` | 否 |  |
-| `rate3s` | `number \| null` | 否 |  |
-| `rate5s` | `number \| null` | 否 |  |
-| `rate10s` | `number \| null` | 否 |  |
-| `passed` | `number` | 否 |  |
-| `passBase` | `number` | 否 |  |
-| `verified` | `boolean` | 否 |  |
-
-### `ScriptFormulaSegmentOut`
-
-公式里的一段：段落名、阶段、池内平均时长与平均镜头数（套用骨架时用）。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `label` | `string` | 否 |  |
-| `stage` | `string` | 否 |  |
-| `avgDurationSec` | `number` | 否 |  |
-| `avgShotCount` | `number` | 否 |  |
-
-### `ScriptModuleFacetsOut`
-
-模块筛选项：段落名不含「未标段落」，阶段 / 手法取自模块内容。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `segments` | `string[]` | 否 |  |
-| `stages` | `string[]` | 否 |  |
-| `techniques` | `string[]` | 否 |  |
-
-### `ScriptModuleFieldOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `key` | `string` | 是 |  |
-| `label` | `string` | 否 |  |
-| `value` | `string \| string[] \| null` | 否 |  |
-
-### `ScriptModuleListOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `items` | `ScriptSegmentModuleOut[]` | 否 |  |
-| `total` | `number` | 否 |  |
-| `page` | `number` | 否 |  |
-| `pageSize` | `number` | 否 |  |
-| `sort` | `string` | 否 |  |
-| `startDate` | `string` | 否 |  |
-| `endDate` | `string` | 否 |  |
-
-### `ScriptModuleSentenceOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `text` | `string` | 否 |  |
-| `shotIndex` | `number` | 否 |  |
-| `sentenceIndex` | `number` | 否 |  |
-| `function` | `string` | 否 |  |
-| `sentenceType` | `string` | 否 |  |
-| `isQuestion` | `boolean` | 否 |  |
-| `hasPrice` | `boolean` | 否 |  |
-| `chars` | `number` | 否 |  |
-| `emotionWords` | `string[]` | 否 |  |
-
-### `ScriptModuleShotOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `index` | `number` | 否 |  |
-| `shotId` | `string` | 否 |  |
-| `startSec` | `number` | 否 |  |
-| `endSec` | `number` | 否 |  |
-| `transcript` | `string` | 否 |  |
-| `onScreenText` | `string[]` | 否 |  |
-| `fields` | `Record<string, string>` | 否 |  |
-| `functionTags` | `string[]` | 否 |  |
-
-### `ScriptReferenceFacetsOut`
-
-检索筛选项：全部取自索引当前内容，不写死词表。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `segments` | `string[]` | 否 |  |
-| `stages` | `string[]` | 否 |  |
-| `techniques` | `string[]` | 否 |  |
-| `functionTags` | `string[]` | 否 |  |
-| `sentenceTypes` | `string[]` | 否 |  |
-| `emotions` | `string[]` | 否 |  |
-
-### `ScriptReferencePatternGroupOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `function` | `string` | 是 |  |
-| `label` | `string` | 否 |  |
-| `total` | `number` | 否 |  |
-| `samples` | `ScriptReferenceSentenceOut[]` | 否 |  |
-
-### `ScriptReferencePatternsOut`
-
-句式样本：按五类功能分组（固定顺序，空组也返回）。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `groups` | `ScriptReferencePatternGroupOut[]` | 否 |  |
-| `startDate` | `string` | 否 |  |
-| `endDate` | `string` | 否 |  |
-
-### `ScriptReferenceSentenceListOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `items` | `ScriptReferenceSentenceOut[]` | 否 |  |
-| `total` | `number` | 否 |  |
-| `page` | `number` | 否 |  |
-| `pageSize` | `number` | 否 |  |
-| `sort` | `string` | 否 |  |
-| `startDate` | `string` | 否 |  |
-| `endDate` | `string` | 否 |  |
-
-### `ScriptReferenceSentenceOut`
-
-一条可引用的口播句子：定位信息 + 话术特征 + 所属成片在区间内的效果。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `reportId` | `string` | 是 |  |
-| `itemId` | `string` | 是 |  |
-| `itemTitle` | `string` | 否 |  |
-| `segmentIndex` | `number` | 否 |  |
-| `segmentLabel` | `string` | 否 |  |
-| `stage` | `string` | 否 |  |
-| `shotIndex` | `number` | 否 |  |
-| `shotId` | `string` | 否 |  |
-| `sentenceIndex` | `number` | 否 |  |
-| `shotSentenceIndex` | `number` | 否 |  |
-| `text` | `string` | 否 |  |
-| `chars` | `number` | 否 |  |
-| `sentenceType` | `string` | 否 |  |
-| `isQuestion` | `boolean` | 否 |  |
-| `hasPrice` | `boolean` | 否 |  |
-| `emotionWords` | `string[]` | 否 |  |
-| `techniques` | `string[]` | 否 |  |
-| `functionTags` | `string[]` | 否 |  |
-| `function` | `string` | 否 |  |
-| `matched` | `boolean` | 否 |  |
-| `cost` | `number` | 否 |  |
-| `rate3s` | `number \| null` | 否 |  |
-| `rate5s` | `number \| null` | 否 |  |
-| `rate10s` | `number \| null` | 否 |  |
-| `passed` | `boolean \| null` | 否 |  |
-
 ### `ScriptReferenceSlotIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -17717,45 +16891,6 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `index` | `number` | 否 |  |
 | `role` | `string` | 否 |  |
 | `note` | `string` | 否 |  |
-
-### `ScriptReviewIn`
-
-审核动作：通过 / 退回修改，可同时带若干条分镜行批注。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `action` | `"approve" \| "request_changes"` | 是 |  |
-| `comments` | `ScriptCommentIn[]` | 否 |  |
-| `note` | `string` | 否 |  |
-
-### `ScriptSegmentModuleOut`
-
-段落模块：段落 + 段内镜头 + 段内句子 + 按阶段引用的整条字段与手法标签 + 所属成片效果。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `id` | `string` | 是 |  |
-| `reportId` | `string` | 是 |  |
-| `itemId` | `string` | 是 |  |
-| `itemTitle` | `string` | 否 |  |
-| `segmentIndex` | `number` | 否 |  |
-| `label` | `string` | 否 |  |
-| `unlabeled` | `boolean` | 否 |  |
-| `stage` | `string` | 否 |  |
-| `startSec` | `number` | 否 |  |
-| `endSec` | `number` | 否 |  |
-| `durationSec` | `number` | 否 |  |
-| `shotCount` | `number` | 否 |  |
-| `shots` | `ScriptModuleShotOut[]` | 否 |  |
-| `sentences` | `ScriptModuleSentenceOut[]` | 否 |  |
-| `fields` | `ScriptModuleFieldOut[]` | 否 |  |
-| `techniques` | `string[]` | 否 |  |
-| `matched` | `boolean` | 否 |  |
-| `cost` | `number` | 否 |  |
-| `rate3s` | `number \| null` | 否 |  |
-| `rate5s` | `number \| null` | 否 |  |
-| `rate10s` | `number \| null` | 否 |  |
-| `passed` | `boolean \| null` | 否 |  |
 
 ### `ScriptShotDialogueIn`
 
@@ -17776,63 +16911,6 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `visualPrompt` | `string` | 否 |  |
 | `speaker` | `string` | 否 |  |
 | `dialogue` | `ScriptShotDialogueIn[]` | 否 |  |
-
-### `ScriptStatusLogOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `id` | `string` | 是 |  |
-| `fromStatus` | `string` | 否 |  |
-| `toStatus` | `string` | 否 |  |
-| `actorId` | `string` | 否 |  |
-| `actorName` | `string` | 否 |  |
-| `note` | `string` | 否 |  |
-| `createdAt` | `string` | 是 |  |
-
-### `ScriptTaskCreateIn`
-
-派发任务：执行方是固定的两个环节（shoot = 拍摄 · AI 生成，edit = 剪辑 · 混剪工作台）。
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `kind` | `"shoot" \| "edit"` | 是 |  |
-| `dueDate` | `string` | 否 |  |
-| `note` | `string` | 否 |  |
-
-### `ScriptTaskLogOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `id` | `string` | 是 |  |
-| `fromStatus` | `string` | 否 |  |
-| `toStatus` | `string` | 否 |  |
-| `actorId` | `string` | 否 |  |
-| `actorName` | `string` | 否 |  |
-| `note` | `string` | 否 |  |
-| `createdAt` | `string` | 是 |  |
-
-### `ScriptTaskOut`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `id` | `string` | 是 |  |
-| `scriptId` | `string` | 是 |  |
-| `kind` | `"shoot" \| "edit"` | 否 |  |
-| `dueDate` | `string` | 否 |  |
-| `status` | `"queued" \| "in_progress" \| "submitted" \| "cancelled"` | 否 |  |
-| `note` | `string` | 否 |  |
-| `createdBy` | `string` | 否 |  |
-| `createdAt` | `string` | 是 |  |
-| `updatedAt` | `string` | 是 |  |
-| `logs` | `ScriptTaskLogOut[]` | 否 |  |
-
-### `ScriptTaskUpdateIn`
-
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `status` | `"queued" \| "in_progress" \| "submitted" \| "cancelled" \| null` | 否 |  |
-| `dueDate` | `string \| null` | 否 |  |
-| `note` | `string \| null` | 否 |  |
 
 ### `SegmentTagIn`
 

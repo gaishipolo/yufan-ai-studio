@@ -1,25 +1,11 @@
 import { api } from '@/shared/api/http';
 import { uploadBlobChunked } from './chunkUpload';
 import type {
-  CreativeScriptAssembleIn,
-  CreativeScriptCreateIn,
-  CreativeScriptDetailOut,
-  CreativeScriptListOut,
-  CreativeScriptOut,
-  CreativeScriptUpdateIn,
-  DuplicateCheckIn,
-  DuplicateCheckOut,
-  OpeningLabOut,
-  ScriptComparisonOut,
-  ScriptFormulaListOut,
-  ScriptModuleFacetsOut,
-  ScriptModuleListOut,
-  ScriptReferenceFacetsOut,
-  ScriptReferencePatternsOut,
-  ScriptReferenceSentenceListOut,
-  ScriptReviewIn,
-  ScriptTaskCreateIn,
-  ScriptTaskUpdateIn,
+  ContentScriptCreateIn,
+  ContentScriptDetailOut,
+  ContentScriptListOut,
+  ContentScriptVersionCreateIn,
+  ContentScriptVersionOut,
   ReviewDimensionOut,
   ReviewExperimentCreateIn,
   ReviewExperimentOut,
@@ -512,49 +498,18 @@ export const teardownApi = {
     deleteExperiment: (experimentId: string) =>
       api.delete<{ ok: boolean }>(p.review.experiment(experimentId)),
   },
-  creativeScripts: {
+  contentScripts: {
     list: (params?: Record<string, unknown>) =>
-      api.get<CreativeScriptListOut>(p.creativeScripts.list, params),
-    get: (id: string, params?: Record<string, unknown>) =>
-      api.get<CreativeScriptDetailOut>(p.creativeScripts.item(id), params),
-    create: (body: CreativeScriptCreateIn) =>
-      api.post<CreativeScriptOut>(p.creativeScripts.create, body),
-    update: (id: string, body: CreativeScriptUpdateIn) =>
-      api.put<CreativeScriptOut>(p.creativeScripts.item(id), body),
-    copy: (id: string, body: {title?: string} = {}) =>
-      api.post<CreativeScriptOut>(p.creativeScripts.copy(id), body),
-    submit: (id: string) => api.post<CreativeScriptDetailOut>(p.creativeScripts.submit(id)),
-    review: (id: string, body: ScriptReviewIn) =>
-      api.post<CreativeScriptDetailOut>(p.creativeScripts.review(id), body),
-    createTask: (id: string, body: ScriptTaskCreateIn) =>
-      api.post<CreativeScriptDetailOut>(p.creativeScripts.createTask(id), body),
-    updateTask: (id: string, taskId: string, body: ScriptTaskUpdateIn) =>
-      api.patch<CreativeScriptDetailOut>(p.creativeScripts.updateTask(id, taskId), body),
-    comparison: (id: string, params?: Record<string, unknown>) =>
-      api.get<ScriptComparisonOut>(p.creativeScripts.comparison(id), params),
-    assemble: (body: CreativeScriptAssembleIn) =>
-      api.post<CreativeScriptDetailOut>(p.creativeScripts.assemble, body),
-    duplicateCheck: (body: DuplicateCheckIn) =>
-      api.post<DuplicateCheckOut>(p.creativeScripts.duplicateCheck, body),
-    linkVideos: (id: string, videoIds: string[]) =>
-      api.post<CreativeScriptDetailOut>(p.creativeScripts.videos(id), { videoIds }),
-    unlinkVideo: (id: string, videoId: string) =>
-      api.delete<CreativeScriptDetailOut>(p.creativeScripts.video(id, videoId)),
+      api.get<ContentScriptListOut>(p.contentScripts.list, params),
+    create: (body: ContentScriptCreateIn) =>
+      api.post<ContentScriptDetailOut>(p.contentScripts.create, body),
+    get: (id: string) => api.get<ContentScriptDetailOut>(p.contentScripts.item(id)),
+    createVersion: (id: string, body: ContentScriptVersionCreateIn) =>
+      api.post<ContentScriptDetailOut>(p.contentScripts.versions(id), body),
+    version: (id: string, versionId: string) =>
+      api.get<ContentScriptVersionOut>(p.contentScripts.version(id, versionId)),
   },
-  scriptReference: {
-    sentences: (params?: Record<string, unknown>) =>
-      api.get<ScriptReferenceSentenceListOut>(p.scriptReference.sentences, params),
-    facets: () => api.get<ScriptReferenceFacetsOut>(p.scriptReference.facets),
-    patterns: (params?: Record<string, unknown>) =>
-      api.get<ScriptReferencePatternsOut>(p.scriptReference.patterns, params),
-    formulas: (params?: Record<string, unknown>) =>
-      api.get<ScriptFormulaListOut>(p.scriptReference.formulas, params),
-    modules: (params?: Record<string, unknown>) =>
-      api.get<ScriptModuleListOut>(p.scriptReference.modules, params),
-    moduleFacets: () => api.get<ScriptModuleFacetsOut>(p.scriptReference.moduleFacets),
-    openingLab: (params?: Record<string, unknown>) =>
-      api.get<OpeningLabOut>(p.scriptReference.openingLab, params),
-  },
+
   exports: {
     reportXlsx: (reportId: string) =>
       api.get<Blob>(p.exports.reportXlsx(reportId), undefined, { responseType: 'blob', timeout: 120_000 }),

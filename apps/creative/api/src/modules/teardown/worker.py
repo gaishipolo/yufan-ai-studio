@@ -75,7 +75,6 @@ from modules.teardown.script_gen import (
     split_points,
     validate_shot_selection,
 )
-from modules.teardown.script_reference import rebuild_report_index
 from modules.teardown.search import build_search_text
 from modules.teardown.similarity import run_similarity_scan
 from modules.teardown.usage import append_usage_run, build_usage_detail
@@ -422,9 +421,6 @@ async def _succeed(report_id: str, item_id: str, outcome: Any) -> None:
                     result=result,
                 ),
             )
-        await rebuild_report_index(
-            session, report_id=report_id, item_id=item_id, result=result
-        )
         await session.commit()
     await _sync_batch_item(report_id, ok=True)
 
@@ -690,9 +686,6 @@ async def _succeed_resplit(report_id: str, item_id: str, outcome: ResplitOutcome
                 template_revision=int(row.template_revision or 0),
                 result=result,
             )
-        await rebuild_report_index(
-            session, report_id=report_id, item_id=item_id, result=result
-        )
         await session.commit()
 
 
@@ -775,9 +768,6 @@ async def _succeed_repair(
                 template_revision=int(row.template_revision or 0),
                 result=result,
             )
-        await rebuild_report_index(
-            session, report_id=report_id, item_id=item_id, result=result
-        )
         await session.commit()
     await _sync_batch_item(report_id, ok=True)
 

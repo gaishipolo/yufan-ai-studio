@@ -42,12 +42,7 @@ export default defineModule({
       path: 'teardown/scripts',
       load: () => import('@app/pages/teardown/ScriptLibraryPage'),
       permissions: ['page:teardown-scripts'],
-      nav: { label: '脚本库', icon: NotebookPen, group: '创意拆解', groupOrder: 10, order: 6 },
-    },
-    {
-      path: 'teardown/scripts/openings',
-      load: () => import('@app/pages/teardown/OpeningLabPage'),
-      permissions: ['page:teardown-scripts'],
+      nav: { label: '创意脚本', icon: NotebookPen, group: '创意拆解', groupOrder: 10, order: 6 },
     },
     {
       path: 'teardown/scripts/:scriptId',

@@ -148,13 +148,19 @@ TEARDOWN_PERMISSIONS: tuple[PermissionSpec, ...] = (
         "teardown:manage",
         "上传/删除创意视频、编辑归类与报告标签",
         group="创意拆解",
-        pages=("page:teardown-library", "page:teardown-scripts"),
+        pages=("page:teardown-library",),
     ),
     PermissionSpec(
         "teardown:analyze",
         "发起 AI 拆解、拆片对比与同款脚本（会调用付费模型）",
         group="创意拆解",
-        pages=("page:teardown-library", "page:teardown-compare", "page:teardown-scripts"),
+        pages=("page:teardown-library", "page:teardown-compare"),
+    ),
+    PermissionSpec(
+        "teardown:script_write",
+        "新建/编辑创意脚本并保存版本",
+        group="创意拆解",
+        pages=("page:teardown-scripts",),
     ),
 )
 
@@ -169,7 +175,7 @@ TEARDOWN_PAGES: tuple[PageSpec, ...] = (
     PageSpec(code="page:teardown-competitors", name="竞品", route="/teardown/competitors"),
     PageSpec(code="page:teardown-compare", name="拆片对比", route="/teardown/compare"),
     PageSpec(code="page:teardown-ai-insight", name="AI 洞察", route="/teardown/ai-insight"),
-    PageSpec(code="page:teardown-scripts", name="脚本库", route="/teardown/scripts"),
+    PageSpec(code="page:teardown-scripts", name="创意脚本", route="/teardown/scripts"),
     PageSpec(code="page:teardown-remake", name="翻拍片单", route="/teardown/remake"),
     PageSpec(code="page:teardown-templates", name="拆解模板", route="/teardown/templates"),
 )
@@ -237,6 +243,7 @@ CREATIVE_EDITOR_DEFAULTS: tuple[str, ...] = (
     "teardown:read",
     "teardown:manage",
     "teardown:analyze",
+    "teardown:script_write",
     "page:teardown-library",
     "page:teardown-products",
     "page:teardown-competitors",

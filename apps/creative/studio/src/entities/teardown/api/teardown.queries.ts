@@ -1,14 +1,8 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
-  CreativeScriptAssembleIn,
-  CreativeScriptCreateIn,
-  DuplicateCheckIn,
-  CreativeScriptUpdateIn,
+  ContentScriptCreateIn,
+  ContentScriptVersionCreateIn,
   ReviewExperimentCreateIn,
-  ScriptReferenceSentenceListOut,
-  ScriptReviewIn,
-  ScriptTaskCreateIn,
-  ScriptTaskUpdateIn,
   ReviewExperimentUpdateIn,
   TeardownMetricPullYytIn,
   TeardownPerformanceReviewIn,
@@ -1429,248 +1423,65 @@ export function useDeleteReviewExperiment() {
   });
 }
 
-/* ---------------- 脚本库写作参考（段落句子索引） ---------------- */
+/* ---------------- 创意脚本（V9.2 04：按段脚本 + 版本快照） ---------------- */
 
-export const scriptReferenceKeys = {
-  root: ['teardown', 'script-reference'] as const,
-  sentences: (params: Record<string, unknown>) =>
-    ['teardown', 'script-reference', 'sentences', params] as const,
-  facets: ['teardown', 'script-reference', 'facets'] as const,
-  patterns: (limit: number) => ['teardown', 'script-reference', 'patterns', limit] as const,
-  formulas: (sort: string) => ['teardown', 'script-reference', 'formulas', sort] as const,
-  modules: (params: Record<string, unknown>) =>
-    ['teardown', 'script-reference', 'modules', params] as const,
-  moduleFacets: ['teardown', 'script-reference', 'module-facets'] as const,
-  openingLab: (params: Record<string, unknown>) =>
-    ['teardown', 'script-reference', 'opening-lab', params] as const,
-};
-
-export function useScriptReferenceSentences(params: Record<string, unknown>, enabled = true) {
-  return useQuery({
-    queryKey: scriptReferenceKeys.sentences(params),
-    queryFn: () => teardownApi.scriptReference.sentences(params),
-    enabled,
-    placeholderData: keepPreviousData,
-  });
-}
-
-export type ScriptReferenceSentencesData = ScriptReferenceSentenceListOut;
-
-export function useScriptReferenceFacets() {
-  return useQuery({
-    queryKey: scriptReferenceKeys.facets,
-    queryFn: () => teardownApi.scriptReference.facets(),
-    staleTime: 300_000,
-  });
-}
-
-export function useScriptReferencePatterns(limit = 5) {
-  return useQuery({
-    queryKey: scriptReferenceKeys.patterns(limit),
-    queryFn: () => teardownApi.scriptReference.patterns({ limit }),
-    staleTime: 300_000,
-  });
-}
-
-export function useScriptDuplicateCheck(body: DuplicateCheckIn | null) {
-  return useQuery({
-    queryKey: ['teardown', 'creative-scripts', 'duplicate-check', body] as const,
-    queryFn: () => teardownApi.creativeScripts.duplicateCheck(body as DuplicateCheckIn),
-    enabled: Boolean(body && (body.lines?.length ?? 0) > 0),
-    retry: false,
-  });
-}
-
-export function useAssembleCreativeScript() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: CreativeScriptAssembleIn) => teardownApi.creativeScripts.assemble(body),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
-    },
-  });
-}
-
-export function useScriptComparison(
-  id: string | undefined,
-  params?: Record<string, unknown>,
-) {
-  const p = params ?? {};
-  return useQuery({
-    queryKey: [...creativeScriptKeys.item(id ?? ''), 'comparison', p] as const,
-    queryFn: () => teardownApi.creativeScripts.comparison(id as string, p),
-    enabled: Boolean(id),
-  });
-}
-
-export function useScriptReferenceFormulas(sort = 'cost') {
-  return useQuery({
-    queryKey: scriptReferenceKeys.formulas(sort),
-    queryFn: () => teardownApi.scriptReference.formulas({ sort }),
-    placeholderData: keepPreviousData,
-  });
-}
-
-export function useScriptModules(params: Record<string, unknown>) {
-  return useQuery({
-    queryKey: scriptReferenceKeys.modules(params),
-    queryFn: () => teardownApi.scriptReference.modules(params),
-    placeholderData: keepPreviousData,
-  });
-}
-
-export function useScriptModuleFacets() {
-  return useQuery({
-    queryKey: scriptReferenceKeys.moduleFacets,
-    queryFn: () => teardownApi.scriptReference.moduleFacets(),
-    staleTime: 300_000,
-  });
-}
-
-export function useOpeningLab(params: Record<string, unknown>) {
-  return useQuery({
-    queryKey: scriptReferenceKeys.openingLab(params),
-    queryFn: () => teardownApi.scriptReference.openingLab(params),
-    placeholderData: keepPreviousData,
-  });
-}
-
-/* ---------------- 脚本库（编导成稿） ---------------- */
-
-export const creativeScriptKeys = {
-  root: ['teardown', 'creative-scripts'] as const,
+export const contentScriptKeys = {
+  root: ['teardown', 'content-scripts'] as const,
   list: (params: Record<string, unknown>) =>
-    ['teardown', 'creative-scripts', 'list', params] as const,
-  item: (id: string) => ['teardown', 'creative-scripts', 'item', id] as const,
+    ['teardown', 'content-scripts', 'list', params] as const,
+  item: (id: string) => ['teardown', 'content-scripts', 'item', id] as const,
+  version: (id: string, versionId: string) =>
+    ['teardown', 'content-scripts', 'item', id, 'version', versionId] as const,
 };
 
-export function useCreativeScripts(params: Record<string, unknown>, enabled = true) {
+export function useContentScripts(params: Record<string, unknown>, enabled = true) {
   return useQuery({
-    queryKey: creativeScriptKeys.list(params),
-    queryFn: () => teardownApi.creativeScripts.list(params),
+    queryKey: contentScriptKeys.list(params),
+    queryFn: () => teardownApi.contentScripts.list(params),
     enabled,
   });
 }
 
-export function useCreativeScript(
-  id: string | undefined,
-  params?: Record<string, unknown>,
-) {
-  const p = params ?? {};
+export function useContentScript(id: string | undefined, enabled = true) {
   return useQuery({
-    queryKey: [...creativeScriptKeys.item(id ?? ''), p] as const,
-    queryFn: () => teardownApi.creativeScripts.get(id as string, p),
-    enabled: Boolean(id),
+    queryKey: contentScriptKeys.item(id ?? ''),
+    queryFn: () => teardownApi.contentScripts.get(id as string),
+    enabled: Boolean(id) && enabled,
   });
 }
 
-export function useCreateCreativeScript() {
+export function useContentScriptVersion(
+  scriptId: string | undefined,
+  versionId: string | undefined,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: contentScriptKeys.version(scriptId ?? '', versionId ?? ''),
+    queryFn: () =>
+      teardownApi.contentScripts.version(scriptId as string, versionId as string),
+    enabled: Boolean(scriptId && versionId) && enabled,
+  });
+}
+
+export function useCreateContentScript() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: CreativeScriptCreateIn) => teardownApi.creativeScripts.create(body),
+    mutationFn: (body: ContentScriptCreateIn) => teardownApi.contentScripts.create(body),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
+      void qc.invalidateQueries({ queryKey: contentScriptKeys.root });
     },
   });
 }
 
-export function useUpdateCreativeScript() {
+export function useSaveContentScriptVersion() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: CreativeScriptUpdateIn }) =>
-      teardownApi.creativeScripts.update(id, body),
-    onSuccess: () => {
-      // 详情 key 带日期区间参数（[...item(id), params]），写不进；列表与详情都靠
-      // invalidate 重新拉取，不再往 item(id) 写一个缺字段的 CreativeScriptOut。
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
-    },
-  });
-}
-
-export function useCopyCreativeScript() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => teardownApi.creativeScripts.copy(id, {}),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
-    },
-  });
-}
-
-export function useSubmitCreativeScript() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => teardownApi.creativeScripts.submit(id),
+    mutationFn: ({ id, body }: { id: string; body: ContentScriptVersionCreateIn }) =>
+      teardownApi.contentScripts.createVersion(id, body),
     onSuccess: (data) => {
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.item(data.id) });
+      qc.setQueryData(contentScriptKeys.item(data.id), data);
+      void qc.invalidateQueries({ queryKey: ['teardown', 'content-scripts', 'list'] });
     },
   });
 }
 
-export function useReviewCreativeScript() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: ScriptReviewIn }) =>
-      teardownApi.creativeScripts.review(id, body),
-    onSuccess: (data) => {
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.item(data.id) });
-    },
-  });
-}
-
-export function useCreateScriptTask() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: ScriptTaskCreateIn }) =>
-      teardownApi.creativeScripts.createTask(id, body),
-    onSuccess: (data) => {
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.item(data.id) });
-    },
-  });
-}
-
-export function useUpdateScriptTask() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      id,
-      taskId,
-      body,
-    }: {
-      id: string;
-      taskId: string;
-      body: ScriptTaskUpdateIn;
-    }) => teardownApi.creativeScripts.updateTask(id, taskId, body),
-    onSuccess: (data) => {
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.item(data.id) });
-    },
-  });
-}
-
-export function useLinkScriptVideos() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, videoIds }: { id: string; videoIds: string[] }) =>
-      teardownApi.creativeScripts.linkVideos(id, videoIds),
-    onSuccess: (data) => {
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.item(data.id) });
-    },
-  });
-}
-
-export function useUnlinkScriptVideo() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, videoId }: { id: string; videoId: string }) =>
-      teardownApi.creativeScripts.unlinkVideo(id, videoId),
-    onSuccess: (data) => {
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.root });
-      void qc.invalidateQueries({ queryKey: creativeScriptKeys.item(data.id) });
-    },
-  });
-}

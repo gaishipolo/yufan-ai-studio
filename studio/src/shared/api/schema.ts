@@ -344,23 +344,6 @@ export interface AsrStatusOut {
   chain?: string[];
 }
 
-/** 拼装生成入参的 brief：限长，避免任意长的文本原样进付费模型提示词。
-
-不直接给 `ScriptBriefIn` 加约束：读取历史 brief 也要 `model_validate`，
-旧数据里的长文本不能把读路径打 500；给入参单独收紧即可。 */
-export interface AssembleBriefIn {
-  productName?: string;
-  sellingPoints?: string;
-  audience?: string;
-  extra?: string;
-  durationSec?: number;
-  /** 复刻的连续镜头序号（1 起） */
-  shotIndices?: number[];
-  /** 复刻的镜头稳定编号 */
-  shotIds?: string[];
-  insightNotes?: string[];
-}
-
 /** 改名 / 换标签。**不含可见性**：共享必须走申请单，否则审批就没有意义了。 */
 export interface AssetPatchIn {
   name?: string | null;
@@ -539,6 +522,154 @@ export interface ConfigUpdateOut {
   skipped?: string[];
 }
 
+/** ContentScriptAssignIn */
+export interface ContentScriptAssignIn {
+  mode?: "" | "aigc" | "live" | "edit" | "existing";
+  assigneeId?: string | null;
+}
+
+/** ContentScriptAssignOut */
+export interface ContentScriptAssignOut {
+  mode?: string;
+  assigneeId?: string | null;
+}
+
+/** 对标出处：拆解报告的段落 / 镜头 + 时间码 + 原话摘录。 */
+export interface ContentScriptBenchmarkIn {
+  reportId?: string;
+  itemId?: string;
+  segmentIndex?: number;
+  shotId?: string;
+  label?: string;
+  itemTitle?: string;
+  startSec?: number;
+  endSec?: number;
+  excerpt?: string;
+}
+
+/** ContentScriptBenchmarkOut */
+export interface ContentScriptBenchmarkOut {
+  reportId?: string;
+  itemId?: string;
+  segmentIndex?: number;
+  shotId?: string;
+  label?: string;
+  itemTitle?: string;
+  startSec?: number;
+  endSec?: number;
+  excerpt?: string;
+}
+
+/** ContentScriptCreateIn */
+export interface ContentScriptCreateIn {
+  title: string;
+  category?: string;
+  segments?: ContentScriptSegmentIn[];
+  references?: ContentScriptBenchmarkIn[];
+  sourceRefs?: ContentScriptSourceRefIn[];
+}
+
+/** ContentScriptDetailOut */
+export interface ContentScriptDetailOut {
+  id: string;
+  title: string;
+  category?: string;
+  ownerId?: string;
+  ownerName?: string;
+  frameworkCode?: string;
+  currentVersionId?: string;
+  currentVersionNo?: number;
+  status?: string;
+  createdAt: string;
+  updatedAt: string;
+  versions?: ContentScriptVersionMetaOut[];
+  currentVersion?: ContentScriptVersionOut | null;
+}
+
+/** ContentScriptListOut */
+export interface ContentScriptListOut {
+  items?: ContentScriptOut[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+}
+
+/** ContentScriptOut */
+export interface ContentScriptOut {
+  id: string;
+  title: string;
+  category?: string;
+  ownerId?: string;
+  ownerName?: string;
+  frameworkCode?: string;
+  currentVersionId?: string;
+  currentVersionNo?: number;
+  status?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** ContentScriptSegmentIn */
+export interface ContentScriptSegmentIn {
+  key: "A" | "B" | "C" | "D";
+  benchmark?: ContentScriptBenchmarkIn[];
+  content?: string;
+  visual?: string;
+  subtitle?: string;
+  assign?: ContentScriptAssignIn;
+}
+
+/** ContentScriptSegmentOut */
+export interface ContentScriptSegmentOut {
+  key: string;
+  benchmark?: ContentScriptBenchmarkOut[];
+  content?: string;
+  visual?: string;
+  subtitle?: string;
+  assign?: ContentScriptAssignOut;
+}
+
+/** ContentScriptSourceRefIn */
+export interface ContentScriptSourceRefIn {
+  kind: "F" | "D" | "V" | "N" | "E";
+  id?: string;
+  note?: string;
+}
+
+/** ContentScriptSourceRefOut */
+export interface ContentScriptSourceRefOut {
+  kind: string;
+  id?: string;
+  note?: string;
+}
+
+/** ContentScriptVersionCreateIn */
+export interface ContentScriptVersionCreateIn {
+  segments?: ContentScriptSegmentIn[];
+  references?: ContentScriptBenchmarkIn[];
+  sourceRefs?: ContentScriptSourceRefIn[];
+}
+
+/** ContentScriptVersionMetaOut */
+export interface ContentScriptVersionMetaOut {
+  id: string;
+  versionNo: number;
+  createdBy?: string;
+  createdAt: string;
+}
+
+/** ContentScriptVersionOut */
+export interface ContentScriptVersionOut {
+  id: string;
+  scriptId: string;
+  versionNo: number;
+  segments?: ContentScriptSegmentOut[];
+  references?: ContentScriptBenchmarkOut[];
+  sourceRefs?: ContentScriptSourceRefOut[];
+  createdBy?: string;
+  createdAt: string;
+}
+
 /** CreateExportIn */
 export interface CreateExportIn {
   /** 数据源，见 enums.ExportSource */
@@ -695,168 +826,6 @@ export interface CreativeOwnerCountsOut {
   users?: CreativeOwnerCountOut[];
 }
 
-/** 拼装生成：选中的段落模块（可跨成片）+ 产品 brief。 */
-export interface CreativeScriptAssembleIn {
-  moduleIds: string[];
-  brief?: AssembleBriefIn;
-}
-
-/** CreativeScriptBodyIn */
-export interface CreativeScriptBodyIn {
-  shots?: CreativeScriptShotIn[];
-}
-
-/** CreativeScriptCopyIn */
-export interface CreativeScriptCopyIn {
-  title?: string | null;
-}
-
-/** CreativeScriptCreateIn */
-export interface CreativeScriptCreateIn {
-  title?: string;
-  category?: string;
-  body?: CreativeScriptBodyIn;
-  references?: CreativeScriptReferenceIn[];
-}
-
-/** 详情 = 列表项 + 关联成片清单 + 批注 + 状态流水 + 派发任务。 */
-export interface CreativeScriptDetailOut {
-  id: string;
-  ownerId?: string;
-  ownerName?: string;
-  title?: string;
-  category?: string;
-  body?: CreativeScriptBodyIn;
-  status?: "draft" | "pending_review" | "changes_requested" | "approved";
-  references?: CreativeScriptReferenceOut[];
-  videoCount?: number;
-  effect?: CreativeScriptEffectOut;
-  createdAt: string;
-  updatedAt: string;
-  videos?: CreativeScriptVideoOut[];
-  comments?: ScriptCommentOut[];
-  statusLogs?: ScriptStatusLogOut[];
-  tasks?: ScriptTaskOut[];
-}
-
-/** 脚本级效果：关联成片在区间内的聚合（口径与复盘一致，不落指标列）。
-
-`matched_count < video_count` 表示有关联成片没匹配上投放数据 —— 界面必须标注
-「关联 n 条，不代表全部投放」。ROI 只展示、不参与排序（实测 ROI 检不出差异）。 */
-export interface CreativeScriptEffectOut {
-  videoCount?: number;
-  matchedCount?: number;
-  cost?: number;
-  pay?: number;
-  roi?: number | null;
-  plays?: number;
-  rate3s?: number | null;
-  rate5s?: number | null;
-  rate10s?: number | null;
-  passed?: number;
-  passBase?: number;
-  startDate?: string;
-  endDate?: string;
-}
-
-/** CreativeScriptListOut */
-export interface CreativeScriptListOut {
-  items?: CreativeScriptOut[];
-  total?: number;
-}
-
-/** CreativeScriptOut */
-export interface CreativeScriptOut {
-  id: string;
-  ownerId?: string;
-  ownerName?: string;
-  title?: string;
-  category?: string;
-  body?: CreativeScriptBodyIn;
-  status?: "draft" | "pending_review" | "changes_requested" | "approved";
-  references?: CreativeScriptReferenceOut[];
-  videoCount?: number;
-  effect?: CreativeScriptEffectOut;
-  createdAt: string;
-  updatedAt: string;
-}
-
-/** 从拆解报告引用的段落 / 镜头（带出处；报告重拆后由 04 标失效）。 */
-export interface CreativeScriptReferenceIn {
-  reportId?: string;
-  itemId?: string;
-  kind?: "segment" | "shot";
-  shotId?: string;
-  segmentIndex?: number;
-  label?: string;
-  excerpt?: string;
-}
-
-/** 引用出参：多两个派生字段 —— 来源视频标题、是否已因报告重拆而失效。 */
-export interface CreativeScriptReferenceOut {
-  reportId?: string;
-  itemId?: string;
-  kind?: "segment" | "shot";
-  shotId?: string;
-  segmentIndex?: number;
-  label?: string;
-  excerpt?: string;
-  itemTitle?: string;
-  stale?: boolean;
-}
-
-/** 一个分镜。字段沿用翻拍脚本 `ScriptBodyIn` 的口径（voiceover / visualPrompt /
-speaker / durationSec），另加「段落」—— 段落名来自结构段落词表。 */
-export interface CreativeScriptShotIn {
-  index?: number;
-  segment?: string;
-  durationSec?: number;
-  speaker?: string;
-  voiceover?: string;
-  visualPrompt?: string;
-  reference?: boolean;
-  referenceSource?: CreativeScriptShotReferenceIn | null;
-}
-
-/** 分镜行左侧展示的参考来源：报告的一段或一个镜头，可带插入/拖入的句子原文。 */
-export interface CreativeScriptShotReferenceIn {
-  reportId?: string;
-  itemId?: string;
-  kind?: "segment" | "shot";
-  shotId?: string;
-  shotIndex?: number;
-  segmentIndex?: number;
-  label?: string;
-  excerpt?: string;
-}
-
-/** CreativeScriptUpdateIn */
-export interface CreativeScriptUpdateIn {
-  title?: string | null;
-  category?: string | null;
-  body?: CreativeScriptBodyIn | null;
-  references?: CreativeScriptReferenceIn[] | null;
-}
-
-/** 把成片关联到脚本（成片用柚柚兔 videoId）。 */
-export interface CreativeScriptVideoIn {
-  videoIds?: string[];
-}
-
-/** 脚本关联的一条成片（含档案名与区间内指标）。 */
-export interface CreativeScriptVideoOut {
-  videoId: string;
-  fileName?: string;
-  authorName?: string;
-  launchStatusText?: string;
-  cost?: number;
-  pay?: number;
-  roi?: number | null;
-  rate3s?: number | null;
-  passed?: boolean | null;
-  matched?: boolean;
-}
-
 /** CreativeTagSummaryOut */
 export interface CreativeTagSummaryOut {
   form?: string[];
@@ -959,46 +928,6 @@ export interface DriverOut {
   supportsPoll?: boolean;
   loaded?: boolean;
   error?: string;
-}
-
-/** 实时查重入参：当前脚本 id（排除自己）+ 待查的台词行。 */
-export interface DuplicateCheckIn {
-  scriptId?: string;
-  lines?: DuplicateCheckLineIn[];
-}
-
-/** 实时查重的一行台词（写作台分镜）。 */
-export interface DuplicateCheckLineIn {
-  shotIndex?: number;
-  segment?: string;
-  voiceover?: string;
-}
-
-/** DuplicateCheckOut */
-export interface DuplicateCheckOut {
-  items?: DuplicateLineResultOut[];
-}
-
-/** DuplicateLineResultOut */
-export interface DuplicateLineResultOut {
-  shotIndex?: number;
-  matches?: DuplicateMatchOut[];
-}
-
-/** 一条撞车候选：库内脚本分镜（script）或拆解报告句子（sentence）。 */
-export interface DuplicateMatchOut {
-  kind?: string;
-  similarity?: number;
-  text?: string;
-  scriptId?: string;
-  scriptTitle?: string;
-  shotIndex?: number;
-  segment?: string;
-  reportId?: string;
-  itemId?: string;
-  itemTitle?: string;
-  segmentLabel?: string;
-  sentenceIndex?: number;
 }
 
 /** 某用户的权限来源。前端只读展示，**判定永远走 effective**。 */
@@ -3166,43 +3095,6 @@ export interface OkOut {
   ok?: boolean;
 }
 
-/** 一条显著的开头手法结论：手法 × 指标（rate_3s / rate_5s），带样本量、消耗、计算式。 */
-export interface OpeningConclusionOut {
-  term: string;
-  metric: string;
-  metricName?: string;
-  n?: number;
-  cost?: number;
-  value?: number | null;
-  base?: number | null;
-  lift?: number | null;
-  ciLow?: number | null;
-  ciHigh?: number | null;
-  formula?: string;
-  samples?: OpeningSampleOut[];
-}
-
-/** 开头实验室：只返回显著结论（置信区间不含 1.0）；不显著条目完全不出现。 */
-export interface OpeningLabOut {
-  startDate?: string;
-  endDate?: string;
-  minCost?: number;
-  poolN?: number;
-  poolCost?: number;
-  conclusions?: OpeningConclusionOut[];
-}
-
-/** 开头实验室结论里的成片样本：首句 + 首镜画面 + 跳转原报告用。 */
-export interface OpeningSampleOut {
-  itemId: string;
-  reportId?: string;
-  title?: string;
-  firstSentence?: string;
-  firstSegment?: string;
-  shotImageUrl?: string;
-  cost?: number;
-}
-
 /** OrgOptionOut */
 export interface OrgOptionOut {
   id: string;
@@ -4057,233 +3949,11 @@ export interface ScriptBriefIn {
   insightNotes?: string[];
 }
 
-/** 一条批注：落在某个分镜行（1 起，0 = 整条脚本）。 */
-export interface ScriptCommentIn {
-  shotIndex?: number;
-  text?: string;
-}
-
-/** ScriptCommentOut */
-export interface ScriptCommentOut {
-  id: string;
-  shotIndex?: number;
-  text?: string;
-  authorId?: string;
-  authorName?: string;
-  createdAt: string;
-}
-
-/** 同结构对照：我的开头 vs 同结构赢家；没有样本时 status 非 ok，不编造。 */
-export interface ScriptComparisonOut {
-  status?: string;
-  mineText?: string;
-  mineSegment?: string;
-  mineRate3s?: number | null;
-  mineMatched?: boolean;
-  winner?: ScriptComparisonWinnerOut | null;
-  diff3s?: number | null;
-  startDate?: string;
-  endDate?: string;
-}
-
-/** 同结构赢家：同结构、消耗过复盘门槛（¥500）的成片里前 3 秒播放率最高的一条。 */
-export interface ScriptComparisonWinnerOut {
-  reportId: string;
-  itemId: string;
-  itemTitle?: string;
-  text?: string;
-  segmentLabel?: string;
-  cost?: number;
-  rate3s?: number | null;
-  rate5s?: number | null;
-  rate10s?: number | null;
-}
-
-/** ScriptFormulaListOut */
-export interface ScriptFormulaListOut {
-  items?: ScriptFormulaOut[];
-  total?: number;
-  sort?: string;
-  startDate?: string;
-  endDate?: string;
-}
-
-/** 结构公式：段落序列相同的一组报告，带池内条数与区间内的效果聚合。 */
-export interface ScriptFormulaOut {
-  formula: string;
-  segments?: ScriptFormulaSegmentOut[];
-  videoCount?: number;
-  matchedCount?: number;
-  cost?: number;
-  rate3s?: number | null;
-  rate5s?: number | null;
-  rate10s?: number | null;
-  passed?: number;
-  passBase?: number;
-  verified?: boolean;
-}
-
-/** 公式里的一段：段落名、阶段、池内平均时长与平均镜头数（套用骨架时用）。 */
-export interface ScriptFormulaSegmentOut {
-  label?: string;
-  stage?: string;
-  avgDurationSec?: number;
-  avgShotCount?: number;
-}
-
-/** 模块筛选项：段落名不含「未标段落」，阶段 / 手法取自模块内容。 */
-export interface ScriptModuleFacetsOut {
-  segments?: string[];
-  stages?: string[];
-  techniques?: string[];
-}
-
-/** ScriptModuleFieldOut */
-export interface ScriptModuleFieldOut {
-  key: string;
-  label?: string;
-  value?: string | string[] | null;
-}
-
-/** ScriptModuleListOut */
-export interface ScriptModuleListOut {
-  items?: ScriptSegmentModuleOut[];
-  total?: number;
-  page?: number;
-  pageSize?: number;
-  sort?: string;
-  startDate?: string;
-  endDate?: string;
-}
-
-/** ScriptModuleSentenceOut */
-export interface ScriptModuleSentenceOut {
-  text?: string;
-  shotIndex?: number;
-  sentenceIndex?: number;
-  function?: string;
-  sentenceType?: string;
-  isQuestion?: boolean;
-  hasPrice?: boolean;
-  chars?: number;
-  emotionWords?: string[];
-}
-
-/** ScriptModuleShotOut */
-export interface ScriptModuleShotOut {
-  index?: number;
-  shotId?: string;
-  startSec?: number;
-  endSec?: number;
-  transcript?: string;
-  onScreenText?: string[];
-  fields?: Record<string, string>;
-  functionTags?: string[];
-}
-
-/** 检索筛选项：全部取自索引当前内容，不写死词表。 */
-export interface ScriptReferenceFacetsOut {
-  segments?: string[];
-  stages?: string[];
-  techniques?: string[];
-  functionTags?: string[];
-  sentenceTypes?: string[];
-  emotions?: string[];
-}
-
-/** ScriptReferencePatternGroupOut */
-export interface ScriptReferencePatternGroupOut {
-  function: string;
-  label?: string;
-  total?: number;
-  samples?: ScriptReferenceSentenceOut[];
-}
-
-/** 句式样本：按五类功能分组（固定顺序，空组也返回）。 */
-export interface ScriptReferencePatternsOut {
-  groups?: ScriptReferencePatternGroupOut[];
-  startDate?: string;
-  endDate?: string;
-}
-
-/** ScriptReferenceSentenceListOut */
-export interface ScriptReferenceSentenceListOut {
-  items?: ScriptReferenceSentenceOut[];
-  total?: number;
-  page?: number;
-  pageSize?: number;
-  sort?: string;
-  startDate?: string;
-  endDate?: string;
-}
-
-/** 一条可引用的口播句子：定位信息 + 话术特征 + 所属成片在区间内的效果。 */
-export interface ScriptReferenceSentenceOut {
-  reportId: string;
-  itemId: string;
-  itemTitle?: string;
-  segmentIndex?: number;
-  segmentLabel?: string;
-  stage?: string;
-  shotIndex?: number;
-  shotId?: string;
-  sentenceIndex?: number;
-  shotSentenceIndex?: number;
-  text?: string;
-  chars?: number;
-  sentenceType?: string;
-  isQuestion?: boolean;
-  hasPrice?: boolean;
-  emotionWords?: string[];
-  techniques?: string[];
-  functionTags?: string[];
-  function?: string;
-  matched?: boolean;
-  cost?: number;
-  rate3s?: number | null;
-  rate5s?: number | null;
-  rate10s?: number | null;
-  passed?: boolean | null;
-}
-
 /** ScriptReferenceSlotIn */
 export interface ScriptReferenceSlotIn {
   index?: number;
   role?: string;
   note?: string;
-}
-
-/** 审核动作：通过 / 退回修改，可同时带若干条分镜行批注。 */
-export interface ScriptReviewIn {
-  action: "approve" | "request_changes";
-  comments?: ScriptCommentIn[];
-  note?: string;
-}
-
-/** 段落模块：段落 + 段内镜头 + 段内句子 + 按阶段引用的整条字段与手法标签 + 所属成片效果。 */
-export interface ScriptSegmentModuleOut {
-  id: string;
-  reportId: string;
-  itemId: string;
-  itemTitle?: string;
-  segmentIndex?: number;
-  label?: string;
-  unlabeled?: boolean;
-  stage?: string;
-  startSec?: number;
-  endSec?: number;
-  durationSec?: number;
-  shotCount?: number;
-  shots?: ScriptModuleShotOut[];
-  sentences?: ScriptModuleSentenceOut[];
-  fields?: ScriptModuleFieldOut[];
-  techniques?: string[];
-  matched?: boolean;
-  cost?: number;
-  rate3s?: number | null;
-  rate5s?: number | null;
-  rate10s?: number | null;
-  passed?: boolean | null;
 }
 
 /** 脚本分镜的一句台词及说话人标签（供下游提示词逐句归属）。 */
@@ -4300,56 +3970,6 @@ export interface ScriptShotIn {
   visualPrompt?: string;
   speaker?: string;
   dialogue?: ScriptShotDialogueIn[];
-}
-
-/** ScriptStatusLogOut */
-export interface ScriptStatusLogOut {
-  id: string;
-  fromStatus?: string;
-  toStatus?: string;
-  actorId?: string;
-  actorName?: string;
-  note?: string;
-  createdAt: string;
-}
-
-/** 派发任务：执行方是固定的两个环节（shoot = 拍摄 · AI 生成，edit = 剪辑 · 混剪工作台）。 */
-export interface ScriptTaskCreateIn {
-  kind: "shoot" | "edit";
-  dueDate?: string;
-  note?: string;
-}
-
-/** ScriptTaskLogOut */
-export interface ScriptTaskLogOut {
-  id: string;
-  fromStatus?: string;
-  toStatus?: string;
-  actorId?: string;
-  actorName?: string;
-  note?: string;
-  createdAt: string;
-}
-
-/** ScriptTaskOut */
-export interface ScriptTaskOut {
-  id: string;
-  scriptId: string;
-  kind?: "shoot" | "edit";
-  dueDate?: string;
-  status?: "queued" | "in_progress" | "submitted" | "cancelled";
-  note?: string;
-  createdBy?: string;
-  createdAt: string;
-  updatedAt: string;
-  logs?: ScriptTaskLogOut[];
-}
-
-/** ScriptTaskUpdateIn */
-export interface ScriptTaskUpdateIn {
-  status?: "queued" | "in_progress" | "submitted" | "cancelled" | null;
-  dueDate?: string | null;
-  note?: string | null;
 }
 
 /** SegmentTagIn */
@@ -8537,34 +8157,16 @@ export interface EndpointData {
   "PUT /api/v1/teardown/competitors/{competitor_id}": TeardownCompetitorOut;
   /** 收录创意到竞品 */
   "POST /api/v1/teardown/competitors/{competitor_id}/collect": TeardownUpdatedOut;
-  /** 脚本库列表（需改优先 / 筛选 / 搜索 / 效果排序） */
-  "GET /api/v1/teardown/creative-scripts": CreativeScriptListOut;
-  /** 新建脚本（草稿） */
-  "POST /api/v1/teardown/creative-scripts": CreativeScriptOut;
-  /** 拼装生成：选段落模块 + brief 生成完整脚本草稿（脱敏、语速校验、卡审规则重试一次） */
-  "POST /api/v1/teardown/creative-scripts/assemble": CreativeScriptDetailOut;
-  /** 实时查重：台词与库内脚本分镜 / 拆解报告句子比相似（字符二元组 Jaccard ≥ 0.45） */
-  "POST /api/v1/teardown/creative-scripts/duplicate-check": DuplicateCheckOut;
-  /** 脚本详情（含关联成片与脚本级效果） */
-  "GET /api/v1/teardown/creative-scripts/{script_id}": CreativeScriptDetailOut;
-  /** 保存脚本（标题 / 分类 / 分镜 / 引用，仅作者） */
-  "PUT /api/v1/teardown/creative-scripts/{script_id}": CreativeScriptOut;
-  /** 同结构对照（我的开头 vs 同结构赢家 + 前 3 秒播放率差值） */
-  "GET /api/v1/teardown/creative-scripts/{script_id}/comparison": ScriptComparisonOut;
-  /** 复制改写为新草稿 */
-  "POST /api/v1/teardown/creative-scripts/{script_id}/copy": CreativeScriptOut;
-  /** 审核（通过 / 退回修改，可带分镜行批注） */
-  "POST /api/v1/teardown/creative-scripts/{script_id}/review": CreativeScriptDetailOut;
-  /** 提交审核（作者；草稿 / 需改 → 待审） */
-  "POST /api/v1/teardown/creative-scripts/{script_id}/submit": CreativeScriptDetailOut;
-  /** 派发任务（只有审核通过的脚本可以派发） */
-  "POST /api/v1/teardown/creative-scripts/{script_id}/tasks": CreativeScriptDetailOut;
-  /** 更新派发任务（状态 / 截止 / 备注） */
-  "PATCH /api/v1/teardown/creative-scripts/{script_id}/tasks/{task_id}": CreativeScriptDetailOut;
-  /** 关联成片（柚柚兔 videoId） */
-  "POST /api/v1/teardown/creative-scripts/{script_id}/videos": CreativeScriptDetailOut;
-  /** 解除成片关联 */
-  "DELETE /api/v1/teardown/creative-scripts/{script_id}/videos/{video_id}": CreativeScriptDetailOut;
+  /** 创意脚本列表（全部 / 我的、标题搜索） */
+  "GET /api/v1/teardown/content-scripts": ContentScriptListOut;
+  /** 新建创意脚本（生成 v1 版本） */
+  "POST /api/v1/teardown/content-scripts": ContentScriptDetailOut;
+  /** 创意脚本详情（当前版本 + 版本历史） */
+  "GET /api/v1/teardown/content-scripts/{script_id}": ContentScriptDetailOut;
+  /** 保存新版本（旧版本只读） */
+  "POST /api/v1/teardown/content-scripts/{script_id}/versions": ContentScriptDetailOut;
+  /** 创意脚本版本快照 */
+  "GET /api/v1/teardown/content-scripts/{script_id}/versions/{version_id}": ContentScriptVersionOut;
   /** 创意库列表 */
   "GET /api/v1/teardown/creative/items": CreativeItemOut[];
   /** 批量更新创意视频归类（1–200 条，乐观锁） */
@@ -8753,20 +8355,6 @@ export interface EndpointData {
   "GET /api/v1/teardown/rule-bindings": TeardownRuleBindingsOut;
   /** 设置规则绑定（productId 为空串 = 公司默认） */
   "PUT /api/v1/teardown/rule-bindings": TeardownRuleBindingsOut;
-  /** 写作参考：筛选项（段落名 / 阶段 / 手法 / 功能标签 / 句式 / 情绪词） */
-  "GET /api/v1/teardown/script-reference/facets": ScriptReferenceFacetsOut;
-  /** 写作参考：结构公式（按消耗 / 前链路播放率排序，带池内条数与段落骨架数据） */
-  "GET /api/v1/teardown/script-reference/formulas": ScriptFormulaListOut;
-  /** 写作参考：段落模块检索（段落名 / 阶段 / 手法 / 效果；未标段落用 unlabeled 开关筛） */
-  "GET /api/v1/teardown/script-reference/modules": ScriptModuleListOut;
-  /** 写作参考：段落模块筛选项（段落名 / 阶段 / 手法；段落名不含未标段落） */
-  "GET /api/v1/teardown/script-reference/modules/facets": ScriptModuleFacetsOut;
-  /** 开头实验室：开头手法 × 前 3 / 5 秒播放率 lift（复用复盘口径，只返回显著结论） */
-  "GET /api/v1/teardown/script-reference/opening-lab": OpeningLabOut;
-  /** 写作参考：句式样本（按痛点 / 卖点 / 证据 / 价格 / 引导五类分组） */
-  "GET /api/v1/teardown/script-reference/patterns": ScriptReferencePatternsOut;
-  /** 写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序） */
-  "GET /api/v1/teardown/script-reference/sentences": ScriptReferenceSentenceListOut;
   /** 复刻任务列表（翻拍清单，最新在前） */
   "GET /api/v1/teardown/scripts": TeardownScriptTaskOut[];
   /** 同款脚本草稿详情 */

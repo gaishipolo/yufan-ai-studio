@@ -1,1 +1,1 @@
-export { default } from '@app/features/teardown/scripts/ScriptDeskPage';
+export { default } from '@app/features/teardown/content-scripts/ContentScriptDeskPage';

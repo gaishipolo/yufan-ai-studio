@@ -47,7 +47,7 @@ const spies = vi.hoisted(() => ({
   restoreReportMutateAsync: vi.fn(),
   reviseReportMutateAsync: vi.fn(),
   resplitReportMutateAsync: vi.fn(),
-  createCreativeScriptAsync: vi.fn(),
+  createContentScriptAsync: vi.fn(),
   linkMetricMutateAsync: vi.fn(),
   unlinkMetricMutateAsync: vi.fn(),
   rawState: { calls: [] as { reportId: string; enabled: boolean }[] },
@@ -156,7 +156,7 @@ vi.mock('@app/entities/teardown/api/teardown.queries', async () => {
     useUpdateReportTags: () => ({ mutate: spies.updateReportTagsMutate, mutateAsync: vi.fn(), isPending: false }),
     useReviseReport: () => ({ mutateAsync: spies.reviseReportMutateAsync, isPending: false }),
     useRestoreReport: () => ({ mutateAsync: spies.restoreReportMutateAsync, isPending: false }),
-    useCreateCreativeScript: () => ({ mutateAsync: spies.createCreativeScriptAsync, isPending: false }),
+    useCreateContentScript: () => ({ mutateAsync: spies.createContentScriptAsync, isPending: false }),
     useResplitReport: () => ({ mutateAsync: spies.resplitReportMutateAsync, isPending: false }),
     useReportOriginals: () => ({ data: spies.originalsState.value }),
     useMixcutDraft: () => ({
@@ -222,6 +222,7 @@ function renderDetail(itemId: string, permissions: string[] = ['*'], search = ''
           <Routes>
             <Route path="/teardown/items/:itemId" element={<ItemDetailPage />} />
             <Route path="/teardown/ai-insight" element={<LocationProbe />} />
+            <Route path="/teardown/scripts/:scriptId" element={<LocationProbe />} />
             <Route path="/teardown/library" element={<LibraryStateProbe />} />
           </Routes>
         </MemoryRouter>
@@ -242,7 +243,7 @@ describe('视频详情与拆解报告（mock）', () => {
     spies.addRemakeMutate.mockReset();
     spies.restoreReportMutateAsync.mockReset();
     spies.reviseReportMutateAsync.mockReset();
-    spies.createCreativeScriptAsync.mockReset();
+    spies.createContentScriptAsync.mockReset();
     spies.linkMetricMutateAsync.mockReset();
     spies.unlinkMetricMutateAsync.mockReset();
     spies.rawState.calls = [];
@@ -328,33 +329,67 @@ describe('视频详情与拆解报告（mock）', () => {
     }
   });
 
-  it('按报告生成骨架：每行带段落参考来源（报告 + 段落 index + 段落名）', async () => {
-    spies.createCreativeScriptAsync.mockResolvedValue({ id: 's-new' });
+  it('按报告生成骨架：按阶段生成段落，每段带对标出处（报告 + 段落 + 时间码）', async () => {
+    spies.createContentScriptAsync.mockResolvedValue({ id: 's-new' });
     renderDetail('it-01');
     fireEvent.click(screen.getByRole('button', { name: '按报告生成骨架' }));
-    await waitFor(() => expect(spies.createCreativeScriptAsync).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(spies.createContentScriptAsync).toHaveBeenCalledTimes(1));
     const report = store.getReport('r-it-01-1');
     const segs = report.result!.structureSegments;
-    const [payload] = spies.createCreativeScriptAsync.mock.calls[0] as [
+    const [payload] = spies.createContentScriptAsync.mock.calls[0] as [
       {
         title: string;
-        body: { shots: { referenceSource?: Record<string, unknown> }[] };
-        references: { kind: string; segmentIndex: number }[];
+        segments: {
+          key: string;
+          benchmark?: {
+            reportId?: string;
+            itemId?: string;
+            segmentIndex?: number;
+            label?: string;
+            startSec?: number;
+            endSec?: number;
+          }[];
+        }[];
       },
     ];
     expect(payload.title).toContain('骨架');
-    expect(payload.body.shots).toHaveLength(segs.length);
-    expect(payload.body.shots[0].referenceSource).toMatchObject({
+    expect(payload.segments.length).toBeGreaterThan(0);
+    const allBench = payload.segments.flatMap((seg) => seg.benchmark ?? []);
+    expect(allBench).toHaveLength(segs.length);
+    expect(allBench[0]).toMatchObject({
       reportId: 'r-it-01-1',
       itemId: 'it-01',
-      kind: 'segment',
       segmentIndex: segs[0].index,
       label: segs[0].label,
+      startSec: segs[0].startSec,
+      endSec: segs[0].endSec,
     });
-    expect(payload.references[0]).toMatchObject({
-      kind: 'segment',
-      segmentIndex: segs[0].index,
-    });
+    expect(payload.segments.every((seg) => ['A', 'B', 'C', 'D'].includes(seg.key))).toBe(true);
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/teardown/scripts/s-new'));
+  });
+
+  it('勾选镜头后点「引用到脚本」：新建脚本并预填对标镜头', async () => {
+    spies.createContentScriptAsync.mockResolvedValue({ id: 's-quote' });
+    renderDetail('it-01');
+    const boxes = screen.getAllByRole('checkbox', { name: /选择镜头 / });
+    fireEvent.click(boxes[0]!);
+    fireEvent.click(boxes[1]!);
+    fireEvent.click(screen.getByRole('button', { name: /引用到脚本（2）/ }));
+    await waitFor(() => expect(spies.createContentScriptAsync).toHaveBeenCalledTimes(1));
+    const [payload] = spies.createContentScriptAsync.mock.calls[0] as [
+      {
+        title: string;
+        segments: { key: string; benchmark?: { reportId?: string; label?: string }[] }[];
+      },
+    ];
+    expect(payload.title).toContain('引用');
+    expect(payload.segments[0]?.key).toBe('A');
+    const bench = payload.segments[0]?.benchmark ?? [];
+    expect(bench).toHaveLength(2);
+    expect(bench[0]).toMatchObject({ reportId: 'r-it-01-1', label: '镜 1' });
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('/teardown/scripts/s-quote'),
+    );
   });
 
   it('逐镜头：连续多镜头可合并下载，单镜头可单独下载', async () => {

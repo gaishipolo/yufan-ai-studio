@@ -1,0 +1,336 @@
+import { useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, GitCompareArrows, Plus, Save } from 'lucide-react';
+import {
+  Button,
+  Chip,
+  EmptyState,
+  ErrorState,
+  Notice,
+  PageHeader,
+  Select,
+  Skeleton,
+} from '@/shared/ui';
+import { useCan, useSubject } from '@/shared/access';
+import { toast } from '@/shared/lib/toast';
+import {
+  useContentScript,
+  useContentScriptVersion,
+  useSaveContentScriptVersion,
+} from '@app/entities/teardown/api/teardown.queries';
+import type { ContentScriptDetailOut, ContentScriptBenchmarkIn } from '@/shared/api/schema';
+import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
+import { ReferencePickerModal } from './ReferencePickerModal';
+import { SegmentCard } from './SegmentCard';
+import { VersionCompareModal } from './VersionCompareModal';
+import {
+  SEGMENT_KEYS,
+  SEGMENT_META,
+  newSegment,
+  segmentsFromVersion,
+  segmentsPayload,
+  type EditableSegment,
+  type SegmentKey,
+} from './meta';
+
+export default function ContentScriptDeskPage() {
+  const { scriptId } = useParams<{ scriptId: string }>();
+  const navigate = useNavigate();
+  const q = useContentScript(scriptId);
+
+  if (q.isLoading) {
+    return (
+      <TeardownShell>
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-10 w-60" />
+          <Skeleton className="h-64 w-full" />
+        </div>
+      </TeardownShell>
+    );
+  }
+  if (q.isError) {
+    return (
+      <TeardownShell>
+        <ErrorState title="脚本加载失败" error={q.error} onRetry={() => void q.refetch()} />
+      </TeardownShell>
+    );
+  }
+  if (!q.data || !scriptId) return null;
+  return (
+    <TeardownShell>
+      <DeskBody scriptId={scriptId} data={q.data} onBack={() => navigate('/teardown/scripts')} />
+    </TeardownShell>
+  );
+}
+
+function DeskBody({
+  scriptId,
+  data,
+  onBack,
+}: {
+  scriptId: string;
+  data: ContentScriptDetailOut;
+  onBack: () => void;
+}) {
+  const canWrite = useCan('teardown:script_write');
+  const subject = useSubject();
+  const isOwner = Boolean(subject.id && data.ownerId && subject.id === data.ownerId);
+  const canEdit = canWrite && isOwner;
+  const versions = useMemo(() => data.versions ?? [], [data.versions]);
+  const currentVersion = data.currentVersion ?? null;
+  const [viewVersionId, setViewVersionId] = useState<string | null>(null);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const activeVersionId =
+    viewVersionId && versions.some((version) => version.id === viewVersionId)
+      ? viewVersionId
+      : currentVersion?.id ?? '';
+  const viewingHistory = Boolean(
+    currentVersion && activeVersionId && activeVersionId !== currentVersion.id,
+  );
+  const historyQ = useContentScriptVersion(
+    scriptId,
+    viewingHistory ? activeVersionId : undefined,
+    viewingHistory,
+  );
+  const historySegments = useMemo(() => segmentsFromVersion(historyQ.data), [historyQ.data]);
+  const activeMeta = versions.find((version) => version.id === activeVersionId);
+  const shownVersionNo =
+    activeMeta?.versionNo ?? currentVersion?.versionNo ?? data.currentVersionNo ?? 0;
+  const versionOptions = versions.map((version) => ({
+    value: version.id,
+    label:
+      version.id === currentVersion?.id ? `v${version.versionNo} · 当前` : `v${version.versionNo}`,
+  }));
+
+  return (
+    <>
+      <PageHeader
+        title={data.title || '未命名脚本'}
+        meta={
+          <span className="flex flex-wrap items-center gap-2">
+            <Chip tone="primary">v{shownVersionNo}</Chip>
+            {data.frameworkCode && (
+              <Chip className="font-mono">{data.frameworkCode}</Chip>
+            )}
+            {data.ownerName && <span>{data.ownerName}</span>}
+          </span>
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button size="sm" variant="ghost" icon={<ArrowLeft size={13} />} onClick={onBack}>
+              返回列表
+            </Button>
+            <Select
+              aria-label="查看版本"
+              value={activeVersionId}
+              options={versionOptions}
+              onChange={(e) => setViewVersionId(e.target.value)}
+              disabled={versions.length === 0}
+              className="w-36"
+            />
+            <Button
+              size="sm"
+              icon={<GitCompareArrows size={13} />}
+              disabled={versions.length < 2}
+              title={versions.length < 2 ? '至少保存两个版本才能对比' : undefined}
+              onClick={() => setCompareOpen(true)}
+            >
+              版本对比
+            </Button>
+          </div>
+        }
+      />
+
+      <div className="mt-4 flex flex-col gap-3">
+        {viewingHistory ? (
+          <>
+            <Notice tone="info" title={`正在查看历史版本 v${historyQ.data?.versionNo ?? ''}（只读）`}>
+              <Button size="sm" onClick={() => setViewVersionId(null)}>
+                回到当前版本 v{currentVersion?.versionNo ?? ''}
+              </Button>
+            </Notice>
+            {historyQ.isLoading ? (
+              <div className="flex flex-col gap-3">
+                <Skeleton className="h-28 w-full" />
+                <Skeleton className="h-28 w-full" />
+              </div>
+            ) : historyQ.isError ? (
+              <ErrorState
+                title="历史版本加载失败"
+                error={historyQ.error}
+                onRetry={() => void historyQ.refetch()}
+              />
+            ) : historySegments.length === 0 ? (
+              <EmptyState title="该版本没有段落" />
+            ) : (
+              <div className="flex flex-col gap-3">
+                {historySegments.map((segment, index) => (
+                  <SegmentCard key={segment.uid} segment={segment} index={index} readOnly />
+                ))}
+              </div>
+            )}
+          </>
+        ) : currentVersion ? (
+          <ScriptEditor
+            key={currentVersion.id}
+            scriptId={scriptId}
+            data={data}
+            canEdit={canEdit}
+            canWrite={canWrite}
+          />
+        ) : (
+          <EmptyState title="脚本还没有版本" />
+        )}
+      </div>
+
+      {compareOpen && currentVersion && (
+        <VersionCompareModal
+          open
+          onClose={() => setCompareOpen(false)}
+          scriptId={scriptId}
+          versions={versions}
+        />
+      )}
+    </>
+  );
+}
+
+function ScriptEditor({
+  scriptId,
+  data,
+  canEdit,
+  canWrite,
+}: {
+  scriptId: string;
+  data: ContentScriptDetailOut;
+  canEdit: boolean;
+  canWrite: boolean;
+}) {
+  const version = data.currentVersion;
+  const [segments, setSegments] = useState<EditableSegment[]>(() =>
+    segmentsFromVersion(version),
+  );
+  const [pickingUid, setPickingUid] = useState<string | null>(null);
+  const save = useSaveContentScriptVersion();
+  const initialPayload = useMemo(
+    () => JSON.stringify(segmentsPayload(segmentsFromVersion(version))),
+    [version],
+  );
+  const dirty = useMemo(
+    () => JSON.stringify(segmentsPayload(segments)) !== initialPayload,
+    [segments, initialPayload],
+  );
+  if (!version) return null;
+
+  const patchSegment = (uid: string, patch: Partial<EditableSegment>) => {
+    setSegments((prev) => prev.map((seg) => (seg.uid === uid ? { ...seg, ...patch } : seg)));
+  };
+  const removeSegment = (uid: string) => {
+    setSegments((prev) => prev.filter((seg) => seg.uid !== uid));
+  };
+  const addSegment = (key: SegmentKey) => {
+    setSegments((prev) => [...prev, newSegment(key)]);
+  };
+  const addBenchmark = (uid: string, benchmark: ContentScriptBenchmarkIn) => {
+    setSegments((prev) =>
+      prev.map((seg) =>
+        seg.uid === uid ? { ...seg, benchmark: [...seg.benchmark, benchmark] } : seg,
+      ),
+    );
+  };
+  const removeBenchmark = (uid: string, benchmarkIndex: number) => {
+    setSegments((prev) =>
+      prev.map((seg) =>
+        seg.uid === uid
+          ? { ...seg, benchmark: seg.benchmark.filter((_, index) => index !== benchmarkIndex) }
+          : seg,
+      ),
+    );
+  };
+  const onSave = async () => {
+    if (!canEdit || !dirty) return;
+    try {
+      const saved = await save.mutateAsync({
+        id: scriptId,
+        body: { segments: segmentsPayload(segments) },
+      });
+      toast(`已保存为 v${saved.currentVersionNo ?? ''}`, 'success');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '保存失败', 'error');
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      {!canEdit && (
+        <Notice tone="warning">
+          {canWrite ? '只读：只能编辑自己的脚本' : '只读：当前账号没有创意脚本编辑权限'}
+        </Notice>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-meta text-ink-mute">当前版本 v{version.versionNo}</span>
+        {dirty && <Chip tone="warn">有未保存修改</Chip>}
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          {canEdit &&
+            SEGMENT_KEYS.map((key) => (
+              <Button
+                key={key}
+                size="sm"
+                variant="ghost"
+                icon={<Plus size={13} />}
+                onClick={() => addSegment(key)}
+              >
+                添加{SEGMENT_META[key].short}
+              </Button>
+            ))}
+          {canEdit && (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Save size={13} />}
+              loading={save.isPending}
+              disabled={!dirty}
+              onClick={() => void onSave()}
+            >
+              保存新版本
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {segments.length === 0 ? (
+        <div className="rounded-card border border-dashed border-line p-6 text-center text-meta text-ink-mute">
+          还没有段落，点上方「添加…」开始写
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {segments.map((segment, index) => (
+            <SegmentCard
+              key={segment.uid}
+              segment={segment}
+              index={index}
+              readOnly={!canEdit}
+              onChange={(patch) => patchSegment(segment.uid, patch)}
+              onRemove={() => removeSegment(segment.uid)}
+              onPickBenchmark={() => setPickingUid(segment.uid)}
+              onRemoveBenchmark={(benchmarkIndex) =>
+                removeBenchmark(segment.uid, benchmarkIndex)
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      {pickingUid && (
+        <ReferencePickerModal
+          open
+          onClose={() => setPickingUid(null)}
+          onPick={(benchmark) => {
+            addBenchmark(pickingUid, benchmark);
+            setPickingUid(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}

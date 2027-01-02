@@ -880,202 +880,42 @@ class TeardownExperimentItem(Base, TimestampMixin):
     item_id: Mapped[str] = mapped_column(String(32), primary_key=True)
 
 
-class TeardownCreativeScript(Base, UUIDMixin, TimestampMixin):
-    """脚本库的编导成稿（ADR-0030）。
+class TeardownContentScript(Base, UUIDMixin, TimestampMixin):
+    """创意脚本（V9.2 04）：按段成稿的主对象，版本快照见 TeardownContentScriptVersion。"""
 
-    与 `teardown_scripts`（翻拍片单的 ≤15 秒镜头复刻草稿，绑定单份报告）不是一回事：
-    这里是编导自己写的整条脚本，带审核状态、批注、派发与脚本级效果。
-    分镜正文 `body` 存 camelCase JSON（`{shots: [...]}`，与前端契约同形），不拆列。
-    """
-
-    __tablename__ = "teardown_creative_scripts"
-    __table_args__ = (
-        Index("ix_teardown_creative_scripts_owner", "owner_id"),
-        Index("ix_teardown_creative_scripts_status", "status"),
-    )
+    __tablename__ = "teardown_content_scripts"
+    __table_args__ = (Index("ix_teardown_content_scripts_owner", "owner_id"),)
 
     owner_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     title: Mapped[str] = mapped_column(String(160), default="", nullable=False)
-    #: 分类复用现有「创意形式」词表（口播 / 剧情 / 实测对比 …），空 = 未分类
+    #: 分类复用现有「创意形式」词表；空 = 未分类
     category: Mapped[str] = mapped_column(String(40), default="", nullable=False)
-    #: `{shots: [{index, segment, durationSec, speaker, voiceover, visualPrompt}]}`
-    body: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
-    #: draft（草稿）| pending_review（待审）| changes_requested（需改）| approved（通过）
+    #: 段组合展示（如 A+C+D），随最新版本保存更新
+    framework_code: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    #: 当前版本指针（每次保存生成新版本，旧版本只读）
+    current_version_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    current_version_no: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    #: 草稿（后续批次接入卡审/审稿/下单后扩展状态）
     status: Mapped[str] = mapped_column(String(20), default="draft", nullable=False)
-    #: 拆解报告引用（带出处）：`[{reportId, itemId, kind, shotId, segmentIndex, label, excerpt}]`
+
+
+class TeardownContentScriptVersion(Base, UUIDMixin, TimestampMixin):
+    """创意脚本版本快照：只增不改，送审/下单以后续批次绑定具体 version_id。"""
+
+    __tablename__ = "teardown_content_script_versions"
+    __table_args__ = (
+        Index("ix_teardown_content_script_versions_script", "script_id"),
+        UniqueConstraint(
+            "script_id", "version_no", name="uq_teardown_content_script_versions_script_no"
+        ),
+    )
+
+    script_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    version_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 按段正文：`[{key, benchmark, content, visual, subtitle, assign}]`（camelCase JSON）
+    segments: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    #: 拆解本引用（带出处，版内快照）
     references: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
-
-
-class TeardownScriptVideo(Base, TimestampMixin):
-    """脚本 ↔ 成片的人工关联（一条脚本可关联多条投放成片）。
-
-    成片用柚柚兔的 `video_id`（`yyt_video_daily.video_id`）；指标不落在这里，
-    读取时按 video_id 批量聚合（口径与复盘同源，见 ADR-0029 / ADR-0030）。
-    """
-
-    __tablename__ = "teardown_script_videos"
-
-    script_id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    video_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    #: 来源引用（F/D/V/N/E，后续批次「带来源另起」用）
+    source_refs: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
     created_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
-
-
-class TeardownScriptComment(Base, UUIDMixin, TimestampMixin):
-    """脚本批注（审核意见落到具体分镜行）。"""
-
-    __tablename__ = "teardown_script_comments"
-    __table_args__ = (Index("ix_teardown_script_comments_script", "script_id"),)
-
-    script_id: Mapped[str] = mapped_column(String(32), nullable=False)
-    #: 分镜序号（1 起，对应界面「镜 N」；0 = 对整条脚本的批注）
-    shot_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    text: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    author_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
-
-
-class TeardownScriptStatusLog(Base, UUIDMixin, TimestampMixin):
-    """脚本状态流水（草稿 / 待审 / 需改 / 通过 的每次变更留痕）。"""
-
-    __tablename__ = "teardown_script_status_logs"
-    __table_args__ = (Index("ix_teardown_script_status_logs_script", "script_id"),)
-
-    script_id: Mapped[str] = mapped_column(String(32), nullable=False)
-    from_status: Mapped[str] = mapped_column(String(20), default="", nullable=False)
-    to_status: Mapped[str] = mapped_column(String(20), default="", nullable=False)
-    actor_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
-    note: Mapped[str] = mapped_column(String(200), default="", nullable=False)
-
-
-class TeardownScriptTask(Base, UUIDMixin, TimestampMixin):
-    """脚本派发任务：审核通过后派给执行人（拍摄 = AI 生成 / 剪辑 = 混剪），只跟踪进度，
-    不接管成片上传与存储。"""
-
-    __tablename__ = "teardown_script_tasks"
-    __table_args__ = (Index("ix_teardown_script_tasks_script", "script_id"),)
-
-    script_id: Mapped[str] = mapped_column(String(32), nullable=False)
-    #: 执行方（固定）：shoot = 拍摄（AI 生成）| edit = 剪辑（混剪工作台）
-    kind: Mapped[str] = mapped_column(String(16), default="shoot", nullable=False)
-    #: 截止日期 YYYY-MM-DD，空 = 未定
-    due_date: Mapped[str] = mapped_column(String(10), default="", nullable=False)
-    #: queued（待拍）| in_progress（拍摄中）| submitted（已交片）| cancelled（已取消）
-    status: Mapped[str] = mapped_column(String(16), default="queued", nullable=False)
-    note: Mapped[str] = mapped_column(String(200), default="", nullable=False)
-    created_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
-
-
-class TeardownScriptTaskLog(Base, UUIDMixin, TimestampMixin):
-    """派发任务的派发与状态变更流水。"""
-
-    __tablename__ = "teardown_script_task_logs"
-    __table_args__ = (Index("ix_teardown_script_task_logs_task", "task_id"),)
-
-    task_id: Mapped[str] = mapped_column(String(32), nullable=False)
-    script_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
-    from_status: Mapped[str] = mapped_column(String(16), default="", nullable=False)
-    to_status: Mapped[str] = mapped_column(String(16), default="", nullable=False)
-    actor_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
-    note: Mapped[str] = mapped_column(String(200), default="", nullable=False)
-
-
-class TeardownScriptSegment(Base, UUIDMixin, TimestampMixin):
-    """脚本库参考索引 · 结构段落：每份成功报告各自建索引，一份报告一段落一行。
-
-    拆解成功 / 重拆 / 改标签 / 修订后按 report_id 重建这一份报告；索引只做检索素材来源，
-    不落效果指标 —— 效果读时按 item 的 yyt_video_id 聚合。
-    """
-
-    __tablename__ = "teardown_script_segments"
-    __table_args__ = (
-        Index("ix_teardown_script_segments_report", "report_id"),
-        Index("ix_teardown_script_segments_item", "item_id"),
-    )
-
-    report_id: Mapped[str] = mapped_column(String(32), nullable=False)
-    item_id: Mapped[str] = mapped_column(String(32), nullable=False)
-    segment_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    label: Mapped[str] = mapped_column(String(80), default="", nullable=False)
-    #: opening / middle / ending；空 = 未标阶段
-    stage: Mapped[str] = mapped_column(String(16), default="", nullable=False)
-    start_sec: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    end_sec: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    shot_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-
-
-class TeardownScriptSentence(Base, UUIDMixin, TimestampMixin):
-    """脚本库参考索引 · 口播句子：句子 + speech_features 五项特征 + 段落/镜头定位。
-
-    整条手法标签与所在镜头的功能标签随报告快照冗余在此，检索时按名字过滤；
-    报告重拆或人工改标签/修订后按条目重建，所以不会和报告打架。
-    """
-
-    __tablename__ = "teardown_script_sentences"
-    __table_args__ = (
-        Index("ix_teardown_script_sentences_report", "report_id"),
-        Index("ix_teardown_script_sentences_item", "item_id"),
-        Index("ix_teardown_script_sentences_label", "segment_label"),
-        Index("ix_teardown_script_sentences_type", "sentence_type"),
-    )
-
-    report_id: Mapped[str] = mapped_column(String(32), nullable=False)
-    item_id: Mapped[str] = mapped_column(String(32), nullable=False)
-    segment_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    segment_label: Mapped[str] = mapped_column(String(80), default="", nullable=False)
-    stage: Mapped[str] = mapped_column(String(16), default="", nullable=False)
-    shot_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    shot_id: Mapped[str] = mapped_column(String(40), default="", nullable=False)
-    #: 全报告内序号（0 起，与 speech_features 同口径）
-    sentence_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    #: 镜头内序号（0 起）
-    shot_sentence_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    text: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    chars: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    #: question | exclamation | imperative | statement
-    sentence_type: Mapped[str] = mapped_column(String(16), default="statement", nullable=False)
-    is_question: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    has_price: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    #: 命中的情绪词（词表见 speech_features.EMOTION_LEXICON）
-    emotion_words: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    #: 整条手法标签（手法·开头 / 中段 / 结尾）
-    techniques: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    #: 所在镜头的功能标签
-    function_tags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    #: 句子功能（写作台句式样本分组）：pain / selling / proof / price / guide；空 = 未归类
-    function: Mapped[str] = mapped_column(
-        String(16), default="", server_default="", nullable=False
-    )
-
-
-class TeardownSegmentModule(Base, UUIDMixin, TimestampMixin):
-    """脚本库 · 段落模块：每份成功报告的每个结构段落一行（段落 + 段内镜头 + 段内句子 +
-    按阶段引用的整条字段与手法标签）。随报告索引一起重建；效果不落列，读时聚合。
-    """
-
-    __tablename__ = "teardown_segment_modules"
-    __table_args__ = (
-        Index("ix_teardown_segment_modules_report", "report_id"),
-        Index("ix_teardown_segment_modules_item", "item_id"),
-        Index("ix_teardown_segment_modules_label", "label"),
-        Index("ix_teardown_segment_modules_stage", "stage"),
-    )
-
-    report_id: Mapped[str] = mapped_column(String(32), nullable=False)
-    item_id: Mapped[str] = mapped_column(String(32), nullable=False)
-    segment_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    #: 段落名；空 = 未标段落（可检索，但不进段落名筛选项）
-    label: Mapped[str] = mapped_column(String(80), default="", nullable=False)
-    stage: Mapped[str] = mapped_column(String(16), default="", nullable=False)
-    start_sec: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    end_sec: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    shot_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    #: [{"index", "shot_id", "start_sec", "end_sec", "transcript", "on_screen_text",
-    #:    "fields", "function_tags"}]（snake_case 落库，出参转 camelCase）
-    shots: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
-    #: [{"text", "shot_index", "sentence_index", "function", "sentence_type",
-    #:    "is_question", "has_price", "chars", "emotion_words"}]
-    sentences: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
-    #: 按阶段引用的整条字段：[{"key", "label", "value"}]
-    fields: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
-    #: 按阶段引用的手法标签（开头 / 中段 / 结尾；未标阶段时取三组并集）
-    techniques: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-

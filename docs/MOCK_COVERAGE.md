@@ -2,7 +2,7 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 489 条（来自 `schema.ts` 的 `EndpointData`），
+后端端点 473 条（来自 `schema.ts` 的 `EndpointData`），
 已注册 mock 路由 139 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 142 条。
 
@@ -216,20 +216,11 @@
 | DELETE | `/api/v1/teardown/competitors/{}` |
 | PUT | `/api/v1/teardown/competitors/{}` |
 | POST | `/api/v1/teardown/competitors/{}/collect` |
-| GET | `/api/v1/teardown/creative-scripts` |
-| POST | `/api/v1/teardown/creative-scripts` |
-| GET | `/api/v1/teardown/creative-scripts/{}` |
-| PUT | `/api/v1/teardown/creative-scripts/{}` |
-| GET | `/api/v1/teardown/creative-scripts/{}/comparison` |
-| POST | `/api/v1/teardown/creative-scripts/{}/copy` |
-| POST | `/api/v1/teardown/creative-scripts/{}/review` |
-| POST | `/api/v1/teardown/creative-scripts/{}/submit` |
-| POST | `/api/v1/teardown/creative-scripts/{}/tasks` |
-| PATCH | `/api/v1/teardown/creative-scripts/{}/tasks/{}` |
-| POST | `/api/v1/teardown/creative-scripts/{}/videos` |
-| DELETE | `/api/v1/teardown/creative-scripts/{}/videos/{}` |
-| POST | `/api/v1/teardown/creative-scripts/assemble` |
-| POST | `/api/v1/teardown/creative-scripts/duplicate-check` |
+| GET | `/api/v1/teardown/content-scripts` |
+| POST | `/api/v1/teardown/content-scripts` |
+| GET | `/api/v1/teardown/content-scripts/{}` |
+| POST | `/api/v1/teardown/content-scripts/{}/versions` |
+| GET | `/api/v1/teardown/content-scripts/{}/versions/{}` |
 | GET | `/api/v1/teardown/creative/items` |
 | DELETE | `/api/v1/teardown/creative/items/{}` |
 | GET | `/api/v1/teardown/creative/items/{}` |
@@ -324,13 +315,6 @@
 | DELETE | `/api/v1/teardown/rule-bindings` |
 | GET | `/api/v1/teardown/rule-bindings` |
 | PUT | `/api/v1/teardown/rule-bindings` |
-| GET | `/api/v1/teardown/script-reference/facets` |
-| GET | `/api/v1/teardown/script-reference/formulas` |
-| GET | `/api/v1/teardown/script-reference/modules` |
-| GET | `/api/v1/teardown/script-reference/modules/facets` |
-| GET | `/api/v1/teardown/script-reference/opening-lab` |
-| GET | `/api/v1/teardown/script-reference/patterns` |
-| GET | `/api/v1/teardown/script-reference/sentences` |
 | GET | `/api/v1/teardown/scripts` |
 | GET | `/api/v1/teardown/scripts/{}` |
 | PUT | `/api/v1/teardown/scripts/{}` |
@@ -382,4 +366,4 @@
 | GET | `/api/v1/yyt/tasks/report` |
 | GET | `/api/v1/yyt/tasks/states` |
 
-（未命中 347 条；已命中 142 条不在本表重复列出。）
+（未命中 331 条；已命中 142 条不在本表重复列出。）

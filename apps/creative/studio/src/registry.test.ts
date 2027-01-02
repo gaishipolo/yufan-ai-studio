@@ -38,12 +38,12 @@ describe('creative registry · LLM 配置入口', () => {
     );
   });
 
-  it('脚本库挂在创意拆解产品下，权限码是 page:teardown-scripts', () => {
+  it('创意脚本挂在创意拆解产品下，权限码是 page:teardown-scripts', () => {
     const nav = appRegistry.navGroups
       .flatMap((group) => group.items)
       .find((item) => item.path === '/teardown/scripts');
     expect(nav?.product).toBe('teardown');
-    expect(nav?.label).toBe('脚本库');
+    expect(nav?.label).toBe('创意脚本');
     expect(nav?.permissions).toEqual(['page:teardown-scripts']);
   });
 

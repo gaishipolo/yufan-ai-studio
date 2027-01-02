@@ -4,7 +4,7 @@
 
 ## 怎么写
 
-1. 复制 `TEMPLATE.md` 为 `NNNN-kebab-case.md`，编号顺延（当前最大 0035）。
+1. 复制 `TEMPLATE.md` 为 `NNNN-kebab-case.md`，编号顺延（当前最大 0036）。
 2. 状态写 **提议 / 已接受 / 已被取代**（被取代时写清取代者）；实现后补实现状态与验证测试。
 3. 必须写「否决的替代方案」：哪怕只是「不做」也要写原因。
 4. 在本页索引表登记一行；`scripts/check_agents.py` 校验编号连续、索引齐全与模板章节。
@@ -43,9 +43,10 @@
 | [0027-teardown-template-lighting-wardrobe-and-quality-issues.md](0027-teardown-template-lighting-wardrobe-and-quality-issues.md) | 拆解模板补光线与服装字段，复刻结果回显未通过校验项 | 已接受并实现 |
 | [0028-yyt-daily-metrics-and-pivot.md](0028-yyt-daily-metrics-and-pivot.md) | 柚柚兔成片日明细每日落库与复盘分析 | 已接受并实现 |
 | [0029-effect-attribution-is-video-level.md](0029-effect-attribution-is-video-level.md) | 效果归因只到成片级，镜头与段落不落效果 | 已接受（补录） |
-| [0030-script-library-creative-scripts.md](0030-script-library-creative-scripts.md) | 脚本库以编导成稿为主对象，含审核、派发与效果回流 | 提议 |
+| [0030-script-library-creative-scripts.md](0030-script-library-creative-scripts.md) | 脚本库以编导成稿为主对象，含审核、派发与效果回流 | 已被 ADR-0036 取代（未实现，旧链路已清理） |
 | [0031-inbox-cloud-master-and-identity-remote.md](0031-inbox-cloud-master-and-identity-remote.md) | 站内信以云端为主库，创意服经远端通道接入账号与消息 | 已接受（创意权限合并由 ADR-0035 取代） |
 | [0032-feishu-account-bind-and-urgent-notify.md](0032-feishu-account-bind-and-urgent-notify.md) | 用户绑定飞书账号（通讯录选人）与站内信应用内加急通道 | 提议 |
 | [0033-inbox-todos-and-task-orders.md](0033-inbox-todos-and-task-orders.md) | 消息中心合并未读消息与待办，通用任务单（可自定义步骤） | 已接受并实现 |
 | [0034-inbox-send-message.md](0034-inbox-send-message.md) | 消息发布入口（inbox:send）与用户目录注入口 | 已接受并实现 |
 | [0035-creative-permissions-in-cloud-catalog.md](0035-creative-permissions-in-cloud-catalog.md) | 创意权限目录上云统一配置，创意服只信任云端 /identity/me | 已接受并实现 |
+| [0036-content-scripts-v92-per-segment-versions.md](0036-content-scripts-v92-per-segment-versions.md) | 内容中心 V9.2 按页批次落地，创意脚本改为按段脚本与只增版本快照 | 已接受并实现（第 1 批：创意脚本页） |

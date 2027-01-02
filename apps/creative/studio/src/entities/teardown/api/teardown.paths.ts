@@ -146,34 +146,16 @@ export const teardownPaths = {
     experiments: P + '/review/experiments',
     experiment: (experimentId: string) => P + '/review/experiments/' + enc(experimentId),
   },
-  /* 脚本库（编导成稿）：/teardown/creative-scripts —— 与翻拍片单的 /teardown/scripts 不是一回事 */
-  creativeScripts: {
-    list: P + '/creative-scripts',
-    create: P + '/creative-scripts',
-    item: (id: string) => P + '/creative-scripts/' + enc(id),
-    copy: (id: string) => P + '/creative-scripts/' + enc(id) + '/copy',
-    submit: (id: string) => P + '/creative-scripts/' + enc(id) + '/submit',
-    review: (id: string) => P + '/creative-scripts/' + enc(id) + '/review',
-    videos: (id: string) => P + '/creative-scripts/' + enc(id) + '/videos',
-    video: (id: string, videoId: string) =>
-      P + '/creative-scripts/' + enc(id) + '/videos/' + enc(videoId),
-    createTask: (id: string) => P + '/creative-scripts/' + enc(id) + '/tasks',
-    updateTask: (id: string, taskId: string) =>
-      P + '/creative-scripts/' + enc(id) + '/tasks/' + enc(taskId),
-    comparison: (id: string) => P + '/creative-scripts/' + enc(id) + '/comparison',
-    assemble: P + '/creative-scripts/assemble',
-    duplicateCheck: P + '/creative-scripts/duplicate-check',
+  /* 创意脚本（V9.2 04）：/teardown/content-scripts —— 与翻拍片单的 /teardown/scripts 不是一回事 */
+  contentScripts: {
+    list: P + '/content-scripts',
+    create: P + '/content-scripts',
+    item: (id: string) => P + '/content-scripts/' + enc(id),
+    versions: (id: string) => P + '/content-scripts/' + enc(id) + '/versions',
+    version: (id: string, versionId: string) =>
+      P + '/content-scripts/' + enc(id) + '/versions/' + enc(versionId),
   },
-  /* 脚本库写作参考（段落句子索引） */
-  scriptReference: {
-    sentences: P + '/script-reference/sentences',
-    facets: P + '/script-reference/facets',
-    patterns: P + '/script-reference/patterns',
-    formulas: P + '/script-reference/formulas',
-    modules: P + '/script-reference/modules',
-    moduleFacets: P + '/script-reference/modules/facets',
-    openingLab: P + '/script-reference/opening-lab',
-  },
+
   shareLinks: P + '/share-links',
   shareLink: (id: string) => P + '/share-links/' + enc(id),
   shareLinkRevoke: (id: string) => P + '/share-links/' + enc(id) + '/revoke',

@@ -438,32 +438,6 @@ class FeatureSpec:
         return tuple(name for name, _desc in self.placeholder_docs)
 
 
-_ASSEMBLE_USER_TEMPLATE = "\n".join(
-    (
-        "所选段落模块（脱敏后的参考素材，JSON；来自多条成片，可跨成片组织）与用户 brief：",
-        '{"modules": {{modules_json}}, "brief": {{brief_json}}}',
-        "",
-        "请把所选模块拼装成一条完整的新短视频脚本（只借结构与写法，不照抄原句），输出 JSON 对象：",
-        '{"title":"脚本标题","summary":"一句话说明拼装思路","shots":[{"index":1,'
-        '"segment":"所属段落名","durationSec":4.0,"speaker":"女声","voiceover":"口播文案",'
-        '"visualPrompt":"画面/镜头提示"}]}',
-        "要求：",
-        "1) 按所选模块的段落顺序与写法组织分镜，每镜 segment 填所选模块的段落名"
-        "（模块标「未标段落」的可留空）；可拆可并，但分镜时长与口播字数必须匹配。",
-        "2) 口播语速：按去标点字数计，每个分镜 voiceover 不得超过 durationSec×5"
-        "（建议 3.5–4.5 字/秒）；超了必须精简或拆到相邻分镜。",
-        "3) 总时长：brief.durationSec>0 时全部分镜 durationSec 之和要接近该时长（允许 ±10%）；"
-        "为 0 时按内容自然定长，不受 15 秒限制。",
-        "4) 合规：不得出现违禁词、绝对化极限词（最/第一/顶级/绝对/100% 等）、虚假效果承诺"
-        "（如升杯、聚拢、收副乳、矫正胸型、久穿塑形、量化厚度对比、医美级等）、站外导流"
-        "（加微信/私信拿链接）、具体过期活动日期；不得出现品牌名或竞品名；画面描述不得出现"
-        "真人贴身内衣特写、俯拍低角度胸部特写等卡审风险表达。",
-        "5) 参考素材只作结构与写法参考，不得直接复述其中的原句、旧品牌、旧价格或促销话术；"
-        "产品、卖点、人群以 brief 为准，不编造价格、销量、功效数据。",
-        "6) 只输出一个 JSON 对象，不输出解释或代码围栏。",
-    )
-)
-
 FEATURES: tuple[FeatureSpec, ...] = (
     FeatureSpec(
         key="translate",
@@ -720,25 +694,6 @@ FEATURES: tuple[FeatureSpec, ...] = (
                 "JSON 对象：参考视频标题、参考报告摘要、产品 brief 与脚本正文"
                 "（分镜及每镜起止秒）",
             ),
-        ),
-        default_max_tokens=8000,
-    ),
-    FeatureSpec(
-        key="assemble",
-        label="拼装生成 · 脚本正文",
-        group="脚本库",
-        description="选段落模块 + 产品 brief 拼装生成一条完整脚本草稿（会调用付费模型）",
-        requires_image=False,
-        default_system_prompt=(
-            "你是短视频脚本编导。根据选中的拆解段落模块（结构、写法与合规改写的参考）"
-            "与产品 brief，拼装出一条完整的新视频脚本。只使用模块与 brief 里有依据的信息，"
-            "不编造价格、销量、功效数据或未提供的场景；不直接照抄模块里的原句；严格遵守"
-            "合规要求（无违禁词、无绝对化用语、无虚假效果承诺、无导流与品牌名）。只输出 JSON。"
-        ),
-        default_user_prompt_template=_ASSEMBLE_USER_TEMPLATE,
-        placeholder_docs=(
-            ("modules_json", "所选段落模块的脱敏参考素材 JSON 数组"),
-            ("brief_json", "产品 brief JSON（产品名、卖点、人群、时长、补充要求等）"),
         ),
         default_max_tokens=8000,
     ),

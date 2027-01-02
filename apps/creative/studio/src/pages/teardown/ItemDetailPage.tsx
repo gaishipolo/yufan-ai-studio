@@ -43,14 +43,14 @@ import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/lib/toast';
 import { saveBlob } from '@/shared/lib/download';
 import { useMediaQuery } from '@/shared/hooks/useMediaQuery';
-import type { CreativeScriptReferenceIn } from '@/shared/api/schema';
+import type { ContentScriptBenchmarkIn, ContentScriptSegmentIn } from '@/shared/api/schema';
 import { teardownApi } from '@app/entities/teardown/api/teardown.api';
 import {
   teardownKeys,
   useBackfillCreative,
   useClassifyCreative,
   useCompetitors,
-  useCreateCreativeScript,
+  useCreateContentScript,
   useCreateReport,
   useResumeReport,
   useRetryFailedShots,
@@ -105,7 +105,6 @@ import { ReportReviseModal } from '@app/features/teardown/ui/ReportReviseModal';
 import { ShotEditModal } from '@app/features/teardown/ui/ShotEditModal';
 import { ShotTranscriptLines } from '@app/features/teardown/ui/ShotTranscriptLines';
 import { MixcutDraftModal } from '@app/features/teardown/ui/MixcutDraftModal';
-import { QuoteToScriptModal } from '@app/features/teardown/scripts/QuoteToScriptModal';
 import { ScriptModal } from '@app/features/teardown/ui/ScriptModal';
 import { QrAddressModal } from '@app/features/teardown/ui/QrAddressModal';
 import { ReportFeedbackPanel } from '@app/features/teardown/ui/ReportFeedbackPanel';
@@ -231,6 +230,7 @@ export default function ItemDetailPage() {
   const competitorsQ = useCompetitors();
   const canManage = useCan('teardown:manage');
   const canAnalyze = useCan('teardown:analyze');
+  const canWriteScript = useCan('teardown:script_write');
   const canWriteFramework = useCan('mixcut:framework:write');
   const createReport = useCreateReport();
   const resumeReport = useResumeReport();
@@ -241,7 +241,7 @@ export default function ItemDetailPage() {
   const updateTags = useUpdateReportTags();
   const restoreReport = useRestoreReport();
   const reviseReport = useReviseReport();
-  const createScript = useCreateCreativeScript();
+  const createScript = useCreateContentScript();
 
   const item = itemQ.data;
   const awaitsSource = Boolean(item && awaitsCreativeSource(item));
@@ -361,7 +361,6 @@ export default function ItemDetailPage() {
   const shotPreviewArmed = useHoverPreviewArmed(shotPreview ? String(shotPreview.shot.index) : null);
   const [selectedShotIndexes, setSelectedShotIndexes] = useState<number[]>([]);
   const [shotClipBusy, setShotClipBusy] = useState('');
-  const [quoteOpen, setQuoteOpen] = useState(false);
   const [sellingOpen, setSellingOpen] = useState(false);
   const [highlightShot, setHighlightShot] = useState<number | null>(null);
   useEffect(() => {
@@ -851,6 +850,28 @@ export default function ItemDetailPage() {
         .filter(Boolean),
     );
   };
+  const segmentExcerptFor = (seg: StructureSegment): string => {
+    const shots = (res?.shots ?? []).filter((shot) => shot.segmentIndex === seg.index);
+    const joined = shots
+      .map((shot) => (shot.transcriptZh || shot.transcriptOriginal || '').trim())
+      .filter(Boolean)
+      .join(' ');
+    return (joined || seg.label || '未命名段落').slice(0, 180);
+  };
+  const benchmarkForSegment = (
+    seg: StructureSegment,
+    report: TeardownReportView,
+  ): ContentScriptBenchmarkIn => ({
+    reportId: report.id,
+    itemId: itemId ?? '',
+    segmentIndex: seg.index,
+    shotId: '',
+    label: seg.label ?? '',
+    itemTitle: item?.title ?? '',
+    startSec: seg.startSec,
+    endSec: seg.endSec,
+    excerpt: segmentExcerptFor(seg),
+  });
   const createSkeletonFromReport = async () => {
     if (!res || !activeReport) return;
     const segs = [...reportSegs].sort((a, b) => a.index - b.index);
@@ -858,35 +879,38 @@ export default function ItemDetailPage() {
       toast('这份报告没有结构段落，无法生成骨架', 'error');
       return;
     }
+    const grouped = new Map<'A' | 'B' | 'C' | 'D', ContentScriptBenchmarkIn[]>();
+    let openingSeen = false;
+    for (const seg of segs) {
+      const stage = (seg.stage ?? '').toLowerCase();
+      let key: 'A' | 'B' | 'C' | 'D';
+      if (stage === 'opening') {
+        key = openingSeen ? 'B' : 'A';
+        openingSeen = true;
+      } else if (stage === 'ending') {
+        key = 'D';
+      } else {
+        key = 'C';
+      }
+      const list = grouped.get(key) ?? [];
+      list.push(benchmarkForSegment(seg, activeReport));
+      grouped.set(key, list);
+    }
+    const order: ('A' | 'B' | 'C' | 'D')[] = ['A', 'B', 'C', 'D'];
+    const segments: ContentScriptSegmentIn[] = order
+      .filter((key) => grouped.has(key))
+      .map((key) => ({
+        key,
+        benchmark: grouped.get(key) ?? [],
+        content: '',
+        visual: '',
+        subtitle: '',
+        assign: { mode: '' },
+      }));
     try {
       const created = await createScript.mutateAsync({
         title: `${item?.title ?? '未命名'} · 骨架`.slice(0, 160),
-        body: {
-          shots: segs.map((seg, i) => ({
-            index: i + 1,
-            segment: seg.label ?? '',
-            durationSec: Math.max(1, Math.round((seg.endSec - seg.startSec) * 10) / 10),
-            speaker: '',
-            voiceover: '',
-            visualPrompt: '',
-            // 这一段在报告里的原文 / 画面 / 镜头片段，写作台左侧直接展示
-            referenceSource: {
-              reportId: activeReport.id,
-              itemId: itemId ?? '',
-              kind: 'segment' as const,
-              segmentIndex: seg.index,
-              label: (seg.label ?? '').slice(0, 80),
-            },
-          })),
-        },
-        references: segs.map((seg) => ({
-          reportId: activeReport.id,
-          itemId: itemId ?? '',
-          kind: 'segment' as const,
-          segmentIndex: seg.index,
-          label: seg.label ?? '',
-          excerpt: `${seg.label || '未命名段落'} ${seg.startSec}–${seg.endSec}s`,
-        })),
+        segments,
       });
       toast('已按结构段落生成骨架草稿', 'success');
       navigate(`/teardown/scripts/${encodeURIComponent(created.id)}`);
@@ -894,17 +918,43 @@ export default function ItemDetailPage() {
       toast(e instanceof Error ? e.message : '生成骨架失败', 'error');
     }
   };
-  const quoteRefs: CreativeScriptReferenceIn[] = (res?.shots ?? [])
-    .filter((shot) => selectedShotIndexes.includes(shot.index))
-    .map((shot) => ({
-      reportId: activeReport?.id ?? '',
+  const quoteSelectedShots = async () => {
+    if (!res || !activeReport || selectedShotIndexes.length === 0) return;
+    const chosen = (res.shots ?? []).filter((shot) => selectedShotIndexes.includes(shot.index));
+    if (chosen.length === 0) return;
+    const benchmarks: ContentScriptBenchmarkIn[] = chosen.map((shot) => ({
+      reportId: activeReport.id,
       itemId: itemId ?? '',
-      kind: 'shot' as const,
+      segmentIndex: shot.segmentIndex ?? 0,
       shotId: shot.shotId ?? '',
-      segmentIndex: shot.index,
       label: `镜 ${shot.index}`,
-      excerpt: (shot.transcriptZh || shot.transcriptOriginal || '').trim().slice(0, 120),
+      itemTitle: item?.title ?? '',
+      startSec: shot.startSec,
+      endSec: shot.endSec,
+      excerpt: (shot.transcriptZh || shot.transcriptOriginal || '').trim().slice(0, 180),
     }));
+    const segments: ContentScriptSegmentIn[] = [
+      {
+        key: 'A',
+        benchmark: benchmarks,
+        content: '',
+        visual: '',
+        subtitle: '',
+        assign: { mode: '' },
+      },
+    ];
+    try {
+      const created = await createScript.mutateAsync({
+        title: `${item?.title ?? '未命名'} · 引用`.slice(0, 160),
+        segments,
+      });
+      toast('已新建脚本并引用', 'success');
+      setSelectedShotIndexes([]);
+      navigate(`/teardown/scripts/${encodeURIComponent(created.id)}`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '引用失败', 'error');
+    }
+  };
   const editingShot =
     editingShotIndex !== null && res
       ? res.shots.find((shot) => shot.index === editingShotIndex) ?? null
@@ -920,10 +970,10 @@ export default function ItemDetailPage() {
       size="sm"
       icon={<NotebookPen size={13} />}
       loading={createScript.isPending}
-      disabled={!canAnalyze || reportSegs.length === 0}
+      disabled={!canWriteScript || reportSegs.length === 0}
       title={
-        !canAnalyze
-          ? '需要拆解权限'
+        !canWriteScript
+          ? '需要创意脚本编辑权限'
           : reportSegs.length === 0
             ? '这份报告没有结构段落'
             : '按结构段落顺序生成一条草稿骨架（台词留空）'
@@ -1862,9 +1912,16 @@ export default function ItemDetailPage() {
                           <Button
                             size="sm"
                             icon={<NotebookPen size={13} />}
-                            disabled={!canAnalyze}
-                            title={!canAnalyze ? '需要拆解权限' : '把所选镜头作为参考引用进脚本'}
-                            onClick={() => setQuoteOpen(true)}
+                            loading={createScript.isPending}
+                            disabled={!canWriteScript || selectedShotIndexes.length === 0}
+                            title={
+                              !canWriteScript
+                                ? '需要创意脚本编辑权限'
+                                : selectedShotIndexes.length === 0
+                                  ? '先选镜头'
+                                  : '把所选镜头作为参考引用进新脚本'
+                            }
+                            onClick={() => void quoteSelectedShots()}
                           >
                             引用到脚本（{selectedShotIndexes.length}）
                           </Button>
@@ -2653,18 +2710,6 @@ export default function ItemDetailPage() {
             shotIndices={scriptShotIndices ?? NO_SHOT_INDICES}
             shotIds={scriptShotIds}
           />
-          {quoteOpen && (
-            <QuoteToScriptModal
-              open
-              onClose={() => setQuoteOpen(false)}
-              references={quoteRefs}
-              onDone={(id) => {
-                setQuoteOpen(false);
-                setSelectedShotIndexes([]);
-                navigate(`/teardown/scripts/${encodeURIComponent(id)}`);
-              }}
-            />
-          )}
           {mixcutOpen && (
             <MixcutDraftModal
               open={mixcutOpen}

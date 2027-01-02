@@ -7289,33 +7289,20 @@
         }
       }
     },
-    "/api/v1/teardown/creative-scripts": {
+    "/api/v1/teardown/content-scripts": {
       "get": {
         "tags": [
           "创意拆解",
-          "创意拆解·脚本库"
+          "创意拆解·创意脚本"
         ],
-        "summary": "脚本库列表（需改优先 / 筛选 / 搜索 / 效果排序）",
-        "operationId": "list_creative_scripts_api_v1_teardown_creative_scripts_get",
+        "summary": "创意脚本列表（全部 / 我的、标题搜索）",
+        "operationId": "list_content_scripts_api_v1_teardown_content_scripts_get",
         "security": [
           {
             "bearerAuth": []
           }
         ],
         "parameters": [
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 20,
-              "description": "草稿 / 待审 / 需改 / 通过（不传 = 全部）",
-              "default": "",
-              "title": "Status"
-            },
-            "description": "草稿 / 待审 / 需改 / 通过（不传 = 全部）"
-          },
           {
             "name": "scope",
             "in": "query",
@@ -7333,91 +7320,17 @@
             "description": "全部 / 我的"
           },
           {
-            "name": "hasVideos",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "有无关联成片",
-              "title": "Hasvideos"
-            },
-            "description": "有无关联成片"
-          },
-          {
             "name": "q",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
               "maxLength": 80,
-              "description": "搜标题或台词",
+              "description": "搜标题",
               "default": "",
               "title": "Q"
             },
-            "description": "搜标题或台词"
-          },
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "enum": [
-                "fix",
-                "time",
-                "cost",
-                "rate3s",
-                "rate5s",
-                "rate10s"
-              ],
-              "type": "string",
-              "description": "fix=需改优先（默认）/ time=最近更新 / cost=消耗 / rate3s|5s|10s=前链路播放率（ROI 不参与排序）",
-              "default": "fix",
-              "title": "Sort"
-            },
-            "description": "fix=需改优先（默认）/ time=最近更新 / cost=消耗 / rate3s|5s|10s=前链路播放率（ROI 不参与排序）"
-          },
-          {
-            "name": "startDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Startdate"
-            },
-            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
-          },
-          {
-            "name": "endDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Enddate"
-            },
-            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
+            "description": "搜标题"
           },
           {
             "name": "page",
@@ -7449,7 +7362,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptListOut_"
+                  "$ref": "#/components/schemas/ApiResponse_ContentScriptListOut_"
                 }
               }
             }
@@ -7469,10 +7382,10 @@
       "post": {
         "tags": [
           "创意拆解",
-          "创意拆解·脚本库"
+          "创意拆解·创意脚本"
         ],
-        "summary": "新建脚本（草稿）",
-        "operationId": "create_creative_script_api_v1_teardown_creative_scripts_post",
+        "summary": "新建创意脚本（生成 v1 版本）",
+        "operationId": "create_content_script_api_v1_teardown_content_scripts_post",
         "security": [
           {
             "bearerAuth": []
@@ -7483,7 +7396,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreativeScriptCreateIn"
+                "$ref": "#/components/schemas/ContentScriptCreateIn"
               }
             }
           }
@@ -7494,7 +7407,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptOut_"
+                  "$ref": "#/components/schemas/ApiResponse_ContentScriptDetailOut_"
                 }
               }
             }
@@ -7512,96 +7425,14 @@
         }
       }
     },
-    "/api/v1/teardown/creative-scripts/{script_id}": {
+    "/api/v1/teardown/content-scripts/{script_id}": {
       "get": {
         "tags": [
           "创意拆解",
-          "创意拆解·脚本库"
+          "创意拆解·创意脚本"
         ],
-        "summary": "脚本详情（含关联成片与脚本级效果）",
-        "operationId": "get_creative_script_api_v1_teardown_creative_scripts__script_id__get",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "script_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Script Id"
-            }
-          },
-          {
-            "name": "startDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Startdate"
-            },
-            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
-          },
-          {
-            "name": "endDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Enddate"
-            },
-            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "保存脚本（标题 / 分类 / 分镜 / 引用，仅作者）",
-        "operationId": "update_creative_script_api_v1_teardown_creative_scripts__script_id__put",
+        "summary": "创意脚本详情（当前版本 + 版本历史）",
+        "operationId": "get_content_script_api_v1_teardown_content_scripts__script_id__get",
         "security": [
           {
             "bearerAuth": []
@@ -7618,23 +7449,13 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreativeScriptUpdateIn"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptOut_"
+                  "$ref": "#/components/schemas/ApiResponse_ContentScriptDetailOut_"
                 }
               }
             }
@@ -7652,14 +7473,14 @@
         }
       }
     },
-    "/api/v1/teardown/creative-scripts/{script_id}/copy": {
+    "/api/v1/teardown/content-scripts/{script_id}/versions": {
       "post": {
         "tags": [
           "创意拆解",
-          "创意拆解·脚本库"
+          "创意拆解·创意脚本"
         ],
-        "summary": "复制改写为新草稿",
-        "operationId": "copy_creative_script_api_v1_teardown_creative_scripts__script_id__copy_post",
+        "summary": "保存新版本（旧版本只读）",
+        "operationId": "create_content_script_version_api_v1_teardown_content_scripts__script_id__versions_post",
         "security": [
           {
             "bearerAuth": []
@@ -7681,7 +7502,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreativeScriptCopyIn"
+                "$ref": "#/components/schemas/ContentScriptVersionCreateIn"
               }
             }
           }
@@ -7692,7 +7513,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptOut_"
+                  "$ref": "#/components/schemas/ApiResponse_ContentScriptDetailOut_"
                 }
               }
             }
@@ -7710,214 +7531,14 @@
         }
       }
     },
-    "/api/v1/teardown/creative-scripts/{script_id}/submit": {
-      "post": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "提交审核（作者；草稿 / 需改 → 待审）",
-        "operationId": "submit_creative_script_api_v1_teardown_creative_scripts__script_id__submit_post",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "script_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Script Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/teardown/creative-scripts/{script_id}/review": {
-      "post": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "审核（通过 / 退回修改，可带分镜行批注）",
-        "operationId": "review_creative_script_api_v1_teardown_creative_scripts__script_id__review_post",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "script_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Script Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ScriptReviewIn"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/teardown/creative-scripts/duplicate-check": {
-      "post": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "实时查重：台词与库内脚本分镜 / 拆解报告句子比相似（字符二元组 Jaccard ≥ 0.45）",
-        "operationId": "duplicate_check_creative_script_api_v1_teardown_creative_scripts_duplicate_check_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DuplicateCheckIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_DuplicateCheckOut_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/teardown/creative-scripts/assemble": {
-      "post": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "拼装生成：选段落模块 + brief 生成完整脚本草稿（脱敏、语速校验、卡审规则重试一次）",
-        "operationId": "assemble_creative_script_api_v1_teardown_creative_scripts_assemble_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreativeScriptAssembleIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/teardown/creative-scripts/{script_id}/comparison": {
+    "/api/v1/teardown/content-scripts/{script_id}/versions/{version_id}": {
       "get": {
         "tags": [
           "创意拆解",
-          "创意拆解·脚本库"
+          "创意拆解·创意脚本"
         ],
-        "summary": "同结构对照（我的开头 vs 同结构赢家 + 前 3 秒播放率差值）",
-        "operationId": "get_creative_script_comparison_api_v1_teardown_creative_scripts__script_id__comparison_get",
+        "summary": "创意脚本版本快照",
+        "operationId": "get_content_script_version_api_v1_teardown_content_scripts__script_id__versions__version_id__get",
         "security": [
           {
             "bearerAuth": []
@@ -7934,107 +7555,22 @@
             }
           },
           {
-            "name": "startDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Startdate"
-            },
-            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
-          },
-          {
-            "name": "endDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Enddate"
-            },
-            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_ScriptComparisonOut_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/teardown/creative-scripts/{script_id}/tasks": {
-      "post": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "派发任务（只有审核通过的脚本可以派发）",
-        "operationId": "create_creative_script_task_api_v1_teardown_creative_scripts__script_id__tasks_post",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "script_id",
+            "name": "version_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "title": "Script Id"
+              "title": "Version Id"
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ScriptTaskCreateIn"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
+                  "$ref": "#/components/schemas/ApiResponse_ContentScriptVersionOut_"
                 }
               }
             }
@@ -8050,993 +7586,6 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/teardown/creative-scripts/{script_id}/tasks/{task_id}": {
-      "patch": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "更新派发任务（状态 / 截止 / 备注）",
-        "operationId": "update_creative_script_task_api_v1_teardown_creative_scripts__script_id__tasks__task_id__patch",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "script_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Script Id"
-            }
-          },
-          {
-            "name": "task_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Task Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ScriptTaskUpdateIn"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/teardown/creative-scripts/{script_id}/videos": {
-      "post": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "关联成片（柚柚兔 videoId）",
-        "operationId": "link_creative_script_videos_api_v1_teardown_creative_scripts__script_id__videos_post",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "script_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Script Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreativeScriptVideoIn"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/teardown/creative-scripts/{script_id}/videos/{video_id}": {
-      "delete": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "解除成片关联",
-        "operationId": "unlink_creative_script_video_api_v1_teardown_creative_scripts__script_id__videos__video_id__delete",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "script_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Script Id"
-            }
-          },
-          {
-            "name": "video_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Video Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CreativeScriptDetailOut_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/teardown/script-reference/sentences": {
-      "get": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "写作参考：段落句子检索（带所属成片效果，按消耗 / 前链路播放率排序）",
-        "operationId": "list_script_reference_sentences_api_v1_teardown_script_reference_sentences_get",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 100,
-              "description": "句子关键词",
-              "default": "",
-              "title": "Q"
-            },
-            "description": "句子关键词"
-          },
-          {
-            "name": "segment",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 80,
-              "description": "段落名（精确，空 = 不限）",
-              "default": "",
-              "title": "Segment"
-            },
-            "description": "段落名（精确，空 = 不限）"
-          },
-          {
-            "name": "stage",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "opening",
-                    "middle",
-                    "ending"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "阶段：opening 开头 / middle 中段 / ending 结尾",
-              "title": "Stage"
-            },
-            "description": "阶段：opening 开头 / middle 中段 / ending 结尾"
-          },
-          {
-            "name": "technique",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 40,
-              "description": "整条手法标签（手法·开头 / 中段 / 结尾）",
-              "default": "",
-              "title": "Technique"
-            },
-            "description": "整条手法标签（手法·开头 / 中段 / 结尾）"
-          },
-          {
-            "name": "functionTag",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 40,
-              "description": "所在镜头的功能标签",
-              "default": "",
-              "title": "Functiontag"
-            },
-            "description": "所在镜头的功能标签"
-          },
-          {
-            "name": "sentenceType",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "question",
-                    "exclamation",
-                    "imperative",
-                    "statement"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "句式：疑问 / 感叹 / 祈使 / 陈述",
-              "title": "Sentencetype"
-            },
-            "description": "句式：疑问 / 感叹 / 祈使 / 陈述"
-          },
-          {
-            "name": "function",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "pain",
-                    "selling",
-                    "proof",
-                    "price",
-                    "guide"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "句子功能：痛点 / 卖点 / 证据 / 价格 / 引导",
-              "title": "Function"
-            },
-            "description": "句子功能：痛点 / 卖点 / 证据 / 价格 / 引导"
-          },
-          {
-            "name": "isQuestion",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "是否提问",
-              "title": "Isquestion"
-            },
-            "description": "是否提问"
-          },
-          {
-            "name": "hasPrice",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "是否含价格",
-              "title": "Hasprice"
-            },
-            "description": "是否含价格"
-          },
-          {
-            "name": "emotion",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 20,
-              "description": "情绪词",
-              "default": "",
-              "title": "Emotion"
-            },
-            "description": "情绪词"
-          },
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "enum": [
-                "cost",
-                "rate3s",
-                "rate5s",
-                "rate10s"
-              ],
-              "type": "string",
-              "description": "排序（降序）：cost 消耗 / rate3s|5s|10s 前链路播放率；未匹配投放数据的排最后",
-              "default": "cost",
-              "title": "Sort"
-            },
-            "description": "排序（降序）：cost 消耗 / rate3s|5s|10s 前链路播放率；未匹配投放数据的排最后"
-          },
-          {
-            "name": "startDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Startdate"
-            },
-            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
-          },
-          {
-            "name": "endDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Enddate"
-            },
-            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "description": "页码（1 起）",
-              "default": 1,
-              "title": "Page"
-            },
-            "description": "页码（1 起）"
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 100,
-              "minimum": 1,
-              "description": "每页条数（默认 20，最多 100）",
-              "default": 20,
-              "title": "Pagesize"
-            },
-            "description": "每页条数（默认 20，最多 100）"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_ScriptReferenceSentenceListOut_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/teardown/script-reference/patterns": {
-      "get": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "写作参考：句式样本（按痛点 / 卖点 / 证据 / 价格 / 引导五类分组）",
-        "operationId": "list_script_reference_patterns_api_v1_teardown_script_reference_patterns_get",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 20,
-              "minimum": 1,
-              "description": "每组样本条数（默认 5）",
-              "default": 5,
-              "title": "Limit"
-            },
-            "description": "每组样本条数（默认 5）"
-          },
-          {
-            "name": "startDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Startdate"
-            },
-            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
-          },
-          {
-            "name": "endDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Enddate"
-            },
-            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_ScriptReferencePatternsOut_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/teardown/script-reference/formulas": {
-      "get": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "写作参考：结构公式（按消耗 / 前链路播放率排序，带池内条数与段落骨架数据）",
-        "operationId": "list_script_reference_formulas_api_v1_teardown_script_reference_formulas_get",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "enum": [
-                "cost",
-                "rate3s",
-                "rate5s",
-                "rate10s"
-              ],
-              "type": "string",
-              "description": "排序（降序）：cost 消耗 / rate3s|5s|10s 前链路播放率",
-              "default": "cost",
-              "title": "Sort"
-            },
-            "description": "排序（降序）：cost 消耗 / rate3s|5s|10s 前链路播放率"
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 100,
-              "minimum": 1,
-              "description": "最多几条（默认 30）",
-              "default": 30,
-              "title": "Limit"
-            },
-            "description": "最多几条（默认 30）"
-          },
-          {
-            "name": "startDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Startdate"
-            },
-            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
-          },
-          {
-            "name": "endDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Enddate"
-            },
-            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_ScriptFormulaListOut_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/teardown/script-reference/modules": {
-      "get": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "写作参考：段落模块检索（段落名 / 阶段 / 手法 / 效果；未标段落用 unlabeled 开关筛）",
-        "operationId": "list_script_reference_modules_api_v1_teardown_script_reference_modules_get",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "segment",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 80,
-              "description": "段落名（精确；未标段落不进这个筛选）",
-              "default": "",
-              "title": "Segment"
-            },
-            "description": "段落名（精确；未标段落不进这个筛选）"
-          },
-          {
-            "name": "stage",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "opening",
-                    "middle",
-                    "ending"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "阶段：opening 开头 / middle 中段 / ending 结尾",
-              "title": "Stage"
-            },
-            "description": "阶段：opening 开头 / middle 中段 / ending 结尾"
-          },
-          {
-            "name": "technique",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 40,
-              "description": "手法标签（按阶段引用）",
-              "default": "",
-              "title": "Technique"
-            },
-            "description": "手法标签（按阶段引用）"
-          },
-          {
-            "name": "unlabeled",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "true 只看未标段落 / false 排除未标段落（不传 = 全部）",
-              "title": "Unlabeled"
-            },
-            "description": "true 只看未标段落 / false 排除未标段落（不传 = 全部）"
-          },
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "enum": [
-                "cost",
-                "rate3s",
-                "rate5s",
-                "rate10s"
-              ],
-              "type": "string",
-              "description": "排序（降序）：cost 消耗 / rate3s|5s|10s 前链路播放率",
-              "default": "cost",
-              "title": "Sort"
-            },
-            "description": "排序（降序）：cost 消耗 / rate3s|5s|10s 前链路播放率"
-          },
-          {
-            "name": "startDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Startdate"
-            },
-            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
-          },
-          {
-            "name": "endDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Enddate"
-            },
-            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "description": "页码（1 起）",
-              "default": 1,
-              "title": "Page"
-            },
-            "description": "页码（1 起）"
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 100,
-              "minimum": 1,
-              "description": "每页条数（默认 20，最多 100）",
-              "default": 20,
-              "title": "Pagesize"
-            },
-            "description": "每页条数（默认 20，最多 100）"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_ScriptModuleListOut_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/teardown/script-reference/modules/facets": {
-      "get": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "写作参考：段落模块筛选项（段落名 / 阶段 / 手法；段落名不含未标段落）",
-        "operationId": "get_script_reference_module_facets_api_v1_teardown_script_reference_modules_facets_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_ScriptModuleFacetsOut_"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
-      }
-    },
-    "/api/v1/teardown/script-reference/opening-lab": {
-      "get": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "开头实验室：开头手法 × 前 3 / 5 秒播放率 lift（复用复盘口径，只返回显著结论）",
-        "operationId": "get_script_reference_opening_lab_api_v1_teardown_script_reference_opening_lab_get",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "startDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Startdate"
-            },
-            "description": "统计开始日期 YYYY-MM-DD（默认最近 30 天）"
-          },
-          {
-            "name": "endDate",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）",
-              "title": "Enddate"
-            },
-            "description": "统计结束日期 YYYY-MM-DD（默认最近 30 天）"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_OpeningLabOut_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/teardown/script-reference/facets": {
-      "get": {
-        "tags": [
-          "创意拆解",
-          "创意拆解·脚本库"
-        ],
-        "summary": "写作参考：筛选项（段落名 / 阶段 / 手法 / 功能标签 / 句式 / 情绪词）",
-        "operationId": "get_script_reference_facets_api_v1_teardown_script_reference_facets_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_ScriptReferenceFacetsOut_"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ]
       }
     },
     "/api/v1/teardown/capture/batches": {
@@ -29207,6 +27756,87 @@
         "type": "object",
         "title": "ApiResponse[ConfigUpdateOut]"
       },
+      "ApiResponse_ContentScriptDetailOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContentScriptDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ContentScriptDetailOut]"
+      },
+      "ApiResponse_ContentScriptListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContentScriptListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ContentScriptListOut]"
+      },
+      "ApiResponse_ContentScriptVersionOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContentScriptVersionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ContentScriptVersionOut]"
+      },
       "ApiResponse_CreativeItemOut_": {
         "properties": {
           "code": {
@@ -29260,87 +27890,6 @@
         },
         "type": "object",
         "title": "ApiResponse[CreativeLibraryPageOut]"
-      },
-      "ApiResponse_CreativeScriptDetailOut_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CreativeScriptDetailOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[CreativeScriptDetailOut]"
-      },
-      "ApiResponse_CreativeScriptListOut_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CreativeScriptListOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[CreativeScriptListOut]"
-      },
-      "ApiResponse_CreativeScriptOut_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CreativeScriptOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[CreativeScriptOut]"
       },
       "ApiResponse_DeleteImagesOut_": {
         "properties": {
@@ -29449,33 +27998,6 @@
         },
         "type": "object",
         "title": "ApiResponse[DriverListOut]"
-      },
-      "ApiResponse_DuplicateCheckOut_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DuplicateCheckOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[DuplicateCheckOut]"
       },
       "ApiResponse_EffectivePermissionsOut_": {
         "properties": {
@@ -31280,33 +29802,6 @@
         "type": "object",
         "title": "ApiResponse[OkOut]"
       },
-      "ApiResponse_OpeningLabOut_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OpeningLabOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[OpeningLabOut]"
-      },
       "ApiResponse_OrgOptionsOut_": {
         "properties": {
           "code": {
@@ -32224,195 +30719,6 @@
         },
         "type": "object",
         "title": "ApiResponse[RoleOut]"
-      },
-      "ApiResponse_ScriptComparisonOut_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScriptComparisonOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[ScriptComparisonOut]"
-      },
-      "ApiResponse_ScriptFormulaListOut_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScriptFormulaListOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[ScriptFormulaListOut]"
-      },
-      "ApiResponse_ScriptModuleFacetsOut_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScriptModuleFacetsOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[ScriptModuleFacetsOut]"
-      },
-      "ApiResponse_ScriptModuleListOut_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScriptModuleListOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[ScriptModuleListOut]"
-      },
-      "ApiResponse_ScriptReferenceFacetsOut_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScriptReferenceFacetsOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[ScriptReferenceFacetsOut]"
-      },
-      "ApiResponse_ScriptReferencePatternsOut_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScriptReferencePatternsOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[ScriptReferencePatternsOut]"
-      },
-      "ApiResponse_ScriptReferenceSentenceListOut_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "description": "0 表示成功，其余为业务错误码",
-            "default": 0
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "OK"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScriptReferenceSentenceListOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "ApiResponse[ScriptReferenceSentenceListOut]"
       },
       "ApiResponse_ShareRequestOut_": {
         "properties": {
@@ -36910,66 +35216,6 @@
         "type": "object",
         "title": "AsrStatusOut"
       },
-      "AssembleBriefIn": {
-        "properties": {
-          "productName": {
-            "type": "string",
-            "maxLength": 80,
-            "title": "Productname",
-            "default": ""
-          },
-          "sellingPoints": {
-            "type": "string",
-            "maxLength": 1000,
-            "title": "Sellingpoints",
-            "default": ""
-          },
-          "audience": {
-            "type": "string",
-            "maxLength": 500,
-            "title": "Audience",
-            "default": ""
-          },
-          "extra": {
-            "type": "string",
-            "maxLength": 1000,
-            "title": "Extra",
-            "default": ""
-          },
-          "durationSec": {
-            "type": "number",
-            "title": "Durationsec",
-            "default": 0.0
-          },
-          "shotIndices": {
-            "items": {
-              "type": "integer"
-            },
-            "type": "array",
-            "title": "Shotindices",
-            "description": "复刻的连续镜头序号（1 起）"
-          },
-          "shotIds": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Shotids",
-            "description": "复刻的镜头稳定编号"
-          },
-          "insightNotes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 20,
-            "title": "Insightnotes"
-          }
-        },
-        "type": "object",
-        "title": "AssembleBriefIn",
-        "description": "拼装生成入参的 brief：限长，避免任意长的文本原样进付费模型提示词。\n\n不直接给 `ScriptBriefIn` 加约束：读取历史 brief 也要 `model_validate`，\n旧数据里的长文本不能把读路径打 500；给入参单独收紧即可。"
-      },
       "AssetPatchIn": {
         "properties": {
           "name": {
@@ -37782,6 +36028,648 @@
         "type": "object",
         "title": "ConfigUpdateOut"
       },
+      "ContentScriptAssignIn": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "",
+              "aigc",
+              "live",
+              "edit",
+              "existing"
+            ],
+            "title": "Mode",
+            "default": ""
+          },
+          "assigneeId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigneeid"
+          }
+        },
+        "type": "object",
+        "title": "ContentScriptAssignIn"
+      },
+      "ContentScriptAssignOut": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "title": "Mode",
+            "default": ""
+          },
+          "assigneeId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigneeid"
+          }
+        },
+        "type": "object",
+        "title": "ContentScriptAssignOut"
+      },
+      "ContentScriptBenchmarkIn": {
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Reportid",
+            "default": ""
+          },
+          "itemId": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Itemid",
+            "default": ""
+          },
+          "segmentIndex": {
+            "type": "integer",
+            "maximum": 9999.0,
+            "minimum": 0.0,
+            "title": "Segmentindex",
+            "default": 0
+          },
+          "shotId": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Shotid",
+            "default": ""
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 80,
+            "title": "Label",
+            "default": ""
+          },
+          "itemTitle": {
+            "type": "string",
+            "maxLength": 160,
+            "title": "Itemtitle",
+            "default": ""
+          },
+          "startSec": {
+            "type": "number",
+            "maximum": 36000.0,
+            "minimum": 0.0,
+            "title": "Startsec",
+            "default": 0.0
+          },
+          "endSec": {
+            "type": "number",
+            "maximum": 36000.0,
+            "minimum": 0.0,
+            "title": "Endsec",
+            "default": 0.0
+          },
+          "excerpt": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Excerpt",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ContentScriptBenchmarkIn",
+        "description": "对标出处：拆解报告的段落 / 镜头 + 时间码 + 原话摘录。"
+      },
+      "ContentScriptBenchmarkOut": {
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "title": "Reportid",
+            "default": ""
+          },
+          "itemId": {
+            "type": "string",
+            "title": "Itemid",
+            "default": ""
+          },
+          "segmentIndex": {
+            "type": "integer",
+            "title": "Segmentindex",
+            "default": 0
+          },
+          "shotId": {
+            "type": "string",
+            "title": "Shotid",
+            "default": ""
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "default": ""
+          },
+          "itemTitle": {
+            "type": "string",
+            "title": "Itemtitle",
+            "default": ""
+          },
+          "startSec": {
+            "type": "number",
+            "title": "Startsec",
+            "default": 0.0
+          },
+          "endSec": {
+            "type": "number",
+            "title": "Endsec",
+            "default": 0.0
+          },
+          "excerpt": {
+            "type": "string",
+            "title": "Excerpt",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "ContentScriptBenchmarkOut"
+      },
+      "ContentScriptCreateIn": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "category": {
+            "type": "string",
+            "maxLength": 40,
+            "title": "Category",
+            "default": ""
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/ContentScriptSegmentIn"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Segments"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/ContentScriptBenchmarkIn"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "References"
+          },
+          "sourceRefs": {
+            "items": {
+              "$ref": "#/components/schemas/ContentScriptSourceRefIn"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Sourcerefs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "ContentScriptCreateIn"
+      },
+      "ContentScriptDetailOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": ""
+          },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid",
+            "default": ""
+          },
+          "ownerName": {
+            "type": "string",
+            "title": "Ownername",
+            "default": ""
+          },
+          "frameworkCode": {
+            "type": "string",
+            "title": "Frameworkcode",
+            "default": ""
+          },
+          "currentVersionId": {
+            "type": "string",
+            "title": "Currentversionid",
+            "default": ""
+          },
+          "currentVersionNo": {
+            "type": "integer",
+            "title": "Currentversionno",
+            "default": 0
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "draft"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/ContentScriptVersionMetaOut"
+            },
+            "type": "array",
+            "title": "Versions"
+          },
+          "currentVersion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContentScriptVersionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "ContentScriptDetailOut"
+      },
+      "ContentScriptListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContentScriptOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 20
+          }
+        },
+        "type": "object",
+        "title": "ContentScriptListOut"
+      },
+      "ContentScriptOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": ""
+          },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid",
+            "default": ""
+          },
+          "ownerName": {
+            "type": "string",
+            "title": "Ownername",
+            "default": ""
+          },
+          "frameworkCode": {
+            "type": "string",
+            "title": "Frameworkcode",
+            "default": ""
+          },
+          "currentVersionId": {
+            "type": "string",
+            "title": "Currentversionid",
+            "default": ""
+          },
+          "currentVersionNo": {
+            "type": "integer",
+            "title": "Currentversionno",
+            "default": 0
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "draft"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "ContentScriptOut"
+      },
+      "ContentScriptSegmentIn": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C",
+              "D"
+            ],
+            "title": "Key"
+          },
+          "benchmark": {
+            "items": {
+              "$ref": "#/components/schemas/ContentScriptBenchmarkIn"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Benchmark"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Content",
+            "default": ""
+          },
+          "visual": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Visual",
+            "default": ""
+          },
+          "subtitle": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Subtitle",
+            "default": ""
+          },
+          "assign": {
+            "$ref": "#/components/schemas/ContentScriptAssignIn"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "title": "ContentScriptSegmentIn"
+      },
+      "ContentScriptSegmentOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "benchmark": {
+            "items": {
+              "$ref": "#/components/schemas/ContentScriptBenchmarkOut"
+            },
+            "type": "array",
+            "title": "Benchmark"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content",
+            "default": ""
+          },
+          "visual": {
+            "type": "string",
+            "title": "Visual",
+            "default": ""
+          },
+          "subtitle": {
+            "type": "string",
+            "title": "Subtitle",
+            "default": ""
+          },
+          "assign": {
+            "$ref": "#/components/schemas/ContentScriptAssignOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "title": "ContentScriptSegmentOut"
+      },
+      "ContentScriptSourceRefIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "F",
+              "D",
+              "V",
+              "N",
+              "E"
+            ],
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Id",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "ContentScriptSourceRefIn"
+      },
+      "ContentScriptSourceRefOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "ContentScriptSourceRefOut"
+      },
+      "ContentScriptVersionCreateIn": {
+        "properties": {
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/ContentScriptSegmentIn"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Segments"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/ContentScriptBenchmarkIn"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "References"
+          },
+          "sourceRefs": {
+            "items": {
+              "$ref": "#/components/schemas/ContentScriptSourceRefIn"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Sourcerefs"
+          }
+        },
+        "type": "object",
+        "title": "ContentScriptVersionCreateIn"
+      },
+      "ContentScriptVersionMetaOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "versionNo": {
+            "type": "integer",
+            "title": "Versionno"
+          },
+          "createdBy": {
+            "type": "string",
+            "title": "Createdby",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "versionNo",
+          "createdAt"
+        ],
+        "title": "ContentScriptVersionMetaOut"
+      },
+      "ContentScriptVersionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "scriptId": {
+            "type": "string",
+            "title": "Scriptid"
+          },
+          "versionNo": {
+            "type": "integer",
+            "title": "Versionno"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/ContentScriptSegmentOut"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/ContentScriptBenchmarkOut"
+            },
+            "type": "array",
+            "title": "References"
+          },
+          "sourceRefs": {
+            "items": {
+              "$ref": "#/components/schemas/ContentScriptSourceRefOut"
+            },
+            "type": "array",
+            "title": "Sourcerefs"
+          },
+          "createdBy": {
+            "type": "string",
+            "title": "Createdby",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "scriptId",
+          "versionNo",
+          "createdAt"
+        ],
+        "title": "ContentScriptVersionOut"
+      },
       "CreateExportIn": {
         "properties": {
           "dataSource": {
@@ -38471,761 +37359,6 @@
         "type": "object",
         "title": "CreativeOwnerCountsOut"
       },
-      "CreativeScriptAssembleIn": {
-        "properties": {
-          "moduleIds": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 20,
-            "minItems": 1,
-            "title": "Moduleids"
-          },
-          "brief": {
-            "$ref": "#/components/schemas/AssembleBriefIn"
-          }
-        },
-        "type": "object",
-        "required": [
-          "moduleIds"
-        ],
-        "title": "CreativeScriptAssembleIn",
-        "description": "拼装生成：选中的段落模块（可跨成片）+ 产品 brief。"
-      },
-      "CreativeScriptBodyIn": {
-        "properties": {
-          "shots": {
-            "items": {
-              "$ref": "#/components/schemas/CreativeScriptShotIn"
-            },
-            "type": "array",
-            "maxItems": 200,
-            "title": "Shots"
-          }
-        },
-        "type": "object",
-        "title": "CreativeScriptBodyIn"
-      },
-      "CreativeScriptCopyIn": {
-        "properties": {
-          "title": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 160
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          }
-        },
-        "type": "object",
-        "title": "CreativeScriptCopyIn"
-      },
-      "CreativeScriptCreateIn": {
-        "properties": {
-          "title": {
-            "type": "string",
-            "maxLength": 160,
-            "title": "Title",
-            "default": ""
-          },
-          "category": {
-            "type": "string",
-            "maxLength": 40,
-            "title": "Category",
-            "default": ""
-          },
-          "body": {
-            "$ref": "#/components/schemas/CreativeScriptBodyIn"
-          },
-          "references": {
-            "items": {
-              "$ref": "#/components/schemas/CreativeScriptReferenceIn"
-            },
-            "type": "array",
-            "maxItems": 50,
-            "title": "References"
-          }
-        },
-        "type": "object",
-        "title": "CreativeScriptCreateIn"
-      },
-      "CreativeScriptDetailOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "ownerId": {
-            "type": "string",
-            "title": "Ownerid",
-            "default": ""
-          },
-          "ownerName": {
-            "type": "string",
-            "title": "Ownername",
-            "default": ""
-          },
-          "title": {
-            "type": "string",
-            "title": "Title",
-            "default": ""
-          },
-          "category": {
-            "type": "string",
-            "title": "Category",
-            "default": ""
-          },
-          "body": {
-            "$ref": "#/components/schemas/CreativeScriptBodyIn"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "draft",
-              "pending_review",
-              "changes_requested",
-              "approved"
-            ],
-            "title": "Status",
-            "default": "draft"
-          },
-          "references": {
-            "items": {
-              "$ref": "#/components/schemas/CreativeScriptReferenceOut"
-            },
-            "type": "array",
-            "title": "References"
-          },
-          "videoCount": {
-            "type": "integer",
-            "title": "Videocount",
-            "default": 0
-          },
-          "effect": {
-            "$ref": "#/components/schemas/CreativeScriptEffectOut"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Createdat"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updatedat"
-          },
-          "videos": {
-            "items": {
-              "$ref": "#/components/schemas/CreativeScriptVideoOut"
-            },
-            "type": "array",
-            "title": "Videos"
-          },
-          "comments": {
-            "items": {
-              "$ref": "#/components/schemas/ScriptCommentOut"
-            },
-            "type": "array",
-            "title": "Comments"
-          },
-          "statusLogs": {
-            "items": {
-              "$ref": "#/components/schemas/ScriptStatusLogOut"
-            },
-            "type": "array",
-            "title": "Statuslogs"
-          },
-          "tasks": {
-            "items": {
-              "$ref": "#/components/schemas/ScriptTaskOut"
-            },
-            "type": "array",
-            "title": "Tasks"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "createdAt",
-          "updatedAt"
-        ],
-        "title": "CreativeScriptDetailOut",
-        "description": "详情 = 列表项 + 关联成片清单 + 批注 + 状态流水 + 派发任务。"
-      },
-      "CreativeScriptEffectOut": {
-        "properties": {
-          "videoCount": {
-            "type": "integer",
-            "title": "Videocount",
-            "default": 0
-          },
-          "matchedCount": {
-            "type": "integer",
-            "title": "Matchedcount",
-            "default": 0
-          },
-          "cost": {
-            "type": "number",
-            "title": "Cost",
-            "default": 0.0
-          },
-          "pay": {
-            "type": "number",
-            "title": "Pay",
-            "default": 0.0
-          },
-          "roi": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Roi"
-          },
-          "plays": {
-            "type": "integer",
-            "title": "Plays",
-            "default": 0
-          },
-          "rate3s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate3S"
-          },
-          "rate5s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate5S"
-          },
-          "rate10s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate10S"
-          },
-          "passed": {
-            "type": "integer",
-            "title": "Passed",
-            "default": 0
-          },
-          "passBase": {
-            "type": "integer",
-            "title": "Passbase",
-            "default": 0
-          },
-          "startDate": {
-            "type": "string",
-            "title": "Startdate",
-            "default": ""
-          },
-          "endDate": {
-            "type": "string",
-            "title": "Enddate",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "title": "CreativeScriptEffectOut",
-        "description": "脚本级效果：关联成片在区间内的聚合（口径与复盘一致，不落指标列）。\n\n`matched_count < video_count` 表示有关联成片没匹配上投放数据 —— 界面必须标注\n「关联 n 条，不代表全部投放」。ROI 只展示、不参与排序（实测 ROI 检不出差异）。"
-      },
-      "CreativeScriptListOut": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/CreativeScriptOut"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total",
-            "default": 0
-          }
-        },
-        "type": "object",
-        "title": "CreativeScriptListOut"
-      },
-      "CreativeScriptOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "ownerId": {
-            "type": "string",
-            "title": "Ownerid",
-            "default": ""
-          },
-          "ownerName": {
-            "type": "string",
-            "title": "Ownername",
-            "default": ""
-          },
-          "title": {
-            "type": "string",
-            "title": "Title",
-            "default": ""
-          },
-          "category": {
-            "type": "string",
-            "title": "Category",
-            "default": ""
-          },
-          "body": {
-            "$ref": "#/components/schemas/CreativeScriptBodyIn"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "draft",
-              "pending_review",
-              "changes_requested",
-              "approved"
-            ],
-            "title": "Status",
-            "default": "draft"
-          },
-          "references": {
-            "items": {
-              "$ref": "#/components/schemas/CreativeScriptReferenceOut"
-            },
-            "type": "array",
-            "title": "References"
-          },
-          "videoCount": {
-            "type": "integer",
-            "title": "Videocount",
-            "default": 0
-          },
-          "effect": {
-            "$ref": "#/components/schemas/CreativeScriptEffectOut"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Createdat"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updatedat"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "createdAt",
-          "updatedAt"
-        ],
-        "title": "CreativeScriptOut"
-      },
-      "CreativeScriptReferenceIn": {
-        "properties": {
-          "reportId": {
-            "type": "string",
-            "maxLength": 32,
-            "title": "Reportid",
-            "default": ""
-          },
-          "itemId": {
-            "type": "string",
-            "maxLength": 32,
-            "title": "Itemid",
-            "default": ""
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "segment",
-              "shot"
-            ],
-            "title": "Kind",
-            "default": "segment"
-          },
-          "shotId": {
-            "type": "string",
-            "maxLength": 40,
-            "title": "Shotid",
-            "default": ""
-          },
-          "segmentIndex": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Segmentindex",
-            "default": 0
-          },
-          "label": {
-            "type": "string",
-            "maxLength": 80,
-            "title": "Label",
-            "default": ""
-          },
-          "excerpt": {
-            "type": "string",
-            "maxLength": 500,
-            "title": "Excerpt",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "title": "CreativeScriptReferenceIn",
-        "description": "从拆解报告引用的段落 / 镜头（带出处；报告重拆后由 04 标失效）。"
-      },
-      "CreativeScriptReferenceOut": {
-        "properties": {
-          "reportId": {
-            "type": "string",
-            "maxLength": 32,
-            "title": "Reportid",
-            "default": ""
-          },
-          "itemId": {
-            "type": "string",
-            "maxLength": 32,
-            "title": "Itemid",
-            "default": ""
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "segment",
-              "shot"
-            ],
-            "title": "Kind",
-            "default": "segment"
-          },
-          "shotId": {
-            "type": "string",
-            "maxLength": 40,
-            "title": "Shotid",
-            "default": ""
-          },
-          "segmentIndex": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Segmentindex",
-            "default": 0
-          },
-          "label": {
-            "type": "string",
-            "maxLength": 80,
-            "title": "Label",
-            "default": ""
-          },
-          "excerpt": {
-            "type": "string",
-            "maxLength": 500,
-            "title": "Excerpt",
-            "default": ""
-          },
-          "itemTitle": {
-            "type": "string",
-            "title": "Itemtitle",
-            "default": ""
-          },
-          "stale": {
-            "type": "boolean",
-            "title": "Stale",
-            "default": false
-          }
-        },
-        "type": "object",
-        "title": "CreativeScriptReferenceOut",
-        "description": "引用出参：多两个派生字段 —— 来源视频标题、是否已因报告重拆而失效。"
-      },
-      "CreativeScriptShotIn": {
-        "properties": {
-          "index": {
-            "type": "integer",
-            "maximum": 999.0,
-            "minimum": 1.0,
-            "title": "Index",
-            "default": 1
-          },
-          "segment": {
-            "type": "string",
-            "maxLength": 40,
-            "title": "Segment",
-            "default": ""
-          },
-          "durationSec": {
-            "type": "number",
-            "maximum": 600.0,
-            "minimum": 0.0,
-            "title": "Durationsec",
-            "default": 3.0
-          },
-          "speaker": {
-            "type": "string",
-            "maxLength": 40,
-            "title": "Speaker",
-            "default": ""
-          },
-          "voiceover": {
-            "type": "string",
-            "maxLength": 2000,
-            "title": "Voiceover",
-            "default": ""
-          },
-          "visualPrompt": {
-            "type": "string",
-            "maxLength": 2000,
-            "title": "Visualprompt",
-            "default": ""
-          },
-          "reference": {
-            "type": "boolean",
-            "title": "Reference",
-            "default": false
-          },
-          "referenceSource": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CreativeScriptShotReferenceIn"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "title": "CreativeScriptShotIn",
-        "description": "一个分镜。字段沿用翻拍脚本 `ScriptBodyIn` 的口径（voiceover / visualPrompt /\nspeaker / durationSec），另加「段落」—— 段落名来自结构段落词表。"
-      },
-      "CreativeScriptShotReferenceIn": {
-        "properties": {
-          "reportId": {
-            "type": "string",
-            "maxLength": 32,
-            "title": "Reportid",
-            "default": ""
-          },
-          "itemId": {
-            "type": "string",
-            "maxLength": 32,
-            "title": "Itemid",
-            "default": ""
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "segment",
-              "shot"
-            ],
-            "title": "Kind",
-            "default": "shot"
-          },
-          "shotId": {
-            "type": "string",
-            "maxLength": 40,
-            "title": "Shotid",
-            "default": ""
-          },
-          "shotIndex": {
-            "type": "integer",
-            "maximum": 9999.0,
-            "minimum": 0.0,
-            "title": "Shotindex",
-            "default": 0
-          },
-          "segmentIndex": {
-            "type": "integer",
-            "maximum": 9999.0,
-            "minimum": 0.0,
-            "title": "Segmentindex",
-            "default": 0
-          },
-          "label": {
-            "type": "string",
-            "maxLength": 80,
-            "title": "Label",
-            "default": ""
-          },
-          "excerpt": {
-            "type": "string",
-            "maxLength": 500,
-            "title": "Excerpt",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "title": "CreativeScriptShotReferenceIn",
-        "description": "分镜行左侧展示的参考来源：报告的一段或一个镜头，可带插入/拖入的句子原文。"
-      },
-      "CreativeScriptUpdateIn": {
-        "properties": {
-          "title": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 160
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "category": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 40
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Category"
-          },
-          "body": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CreativeScriptBodyIn"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "references": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/CreativeScriptReferenceIn"
-                },
-                "type": "array",
-                "maxItems": 50
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "References"
-          }
-        },
-        "type": "object",
-        "title": "CreativeScriptUpdateIn"
-      },
-      "CreativeScriptVideoIn": {
-        "properties": {
-          "videoIds": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 50,
-            "title": "Videoids"
-          }
-        },
-        "type": "object",
-        "title": "CreativeScriptVideoIn",
-        "description": "把成片关联到脚本（成片用柚柚兔 videoId）。"
-      },
-      "CreativeScriptVideoOut": {
-        "properties": {
-          "videoId": {
-            "type": "string",
-            "title": "Videoid"
-          },
-          "fileName": {
-            "type": "string",
-            "title": "Filename",
-            "default": ""
-          },
-          "authorName": {
-            "type": "string",
-            "title": "Authorname",
-            "default": ""
-          },
-          "launchStatusText": {
-            "type": "string",
-            "title": "Launchstatustext",
-            "default": ""
-          },
-          "cost": {
-            "type": "number",
-            "title": "Cost",
-            "default": 0.0
-          },
-          "pay": {
-            "type": "number",
-            "title": "Pay",
-            "default": 0.0
-          },
-          "roi": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Roi"
-          },
-          "rate3s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate3S"
-          },
-          "passed": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Passed"
-          },
-          "matched": {
-            "type": "boolean",
-            "title": "Matched",
-            "default": true
-          }
-        },
-        "type": "object",
-        "required": [
-          "videoId"
-        ],
-        "title": "CreativeScriptVideoOut",
-        "description": "脚本关联的一条成片（含档案名与区间内指标）。"
-      },
       "CreativeTagSummaryOut": {
         "properties": {
           "form": {
@@ -39593,151 +37726,6 @@
           "path"
         ],
         "title": "DriverOut"
-      },
-      "DuplicateCheckIn": {
-        "properties": {
-          "scriptId": {
-            "type": "string",
-            "maxLength": 32,
-            "title": "Scriptid",
-            "default": ""
-          },
-          "lines": {
-            "items": {
-              "$ref": "#/components/schemas/DuplicateCheckLineIn"
-            },
-            "type": "array",
-            "maxItems": 100,
-            "title": "Lines"
-          }
-        },
-        "type": "object",
-        "title": "DuplicateCheckIn",
-        "description": "实时查重入参：当前脚本 id（排除自己）+ 待查的台词行。"
-      },
-      "DuplicateCheckLineIn": {
-        "properties": {
-          "shotIndex": {
-            "type": "integer",
-            "maximum": 999.0,
-            "minimum": 0.0,
-            "title": "Shotindex",
-            "default": 0
-          },
-          "segment": {
-            "type": "string",
-            "maxLength": 40,
-            "title": "Segment",
-            "default": ""
-          },
-          "voiceover": {
-            "type": "string",
-            "maxLength": 2000,
-            "title": "Voiceover",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "title": "DuplicateCheckLineIn",
-        "description": "实时查重的一行台词（写作台分镜）。"
-      },
-      "DuplicateCheckOut": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/DuplicateLineResultOut"
-            },
-            "type": "array",
-            "title": "Items"
-          }
-        },
-        "type": "object",
-        "title": "DuplicateCheckOut"
-      },
-      "DuplicateLineResultOut": {
-        "properties": {
-          "shotIndex": {
-            "type": "integer",
-            "title": "Shotindex",
-            "default": 0
-          },
-          "matches": {
-            "items": {
-              "$ref": "#/components/schemas/DuplicateMatchOut"
-            },
-            "type": "array",
-            "title": "Matches"
-          }
-        },
-        "type": "object",
-        "title": "DuplicateLineResultOut"
-      },
-      "DuplicateMatchOut": {
-        "properties": {
-          "kind": {
-            "type": "string",
-            "title": "Kind",
-            "default": "sentence"
-          },
-          "similarity": {
-            "type": "number",
-            "title": "Similarity",
-            "default": 0.0
-          },
-          "text": {
-            "type": "string",
-            "title": "Text",
-            "default": ""
-          },
-          "scriptId": {
-            "type": "string",
-            "title": "Scriptid",
-            "default": ""
-          },
-          "scriptTitle": {
-            "type": "string",
-            "title": "Scripttitle",
-            "default": ""
-          },
-          "shotIndex": {
-            "type": "integer",
-            "title": "Shotindex",
-            "default": 0
-          },
-          "segment": {
-            "type": "string",
-            "title": "Segment",
-            "default": ""
-          },
-          "reportId": {
-            "type": "string",
-            "title": "Reportid",
-            "default": ""
-          },
-          "itemId": {
-            "type": "string",
-            "title": "Itemid",
-            "default": ""
-          },
-          "itemTitle": {
-            "type": "string",
-            "title": "Itemtitle",
-            "default": ""
-          },
-          "segmentLabel": {
-            "type": "string",
-            "title": "Segmentlabel",
-            "default": ""
-          },
-          "sentenceIndex": {
-            "type": "integer",
-            "title": "Sentenceindex",
-            "default": 0
-          }
-        },
-        "type": "object",
-        "title": "DuplicateMatchOut",
-        "description": "一条撞车候选：库内脚本分镜（script）或拆解报告句子（sentence）。"
       },
       "EffectivePermissionsOut": {
         "properties": {
@@ -48724,190 +46712,6 @@
         "type": "object",
         "title": "OkOut"
       },
-      "OpeningConclusionOut": {
-        "properties": {
-          "term": {
-            "type": "string",
-            "title": "Term"
-          },
-          "metric": {
-            "type": "string",
-            "title": "Metric"
-          },
-          "metricName": {
-            "type": "string",
-            "title": "Metricname",
-            "default": ""
-          },
-          "n": {
-            "type": "integer",
-            "title": "N",
-            "default": 0
-          },
-          "cost": {
-            "type": "number",
-            "title": "Cost",
-            "default": 0.0
-          },
-          "value": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value"
-          },
-          "base": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Base"
-          },
-          "lift": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Lift"
-          },
-          "ciLow": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cilow"
-          },
-          "ciHigh": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cihigh"
-          },
-          "formula": {
-            "type": "string",
-            "title": "Formula",
-            "default": ""
-          },
-          "samples": {
-            "items": {
-              "$ref": "#/components/schemas/OpeningSampleOut"
-            },
-            "type": "array",
-            "title": "Samples"
-          }
-        },
-        "type": "object",
-        "required": [
-          "term",
-          "metric"
-        ],
-        "title": "OpeningConclusionOut",
-        "description": "一条显著的开头手法结论：手法 × 指标（rate_3s / rate_5s），带样本量、消耗、计算式。"
-      },
-      "OpeningLabOut": {
-        "properties": {
-          "startDate": {
-            "type": "string",
-            "title": "Startdate",
-            "default": ""
-          },
-          "endDate": {
-            "type": "string",
-            "title": "Enddate",
-            "default": ""
-          },
-          "minCost": {
-            "type": "number",
-            "title": "Mincost",
-            "default": 0.0
-          },
-          "poolN": {
-            "type": "integer",
-            "title": "Pooln",
-            "default": 0
-          },
-          "poolCost": {
-            "type": "number",
-            "title": "Poolcost",
-            "default": 0.0
-          },
-          "conclusions": {
-            "items": {
-              "$ref": "#/components/schemas/OpeningConclusionOut"
-            },
-            "type": "array",
-            "title": "Conclusions"
-          }
-        },
-        "type": "object",
-        "title": "OpeningLabOut",
-        "description": "开头实验室：只返回显著结论（置信区间不含 1.0）；不显著条目完全不出现。"
-      },
-      "OpeningSampleOut": {
-        "properties": {
-          "itemId": {
-            "type": "string",
-            "title": "Itemid"
-          },
-          "reportId": {
-            "type": "string",
-            "title": "Reportid",
-            "default": ""
-          },
-          "title": {
-            "type": "string",
-            "title": "Title",
-            "default": ""
-          },
-          "firstSentence": {
-            "type": "string",
-            "title": "Firstsentence",
-            "default": ""
-          },
-          "firstSegment": {
-            "type": "string",
-            "title": "Firstsegment",
-            "default": ""
-          },
-          "shotImageUrl": {
-            "type": "string",
-            "title": "Shotimageurl",
-            "default": ""
-          },
-          "cost": {
-            "type": "number",
-            "title": "Cost",
-            "default": 0.0
-          }
-        },
-        "type": "object",
-        "required": [
-          "itemId"
-        ],
-        "title": "OpeningSampleOut",
-        "description": "开头实验室结论里的成片样本：首句 + 首镜画面 + 跳转原报告用。"
-      },
       "OrgOptionOut": {
         "properties": {
           "id": {
@@ -52727,871 +50531,6 @@
         "type": "object",
         "title": "ScriptBriefIn"
       },
-      "ScriptCommentIn": {
-        "properties": {
-          "shotIndex": {
-            "type": "integer",
-            "maximum": 999.0,
-            "minimum": 0.0,
-            "title": "Shotindex",
-            "default": 0
-          },
-          "text": {
-            "type": "string",
-            "maxLength": 1000,
-            "title": "Text",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "title": "ScriptCommentIn",
-        "description": "一条批注：落在某个分镜行（1 起，0 = 整条脚本）。"
-      },
-      "ScriptCommentOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "shotIndex": {
-            "type": "integer",
-            "title": "Shotindex",
-            "default": 0
-          },
-          "text": {
-            "type": "string",
-            "title": "Text",
-            "default": ""
-          },
-          "authorId": {
-            "type": "string",
-            "title": "Authorid",
-            "default": ""
-          },
-          "authorName": {
-            "type": "string",
-            "title": "Authorname",
-            "default": ""
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Createdat"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "createdAt"
-        ],
-        "title": "ScriptCommentOut"
-      },
-      "ScriptComparisonOut": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "title": "Status",
-            "default": "no_sample"
-          },
-          "mineText": {
-            "type": "string",
-            "title": "Minetext",
-            "default": ""
-          },
-          "mineSegment": {
-            "type": "string",
-            "title": "Minesegment",
-            "default": ""
-          },
-          "mineRate3s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Minerate3S"
-          },
-          "mineMatched": {
-            "type": "boolean",
-            "title": "Minematched",
-            "default": false
-          },
-          "winner": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScriptComparisonWinnerOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "diff3s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Diff3S"
-          },
-          "startDate": {
-            "type": "string",
-            "title": "Startdate",
-            "default": ""
-          },
-          "endDate": {
-            "type": "string",
-            "title": "Enddate",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "title": "ScriptComparisonOut",
-        "description": "同结构对照：我的开头 vs 同结构赢家；没有样本时 status 非 ok，不编造。"
-      },
-      "ScriptComparisonWinnerOut": {
-        "properties": {
-          "reportId": {
-            "type": "string",
-            "title": "Reportid"
-          },
-          "itemId": {
-            "type": "string",
-            "title": "Itemid"
-          },
-          "itemTitle": {
-            "type": "string",
-            "title": "Itemtitle",
-            "default": ""
-          },
-          "text": {
-            "type": "string",
-            "title": "Text",
-            "default": ""
-          },
-          "segmentLabel": {
-            "type": "string",
-            "title": "Segmentlabel",
-            "default": ""
-          },
-          "cost": {
-            "type": "number",
-            "title": "Cost",
-            "default": 0.0
-          },
-          "rate3s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate3S"
-          },
-          "rate5s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate5S"
-          },
-          "rate10s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate10S"
-          }
-        },
-        "type": "object",
-        "required": [
-          "reportId",
-          "itemId"
-        ],
-        "title": "ScriptComparisonWinnerOut",
-        "description": "同结构赢家：同结构、消耗过复盘门槛（¥500）的成片里前 3 秒播放率最高的一条。"
-      },
-      "ScriptFormulaListOut": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ScriptFormulaOut"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total",
-            "default": 0
-          },
-          "sort": {
-            "type": "string",
-            "title": "Sort",
-            "default": "cost"
-          },
-          "startDate": {
-            "type": "string",
-            "title": "Startdate",
-            "default": ""
-          },
-          "endDate": {
-            "type": "string",
-            "title": "Enddate",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "title": "ScriptFormulaListOut"
-      },
-      "ScriptFormulaOut": {
-        "properties": {
-          "formula": {
-            "type": "string",
-            "title": "Formula"
-          },
-          "segments": {
-            "items": {
-              "$ref": "#/components/schemas/ScriptFormulaSegmentOut"
-            },
-            "type": "array",
-            "title": "Segments"
-          },
-          "videoCount": {
-            "type": "integer",
-            "title": "Videocount",
-            "default": 0
-          },
-          "matchedCount": {
-            "type": "integer",
-            "title": "Matchedcount",
-            "default": 0
-          },
-          "cost": {
-            "type": "number",
-            "title": "Cost",
-            "default": 0.0
-          },
-          "rate3s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate3S"
-          },
-          "rate5s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate5S"
-          },
-          "rate10s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate10S"
-          },
-          "passed": {
-            "type": "integer",
-            "title": "Passed",
-            "default": 0
-          },
-          "passBase": {
-            "type": "integer",
-            "title": "Passbase",
-            "default": 0
-          },
-          "verified": {
-            "type": "boolean",
-            "title": "Verified",
-            "default": false
-          }
-        },
-        "type": "object",
-        "required": [
-          "formula"
-        ],
-        "title": "ScriptFormulaOut",
-        "description": "结构公式：段落序列相同的一组报告，带池内条数与区间内的效果聚合。"
-      },
-      "ScriptFormulaSegmentOut": {
-        "properties": {
-          "label": {
-            "type": "string",
-            "title": "Label",
-            "default": ""
-          },
-          "stage": {
-            "type": "string",
-            "title": "Stage",
-            "default": ""
-          },
-          "avgDurationSec": {
-            "type": "number",
-            "title": "Avgdurationsec",
-            "default": 0.0
-          },
-          "avgShotCount": {
-            "type": "number",
-            "title": "Avgshotcount",
-            "default": 0.0
-          }
-        },
-        "type": "object",
-        "title": "ScriptFormulaSegmentOut",
-        "description": "公式里的一段：段落名、阶段、池内平均时长与平均镜头数（套用骨架时用）。"
-      },
-      "ScriptModuleFacetsOut": {
-        "properties": {
-          "segments": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Segments"
-          },
-          "stages": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Stages"
-          },
-          "techniques": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Techniques"
-          }
-        },
-        "type": "object",
-        "title": "ScriptModuleFacetsOut",
-        "description": "模块筛选项：段落名不含「未标段落」，阶段 / 手法取自模块内容。"
-      },
-      "ScriptModuleFieldOut": {
-        "properties": {
-          "key": {
-            "type": "string",
-            "title": "Key"
-          },
-          "label": {
-            "type": "string",
-            "title": "Label",
-            "default": ""
-          },
-          "value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value"
-          }
-        },
-        "type": "object",
-        "required": [
-          "key"
-        ],
-        "title": "ScriptModuleFieldOut"
-      },
-      "ScriptModuleListOut": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ScriptSegmentModuleOut"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total",
-            "default": 0
-          },
-          "page": {
-            "type": "integer",
-            "title": "Page",
-            "default": 1
-          },
-          "pageSize": {
-            "type": "integer",
-            "title": "Pagesize",
-            "default": 20
-          },
-          "sort": {
-            "type": "string",
-            "title": "Sort",
-            "default": "cost"
-          },
-          "startDate": {
-            "type": "string",
-            "title": "Startdate",
-            "default": ""
-          },
-          "endDate": {
-            "type": "string",
-            "title": "Enddate",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "title": "ScriptModuleListOut"
-      },
-      "ScriptModuleSentenceOut": {
-        "properties": {
-          "text": {
-            "type": "string",
-            "title": "Text",
-            "default": ""
-          },
-          "shotIndex": {
-            "type": "integer",
-            "title": "Shotindex",
-            "default": 0
-          },
-          "sentenceIndex": {
-            "type": "integer",
-            "title": "Sentenceindex",
-            "default": 0
-          },
-          "function": {
-            "type": "string",
-            "title": "Function",
-            "default": ""
-          },
-          "sentenceType": {
-            "type": "string",
-            "title": "Sentencetype",
-            "default": "statement"
-          },
-          "isQuestion": {
-            "type": "boolean",
-            "title": "Isquestion",
-            "default": false
-          },
-          "hasPrice": {
-            "type": "boolean",
-            "title": "Hasprice",
-            "default": false
-          },
-          "chars": {
-            "type": "integer",
-            "title": "Chars",
-            "default": 0
-          },
-          "emotionWords": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Emotionwords"
-          }
-        },
-        "type": "object",
-        "title": "ScriptModuleSentenceOut"
-      },
-      "ScriptModuleShotOut": {
-        "properties": {
-          "index": {
-            "type": "integer",
-            "title": "Index",
-            "default": 0
-          },
-          "shotId": {
-            "type": "string",
-            "title": "Shotid",
-            "default": ""
-          },
-          "startSec": {
-            "type": "number",
-            "title": "Startsec",
-            "default": 0.0
-          },
-          "endSec": {
-            "type": "number",
-            "title": "Endsec",
-            "default": 0.0
-          },
-          "transcript": {
-            "type": "string",
-            "title": "Transcript",
-            "default": ""
-          },
-          "onScreenText": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Onscreentext"
-          },
-          "fields": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object",
-            "title": "Fields"
-          },
-          "functionTags": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Functiontags"
-          }
-        },
-        "type": "object",
-        "title": "ScriptModuleShotOut"
-      },
-      "ScriptReferenceFacetsOut": {
-        "properties": {
-          "segments": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Segments"
-          },
-          "stages": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Stages"
-          },
-          "techniques": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Techniques"
-          },
-          "functionTags": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Functiontags"
-          },
-          "sentenceTypes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Sentencetypes"
-          },
-          "emotions": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Emotions"
-          }
-        },
-        "type": "object",
-        "title": "ScriptReferenceFacetsOut",
-        "description": "检索筛选项：全部取自索引当前内容，不写死词表。"
-      },
-      "ScriptReferencePatternGroupOut": {
-        "properties": {
-          "function": {
-            "type": "string",
-            "title": "Function"
-          },
-          "label": {
-            "type": "string",
-            "title": "Label",
-            "default": ""
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total",
-            "default": 0
-          },
-          "samples": {
-            "items": {
-              "$ref": "#/components/schemas/ScriptReferenceSentenceOut"
-            },
-            "type": "array",
-            "title": "Samples"
-          }
-        },
-        "type": "object",
-        "required": [
-          "function"
-        ],
-        "title": "ScriptReferencePatternGroupOut"
-      },
-      "ScriptReferencePatternsOut": {
-        "properties": {
-          "groups": {
-            "items": {
-              "$ref": "#/components/schemas/ScriptReferencePatternGroupOut"
-            },
-            "type": "array",
-            "title": "Groups"
-          },
-          "startDate": {
-            "type": "string",
-            "title": "Startdate",
-            "default": ""
-          },
-          "endDate": {
-            "type": "string",
-            "title": "Enddate",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "title": "ScriptReferencePatternsOut",
-        "description": "句式样本：按五类功能分组（固定顺序，空组也返回）。"
-      },
-      "ScriptReferenceSentenceListOut": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ScriptReferenceSentenceOut"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total",
-            "default": 0
-          },
-          "page": {
-            "type": "integer",
-            "title": "Page",
-            "default": 1
-          },
-          "pageSize": {
-            "type": "integer",
-            "title": "Pagesize",
-            "default": 20
-          },
-          "sort": {
-            "type": "string",
-            "title": "Sort",
-            "default": "cost"
-          },
-          "startDate": {
-            "type": "string",
-            "title": "Startdate",
-            "default": ""
-          },
-          "endDate": {
-            "type": "string",
-            "title": "Enddate",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "title": "ScriptReferenceSentenceListOut"
-      },
-      "ScriptReferenceSentenceOut": {
-        "properties": {
-          "reportId": {
-            "type": "string",
-            "title": "Reportid"
-          },
-          "itemId": {
-            "type": "string",
-            "title": "Itemid"
-          },
-          "itemTitle": {
-            "type": "string",
-            "title": "Itemtitle",
-            "default": ""
-          },
-          "segmentIndex": {
-            "type": "integer",
-            "title": "Segmentindex",
-            "default": 0
-          },
-          "segmentLabel": {
-            "type": "string",
-            "title": "Segmentlabel",
-            "default": ""
-          },
-          "stage": {
-            "type": "string",
-            "title": "Stage",
-            "default": ""
-          },
-          "shotIndex": {
-            "type": "integer",
-            "title": "Shotindex",
-            "default": 0
-          },
-          "shotId": {
-            "type": "string",
-            "title": "Shotid",
-            "default": ""
-          },
-          "sentenceIndex": {
-            "type": "integer",
-            "title": "Sentenceindex",
-            "default": 0
-          },
-          "shotSentenceIndex": {
-            "type": "integer",
-            "title": "Shotsentenceindex",
-            "default": 0
-          },
-          "text": {
-            "type": "string",
-            "title": "Text",
-            "default": ""
-          },
-          "chars": {
-            "type": "integer",
-            "title": "Chars",
-            "default": 0
-          },
-          "sentenceType": {
-            "type": "string",
-            "title": "Sentencetype",
-            "default": "statement"
-          },
-          "isQuestion": {
-            "type": "boolean",
-            "title": "Isquestion",
-            "default": false
-          },
-          "hasPrice": {
-            "type": "boolean",
-            "title": "Hasprice",
-            "default": false
-          },
-          "emotionWords": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Emotionwords"
-          },
-          "techniques": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Techniques"
-          },
-          "functionTags": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Functiontags"
-          },
-          "function": {
-            "type": "string",
-            "title": "Function",
-            "default": ""
-          },
-          "matched": {
-            "type": "boolean",
-            "title": "Matched",
-            "default": false
-          },
-          "cost": {
-            "type": "number",
-            "title": "Cost",
-            "default": 0.0
-          },
-          "rate3s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate3S"
-          },
-          "rate5s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate5S"
-          },
-          "rate10s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate10S"
-          },
-          "passed": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Passed"
-          }
-        },
-        "type": "object",
-        "required": [
-          "reportId",
-          "itemId"
-        ],
-        "title": "ScriptReferenceSentenceOut",
-        "description": "一条可引用的口播句子：定位信息 + 话术特征 + 所属成片在区间内的效果。"
-      },
       "ScriptReferenceSlotIn": {
         "properties": {
           "index": {
@@ -53612,189 +50551,6 @@
         },
         "type": "object",
         "title": "ScriptReferenceSlotIn"
-      },
-      "ScriptReviewIn": {
-        "properties": {
-          "action": {
-            "type": "string",
-            "enum": [
-              "approve",
-              "request_changes"
-            ],
-            "title": "Action"
-          },
-          "comments": {
-            "items": {
-              "$ref": "#/components/schemas/ScriptCommentIn"
-            },
-            "type": "array",
-            "maxItems": 50,
-            "title": "Comments"
-          },
-          "note": {
-            "type": "string",
-            "maxLength": 200,
-            "title": "Note",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "required": [
-          "action"
-        ],
-        "title": "ScriptReviewIn",
-        "description": "审核动作：通过 / 退回修改，可同时带若干条分镜行批注。"
-      },
-      "ScriptSegmentModuleOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "reportId": {
-            "type": "string",
-            "title": "Reportid"
-          },
-          "itemId": {
-            "type": "string",
-            "title": "Itemid"
-          },
-          "itemTitle": {
-            "type": "string",
-            "title": "Itemtitle",
-            "default": ""
-          },
-          "segmentIndex": {
-            "type": "integer",
-            "title": "Segmentindex",
-            "default": 0
-          },
-          "label": {
-            "type": "string",
-            "title": "Label",
-            "default": ""
-          },
-          "unlabeled": {
-            "type": "boolean",
-            "title": "Unlabeled",
-            "default": false
-          },
-          "stage": {
-            "type": "string",
-            "title": "Stage",
-            "default": ""
-          },
-          "startSec": {
-            "type": "number",
-            "title": "Startsec",
-            "default": 0.0
-          },
-          "endSec": {
-            "type": "number",
-            "title": "Endsec",
-            "default": 0.0
-          },
-          "durationSec": {
-            "type": "number",
-            "title": "Durationsec",
-            "default": 0.0
-          },
-          "shotCount": {
-            "type": "integer",
-            "title": "Shotcount",
-            "default": 0
-          },
-          "shots": {
-            "items": {
-              "$ref": "#/components/schemas/ScriptModuleShotOut"
-            },
-            "type": "array",
-            "title": "Shots"
-          },
-          "sentences": {
-            "items": {
-              "$ref": "#/components/schemas/ScriptModuleSentenceOut"
-            },
-            "type": "array",
-            "title": "Sentences"
-          },
-          "fields": {
-            "items": {
-              "$ref": "#/components/schemas/ScriptModuleFieldOut"
-            },
-            "type": "array",
-            "title": "Fields"
-          },
-          "techniques": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Techniques"
-          },
-          "matched": {
-            "type": "boolean",
-            "title": "Matched",
-            "default": false
-          },
-          "cost": {
-            "type": "number",
-            "title": "Cost",
-            "default": 0.0
-          },
-          "rate3s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate3S"
-          },
-          "rate5s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate5S"
-          },
-          "rate10s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate10S"
-          },
-          "passed": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Passed"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "reportId",
-          "itemId"
-        ],
-        "title": "ScriptSegmentModuleOut",
-        "description": "段落模块：段落 + 段内镜头 + 段内句子 + 按阶段引用的整条字段与手法标签 + 所属成片效果。"
       },
       "ScriptShotDialogueIn": {
         "properties": {
@@ -53850,243 +50606,6 @@
         },
         "type": "object",
         "title": "ScriptShotIn"
-      },
-      "ScriptStatusLogOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "fromStatus": {
-            "type": "string",
-            "title": "Fromstatus",
-            "default": ""
-          },
-          "toStatus": {
-            "type": "string",
-            "title": "Tostatus",
-            "default": ""
-          },
-          "actorId": {
-            "type": "string",
-            "title": "Actorid",
-            "default": ""
-          },
-          "actorName": {
-            "type": "string",
-            "title": "Actorname",
-            "default": ""
-          },
-          "note": {
-            "type": "string",
-            "title": "Note",
-            "default": ""
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Createdat"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "createdAt"
-        ],
-        "title": "ScriptStatusLogOut"
-      },
-      "ScriptTaskCreateIn": {
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "shoot",
-              "edit"
-            ],
-            "title": "Kind"
-          },
-          "dueDate": {
-            "type": "string",
-            "maxLength": 10,
-            "title": "Duedate",
-            "default": ""
-          },
-          "note": {
-            "type": "string",
-            "maxLength": 200,
-            "title": "Note",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "required": [
-          "kind"
-        ],
-        "title": "ScriptTaskCreateIn",
-        "description": "派发任务：执行方是固定的两个环节（shoot = 拍摄 · AI 生成，edit = 剪辑 · 混剪工作台）。"
-      },
-      "ScriptTaskLogOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "fromStatus": {
-            "type": "string",
-            "title": "Fromstatus",
-            "default": ""
-          },
-          "toStatus": {
-            "type": "string",
-            "title": "Tostatus",
-            "default": ""
-          },
-          "actorId": {
-            "type": "string",
-            "title": "Actorid",
-            "default": ""
-          },
-          "actorName": {
-            "type": "string",
-            "title": "Actorname",
-            "default": ""
-          },
-          "note": {
-            "type": "string",
-            "title": "Note",
-            "default": ""
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Createdat"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "createdAt"
-        ],
-        "title": "ScriptTaskLogOut"
-      },
-      "ScriptTaskOut": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "scriptId": {
-            "type": "string",
-            "title": "Scriptid"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "shoot",
-              "edit"
-            ],
-            "title": "Kind",
-            "default": "shoot"
-          },
-          "dueDate": {
-            "type": "string",
-            "title": "Duedate",
-            "default": ""
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "queued",
-              "in_progress",
-              "submitted",
-              "cancelled"
-            ],
-            "title": "Status",
-            "default": "queued"
-          },
-          "note": {
-            "type": "string",
-            "title": "Note",
-            "default": ""
-          },
-          "createdBy": {
-            "type": "string",
-            "title": "Createdby",
-            "default": ""
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Createdat"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updatedat"
-          },
-          "logs": {
-            "items": {
-              "$ref": "#/components/schemas/ScriptTaskLogOut"
-            },
-            "type": "array",
-            "title": "Logs"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "scriptId",
-          "createdAt",
-          "updatedAt"
-        ],
-        "title": "ScriptTaskOut"
-      },
-      "ScriptTaskUpdateIn": {
-        "properties": {
-          "status": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "queued",
-                  "in_progress",
-                  "submitted",
-                  "cancelled"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
-          },
-          "dueDate": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 10
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duedate"
-          },
-          "note": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 200
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Note"
-          }
-        },
-        "type": "object",
-        "title": "ScriptTaskUpdateIn"
       },
       "SegmentTagIn": {
         "properties": {
