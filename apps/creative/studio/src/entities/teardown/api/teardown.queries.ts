@@ -5,6 +5,9 @@ import type {
   ComplianceCheckIn,
   ComplianceRuleIn,
   ComplianceRuleUpdateIn,
+  ReviewCommentIn,
+  ReviewDecisionIn,
+  ReviewOrderGatesUpdateIn,
   ContentScriptCreateIn,
   ContentScriptVersionCreateIn,
   ReviewExperimentCreateIn,
@@ -1597,3 +1600,79 @@ export function useSubmitCardSubmissionResult() {
   });
 }
 
+/* ---------------- 审稿台（V9.2 11：审稿单 P / 三关检查单 / 批注 / 结论） ---------------- */
+
+export const reviewOrderKeys = {
+  root: ['teardown', 'review-orders'] as const,
+  list: (params: Record<string, unknown>) =>
+    ['teardown', 'review-orders', 'list', params] as const,
+  item: (id: string) => ['teardown', 'review-orders', 'item', id] as const,
+};
+
+function syncReviewOrderDetail(
+  qc: ReturnType<typeof useQueryClient>,
+  data: { id: string },
+): void {
+  qc.setQueryData(reviewOrderKeys.item(data.id), data);
+  void qc.invalidateQueries({ queryKey: ['teardown', 'review-orders', 'list'] });
+}
+
+export function useReviewOrders(params: Record<string, unknown>, enabled = true) {
+  return useQuery({
+    queryKey: reviewOrderKeys.list(params),
+    queryFn: () => teardownApi.reviewOrders.list(params),
+    enabled,
+  });
+}
+
+export function useReviewOrder(id: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: reviewOrderKeys.item(id ?? ''),
+    queryFn: () => teardownApi.reviewOrders.get(id as string),
+    enabled: Boolean(id) && enabled,
+  });
+}
+
+export function useClaimReviewOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => teardownApi.reviewOrders.claim(id),
+    onSuccess: (data) => syncReviewOrderDetail(qc, data),
+  });
+}
+
+export function useUpdateReviewGates() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ReviewOrderGatesUpdateIn }) =>
+      teardownApi.reviewOrders.updateGates(id, body),
+    onSuccess: (data) => syncReviewOrderDetail(qc, data),
+  });
+}
+
+export function useAddReviewComment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ReviewCommentIn }) =>
+      teardownApi.reviewOrders.addComment(id, body),
+    onSuccess: (data) => syncReviewOrderDetail(qc, data),
+  });
+}
+
+export function useDeleteReviewComment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, commentId }: { id: string; commentId: string }) =>
+      teardownApi.reviewOrders.deleteComment(id, commentId),
+    onSuccess: (data) => syncReviewOrderDetail(qc, data),
+  });
+}
+
+export function useDecideReviewOrder() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ReviewDecisionIn }) =>
+      teardownApi.reviewOrders.decide(id, body),
+    onSuccess: (data) => syncReviewOrderDetail(qc, data),
+  });
+}

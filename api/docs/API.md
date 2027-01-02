@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **484** 个接口 / **18** 个模块
+> 版本 `0.2.0`｜共 **491** 个接口 / **18** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -123,6 +123,7 @@ Authorization: Bearer <accessToken>
 | `teardown:compliance_manage` | 维护卡审规则、录入送审结果 |  |
 | `teardown:manage` | 上传/删除创意视频、编辑归类与报告标签 |  |
 | `teardown:read` | 查看创意拆解库、词表、模板与拆解报告 |  |
+| `teardown:review` | 认领审稿，勾选三关与检查单、批注、通过或退回 |  |
 | `teardown:script_write` | 新建/编辑创意脚本并保存版本 |  |
 
 **数据复盘**
@@ -246,6 +247,7 @@ Authorization: Bearer <accessToken>
 | `page:teardown-performance` | 表现分析 | 表现分析看板：达标口径、排行、元素透视、阈值复盘与素材明细 |
 | `page:teardown-products` | 产品 | 关联接口：teardown:read |
 | `page:teardown-remake` | 翻拍片单 | 关联接口：teardown:read |
+| `page:teardown-reviews` | 审稿台 | 关联接口：teardown:read, teardown:review |
 | `page:teardown-scripts` | 创意脚本 | 关联接口：teardown:read, teardown:script_write |
 | `page:teardown-templates` | 拆解模板 | 关联接口：teardown:read |
 | `page:template-specs` | 模板封装 | 关联接口：library:case:read, library:case:write, library:read, template_pack:case:read, template_pack:case:write, template_pack:create, template_pack:publish, template_pack:read |
@@ -385,7 +387,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 188 | 见下方 `4.8` |
+| 创意拆解 | 195 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3584,7 +3586,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（188 个）
+### 4.8 创意拆解（195 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3734,6 +3736,13 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/reports/{report_id}/scripts` | 该报告的脚本草稿列表（最新在前） | 🔒 |
 | `POST` | `/api/v1/teardown/reports/{report_id}/scripts` | 生成同款脚本草稿 | 🔒 |
 | `PUT` | `/api/v1/teardown/reports/{report_id}/tags` | 修改报告标签（整条 / 逐镜头 / 结构段落） | 🔒 |
+| `GET` | `/api/v1/teardown/review-orders` | 审稿队列（只收卡审已通过版本） | 🔒 |
+| `GET` | `/api/v1/teardown/review-orders/{review_id}` | 审稿单详情 | 🔒 |
+| `POST` | `/api/v1/teardown/review-orders/{review_id}/claim` | 认领审稿单（未认领时也可在首次勾选/批注时自动认领） | 🔒 |
+| `POST` | `/api/v1/teardown/review-orders/{review_id}/comments` | 新增审稿批注（段+字段或案例/框架） | 🔒 |
+| `DELETE` | `/api/v1/teardown/review-orders/{review_id}/comments/{comment_id}` | 删除审稿批注（本人或超管，审稿单未结束时） | 🔒 |
+| `POST` | `/api/v1/teardown/review-orders/{review_id}/decision` | 审稿结论（通过并冻结 / 退回修改） | 🔒 |
+| `PATCH` | `/api/v1/teardown/review-orders/{review_id}/gates` | 勾选三关 / 6 项检查单 | 🔒 |
 | `GET` | `/api/v1/teardown/review/dimension` | 内容复盘：维度 × 指标的提升度与置信区间 | 🔒 |
 | `GET` | `/api/v1/teardown/review/experiments` | 内容实验台账：建议 → 采纳 → 结果 | 🔒 |
 | `POST` | `/api/v1/teardown/review/experiments` | 新建内容实验建议 | 🔒 |
@@ -7712,6 +7721,292 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `shotsTotal` | `number` | 否 |  |
 | `result` | `ReportResultOut \| null` | 否 |  |
 | `warnings` | `string[]` | 否 |  |
+
+#### `GET /api/v1/teardown/review-orders`
+
+**审稿队列（只收卡审已通过版本）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `only` | query | `"all" | "pending" | "recheck"` | 否 | 全部 / 待审（含审阅中）/ 复审 |
+| `scriptId` | query | `string` | 否 |  |
+| `versionId` | query | `string` | 否 |  |
+| `page` | query | `number` | 否 |  |
+| `pageSize` | query | `number` | 否 |  |
+
+**响应** `ApiResponse<ReviewOrderListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ReviewOrderSummaryOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `counts` | `ReviewOrderCountsOut` | 否 |  |
+
+#### `GET /api/v1/teardown/review-orders/{review_id}`
+
+**审稿单详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `review_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<ReviewOrderDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `qId` | `string` | 否 |  |
+| `qCode` | `string` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `roundNo` | `number` | 否 |  |
+| `status` | `string` | 否 |  |
+| `assigneeId` | `string` | 否 |  |
+| `assigneeName` | `string` | 否 |  |
+| `submittedBy` | `string` | 否 |  |
+| `submittedByName` | `string` | 否 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `firstOpenedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `summaryNote` | `string` | 否 |  |
+| `commentCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `gates` | `ReviewGatesOut` | 否 |  |
+| `checklist` | `ReviewChecklistOut` | 否 |  |
+| `version` | `ContentScriptVersionOut \| null` | 否 |  |
+| `comments` | `ReviewCommentOut[]` | 否 |  |
+| `history` | `ReviewOrderSummaryOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/review-orders/{review_id}/claim`
+
+**认领审稿单（未认领时也可在首次勾选/批注时自动认领）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `review_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<ReviewOrderDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `qId` | `string` | 否 |  |
+| `qCode` | `string` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `roundNo` | `number` | 否 |  |
+| `status` | `string` | 否 |  |
+| `assigneeId` | `string` | 否 |  |
+| `assigneeName` | `string` | 否 |  |
+| `submittedBy` | `string` | 否 |  |
+| `submittedByName` | `string` | 否 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `firstOpenedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `summaryNote` | `string` | 否 |  |
+| `commentCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `gates` | `ReviewGatesOut` | 否 |  |
+| `checklist` | `ReviewChecklistOut` | 否 |  |
+| `version` | `ContentScriptVersionOut \| null` | 否 |  |
+| `comments` | `ReviewCommentOut[]` | 否 |  |
+| `history` | `ReviewOrderSummaryOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/review-orders/{review_id}/comments`
+
+**新增审稿批注（段+字段或案例/框架）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `review_id` | path | `string` | 是 |  |
+
+**请求体** `ReviewCommentIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `segmentKey` | `string` | 否 |  |
+| `field` | `"voiceover" \| "visual" \| "subtitle" \| "case" \| "framework"` | 是 |  |
+| `issue` | `string` | 是 |  |
+| `suggestion` | `string` | 否 |  |
+
+**响应** `ApiResponse<ReviewOrderDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `qId` | `string` | 否 |  |
+| `qCode` | `string` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `roundNo` | `number` | 否 |  |
+| `status` | `string` | 否 |  |
+| `assigneeId` | `string` | 否 |  |
+| `assigneeName` | `string` | 否 |  |
+| `submittedBy` | `string` | 否 |  |
+| `submittedByName` | `string` | 否 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `firstOpenedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `summaryNote` | `string` | 否 |  |
+| `commentCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `gates` | `ReviewGatesOut` | 否 |  |
+| `checklist` | `ReviewChecklistOut` | 否 |  |
+| `version` | `ContentScriptVersionOut \| null` | 否 |  |
+| `comments` | `ReviewCommentOut[]` | 否 |  |
+| `history` | `ReviewOrderSummaryOut[]` | 否 |  |
+
+#### `DELETE /api/v1/teardown/review-orders/{review_id}/comments/{comment_id}`
+
+**删除审稿批注（本人或超管，审稿单未结束时）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `review_id` | path | `string` | 是 |  |
+| `comment_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<ReviewOrderDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `qId` | `string` | 否 |  |
+| `qCode` | `string` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `roundNo` | `number` | 否 |  |
+| `status` | `string` | 否 |  |
+| `assigneeId` | `string` | 否 |  |
+| `assigneeName` | `string` | 否 |  |
+| `submittedBy` | `string` | 否 |  |
+| `submittedByName` | `string` | 否 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `firstOpenedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `summaryNote` | `string` | 否 |  |
+| `commentCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `gates` | `ReviewGatesOut` | 否 |  |
+| `checklist` | `ReviewChecklistOut` | 否 |  |
+| `version` | `ContentScriptVersionOut \| null` | 否 |  |
+| `comments` | `ReviewCommentOut[]` | 否 |  |
+| `history` | `ReviewOrderSummaryOut[]` | 否 |  |
+
+#### `POST /api/v1/teardown/review-orders/{review_id}/decision`
+
+**审稿结论（通过并冻结 / 退回修改）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `review_id` | path | `string` | 是 |  |
+
+**请求体** `ReviewDecisionIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `decision` | `"approved" \| "returned"` | 是 |  |
+| `summaryNote` | `string` | 否 |  |
+
+**响应** `ApiResponse<ReviewOrderDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `qId` | `string` | 否 |  |
+| `qCode` | `string` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `roundNo` | `number` | 否 |  |
+| `status` | `string` | 否 |  |
+| `assigneeId` | `string` | 否 |  |
+| `assigneeName` | `string` | 否 |  |
+| `submittedBy` | `string` | 否 |  |
+| `submittedByName` | `string` | 否 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `firstOpenedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `summaryNote` | `string` | 否 |  |
+| `commentCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `gates` | `ReviewGatesOut` | 否 |  |
+| `checklist` | `ReviewChecklistOut` | 否 |  |
+| `version` | `ContentScriptVersionOut \| null` | 否 |  |
+| `comments` | `ReviewCommentOut[]` | 否 |  |
+| `history` | `ReviewOrderSummaryOut[]` | 否 |  |
+
+#### `PATCH /api/v1/teardown/review-orders/{review_id}/gates`
+
+**勾选三关 / 6 项检查单**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `review_id` | path | `string` | 是 |  |
+
+**请求体** `ReviewOrderGatesUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `gates` | `ReviewGatesPatchIn \| null` | 否 |  |
+| `checklist` | `ReviewChecklistPatchIn \| null` | 否 |  |
+
+**响应** `ApiResponse<ReviewOrderDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `qId` | `string` | 否 |  |
+| `qCode` | `string` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `roundNo` | `number` | 否 |  |
+| `status` | `string` | 否 |  |
+| `assigneeId` | `string` | 否 |  |
+| `assigneeName` | `string` | 否 |  |
+| `submittedBy` | `string` | 否 |  |
+| `submittedByName` | `string` | 否 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `firstOpenedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `summaryNote` | `string` | 否 |  |
+| `commentCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `gates` | `ReviewGatesOut` | 否 |  |
+| `checklist` | `ReviewChecklistOut` | 否 |  |
+| `version` | `ContentScriptVersionOut \| null` | 否 |  |
+| `comments` | `ReviewCommentOut[]` | 否 |  |
+| `history` | `ReviewOrderSummaryOut[]` | 否 |  |
 
 #### `GET /api/v1/teardown/review/dimension`
 
@@ -17068,6 +17363,52 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `name` | `string` | 是 |  |
 | `metrics` | `ReviewAlignOptionOut[]` | 否 |  |
 
+### `ReviewChecklistOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `caseValid` | `boolean` | 否 |  |
+| `originalOk` | `boolean` | 否 |  |
+| `frameworkMatch` | `boolean` | 否 |  |
+| `audienceMatch` | `boolean` | 否 |  |
+| `hook3s` | `boolean` | 否 |  |
+| `ctaProduct` | `boolean` | 否 |  |
+
+### `ReviewChecklistPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `caseValid` | `boolean \| null` | 否 |  |
+| `originalOk` | `boolean \| null` | 否 |  |
+| `frameworkMatch` | `boolean \| null` | 否 |  |
+| `audienceMatch` | `boolean \| null` | 否 |  |
+| `hook3s` | `boolean \| null` | 否 |  |
+| `ctaProduct` | `boolean \| null` | 否 |  |
+
+### `ReviewCommentIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `segmentKey` | `string` | 否 |  |
+| `field` | `"voiceover" \| "visual" \| "subtitle" \| "case" \| "framework"` | 是 |  |
+| `issue` | `string` | 是 |  |
+| `suggestion` | `string` | 否 |  |
+
+### `ReviewCommentOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `reviewId` | `string` | 否 |  |
+| `versionId` | `string` | 否 |  |
+| `segmentKey` | `string` | 否 |  |
+| `field` | `string` | 否 |  |
+| `issue` | `string` | 否 |  |
+| `suggestion` | `string` | 否 |  |
+| `authorId` | `string` | 否 |  |
+| `authorName` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
 ### `ReviewDailyPointOut`
 
 单片逐日：消耗与前 3 秒留存。
@@ -17080,6 +17421,13 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `roi` | `number \| null` | 否 |  |
 | `plays` | `number` | 否 |  |
 | `rate3s` | `number \| null` | 否 |  |
+
+### `ReviewDecisionIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `decision` | `"approved" \| "returned"` | 是 |  |
+| `summaryNote` | `string` | 否 |  |
 
 ### `ReviewDimensionOut`
 
@@ -17182,6 +17530,22 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 | `value` | `number` | 否 |  |
 | `keepRate` | `number \| null` | 否 |  |
 
+### `ReviewGatesOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `caseVideo` | `boolean` | 否 |  |
+| `framework` | `boolean` | 否 |  |
+| `script` | `boolean` | 否 |  |
+
+### `ReviewGatesPatchIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `caseVideo` | `boolean \| null` | 否 |  |
+| `framework` | `boolean \| null` | 否 |  |
+| `script` | `boolean \| null` | 否 |  |
+
 ### `ReviewItemOut`
 
 单片诊断：漏斗 + 段落时间轴 + 逐日 + 内容特征。
@@ -17225,6 +17589,92 @@ claim 结论 / source 来源 / quote 证据原文 / verified 是否经程序核�
 |---|---|---|---|
 | `id` | `string` | 是 |  |
 | `name` | `string` | 是 |  |
+
+### `ReviewOrderCountsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `total` | `number` | 否 |  |
+| `pending` | `number` | 否 |  |
+| `recheck` | `number` | 否 |  |
+| `returned` | `number` | 否 |  |
+| `approved` | `number` | 否 |  |
+
+### `ReviewOrderDetailOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `qId` | `string` | 否 |  |
+| `qCode` | `string` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `roundNo` | `number` | 否 |  |
+| `status` | `string` | 否 |  |
+| `assigneeId` | `string` | 否 |  |
+| `assigneeName` | `string` | 否 |  |
+| `submittedBy` | `string` | 否 |  |
+| `submittedByName` | `string` | 否 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `firstOpenedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `summaryNote` | `string` | 否 |  |
+| `commentCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `gates` | `ReviewGatesOut` | 否 |  |
+| `checklist` | `ReviewChecklistOut` | 否 |  |
+| `version` | `ContentScriptVersionOut \| null` | 否 |  |
+| `comments` | `ReviewCommentOut[]` | 否 |  |
+| `history` | `ReviewOrderSummaryOut[]` | 否 |  |
+
+### `ReviewOrderGatesUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `gates` | `ReviewGatesPatchIn \| null` | 否 |  |
+| `checklist` | `ReviewChecklistPatchIn \| null` | 否 |  |
+
+### `ReviewOrderListOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ReviewOrderSummaryOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `counts` | `ReviewOrderCountsOut` | 否 |  |
+
+### `ReviewOrderSummaryOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `qId` | `string` | 否 |  |
+| `qCode` | `string` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `roundNo` | `number` | 否 |  |
+| `status` | `string` | 否 |  |
+| `assigneeId` | `string` | 否 |  |
+| `assigneeName` | `string` | 否 |  |
+| `submittedBy` | `string` | 否 |  |
+| `submittedByName` | `string` | 否 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `firstOpenedAt` | `string \| null` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `summaryNote` | `string` | 否 |  |
+| `commentCount` | `number` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
 
 ### `ReviewOverviewOut`
 

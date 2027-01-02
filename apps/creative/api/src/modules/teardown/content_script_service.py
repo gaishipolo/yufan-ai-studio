@@ -113,7 +113,7 @@ def _segments_out(raw: Any) -> list[ContentScriptSegmentOut]:
     return out
 
 
-def _version_out(row: TeardownContentScriptVersion) -> ContentScriptVersionOut:
+def version_out(row: TeardownContentScriptVersion) -> ContentScriptVersionOut:
     return ContentScriptVersionOut(
         id=row.id,
         script_id=row.script_id,
@@ -221,7 +221,7 @@ async def get_script_detail(
             )
             for v in versions
         ],
-        current_version=_version_out(current) if current is not None else None,
+        current_version=version_out(current) if current is not None else None,
     )
 
 
@@ -231,7 +231,7 @@ async def get_script_version(
     row = await session.get(TeardownContentScriptVersion, version_id)
     if row is None or row.script_id != script_id:
         raise NotFound("脚本版本不存在")
-    return _version_out(row)
+    return version_out(row)
 
 
 async def create_script(

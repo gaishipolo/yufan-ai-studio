@@ -2,7 +2,7 @@
 
 # 前端路由清单
 
-共 27 条路由，来自 8 个模块。
+共 29 条路由，来自 8 个模块。
 
 > 路由由产品应用的 `src/registry.ts` 自动发现；
 > 新增模块只需写 `module.ts`，本文件由 `npm run gen:routes` 重新生成。
@@ -29,6 +29,8 @@
 | `/teardown/performance` | yyt | shell | `page:teardown-performance` | 数据复盘 / 表现分析 |
 | `/teardown/products` | teardown | shell | `page:teardown-products` | 创意拆解 / 产品 |
 | `/teardown/remake` | teardown | shell | `page:teardown-remake` | — |
+| `/teardown/reviews` | teardown | shell | `page:teardown-reviews` | 创意拆解 / 审稿台 |
+| `/teardown/reviews/:reviewId` | teardown | shell | `page:teardown-reviews` | — |
 | `/teardown/scripts` | teardown | shell | `page:teardown-scripts` | 创意拆解 / 创意脚本 |
 | `/teardown/scripts/:scriptId` | teardown | shell | `page:teardown-scripts` | — |
 | `/teardown/templates` | teardown | shell | `page:teardown-templates` | — |
@@ -57,6 +59,7 @@
   - AI 洞察 → `/teardown/ai-insight`
   - 创意脚本 → `/teardown/scripts`
   - 卡审台 → `/teardown/compliance`
+  - 审稿台 → `/teardown/reviews`
   - 任务进度 → `/teardown/jobs`
 - **数据复盘**（order 20）
   - 复盘分析 → `/yyt/analytics`
@@ -75,5 +78,5 @@
 | llm | 1 | 1 | 0 |
 | mixcut | 5 | 5 | 1 |
 | ops | 1 | 1 | 0 |
-| teardown | 12 | 8 | 1 |
+| teardown | 14 | 9 | 1 |
 | yyt | 5 | 5 | 0 |

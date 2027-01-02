@@ -8283,6 +8283,434 @@
         }
       }
     },
+    "/api/v1/teardown/review-orders": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·审稿台"
+        ],
+        "summary": "审稿队列（只收卡审已通过版本）",
+        "operationId": "list_review_orders_api_v1_teardown_review_orders_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "pending",
+                "recheck"
+              ],
+              "type": "string",
+              "description": "全部 / 待审（含审阅中）/ 复审",
+              "default": "all",
+              "title": "Only"
+            },
+            "description": "全部 / 待审（含审阅中）/ 复审"
+          },
+          {
+            "name": "scriptId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Scriptid"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Versionid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Pagesize"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReviewOrderListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/review-orders/{review_id}": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·审稿台"
+        ],
+        "summary": "审稿单详情",
+        "operationId": "get_review_order_api_v1_teardown_review_orders__review_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Review Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReviewOrderDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/review-orders/{review_id}/claim": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·审稿台"
+        ],
+        "summary": "认领审稿单（未认领时也可在首次勾选/批注时自动认领）",
+        "operationId": "claim_review_order_api_v1_teardown_review_orders__review_id__claim_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Review Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReviewOrderDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/review-orders/{review_id}/gates": {
+      "patch": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·审稿台"
+        ],
+        "summary": "勾选三关 / 6 项检查单",
+        "operationId": "update_review_order_gates_api_v1_teardown_review_orders__review_id__gates_patch",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Review Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewOrderGatesUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReviewOrderDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/review-orders/{review_id}/comments": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·审稿台"
+        ],
+        "summary": "新增审稿批注（段+字段或案例/框架）",
+        "operationId": "add_review_comment_api_v1_teardown_review_orders__review_id__comments_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Review Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewCommentIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReviewOrderDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/review-orders/{review_id}/comments/{comment_id}": {
+      "delete": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·审稿台"
+        ],
+        "summary": "删除审稿批注（本人或超管，审稿单未结束时）",
+        "operationId": "delete_review_comment_api_v1_teardown_review_orders__review_id__comments__comment_id__delete",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Review Id"
+            }
+          },
+          {
+            "name": "comment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Comment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReviewOrderDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/review-orders/{review_id}/decision": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·审稿台"
+        ],
+        "summary": "审稿结论（通过并冻结 / 退回修改）",
+        "operationId": "decide_review_order_api_v1_teardown_review_orders__review_id__decision_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Review Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecisionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ReviewOrderDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/capture/batches": {
       "get": {
         "tags": [
@@ -31469,6 +31897,60 @@
         "type": "object",
         "title": "ApiResponse[ReviewItemOut]"
       },
+      "ApiResponse_ReviewOrderDetailOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewOrderDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ReviewOrderDetailOut]"
+      },
+      "ApiResponse_ReviewOrderListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewOrderListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ReviewOrderListOut]"
+      },
       "ApiResponse_ReviewOverviewOut_": {
         "properties": {
           "code": {
@@ -50874,6 +51356,212 @@
         "title": "ReviewAlignmentOut",
         "description": "一个维度 + 它允许对齐的指标。\n\n必须带**指标键**：像「手法·中段」的指标从不进 findings，前端只能从这里拿到\n`metric` 参数，否则拼不出 /review/dimension 的请求。"
       },
+      "ReviewChecklistOut": {
+        "properties": {
+          "caseValid": {
+            "type": "boolean",
+            "title": "Casevalid",
+            "default": false
+          },
+          "originalOk": {
+            "type": "boolean",
+            "title": "Originalok",
+            "default": false
+          },
+          "frameworkMatch": {
+            "type": "boolean",
+            "title": "Frameworkmatch",
+            "default": false
+          },
+          "audienceMatch": {
+            "type": "boolean",
+            "title": "Audiencematch",
+            "default": false
+          },
+          "hook3s": {
+            "type": "boolean",
+            "title": "Hook3S",
+            "default": false
+          },
+          "ctaProduct": {
+            "type": "boolean",
+            "title": "Ctaproduct",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "ReviewChecklistOut"
+      },
+      "ReviewChecklistPatchIn": {
+        "properties": {
+          "caseValid": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Casevalid"
+          },
+          "originalOk": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Originalok"
+          },
+          "frameworkMatch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frameworkmatch"
+          },
+          "audienceMatch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audiencematch"
+          },
+          "hook3s": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hook3S"
+          },
+          "ctaProduct": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ctaproduct"
+          }
+        },
+        "type": "object",
+        "title": "ReviewChecklistPatchIn"
+      },
+      "ReviewCommentIn": {
+        "properties": {
+          "segmentKey": {
+            "type": "string",
+            "maxLength": 8,
+            "title": "Segmentkey",
+            "default": ""
+          },
+          "field": {
+            "type": "string",
+            "enum": [
+              "voiceover",
+              "visual",
+              "subtitle",
+              "case",
+              "framework"
+            ],
+            "title": "Field"
+          },
+          "issue": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Issue"
+          },
+          "suggestion": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Suggestion",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "issue"
+        ],
+        "title": "ReviewCommentIn"
+      },
+      "ReviewCommentOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "reviewId": {
+            "type": "string",
+            "title": "Reviewid",
+            "default": ""
+          },
+          "versionId": {
+            "type": "string",
+            "title": "Versionid",
+            "default": ""
+          },
+          "segmentKey": {
+            "type": "string",
+            "title": "Segmentkey",
+            "default": ""
+          },
+          "field": {
+            "type": "string",
+            "title": "Field",
+            "default": ""
+          },
+          "issue": {
+            "type": "string",
+            "title": "Issue",
+            "default": ""
+          },
+          "suggestion": {
+            "type": "string",
+            "title": "Suggestion",
+            "default": ""
+          },
+          "authorId": {
+            "type": "string",
+            "title": "Authorid",
+            "default": ""
+          },
+          "authorName": {
+            "type": "string",
+            "title": "Authorname",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt"
+        ],
+        "title": "ReviewCommentOut"
+      },
       "ReviewDailyPointOut": {
         "properties": {
           "statDate": {
@@ -50924,6 +51612,29 @@
         ],
         "title": "ReviewDailyPointOut",
         "description": "单片逐日：消耗与前 3 秒留存。"
+      },
+      "ReviewDecisionIn": {
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "returned"
+            ],
+            "title": "Decision"
+          },
+          "summaryNote": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Summarynote",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision"
+        ],
+        "title": "ReviewDecisionIn"
       },
       "ReviewDimensionOut": {
         "properties": {
@@ -51341,6 +52052,66 @@
         "title": "ReviewFunnelStepOut",
         "description": "漏斗一环：绝对量 + 相对上一环的留存。"
       },
+      "ReviewGatesOut": {
+        "properties": {
+          "caseVideo": {
+            "type": "boolean",
+            "title": "Casevideo",
+            "default": false
+          },
+          "framework": {
+            "type": "boolean",
+            "title": "Framework",
+            "default": false
+          },
+          "script": {
+            "type": "boolean",
+            "title": "Script",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "ReviewGatesOut"
+      },
+      "ReviewGatesPatchIn": {
+        "properties": {
+          "caseVideo": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Casevideo"
+          },
+          "framework": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Framework"
+          },
+          "script": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script"
+          }
+        },
+        "type": "object",
+        "title": "ReviewGatesPatchIn"
+      },
       "ReviewItemOut": {
         "properties": {
           "itemId": {
@@ -51533,6 +52304,406 @@
         ],
         "title": "ReviewItemRefOut",
         "description": "成片引用：id 用于调单片诊断，name 是可读的成片名（内容人认得出）。"
+      },
+      "ReviewOrderCountsOut": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending",
+            "default": 0
+          },
+          "recheck": {
+            "type": "integer",
+            "title": "Recheck",
+            "default": 0
+          },
+          "returned": {
+            "type": "integer",
+            "title": "Returned",
+            "default": 0
+          },
+          "approved": {
+            "type": "integer",
+            "title": "Approved",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ReviewOrderCountsOut"
+      },
+      "ReviewOrderDetailOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "scriptId": {
+            "type": "string",
+            "title": "Scriptid"
+          },
+          "scriptTitle": {
+            "type": "string",
+            "title": "Scripttitle",
+            "default": ""
+          },
+          "versionId": {
+            "type": "string",
+            "title": "Versionid"
+          },
+          "versionNo": {
+            "type": "integer",
+            "title": "Versionno",
+            "default": 0
+          },
+          "qId": {
+            "type": "string",
+            "title": "Qid",
+            "default": ""
+          },
+          "qCode": {
+            "type": "string",
+            "title": "Qcode",
+            "default": ""
+          },
+          "frameworkCode": {
+            "type": "string",
+            "title": "Frameworkcode",
+            "default": ""
+          },
+          "roundNo": {
+            "type": "integer",
+            "title": "Roundno",
+            "default": 1
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "pending"
+          },
+          "assigneeId": {
+            "type": "string",
+            "title": "Assigneeid",
+            "default": ""
+          },
+          "assigneeName": {
+            "type": "string",
+            "title": "Assigneename",
+            "default": ""
+          },
+          "submittedBy": {
+            "type": "string",
+            "title": "Submittedby",
+            "default": ""
+          },
+          "submittedByName": {
+            "type": "string",
+            "title": "Submittedbyname",
+            "default": ""
+          },
+          "submittedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submittedat"
+          },
+          "firstOpenedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firstopenedat"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          },
+          "summaryNote": {
+            "type": "string",
+            "title": "Summarynote",
+            "default": ""
+          },
+          "commentCount": {
+            "type": "integer",
+            "title": "Commentcount",
+            "default": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "gates": {
+            "$ref": "#/components/schemas/ReviewGatesOut"
+          },
+          "checklist": {
+            "$ref": "#/components/schemas/ReviewChecklistOut"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContentScriptVersionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewCommentOut"
+            },
+            "type": "array",
+            "title": "Comments"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewOrderSummaryOut"
+            },
+            "type": "array",
+            "title": "History"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "scriptId",
+          "versionId",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "ReviewOrderDetailOut"
+      },
+      "ReviewOrderGatesUpdateIn": {
+        "properties": {
+          "gates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewGatesPatchIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checklist": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewChecklistPatchIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ReviewOrderGatesUpdateIn"
+      },
+      "ReviewOrderListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewOrderSummaryOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 20
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ReviewOrderCountsOut"
+          }
+        },
+        "type": "object",
+        "title": "ReviewOrderListOut"
+      },
+      "ReviewOrderSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "scriptId": {
+            "type": "string",
+            "title": "Scriptid"
+          },
+          "scriptTitle": {
+            "type": "string",
+            "title": "Scripttitle",
+            "default": ""
+          },
+          "versionId": {
+            "type": "string",
+            "title": "Versionid"
+          },
+          "versionNo": {
+            "type": "integer",
+            "title": "Versionno",
+            "default": 0
+          },
+          "qId": {
+            "type": "string",
+            "title": "Qid",
+            "default": ""
+          },
+          "qCode": {
+            "type": "string",
+            "title": "Qcode",
+            "default": ""
+          },
+          "frameworkCode": {
+            "type": "string",
+            "title": "Frameworkcode",
+            "default": ""
+          },
+          "roundNo": {
+            "type": "integer",
+            "title": "Roundno",
+            "default": 1
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "pending"
+          },
+          "assigneeId": {
+            "type": "string",
+            "title": "Assigneeid",
+            "default": ""
+          },
+          "assigneeName": {
+            "type": "string",
+            "title": "Assigneename",
+            "default": ""
+          },
+          "submittedBy": {
+            "type": "string",
+            "title": "Submittedby",
+            "default": ""
+          },
+          "submittedByName": {
+            "type": "string",
+            "title": "Submittedbyname",
+            "default": ""
+          },
+          "submittedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submittedat"
+          },
+          "firstOpenedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firstopenedat"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          },
+          "summaryNote": {
+            "type": "string",
+            "title": "Summarynote",
+            "default": ""
+          },
+          "commentCount": {
+            "type": "integer",
+            "title": "Commentcount",
+            "default": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "scriptId",
+          "versionId",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "ReviewOrderSummaryOut"
       },
       "ReviewOverviewOut": {
         "properties": {

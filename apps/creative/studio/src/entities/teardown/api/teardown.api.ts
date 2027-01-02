@@ -13,6 +13,11 @@ import type {
   ComplianceRuleListOut,
   ComplianceRuleOut,
   ComplianceRuleUpdateIn,
+  ReviewCommentIn,
+  ReviewDecisionIn,
+  ReviewOrderDetailOut,
+  ReviewOrderGatesUpdateIn,
+  ReviewOrderListOut,
   ContentScriptCreateIn,
   ContentScriptDetailOut,
   ContentScriptListOut,
@@ -552,6 +557,22 @@ export const teardownApi = {
       api.get<CardSubmissionOut>(p.compliance.submission(id)),
     submitResult: (id: string, body: CardSubmissionResultIn) =>
       api.post<CardSubmissionOut>(p.compliance.submissionResult(id), body),
+  },
+
+  reviewOrders: {
+    list: (params?: Record<string, unknown>) =>
+      api.get<ReviewOrderListOut>(p.reviewOrders.list, params),
+    get: (id: string) => api.get<ReviewOrderDetailOut>(p.reviewOrders.item(id)),
+    claim: (id: string) =>
+      api.post<ReviewOrderDetailOut>(p.reviewOrders.claim(id)),
+    updateGates: (id: string, body: ReviewOrderGatesUpdateIn) =>
+      api.patch<ReviewOrderDetailOut>(p.reviewOrders.gates(id), body),
+    addComment: (id: string, body: ReviewCommentIn) =>
+      api.post<ReviewOrderDetailOut>(p.reviewOrders.comments(id), body),
+    deleteComment: (id: string, commentId: string) =>
+      api.delete<ReviewOrderDetailOut>(p.reviewOrders.comment(id, commentId)),
+    decide: (id: string, body: ReviewDecisionIn) =>
+      api.post<ReviewOrderDetailOut>(p.reviewOrders.decision(id), body),
   },
 
   exports: {

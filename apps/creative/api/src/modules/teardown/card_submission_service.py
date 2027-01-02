@@ -26,6 +26,7 @@ from modules.teardown.models import (
     TeardownContentScriptVersion,
 )
 from modules.teardown.object_code import next_object_code
+from modules.teardown.review_order_service import create_review_order_from_q
 
 _STATUSES = ("pending_submit", "submitted", "approved", "rejected")
 
@@ -269,5 +270,8 @@ async def record_submission_result(
     row.result_by = actor.id
     row.result_at = utcnow()
     row.updated_at = utcnow()
+    if row.status == "approved":
+        # 第二道闸门：卡审通过自动为这个版本生成审稿单 P（同一版本只建一张）
+        await create_review_order_from_q(session, actor, row)
     await session.commit()
     return await get_submission(session, row.id)

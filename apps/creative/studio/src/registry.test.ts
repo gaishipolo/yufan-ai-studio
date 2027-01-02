@@ -56,6 +56,15 @@ describe('creative registry · LLM 配置入口', () => {
     expect(nav?.permissions).toEqual(['page:teardown-compliance']);
   });
 
+  it('审稿台挂在创意拆解产品下，权限码是 page:teardown-reviews', () => {
+    const nav = appRegistry.navGroups
+      .flatMap((group) => group.items)
+      .find((item) => item.path === '/teardown/reviews');
+    expect(nav?.product).toBe('teardown');
+    expect(nav?.label).toBe('审稿台');
+    expect(nav?.permissions).toEqual(['page:teardown-reviews']);
+  });
+
   it('语音识别配置挂在混剪产品下，权限码是 page:asr', () => {
     const nav = appRegistry.navGroups
       .flatMap((group) => group.items)

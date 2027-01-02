@@ -1033,3 +1033,64 @@ class TeardownCardSubmission(Base, UUIDMixin, TimestampMixin):
     result_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reject_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
     reject_attachments: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+
+
+class TeardownReviewOrder(Base, UUIDMixin, TimestampMixin):
+    """审稿单 P（V9.2 11）：Q 通过后自动生成，按轮次审稿（三关 + 6 项检查单 + 段字段批注）。"""
+
+    __tablename__ = "teardown_review_orders"
+    __table_args__ = (
+        Index("ix_teardown_review_orders_script", "script_id"),
+        Index("ix_teardown_review_orders_status", "status"),
+        UniqueConstraint("code", name="uq_teardown_review_orders_code"),
+        UniqueConstraint("version_id", name="uq_teardown_review_orders_version"),
+    )
+
+    code: Mapped[str] = mapped_column(String(16), nullable=False)
+    script_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    version_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    q_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    round_no: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    #: pending / in_review / returned / recheck / approved
+    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
+    assignee_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    #: 三关：{case_video, framework, script}
+    gates: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    #: 6 项检查单：{case_valid, original_ok, framework_match, audience_match, hook_3s, cta_product}
+    checklist: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    submitted_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    first_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    summary_note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+
+
+class TeardownReviewComment(Base, UUIDMixin, TimestampMixin):
+    """审稿批注：必须挂「段 + 字段（口播/画面/字幕）」或「案例/框架」关。"""
+
+    __tablename__ = "teardown_review_comments"
+    __table_args__ = (Index("ix_teardown_review_comments_review", "review_id"),)
+
+    review_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    version_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    segment_key: Mapped[str] = mapped_column(String(8), default="", nullable=False)
+    #: voiceover / visual / subtitle / case / framework
+    field: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    issue: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    suggestion: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    author_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+
+
+class TeardownReviewEvent(Base, UUIDMixin, TimestampMixin):
+    """审稿状态流水：建单 / 认领 / 通过 / 退回，按轮次留痕。"""
+
+    __tablename__ = "teardown_review_events"
+    __table_args__ = (Index("ix_teardown_review_events_review", "review_id"),)
+
+    review_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    action: Mapped[str] = mapped_column(String(20), default="", nullable=False)
+    round_no: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    from_status: Mapped[str] = mapped_column(String(20), default="", nullable=False)
+    to_status: Mapped[str] = mapped_column(String(20), default="", nullable=False)
+    actor_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    note: Mapped[str] = mapped_column(String(500), default="", nullable=False)

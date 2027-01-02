@@ -8,6 +8,8 @@ import type {
   ComplianceCheckOut,
   ContentScriptDetailOut,
   ContentScriptVersionOut,
+  ReviewOrderDetailOut,
+  ReviewOrderSummaryOut,
 } from '@/shared/api/schema';
 import ContentScriptDeskPage from './ContentScriptDeskPage';
 
@@ -22,6 +24,8 @@ const spies = vi.hoisted(() => ({
   checkMutateAsync: vi.fn(),
   submissions: { current: [] as CardSubmissionOut[] },
   createSubmissionMutateAsync: vi.fn(),
+  reviewOrders: { current: [] as ReviewOrderSummaryOut[] },
+  reviewDetail: { current: null as ReviewOrderDetailOut | null },
 }));
 
 vi.mock('react-router-dom', async (importOriginal) => {
@@ -94,6 +98,32 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   useCreateCardSubmission: () => ({
     mutateAsync: spies.createSubmissionMutateAsync,
     isPending: false,
+  }),
+  useReviewOrders: () => ({
+    data: {
+      items: spies.reviewOrders.current,
+      total: spies.reviewOrders.current.length,
+      page: 1,
+      pageSize: 5,
+      counts: {
+        total: spies.reviewOrders.current.length,
+        pending: 0,
+        recheck: 0,
+        returned: 0,
+        approved: 0,
+      },
+    },
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useReviewOrder: () => ({
+    data: spies.reviewDetail.current,
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
   }),
 }));
 
@@ -192,6 +222,8 @@ beforeEach(() => {
   spies.checkMutateAsync.mockResolvedValue(CLEAN_CHECK);
   spies.submissions.current = [];
   spies.createSubmissionMutateAsync.mockReset();
+  spies.reviewOrders.current = [];
+  spies.reviewDetail.current = null;
 });
 
 describe('创意脚本写作台', () => {
@@ -432,5 +464,72 @@ describe('创意脚本写作台', () => {
       expect(screen.getByText('预检未通过：高风险 1 项、中风险 0 项未清零，请先修改再提交')).toBeInTheDocument(),
     );
     expect(screen.getByRole('dialog')).toHaveTextContent('提交卡审');
+  });
+
+  it('写作台显示当前版本审稿状态与批注，可跳转审稿单；通过显示审稿通过版', () => {
+    spies.reviewOrders.current = [
+      {
+        id: 'p-1',
+        code: 'P0001',
+        scriptId: 's-1',
+        scriptTitle: '通勤外套 · 按段脚本',
+        versionId: 'v-2',
+        versionNo: 2,
+        roundNo: 1,
+        status: 'returned',
+        submittedAt: '2027-01-02T09:00:00Z',
+        createdAt: '2027-01-02T09:00:00Z',
+        updatedAt: '2027-01-02T09:00:00Z',
+      },
+    ];
+    spies.reviewDetail.current = {
+      id: 'p-1',
+      code: 'P0001',
+      scriptId: 's-1',
+      scriptTitle: '通勤外套 · 按段脚本',
+      versionId: 'v-2',
+      versionNo: 2,
+      roundNo: 1,
+      status: 'returned',
+      summaryNote: '请按批注修改',
+      comments: [
+        {
+          id: 'c-1',
+          reviewId: 'p-1',
+          versionId: 'v-2',
+          segmentKey: 'A',
+          field: 'voiceover',
+          issue: '卖点不聚焦',
+          suggestion: '改成具体场合',
+          authorId: 'u-2',
+          authorName: '张敏',
+          createdAt: '2027-01-02T09:30:00Z',
+        },
+      ],
+      createdAt: '2027-01-02T09:00:00Z',
+      updatedAt: '2027-01-02T09:30:00Z',
+    };
+    const { unmount } = renderPage();
+    expect(screen.getByText('审稿状态')).toBeInTheDocument();
+    expect(screen.getByText('退回修改')).toBeInTheDocument();
+    expect(screen.getByText('P0001')).toBeInTheDocument();
+    expect(screen.getByText('请按批注修改')).toBeInTheDocument();
+    expect(screen.getByText('卖点不聚焦')).toBeInTheDocument();
+    expect(screen.getByText('建议：改成具体场合')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看审稿单' }));
+    expect(spies.navigate).toHaveBeenCalledWith('/teardown/reviews/p-1');
+    unmount();
+
+    spies.reviewOrders.current = [
+      { ...spies.reviewOrders.current[0], status: 'approved', summaryNote: '' },
+    ];
+    spies.reviewDetail.current = {
+      ...spies.reviewDetail.current,
+      status: 'approved',
+      summaryNote: '',
+      comments: [],
+    };
+    renderPage();
+    expect(screen.getByText('审稿通过版')).toBeInTheDocument();
   });
 });

@@ -3792,6 +3792,48 @@ export interface ReviewAlignmentOut {
   metrics?: ReviewAlignOptionOut[];
 }
 
+/** ReviewChecklistOut */
+export interface ReviewChecklistOut {
+  caseValid?: boolean;
+  originalOk?: boolean;
+  frameworkMatch?: boolean;
+  audienceMatch?: boolean;
+  hook3s?: boolean;
+  ctaProduct?: boolean;
+}
+
+/** ReviewChecklistPatchIn */
+export interface ReviewChecklistPatchIn {
+  caseValid?: boolean | null;
+  originalOk?: boolean | null;
+  frameworkMatch?: boolean | null;
+  audienceMatch?: boolean | null;
+  hook3s?: boolean | null;
+  ctaProduct?: boolean | null;
+}
+
+/** ReviewCommentIn */
+export interface ReviewCommentIn {
+  segmentKey?: string;
+  field: "voiceover" | "visual" | "subtitle" | "case" | "framework";
+  issue: string;
+  suggestion?: string;
+}
+
+/** ReviewCommentOut */
+export interface ReviewCommentOut {
+  id: string;
+  reviewId?: string;
+  versionId?: string;
+  segmentKey?: string;
+  field?: string;
+  issue?: string;
+  suggestion?: string;
+  authorId?: string;
+  authorName?: string;
+  createdAt: string;
+}
+
 /** 单片逐日：消耗与前 3 秒留存。 */
 export interface ReviewDailyPointOut {
   statDate: string;
@@ -3800,6 +3842,12 @@ export interface ReviewDailyPointOut {
   roi?: number | null;
   plays?: number;
   rate3s?: number | null;
+}
+
+/** ReviewDecisionIn */
+export interface ReviewDecisionIn {
+  decision: "approved" | "returned";
+  summaryNote?: string;
 }
 
 /** 一个维度 × 一个指标的全部取值。 */
@@ -3882,6 +3930,20 @@ export interface ReviewFunnelStepOut {
   keepRate?: number | null;
 }
 
+/** ReviewGatesOut */
+export interface ReviewGatesOut {
+  caseVideo?: boolean;
+  framework?: boolean;
+  script?: boolean;
+}
+
+/** ReviewGatesPatchIn */
+export interface ReviewGatesPatchIn {
+  caseVideo?: boolean | null;
+  framework?: boolean | null;
+  script?: boolean | null;
+}
+
 /** 单片诊断：漏斗 + 段落时间轴 + 逐日 + 内容特征。 */
 export interface ReviewItemOut {
   itemId: string;
@@ -3918,6 +3980,87 @@ export interface ReviewItemOut {
 export interface ReviewItemRefOut {
   id: string;
   name: string;
+}
+
+/** ReviewOrderCountsOut */
+export interface ReviewOrderCountsOut {
+  total?: number;
+  pending?: number;
+  recheck?: number;
+  returned?: number;
+  approved?: number;
+}
+
+/** ReviewOrderDetailOut */
+export interface ReviewOrderDetailOut {
+  id: string;
+  code: string;
+  scriptId: string;
+  scriptTitle?: string;
+  versionId: string;
+  versionNo?: number;
+  qId?: string;
+  qCode?: string;
+  frameworkCode?: string;
+  roundNo?: number;
+  status?: string;
+  assigneeId?: string;
+  assigneeName?: string;
+  submittedBy?: string;
+  submittedByName?: string;
+  submittedAt?: string | null;
+  firstOpenedAt?: string | null;
+  finishedAt?: string | null;
+  summaryNote?: string;
+  commentCount?: number;
+  createdAt: string;
+  updatedAt: string;
+  gates?: ReviewGatesOut;
+  checklist?: ReviewChecklistOut;
+  version?: ContentScriptVersionOut | null;
+  comments?: ReviewCommentOut[];
+  history?: ReviewOrderSummaryOut[];
+}
+
+/** ReviewOrderGatesUpdateIn */
+export interface ReviewOrderGatesUpdateIn {
+  gates?: ReviewGatesPatchIn | null;
+  checklist?: ReviewChecklistPatchIn | null;
+}
+
+/** ReviewOrderListOut */
+export interface ReviewOrderListOut {
+  items?: ReviewOrderSummaryOut[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  counts?: ReviewOrderCountsOut;
+}
+
+/** ReviewOrderSummaryOut */
+export interface ReviewOrderSummaryOut {
+  id: string;
+  code: string;
+  scriptId: string;
+  scriptTitle?: string;
+  versionId: string;
+  versionNo?: number;
+  qId?: string;
+  qCode?: string;
+  frameworkCode?: string;
+  roundNo?: number;
+  status?: string;
+  assigneeId?: string;
+  assigneeName?: string;
+  submittedBy?: string;
+  submittedByName?: string;
+  submittedAt?: string | null;
+  firstOpenedAt?: string | null;
+  finishedAt?: string | null;
+  summaryNote?: string;
+  commentCount?: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /** 概览：池基线 + 显著结论（只含置信区间不含 1.0 的）。 */
@@ -8563,6 +8706,20 @@ export interface EndpointData {
   "POST /api/v1/teardown/reports/{report_id}/scripts": TeardownScriptOut;
   /** 修改报告标签（整条 / 逐镜头 / 结构段落） */
   "PUT /api/v1/teardown/reports/{report_id}/tags": ReportOut;
+  /** 审稿队列（只收卡审已通过版本） */
+  "GET /api/v1/teardown/review-orders": ReviewOrderListOut;
+  /** 审稿单详情 */
+  "GET /api/v1/teardown/review-orders/{review_id}": ReviewOrderDetailOut;
+  /** 认领审稿单（未认领时也可在首次勾选/批注时自动认领） */
+  "POST /api/v1/teardown/review-orders/{review_id}/claim": ReviewOrderDetailOut;
+  /** 新增审稿批注（段+字段或案例/框架） */
+  "POST /api/v1/teardown/review-orders/{review_id}/comments": ReviewOrderDetailOut;
+  /** 删除审稿批注（本人或超管，审稿单未结束时） */
+  "DELETE /api/v1/teardown/review-orders/{review_id}/comments/{comment_id}": ReviewOrderDetailOut;
+  /** 审稿结论（通过并冻结 / 退回修改） */
+  "POST /api/v1/teardown/review-orders/{review_id}/decision": ReviewOrderDetailOut;
+  /** 勾选三关 / 6 项检查单 */
+  "PATCH /api/v1/teardown/review-orders/{review_id}/gates": ReviewOrderDetailOut;
   /** 内容复盘：维度 × 指标的提升度与置信区间 */
   "GET /api/v1/teardown/review/dimension": ReviewDimensionOut;
   /** 内容实验台账：建议 → 采纳 → 结果 */

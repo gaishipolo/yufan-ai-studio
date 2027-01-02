@@ -17,6 +17,8 @@ import {
   useCardSubmissions,
   useContentScript,
   useContentScriptVersion,
+  useReviewOrder,
+  useReviewOrders,
   useRunComplianceCheck,
   useSaveContentScriptVersion,
 } from '@app/entities/teardown/api/teardown.queries';
@@ -28,6 +30,7 @@ import type {
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
 import { CheckStats, HitList } from '@app/features/teardown/compliance/ComplianceHits';
 import { submissionStatusMeta } from '@app/features/teardown/compliance/meta';
+import { commentLocation, reviewStatusMeta } from '@app/features/teardown/reviews/meta';
 import { ReferencePickerModal } from './ReferencePickerModal';
 import { SegmentCard } from './SegmentCard';
 import { SubmitCardModal } from './SubmitCardModal';
@@ -229,7 +232,17 @@ function ScriptEditor({
     page: 1,
     pageSize: 10,
   });
+  const navigate = useNavigate();
   const latestSubmission = (submissionsQ.data?.items ?? [])[0];
+  const reviewOrdersQ = useReviewOrders({
+    only: 'all',
+    scriptId,
+    versionId: version?.id ?? '',
+    page: 1,
+    pageSize: 5,
+  });
+  const latestReview = (reviewOrdersQ.data?.items ?? [])[0];
+  const reviewDetailQ = useReviewOrder(latestReview?.id, Boolean(latestReview?.id));
   const [realtime, setRealtime] = useState<ComplianceCheckOut | null>(null);
   const [checkError, setCheckError] = useState('');
   const [submitOpen, setSubmitOpen] = useState(false);
@@ -432,6 +445,62 @@ function ScriptEditor({
               </div>
             ) : (
               <p className="mt-1.5 text-meta text-ink-mute">当前版本还没有送审单</p>
+            )}
+          </div>
+
+          <div className="mt-3 border-t border-line-soft pt-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h2 className="text-xs font-medium text-ink">审稿状态</h2>
+              {latestReview && (
+                <div className="ml-auto">
+                  <Chip tone={reviewStatusMeta(latestReview.status).tone}>
+                    {reviewStatusMeta(latestReview.status).label}
+                  </Chip>
+                </div>
+              )}
+            </div>
+            {latestReview ? (
+              <div className="mt-1.5 flex flex-col gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-meta text-ink-mute">{latestReview.code}</span>
+                  <span className="text-meta text-ink-mute">第 {latestReview.roundNo ?? 1} 轮</span>
+                  {latestReview.status === 'approved' && <Chip tone="ok">审稿通过版</Chip>}
+                </div>
+                {latestReview.status === 'returned' && reviewDetailQ.data?.summaryNote && (
+                  <p className="rounded-md border border-warn-line bg-warn-soft/40 px-2 py-1.5 text-meta leading-relaxed text-ink-soft">
+                    {reviewDetailQ.data.summaryNote}
+                  </p>
+                )}
+                {(reviewDetailQ.data?.comments ?? []).length > 0 && (
+                  <ul className="flex flex-col gap-1">
+                    {(reviewDetailQ.data?.comments ?? []).map((comment) => (
+                      <li
+                        key={comment.id}
+                        className="rounded-md border border-line-soft bg-panel-soft/40 px-2 py-1.5 text-meta leading-relaxed text-ink-soft"
+                      >
+                        <span className="font-medium text-ink">{commentLocation(comment)}</span>
+                        <span className="ml-1">{comment.issue}</span>
+                        {comment.suggestion && (
+                          <span className="block text-ink-mute">建议：{comment.suggestion}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      navigate(`/teardown/reviews/${encodeURIComponent(latestReview.id)}`)
+                    }
+                  >
+                    查看审稿单
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <p className="mt-1.5 text-meta text-ink-mute">当前版本还没有审稿单</p>
             )}
           </div>
         </aside>

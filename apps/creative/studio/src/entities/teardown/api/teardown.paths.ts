@@ -168,6 +168,18 @@ export const teardownPaths = {
     submissionResult: (id: string) => P + '/card-submissions/' + enc(id) + '/result',
   },
 
+  /* 审稿台（V9.2 11）：审稿单 P / 三关与检查单 / 批注 / 结论 */
+  reviewOrders: {
+    list: P + '/review-orders',
+    item: (id: string) => P + '/review-orders/' + enc(id),
+    claim: (id: string) => P + '/review-orders/' + enc(id) + '/claim',
+    gates: (id: string) => P + '/review-orders/' + enc(id) + '/gates',
+    comments: (id: string) => P + '/review-orders/' + enc(id) + '/comments',
+    comment: (id: string, commentId: string) =>
+      P + '/review-orders/' + enc(id) + '/comments/' + enc(commentId),
+    decision: (id: string) => P + '/review-orders/' + enc(id) + '/decision',
+  },
+
   shareLinks: P + '/share-links',
   shareLink: (id: string) => P + '/share-links/' + enc(id),
   shareLinkRevoke: (id: string) => P + '/share-links/' + enc(id) + '/revoke',
