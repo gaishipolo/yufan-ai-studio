@@ -107,7 +107,8 @@ def _segments_out(raw: Any) -> list[ContentScriptSegmentOut]:
             for b in (item.get("benchmark") or [])
             if isinstance(b, dict)
         ]
-        assign_raw = item.get("assign") if isinstance(item.get("assign"), dict) else {}
+        assign_value = item.get("assign")
+        assign_raw: dict[str, Any] = assign_value if isinstance(assign_value, dict) else {}
         out.append(
             ContentScriptSegmentOut(
                 key=str(item.get("key") or "A"),

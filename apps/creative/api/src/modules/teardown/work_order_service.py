@@ -262,6 +262,8 @@ async def _enrich_orders(
             delivered=counts.get("delivered", 0),
             accepted=counts.get("accepted", 0),
         )
+        q_row = submissions.get(row.q_id)
+        p_row = reviews.get(row.p_id)
         out.append(
             WorkOrderSummaryOut(
                 id=row.id,
@@ -271,8 +273,8 @@ async def _enrich_orders(
                 version_id=row.version_id or "",
                 version_no=int(version.version_no) if version is not None else 0,
                 framework_code=framework_code_of(version.segments) if version is not None else "",
-                q_code=submissions.get(row.q_id).code if submissions.get(row.q_id) else "",
-                p_code=reviews.get(row.p_id).code if reviews.get(row.p_id) else "",
+                q_code=q_row.code if q_row is not None else "",
+                p_code=p_row.code if p_row is not None else "",
                 owner_id=row.owner_id or "",
                 owner_name=names.get(row.owner_id, ""),
                 due_at=row.due_at or "",
@@ -478,7 +480,8 @@ async def create_work_order(
     segments: list[TeardownWorkOrderSegment] = []
     for index, item in enumerate(raw_segments, start=1):
         key = str(item.get("key") or "").strip()[:8]
-        assign = item.get("assign") if isinstance(item.get("assign"), dict) else {}
+        assign_value = item.get("assign")
+        assign: dict[str, Any] = assign_value if isinstance(assign_value, dict) else {}
         mode = str(assign.get("mode") or "")
         if mode not in VALID_METHODS:
             mode = ""

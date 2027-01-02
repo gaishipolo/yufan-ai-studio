@@ -401,13 +401,18 @@ async def get_check(session: AsyncSession, check_id: str) -> ComplianceCheckOut:
         )
     )
     rules = {rule.id: rule for rule in await _load_all_rules(session)}
+
+    def rule_code(rule_id: str | None) -> str:
+        matched = rules.get(rule_id or "")
+        return matched.code if matched is not None else ""
+
     hit_rows: list[TeardownComplianceHit] = sorted(
         hits,
         key=lambda hit: hit_sort_key(
             hit.risk_level or "",
             hit.segment_key or "",
             hit.field or "",
-            rules.get(hit.rule_id).code if rules.get(hit.rule_id) else "",
+            rule_code(hit.rule_id),
             hit.matched_text or "",
         ),
     )
@@ -489,7 +494,6 @@ async def run_check(
         return await get_check(session, check_id)
 
     # 实时预检（不落库）：优先用前端传来的草稿正文，否则按版本快照或临时文本
-    targets: list[ScanTarget]
     script_id = ""
     version_id = ""
     if payload.segments is not None:

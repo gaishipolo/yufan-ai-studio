@@ -12,6 +12,7 @@ from core.schema import CamelModel, UtcDateTime
 RiskLevel = Literal["high", "medium", "low"]
 RuleMatchType = Literal["literal", "variant", "regex"]
 RuleField = Literal["voiceover", "subtitle", "title", "visual_prompt"]
+DEFAULT_RULE_FIELDS: tuple[RuleField, ...] = ("voiceover", "subtitle", "title")
 RuleStatus = Literal["active", "inactive"]
 CardStatus = Literal["pending_submit", "submitted", "approved", "rejected"]
 CardResult = Literal["approved", "rejected"]
@@ -23,7 +24,7 @@ class ComplianceRuleIn(CamelModel):
     match_type: RuleMatchType = "literal"
     terms: list[str] = Field(min_length=1, max_length=100)
     field_scope: list[RuleField] = Field(
-        default_factory=lambda: ["voiceover", "subtitle", "title"],
+        default_factory=lambda: list(DEFAULT_RULE_FIELDS),
         min_length=1,
         max_length=4,
     )

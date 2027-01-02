@@ -227,9 +227,11 @@ def parse_rules_import(file_name: str, data: bytes) -> list[ComplianceRuleIn]:
             }
             parsed.append(ComplianceRuleIn.model_validate(payload))
         except ValidationError as exc:
-            first = exc.errors()[0] if exc.errors() else {}
-            field = ".".join(str(part) for part in first.get("loc", ())) or "字段"
-            raise BadRequest(f"第 {row_no} 行：{field} 校验失败（{first.get('msg', '')}）") from exc
+            errors = exc.errors()
+            first = errors[0] if errors else None
+            field = ".".join(str(part) for part in first["loc"]) if first is not None else ""
+            message = first["msg"] if first is not None else ""
+            raise BadRequest(f"第 {row_no} 行：{field or '字段'} 校验失败（{message}）") from exc
     if not parsed:
         raise BadRequest("导入文件没有规则数据")
     return parsed
