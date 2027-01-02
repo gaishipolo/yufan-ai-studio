@@ -15,6 +15,8 @@ import type { InboxMessage, InboxTodo, InboxTodoFilter } from '@/entities/inbox/
 import { useCan } from '@/shared/access/use-access';
 import { cn } from '@/shared/lib/cn';
 import { formatDateTime } from '@/shared/lib/format';
+import { isKnownRoutePath } from '@/shared/registry/products';
+import { useOptionalRegistry } from '@/shared/registry/use-registry';
 import {
   Button,
   EmptyState,
@@ -40,7 +42,10 @@ type InboxTab = 'messages' | 'todos';
  */
 export default function InboxPage() {
   const navigate = useNavigate();
+  const registry = useOptionalRegistry();
   const [searchParams, setSearchParams] = useSearchParams();
+  const resolveLink = (url: string | null | undefined): string | undefined =>
+    registry && url && isKnownRoutePath(registry.routes, url) ? url : undefined;
   const tab: InboxTab = searchParams.get('tab') === 'todos' ? 'todos' : 'messages';
 
   const [messagePage, setMessagePage] = useState(1);
@@ -156,20 +161,19 @@ export default function InboxPage() {
             <EmptyState icon={<Bell size={22} aria-hidden />} title="暂无消息" />
           ) : (
             <ul className="divide-y divide-line-soft">
-              {(messagesQuery.data?.items ?? []).map((message) => (
-                <li key={message.id}>
-                  <MessageRow
-                    message={message}
-                    expanded={expandedId === message.id}
-                    onToggle={() => toggleMessage(message)}
-                    onOpen={
-                      message.linkUrl
-                        ? () => navigate(message.linkUrl ?? '/messages')
-                        : undefined
-                    }
-                  />
-                </li>
-              ))}
+              {(messagesQuery.data?.items ?? []).map((message) => {
+                const target = resolveLink(message.linkUrl);
+                return (
+                  <li key={message.id}>
+                    <MessageRow
+                      message={message}
+                      expanded={expandedId === message.id}
+                      onToggle={() => toggleMessage(message)}
+                      onOpen={target ? () => navigate(target) : undefined}
+                    />
+                  </li>
+                );
+              })}
             </ul>
           )}
           <Pager
@@ -217,21 +221,20 @@ export default function InboxPage() {
               />
             ) : (
               <ul className="divide-y divide-line-soft">
-                {(todosQuery.data?.items ?? []).map((todo) => (
-                  <TodoRow
-                    key={todo.id}
-                    todo={todo}
-                    completing={completeTodo.isPending && completeTodo.variables === todo.id}
-                    reopening={reopenTodo.isPending && reopenTodo.variables === todo.id}
-                    onComplete={() => completeTodo.mutate(todo.id)}
-                    onReopen={() => reopenTodo.mutate(todo.id)}
-                    onOpen={
-                      todo.linkUrl
-                        ? () => navigate(todo.linkUrl ?? '/messages?tab=todos')
-                        : undefined
-                    }
-                  />
-                ))}
+                {(todosQuery.data?.items ?? []).map((todo) => {
+                  const target = resolveLink(todo.linkUrl);
+                  return (
+                    <TodoRow
+                      key={todo.id}
+                      todo={todo}
+                      completing={completeTodo.isPending && completeTodo.variables === todo.id}
+                      reopening={reopenTodo.isPending && reopenTodo.variables === todo.id}
+                      onComplete={() => completeTodo.mutate(todo.id)}
+                      onReopen={() => reopenTodo.mutate(todo.id)}
+                      onOpen={target ? () => navigate(target) : undefined}
+                    />
+                  );
+                })}
               </ul>
             )}
             <Pager

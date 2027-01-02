@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessProvider } from '@/shared/access/AccessProvider';
+import { createRegistry, defineModule } from '@/shared/registry';
+import { RegistryProvider } from '@/shared/registry/RegistryProvider';
 import { NotificationBell } from './NotificationBell';
 
 const { state } = vi.hoisted(() => ({
@@ -26,17 +28,41 @@ function LocationProbe() {
   return <div>{location.pathname + location.search}</div>;
 }
 
+const stubLoad = () => Promise.resolve({ default: () => null });
+const TEST_REGISTRY = createRegistry(
+  [
+    defineModule({
+      id: 'inbox',
+      routes: [{ path: 'messages', load: stubLoad }],
+    }),
+    defineModule({
+      id: 'teardown',
+      product: 'teardown',
+      routes: [
+        { path: 'teardown/work-orders/:workOrderId', load: stubLoad },
+        { path: 'teardown/scripts/:scriptId', load: stubLoad },
+      ],
+    }),
+  ],
+  [
+    { id: 'ai', label: 'AI 工作台', home: '/tasks', order: 1 },
+    { id: 'teardown', label: '创意拆解', home: '/teardown/work-orders', order: 2 },
+  ],
+);
+
 function renderBell(permissions: string[] = ['inbox:read']) {
   return render(
     <MemoryRouter initialEntries={['/']}>
       <AccessProvider
         subject={{ id: 'u_1', name: '老大', roles: ['admin'], permissions }}
       >
-        <Routes>
-          <Route path="/" element={<NotificationBell />} />
-          <Route path="/messages" element={<LocationProbe />} />
-          <Route path="*" element={<LocationProbe />} />
-        </Routes>
+        <RegistryProvider registry={TEST_REGISTRY}>
+          <Routes>
+            <Route path="/" element={<NotificationBell />} />
+            <Route path="/messages" element={<LocationProbe />} />
+            <Route path="*" element={<LocationProbe />} />
+          </Routes>
+        </RegistryProvider>
       </AccessProvider>
     </MemoryRouter>,
   );
@@ -122,7 +148,7 @@ describe('NotificationBell', () => {
     expect(await screen.findByText('/messages')).toBeInTheDocument();
   });
 
-  it('点带 linkUrl 的待办条目跳到该链接，且不标记已读', async () => {
+  it('点未命中已注册路由的待办 linkUrl 时回落到消息页待办页签，且不标记已读', async () => {
     const user = userEvent.setup();
     state.summary.data = { count: 2, unreadMessages: 1, pendingTodos: 1, recent: RECENT };
     renderBell();
@@ -131,7 +157,24 @@ describe('NotificationBell', () => {
     await user.click(screen.getByRole('button', { name: /写脚本：春季新品/ }));
 
     expect(state.markRead).not.toHaveBeenCalled();
-    expect(await screen.findByText('/task-orders/o_1')).toBeInTheDocument();
+    expect(await screen.findByText('/messages?tab=todos')).toBeInTheDocument();
+  });
+
+  it('点命中已注册路由的待办 linkUrl 时直达目标页，且不标记已读', async () => {
+    const user = userEvent.setup();
+    state.summary.data = {
+      count: 1,
+      unreadMessages: 0,
+      pendingTodos: 1,
+      recent: [{ ...RECENT[0], linkUrl: '/teardown/work-orders/w-1' }],
+    };
+    renderBell();
+
+    await user.click(screen.getByRole('button', { name: /消息与待办/ }));
+    await user.click(screen.getByRole('button', { name: /写脚本：春季新品/ }));
+
+    expect(state.markRead).not.toHaveBeenCalled();
+    expect(await screen.findByText('/teardown/work-orders/w-1')).toBeInTheDocument();
   });
 
   it('待办条目没有 linkUrl 时进入消息页待办页签', async () => {

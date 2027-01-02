@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 from auth_support import admin_headers, suffix
@@ -378,3 +379,42 @@ def test_service_recipients_by_permission_and_names(
         ).status_code
         == 400
     )
+
+
+def test_service_recipients_name_lookup_scans_all_pages(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from core.config import settings
+    from core.ports import user_directory as user_dir
+
+    monkeypatch.setattr(settings, "inbox_service_token", SERVICE_TOKEN)
+    calls: list[tuple[str, int, int]] = []
+
+    async def fake_search(
+        session: object,
+        *,
+        keyword: str = "",
+        role_id: str | None = None,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> tuple[list[SimpleNamespace], int]:
+        calls.append((keyword, offset, limit))
+        if offset == 0:
+            rows = [
+                SimpleNamespace(id=f"other-{i}", username=f"other{i}", name="张伟明")
+                for i in range(50)
+            ]
+            return rows, 51
+        return [SimpleNamespace(id="u-exact", username="zhangwei", name="张伟")], 51
+
+    monkeypatch.setattr(user_dir, "search_active_users", fake_search)
+    resp = client.post(
+        f"{INBOX}/service/recipients",
+        json={"names": ["张伟"]},
+        headers=_service_headers(),
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["data"]["items"] == [
+        {"id": "u-exact", "name": "张伟", "username": "zhangwei"}
+    ]
+    assert [item[1] for item in calls] == [0, 50]

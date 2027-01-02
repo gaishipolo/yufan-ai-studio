@@ -526,6 +526,6 @@ async def decide_review(
     version = await session.get(TeardownContentScriptVersion, row.version_id)
     if script is not None and version is not None:
         await notifications.notify_review_decided(
-            session, actor.id, row, script, version, row.status, note
+            row, script, version, row.status, note
         )
     return await get_review_order(session, row.id)

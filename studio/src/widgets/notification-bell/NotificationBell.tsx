@@ -6,6 +6,8 @@ import type { InboxRecentItem } from '@/entities/inbox/model/types';
 import { useCan } from '@/shared/access/use-access';
 import { cn } from '@/shared/lib/cn';
 import { formatRelative } from '@/shared/lib/format';
+import { isKnownRoutePath } from '@/shared/registry/products';
+import { useOptionalRegistry } from '@/shared/registry/use-registry';
 
 /** 角标超过 9 条显示 9+，避免两位数把圆点撑变形 */
 const MAX_BADGE = 9;
@@ -16,12 +18,13 @@ const INBOX_PATH = '/messages';
 /**
  * 顶栏铃铛：未读总数 = 未读消息 + 待处理待办。
  *
- * 下拉先看最近 3 条未读（由 `/inbox/summary` 给出），点条目优先跳到它的 `linkUrl`，
- * 没有链接再进消息与待办页对应页签；「查看全部」进消息与待办页。
- * 没有 `inbox:read` 权限时不渲染，也不发请求。
+ * 下拉先看最近 3 条未读（由 `/inbox/summary` 给出），点条目优先跳到它的 `linkUrl`；
+ * 链接为空或未命中当前应用注册路由时，回落到消息与待办页对应页签。
+ * 「查看全部」进消息与待办页。没有 `inbox:read` 权限时不渲染，也不发请求。
  */
 export function NotificationBell() {
   const allowed = useCan('inbox:read');
+  const registry = useOptionalRegistry();
   const navigate = useNavigate();
   const { data } = useInboxSummary(allowed);
   const markRead = useMarkMessageRead();
@@ -60,8 +63,8 @@ export function NotificationBell() {
   const openItem = (item: InboxRecentItem) => {
     if (item.kind === 'message') markRead.mutate(item.id);
     setOpen(false);
-    if (item.linkUrl) {
-      navigate(item.linkUrl);
+    if (registry && isKnownRoutePath(registry.routes, item.linkUrl)) {
+      navigate(item.linkUrl ?? INBOX_PATH);
       return;
     }
     navigate(item.kind === 'todo' ? `${INBOX_PATH}?tab=todos` : INBOX_PATH);

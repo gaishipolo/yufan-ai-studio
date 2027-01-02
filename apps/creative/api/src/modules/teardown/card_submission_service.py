@@ -243,9 +243,7 @@ async def create_submission(
     )
     session.add(row)
     await session.commit()
-    await notifications.notify_submission_created(
-        session, actor.id, row, script, version
-    )
+    await notifications.notify_submission_created(actor.id, row, script, version)
     return await get_submission(session, row.id)
 
 
@@ -283,6 +281,6 @@ async def record_submission_result(
     version = await session.get(TeardownContentScriptVersion, row.version_id)
     if script is not None and version is not None:
         await notifications.notify_submission_result(
-            session, actor.id, row, script, version, review
+            actor.id, row, script, version, review
         )
     return await get_submission(session, row.id)

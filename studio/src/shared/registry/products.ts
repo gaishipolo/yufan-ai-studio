@@ -36,6 +36,22 @@ function routePatternMatches(pathname: string, routePath: string): boolean {
   return true;
 }
 
+/**
+ * 站内相对链接是否命中注册表里的真实路由（支持 ?query / #hash 与 :param）。
+ *
+ * 用于消息/待办的 linkUrl 跳转：后端可能写入尚未做前端页面的链接（如
+ * 任务单的 /task-orders/{id}），未命中时不应当作可跳转目标。
+ */
+export function isKnownRoutePath(
+  routes: ResolvedRoute[],
+  url: string | null | undefined,
+): boolean {
+  if (!url) return false;
+  if (!url.startsWith('/') || url.startsWith('//')) return false;
+  const pathname = url.split(/[?#]/)[0] || '/';
+  return routes.some((route) => routePatternMatches(pathname, route.path));
+}
+
 /** 当前 URL 属于哪个产品：取最长命中的路由，嵌套详情页也跟着父路由走（支持带 :param 的路由）。 */
 export function productForPath(
   routes: ResolvedRoute[],

@@ -313,20 +313,27 @@ class InboxService:
                     )
 
         for name in wanted_names:
-            rows, _ = await search_active_users(
-                self.session, keyword=name, offset=0, limit=50
-            )
             needle = name.casefold()
-            for row in rows:
-                if row.id in excluded:
-                    continue
-                if row.username.casefold() != needle and row.name.casefold() != needle:
-                    continue
-                found[row.id] = InboxRecipientRefOut(
-                    id=row.id,
-                    name=row.name or row.username,
-                    username=row.username,
+            offset = 0
+            while True:
+                rows, total = await search_active_users(
+                    self.session, keyword=name, offset=offset, limit=100
                 )
+                if not rows:
+                    break
+                for row in rows:
+                    if row.id in excluded:
+                        continue
+                    if row.username.casefold() != needle and row.name.casefold() != needle:
+                        continue
+                    found[row.id] = InboxRecipientRefOut(
+                        id=row.id,
+                        name=row.name or row.username,
+                        username=row.username,
+                    )
+                offset += len(rows)
+                if offset >= total:
+                    break
         return sorted(found.values(), key=lambda item: (item.name, item.id))
 
     @staticmethod

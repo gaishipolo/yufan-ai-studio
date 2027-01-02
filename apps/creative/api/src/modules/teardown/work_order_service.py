@@ -481,7 +481,7 @@ async def create_work_order(
         segments.append(segment)
     await session.commit()
     await notifications.notify_work_order_created(
-        session, actor.id, row, script, version, segments
+        actor.id, row, script, version, segments
     )
     return await get_work_order(session, row.id)
 
@@ -577,7 +577,6 @@ async def update_segments(
         version = await session.get(TeardownContentScriptVersion, row.version_id)
         if script is not None and version is not None:
             await notifications.notify_segments_dispatched(
-                session,
                 row,
                 script,
                 version,

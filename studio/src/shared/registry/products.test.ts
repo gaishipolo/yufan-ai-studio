@@ -4,7 +4,7 @@ import type { Subject } from '@/shared/access/types';
 import { createRegistry } from './create-registry';
 import { defineModule } from './define-module';
 import { firstAccessiblePath } from './first-accessible';
-import { navGroupsForProduct, productForPath } from './products';
+import { isKnownRoutePath, navGroupsForProduct, productForPath } from './products';
 
 const load = () => Promise.resolve({ default: () => null });
 
@@ -66,6 +66,18 @@ describe('产品隔离', () => {
   it('嵌套详情页跟着父路由归到同一产品', () => {
     expect(productForPath(registry.routes, '/mixcut/tasks/ord_1')).toBe('mixcut');
     expect(productForPath(registry.routes, '/tasks/anything')).toBe('ai');
+  });
+
+  it('站内链接只命中注册表中的真实路由，忽略查询串/锚点与外部地址', () => {
+    expect(isKnownRoutePath(registry.routes, '/tasks')).toBe(true);
+    expect(isKnownRoutePath(registry.routes, '/tasks?tab=1')).toBe(true);
+    expect(isKnownRoutePath(registry.routes, '/mixcut/tasks#top')).toBe(true);
+    expect(isKnownRoutePath(registry.routes, '/task-orders/o_1')).toBe(false);
+    expect(isKnownRoutePath(registry.routes, '/teardown/unknown')).toBe(false);
+    expect(isKnownRoutePath(registry.routes, 'https://example.com/tasks')).toBe(false);
+    expect(isKnownRoutePath(registry.routes, '//evil.example/x')).toBe(false);
+    expect(isKnownRoutePath(registry.routes, null)).toBe(false);
+    expect(isKnownRoutePath(registry.routes, '')).toBe(false);
   });
 
   it('带 :param 的路由也能归到所属产品（详情页不回落默认产品）', () => {

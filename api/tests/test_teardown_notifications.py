@@ -539,6 +539,21 @@ def test_teardown_events_create_and_close_inbox_todos(
         c["ref_key"] == f"w:{w_id}:dispatch" and c["user_id"] is None for c in log.closed
     )
 
+    # 9b) 已交片后修改段位执行人：不再新建派发待办/站内信
+    log.todos.clear()
+    log.messages.clear()
+    log.closed.clear()
+    _expect_ok(
+        client.patch(
+            f"{WORK_ORDERS}/{w_id}/segments",
+            json={"segments": [{"id": seg_a["id"], "assigneeId": reviewer["code"]}]},
+            headers=producer["headers"],
+        )
+    )
+    assert log.todos == []
+    assert log.messages == []
+    assert any(c["ref_key"] == f"w:{w_id}:dispatch" for c in log.closed)
+
     # 10) 取消 W 也会关闭派发待办（新开一张 W 走取消流程）
     # 先补一条成片已被拒绝？这里直接改状态更简单：建新 W 需要新版本，跳过；
     # 用 update_work_order 将已交片单再置 cancelled 会被允许（状态可改），仍触发关闭。
@@ -715,3 +730,148 @@ def test_remote_inbox_adapters_payload_token_and_neutral_degrade(
     # 未配置远端 base：remote_recipients 返回 None（调用方回退本地端口）
     monkeypatch.setattr(settings, "inbox_remote_base_url", "")
     assert asyncio.run(remote_recipients(permission_codes=["teardown:review"])) is None
+
+def test_segment_alias_change_same_user_keeps_todo(
+    monkeypatch: pytest.MonkeyPatch,
+    captured_ports: SimpleNamespace,
+) -> None:
+    from core.config import settings
+    from modules.teardown import notifications
+
+    monkeypatch.setattr(settings, "inbox_remote_base_url", "")
+
+    async def fake_recipients(names: list[str], *, exclude_ids: tuple[str, ...] = ()) -> list[str]:
+        return ["u-same"]
+
+    monkeypatch.setattr(notifications, "_recipients_by_names", fake_recipients)
+    work_order = SimpleNamespace(id="w-1", code="W0001", status="pending_dispatch")
+    script = SimpleNamespace(id="s-1", title="通勤外套", owner_id="u-owner")
+    version = SimpleNamespace(version_no=1)
+    asyncio.run(
+        notifications.notify_segments_dispatched(
+            work_order,
+            script,
+            version,
+            added_names=["ZhangSan"],
+            removed_names=["zhangsan"],
+        )
+    )
+    assert captured_ports.todos == []
+    assert captured_ports.messages == []
+    assert captured_ports.closed == []
+
+
+def test_remote_notification_events_are_ordered_and_non_blocking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from core.config import settings
+    from core.ports import notifications as notif_port
+    from core.ports import todos as todo_port
+    from modules.inbox.notifications import LocalNotificationSender, LocalTodoWriter
+    from modules.teardown import notifications
+
+    monkeypatch.setattr(settings, "inbox_remote_base_url", "http://cloud.example/api/v1")
+
+    async def scenario() -> None:
+        await notifications.wait_for_pending_notifications()
+        gate = asyncio.Event()
+        events: list[tuple[str, str | None, str | None]] = []
+
+        class OrderedTodoWriter:
+            async def open_todo(self, **kwargs: object) -> str:
+                events.append(
+                    (
+                        "open",
+                        str(kwargs.get("ref_key") or ""),
+                        str(kwargs.get("user_id") or ""),
+                    )
+                )
+                await gate.wait()
+                return "todo"
+
+            async def close_step_todos(self, step_id: str, *, cancelled: bool = False) -> int:
+                return 0
+
+            async def close_order_todos(
+                self, task_order_id: str, *, cancelled: bool = False
+            ) -> int:
+                return 0
+
+            async def close_ref_todos(
+                self,
+                source: str,
+                ref_key: str,
+                *,
+                user_id: str | None = None,
+                cancelled: bool = False,
+            ) -> int:
+                events.append(("close", ref_key, user_id))
+                return 1
+
+            async def close_todo(self, todo_id: str, *, cancelled: bool = False) -> int:
+                return 0
+
+        class NoopSender:
+            async def send(self, **kwargs: object) -> int:
+                return len(kwargs["user_ids"])  # type: ignore[arg-type]
+
+        async def fake_recipients(*args: object, **kwargs: object) -> list[SimpleNamespace]:
+            return [SimpleNamespace(id="u_1", name="one")]
+
+        todo_port.reset_todo_writer()
+        notif_port.reset_notification_sender()
+        todo_port.register_todo_writer(OrderedTodoWriter())
+        notif_port.register_notification_sender(NoopSender())
+        monkeypatch.setattr(notifications, "remote_recipients", fake_recipients)
+        try:
+            sub = SimpleNamespace(
+                id="q-1",
+                code="Q0001",
+                platform="抖音",
+                reject_text="",
+                status="submitted",
+            )
+            rejected = SimpleNamespace(
+                id="q-1",
+                code="Q0001",
+                platform="抖音",
+                reject_text="改稿",
+                status="rejected",
+            )
+            script = SimpleNamespace(id="s-1", title="通勤外套", owner_id="u-owner")
+            version = SimpleNamespace(version_no=1)
+            await asyncio.wait_for(
+                notifications.notify_submission_created("u-owner", sub, script, version),
+                timeout=0.2,
+            )
+            await asyncio.wait_for(
+                notifications.notify_submission_result(
+                    "u-comp", rejected, script, version, None
+                ),
+                timeout=0.2,
+            )
+            await asyncio.sleep(0)
+            # 第一条通知已关闭旧返工待办并阻塞在 q 待办的 open_todo；
+            # 第二条必须等它完成，不能抢先 close q
+            assert events == [
+                ("close", "rework:s-1", None),
+                ("open", "q:q-1", "u_1"),
+            ]
+            gate.set()
+            await asyncio.wait_for(notifications.wait_for_pending_notifications(), timeout=1)
+            assert events == [
+                ("close", "rework:s-1", None),
+                ("open", "q:q-1", "u_1"),
+                ("close", "q:q-1", None),
+                ("open", "rework:s-1", "u-owner"),
+            ]
+        finally:
+            gate.set()
+            await notifications.wait_for_pending_notifications()
+            todo_port.reset_todo_writer()
+            notif_port.reset_notification_sender()
+            todo_port.register_todo_writer(LocalTodoWriter())
+            notif_port.register_notification_sender(LocalNotificationSender())
+
+    asyncio.run(scenario())
+

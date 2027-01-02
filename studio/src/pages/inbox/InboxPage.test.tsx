@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessProvider } from '@/shared/access/AccessProvider';
+import { createRegistry, defineModule } from '@/shared/registry';
+import { RegistryProvider } from '@/shared/registry/RegistryProvider';
 import InboxPage from './InboxPage';
 
 const { state } = vi.hoisted(() => ({
@@ -87,6 +89,29 @@ function LocationProbe() {
   return <div>{location.pathname + location.search}</div>;
 }
 
+const stubLoad = () => Promise.resolve({ default: () => null });
+const TEST_REGISTRY = createRegistry(
+  [
+    defineModule({
+      id: 'inbox',
+      routes: [{ path: 'messages', load: stubLoad }],
+    }),
+    defineModule({
+      id: 'teardown',
+      product: 'teardown',
+      routes: [
+        { path: 'teardown/compliance', load: stubLoad },
+        { path: 'teardown/work-orders/:workOrderId', load: stubLoad },
+        { path: 'teardown/scripts/:scriptId', load: stubLoad },
+      ],
+    }),
+  ],
+  [
+    { id: 'ai', label: 'AI 工作台', home: '/tasks', order: 1 },
+    { id: 'teardown', label: '创意拆解', home: '/teardown/compliance', order: 2 },
+  ],
+);
+
 function renderPage(
   initialEntry = '/messages',
   permissions: string[] = ['page:inbox', 'inbox:read'],
@@ -94,18 +119,20 @@ function renderPage(
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <AccessProvider subject={{ id: 'u_001', name: '老大', roles: ['admin'], permissions }}>
-        <Routes>
-          <Route
-            path="/messages"
-            element={
-              <>
-                <InboxPage />
-                <LocationProbe />
-              </>
-            }
-          />
-          <Route path="*" element={<LocationProbe />} />
-        </Routes>
+        <RegistryProvider registry={TEST_REGISTRY}>
+          <Routes>
+            <Route
+              path="/messages"
+              element={
+                <>
+                  <InboxPage />
+                  <LocationProbe />
+                </>
+              }
+            />
+            <Route path="*" element={<LocationProbe />} />
+          </Routes>
+        </RegistryProvider>
       </AccessProvider>
     </MemoryRouter>,
   );
@@ -312,10 +339,10 @@ describe('InboxPage', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('消息展开后：有 linkUrl 显示查看详情并跳转，无 linkUrl 不显示入口', async () => {
+  it('消息展开后：linkUrl 命中已注册路由时显示查看详情并跳转', async () => {
     const user = userEvent.setup();
     state.messages.data = {
-      items: [MESSAGE_UNREAD, MESSAGE_READ],
+      items: [{ ...MESSAGE_UNREAD, linkUrl: '/teardown/scripts/s-1' }, MESSAGE_READ],
       total: 2,
       page: 1,
       pageSize: 10,
@@ -325,7 +352,21 @@ describe('InboxPage', () => {
     const open = screen.getByRole('button', { name: '查看详情' });
     expect(open).toBeInTheDocument();
     await user.click(open);
-    expect(await screen.findByText('/task-orders/o_1')).toBeInTheDocument();
+    expect(await screen.findByText('/teardown/scripts/s-1')).toBeInTheDocument();
+  });
+
+  it('消息 linkUrl 未命中已注册路由（任务单旧链接）时不显示查看详情', async () => {
+    const user = userEvent.setup();
+    state.messages.data = {
+      items: [MESSAGE_UNREAD],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+    };
+    renderPage();
+    await user.click(screen.getByRole('button', { name: /任务单已完成：春季新品/ }));
+    expect(screen.queryByRole('button', { name: '查看详情' })).not.toBeInTheDocument();
+    expect(screen.getByText('/messages')).toBeInTheDocument();
   });
 
   it('消息没有 linkUrl 时展开不显示查看详情', async () => {
@@ -359,5 +400,28 @@ describe('InboxPage', () => {
     await user.click(screen.getByRole('button', { name: '去处理' }));
     expect(await screen.findByText('/teardown/compliance')).toBeInTheDocument();
     expect(state.completeTodo.mutate).not.toHaveBeenCalled();
+  });
+
+  it('待办 linkUrl 未命中已注册路由（任务单旧链接）时不显示去处理', () => {
+    state.todos.data = {
+      items: [
+        {
+          id: 't_legacy',
+          title: '处理任务单步骤',
+          body: '',
+          source: 'task_order',
+          linkUrl: '/task-orders/o_1',
+          status: 'pending',
+          createdAt: new Date(Date.now() - 60_000).toISOString(),
+          doneAt: null,
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+    };
+    renderPage('/messages?tab=todos');
+    expect(screen.getByText('处理任务单步骤')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '去处理' })).not.toBeInTheDocument();
   });
 });
