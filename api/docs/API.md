@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **473** 个接口 / **18** 个模块
+> 版本 `0.2.0`｜共 **484** 个接口 / **18** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -120,6 +120,7 @@ Authorization: Bearer <accessToken>
 | 权限码 | 名称 | 说明 |
 |---|---|---|
 | `teardown:analyze` | 发起 AI 拆解、拆片对比与同款脚本（会调用付费模型） |  |
+| `teardown:compliance_manage` | 维护卡审规则、录入送审结果 |  |
 | `teardown:manage` | 上传/删除创意视频、编辑归类与报告标签 |  |
 | `teardown:read` | 查看创意拆解库、词表、模板与拆解报告 |  |
 | `teardown:script_write` | 新建/编辑创意脚本并保存版本 |  |
@@ -240,6 +241,7 @@ Authorization: Bearer <accessToken>
 | `page:teardown-ai-insight` | AI 洞察 | 关联接口：teardown:read |
 | `page:teardown-compare` | 拆片对比 | 关联接口：teardown:analyze, teardown:read |
 | `page:teardown-competitors` | 竞品 | 关联接口：teardown:read |
+| `page:teardown-compliance` | 卡审台 | 关联接口：teardown:compliance_manage, teardown:read, teardown:script_write |
 | `page:teardown-library` | 创意库 | 创意库列表与视频拆解详情 |
 | `page:teardown-performance` | 表现分析 | 表现分析看板：达标口径、排行、元素透视、阈值复盘与素材明细 |
 | `page:teardown-products` | 产品 | 关联接口：teardown:read |
@@ -383,7 +385,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 177 | 见下方 `4.8` |
+| 创意拆解 | 188 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3582,7 +3584,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（177 个）
+### 4.8 创意拆解（188 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3622,6 +3624,10 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/capture/me` | 采集设备自检/配对状态轮询 | 🔒 |
 | `GET` | `/api/v1/teardown/capture/options` | 采集时可选的归一化产品与竞品 | 🔒 |
 | `GET` | `/api/v1/teardown/capture/templates` | 采集扩展可用的拆解模板列表 | 🔒 |
+| `GET` | `/api/v1/teardown/card-submissions` | 送审单 Q 列表 | 🔒 |
+| `POST` | `/api/v1/teardown/card-submissions` | 提交送审单 Q（正式预检高/中风险清零才可提交） | 🔒 |
+| `GET` | `/api/v1/teardown/card-submissions/{submission_id}` | 送审单 Q 详情 | 🔒 |
+| `POST` | `/api/v1/teardown/card-submissions/{submission_id}/result` | 录入送审单结果（通过 / 驳回） | 🔒 |
 | `GET` | `/api/v1/teardown/compare` | 拆片对比历史（可按报告对筛选） | 🔒 |
 | `POST` | `/api/v1/teardown/compare` | 创建拆片对比（异步生成结论） | 🔒 |
 | `GET` | `/api/v1/teardown/compare/latest` | 两条报告的最新一次对比 | 🔒 |
@@ -3632,6 +3638,13 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `PUT` | `/api/v1/teardown/competitors/{competitor_id}` | 编辑竞品 | 🔒 |
 | `DELETE` | `/api/v1/teardown/competitors/{competitor_id}` | 归档/恢复竞品 | 🔒 |
 | `POST` | `/api/v1/teardown/competitors/{competitor_id}/collect` | 收录创意到竞品 | 🔒 |
+| `POST` | `/api/v1/teardown/compliance/checks` | 文案预检（persist=false 实时提示；persist=true 正式预检落库） | 🔒 |
+| `GET` | `/api/v1/teardown/compliance/checks` | 预检记录列表（按版本 / 脚本） | 🔒 |
+| `GET` | `/api/v1/teardown/compliance/checks/{check_id}` | 预检详情（含命中明细） | 🔒 |
+| `GET` | `/api/v1/teardown/compliance/rules` | 卡审规则库 K 列表（搜索/筛选/分页） | 🔒 |
+| `POST` | `/api/v1/teardown/compliance/rules` | 新建卡审规则（K 编号自动生成） | 🔒 |
+| `POST` | `/api/v1/teardown/compliance/rules/import` | 批量导入卡审规则表（xlsx / csv 原始字节流） | 🔒 |
+| `PATCH` | `/api/v1/teardown/compliance/rules/{rule_id}` | 编辑 / 上下架卡审规则 | 🔒 |
 | `GET` | `/api/v1/teardown/content-scripts` | 创意脚本列表（全部 / 我的、标题搜索） | 🔒 |
 | `POST` | `/api/v1/teardown/content-scripts` | 新建创意脚本（生成 v1 版本） | 🔒 |
 | `GET` | `/api/v1/teardown/content-scripts/{script_id}` | 创意脚本详情（当前版本 + 版本历史） | 🔒 |
@@ -4752,6 +4765,139 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 |---|---|---|---|
 | `items` | `TeardownCaptureTemplateOut[]` | 否 |  |
 
+#### `GET /api/v1/teardown/card-submissions`
+
+**送审单 Q 列表**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `status` | query | `"all" | "pending_submit" | "submitted" | "approved" | "rejected"` | 否 | 状态筛选 |
+| `scriptId` | query | `string` | 否 |  |
+| `versionId` | query | `string` | 否 |  |
+| `page` | query | `number` | 否 |  |
+| `pageSize` | query | `number` | 否 |  |
+
+**响应** `ApiResponse<CardSubmissionListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `CardSubmissionOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `counts` | `CardSubmissionCountsOut` | 否 |  |
+
+#### `POST /api/v1/teardown/card-submissions`
+
+**提交送审单 Q（正式预检高/中风险清零才可提交）**
+
+**请求体** `CardSubmissionCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `versionId` | `string` | 是 |  |
+| `platform` | `string` | 是 |  |
+| `account` | `string` | 否 |  |
+
+**响应** `ApiResponse<CardSubmissionOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `account` | `string` | 否 |  |
+| `precheckId` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `submittedBy` | `string` | 否 |  |
+| `submittedByName` | `string` | 否 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `resultBy` | `string` | 否 |  |
+| `resultByName` | `string` | 否 |  |
+| `resultAt` | `string \| null` | 否 |  |
+| `rejectText` | `string` | 否 |  |
+| `rejectAttachments` | `string[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+#### `GET /api/v1/teardown/card-submissions/{submission_id}`
+
+**送审单 Q 详情**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `submission_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<CardSubmissionOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `account` | `string` | 否 |  |
+| `precheckId` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `submittedBy` | `string` | 否 |  |
+| `submittedByName` | `string` | 否 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `resultBy` | `string` | 否 |  |
+| `resultByName` | `string` | 否 |  |
+| `resultAt` | `string \| null` | 否 |  |
+| `rejectText` | `string` | 否 |  |
+| `rejectAttachments` | `string[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+#### `POST /api/v1/teardown/card-submissions/{submission_id}/result`
+
+**录入送审单结果（通过 / 驳回）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `submission_id` | path | `string` | 是 |  |
+
+**请求体** `CardSubmissionResultIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `result` | `"approved" \| "rejected"` | 是 |  |
+| `rejectText` | `string` | 否 |  |
+| `rejectAttachments` | `string[]` | 否 |  |
+
+**响应** `ApiResponse<CardSubmissionOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `account` | `string` | 否 |  |
+| `precheckId` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `submittedBy` | `string` | 否 |  |
+| `submittedByName` | `string` | 否 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `resultBy` | `string` | 否 |  |
+| `resultByName` | `string` | 否 |  |
+| `resultAt` | `string \| null` | 否 |  |
+| `rejectText` | `string` | 否 |  |
+| `rejectAttachments` | `string[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
 #### `GET /api/v1/teardown/compare`
 
 **拆片对比历史（可按报告对筛选）**
@@ -4976,6 +5122,215 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `updated` | `number` | 否 |  |
+
+#### `POST /api/v1/teardown/compliance/checks`
+
+**文案预检（persist=false 实时提示；persist=true 正式预检落库）**
+
+**请求体** `ComplianceCheckIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `versionId` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `segments` | `PrecheckSegmentIn[] \| null` | 否 |  |
+| `text` | `string` | 否 |  |
+| `persist` | `boolean` | 否 |  |
+
+**响应** `ApiResponse<ComplianceCheckOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 否 |  |
+| `scriptId` | `string` | 否 |  |
+| `versionId` | `string` | 否 |  |
+| `trigger` | `string` | 否 |  |
+| `passed` | `boolean` | 否 |  |
+| `high` | `number` | 否 |  |
+| `medium` | `number` | 否 |  |
+| `low` | `number` | 否 |  |
+| `ruleCount` | `number` | 否 |  |
+| `hits` | `ComplianceHitOut[]` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
+#### `GET /api/v1/teardown/compliance/checks`
+
+**预检记录列表（按版本 / 脚本）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `versionId` | query | `string` | 否 |  |
+| `scriptId` | query | `string` | 否 |  |
+| `limit` | query | `number` | 否 |  |
+
+**响应** `ApiResponse<ComplianceCheckListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ComplianceCheckSummaryOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+
+#### `GET /api/v1/teardown/compliance/checks/{check_id}`
+
+**预检详情（含命中明细）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `check_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<ComplianceCheckOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 否 |  |
+| `scriptId` | `string` | 否 |  |
+| `versionId` | `string` | 否 |  |
+| `trigger` | `string` | 否 |  |
+| `passed` | `boolean` | 否 |  |
+| `high` | `number` | 否 |  |
+| `medium` | `number` | 否 |  |
+| `low` | `number` | 否 |  |
+| `ruleCount` | `number` | 否 |  |
+| `hits` | `ComplianceHitOut[]` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
+#### `GET /api/v1/teardown/compliance/rules`
+
+**卡审规则库 K 列表（搜索/筛选/分页）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `q` | query | `string` | 否 | 搜编号/违规类型/词条/依据 |
+| `riskLevel` | query | `"" | "high" | "medium" | "low"` | 否 | 风险等级筛选 |
+| `status` | query | `"" | "active" | "inactive"` | 否 | 生效状态筛选 |
+| `visual` | query | `boolean` | 否 | 只看画面类规则 |
+| `page` | query | `number` | 否 |  |
+| `pageSize` | query | `number` | 否 |  |
+
+**响应** `ApiResponse<ComplianceRuleListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ComplianceRuleOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `summary` | `ComplianceRuleSummaryOut` | 否 |  |
+
+#### `POST /api/v1/teardown/compliance/rules`
+
+**新建卡审规则（K 编号自动生成）**
+
+**请求体** `ComplianceRuleIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `violationType` | `string` | 是 |  |
+| `riskLevel` | `"high" \| "medium" \| "low"` | 否 |  |
+| `matchType` | `"literal" \| "variant" \| "regex"` | 否 |  |
+| `terms` | `string[]` | 是 |  |
+| `fieldScope` | `("voiceover" \| "subtitle" \| "title" \| "visual_prompt")[]` | 否 |  |
+| `platforms` | `string[]` | 否 |  |
+| `industries` | `string[]` | 否 |  |
+| `basisCase` | `string` | 否 |  |
+| `safeReplacement` | `string` | 否 |  |
+| `effectiveFrom` | `string \| null` | 否 |  |
+| `effectiveTo` | `string \| null` | 否 |  |
+| `status` | `"active" \| "inactive"` | 否 |  |
+| `sourceChannel` | `string` | 否 |  |
+| `sourceRef` | `string` | 否 |  |
+
+**响应** `ApiResponse<ComplianceRuleOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `violationType` | `string` | 否 |  |
+| `riskLevel` | `string` | 否 |  |
+| `matchType` | `string` | 否 |  |
+| `terms` | `string[]` | 否 |  |
+| `fieldScope` | `string[]` | 否 |  |
+| `platforms` | `string[]` | 否 |  |
+| `industries` | `string[]` | 否 |  |
+| `basisCase` | `string` | 否 |  |
+| `safeReplacement` | `string` | 否 |  |
+| `effectiveFrom` | `string \| null` | 否 |  |
+| `effectiveTo` | `string \| null` | 否 |  |
+| `status` | `string` | 否 |  |
+| `sourceChannel` | `string` | 否 |  |
+| `sourceRef` | `string` | 否 |  |
+| `historyHits` | `number` | 否 |  |
+| `maintainerId` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+#### `POST /api/v1/teardown/compliance/rules/import`
+
+**批量导入卡审规则表（xlsx / csv 原始字节流）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `X-File-Name` | header | `string` | 否 |  |
+
+**响应** `ApiResponse<ComplianceRuleImportOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `created` | `number` | 否 |  |
+| `codes` | `string[]` | 否 |  |
+
+#### `PATCH /api/v1/teardown/compliance/rules/{rule_id}`
+
+**编辑 / 上下架卡审规则**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `rule_id` | path | `string` | 是 |  |
+
+**请求体** `ComplianceRuleUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `violationType` | `string \| null` | 否 |  |
+| `riskLevel` | `"high" \| "medium" \| "low" \| null` | 否 |  |
+| `matchType` | `"literal" \| "variant" \| "regex" \| null` | 否 |  |
+| `terms` | `string[] \| null` | 否 |  |
+| `fieldScope` | `("voiceover" \| "subtitle" \| "title" \| "visual_prompt")[] \| null` | 否 |  |
+| `platforms` | `string[] \| null` | 否 |  |
+| `industries` | `string[] \| null` | 否 |  |
+| `basisCase` | `string \| null` | 否 |  |
+| `safeReplacement` | `string \| null` | 否 |  |
+| `effectiveFrom` | `string \| null` | 否 |  |
+| `effectiveTo` | `string \| null` | 否 |  |
+| `status` | `"active" \| "inactive" \| null` | 否 |  |
+
+**响应** `ApiResponse<ComplianceRuleOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `violationType` | `string` | 否 |  |
+| `riskLevel` | `string` | 否 |  |
+| `matchType` | `string` | 否 |  |
+| `terms` | `string[]` | 否 |  |
+| `fieldScope` | `string[]` | 否 |  |
+| `platforms` | `string[]` | 否 |  |
+| `industries` | `string[]` | 否 |  |
+| `basisCase` | `string` | 否 |  |
+| `safeReplacement` | `string` | 否 |  |
+| `effectiveFrom` | `string \| null` | 否 |  |
+| `effectiveTo` | `string \| null` | 否 |  |
+| `status` | `string` | 否 |  |
+| `sourceChannel` | `string` | 否 |  |
+| `sourceRef` | `string` | 否 |  |
+| `historyHits` | `number` | 否 |  |
+| `maintainerId` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
 
 #### `GET /api/v1/teardown/content-scripts`
 
@@ -13117,6 +13472,67 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 
 取值：`video`、`image`、`audio`
 
+### `CardSubmissionCountsOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `total` | `number` | 否 |  |
+| `pendingSubmit` | `number` | 否 |  |
+| `submitted` | `number` | 否 |  |
+| `approved` | `number` | 否 |  |
+| `rejected` | `number` | 否 |  |
+
+### `CardSubmissionCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `versionId` | `string` | 是 |  |
+| `platform` | `string` | 是 |  |
+| `account` | `string` | 否 |  |
+
+### `CardSubmissionListOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `CardSubmissionOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `counts` | `CardSubmissionCountsOut` | 否 |  |
+
+### `CardSubmissionOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `scriptId` | `string` | 是 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `account` | `string` | 否 |  |
+| `precheckId` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `submittedBy` | `string` | 否 |  |
+| `submittedByName` | `string` | 否 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `resultBy` | `string` | 否 |  |
+| `resultByName` | `string` | 否 |  |
+| `resultAt` | `string \| null` | 否 |  |
+| `rejectText` | `string` | 否 |  |
+| `rejectAttachments` | `string[]` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+### `CardSubmissionResultIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `result` | `"approved" \| "rejected"` | 是 |  |
+| `rejectText` | `string` | 否 |  |
+| `rejectAttachments` | `string[]` | 否 |  |
+
 ### `ClassificationIn`
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -13205,6 +13621,159 @@ GET {base_url}/models，返回上游 id 列表。只读外网请求。
 | `key` | `string` | 是 |  |
 | `tokens` | `string[]` | 否 |  |
 | `assetIds` | `string[]` | 否 |  |
+
+### `ComplianceCheckIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `versionId` | `string` | 否 |  |
+| `title` | `string` | 否 |  |
+| `segments` | `PrecheckSegmentIn[] \| null` | 否 |  |
+| `text` | `string` | 否 |  |
+| `persist` | `boolean` | 否 |  |
+
+### `ComplianceCheckListOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ComplianceCheckSummaryOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+
+### `ComplianceCheckOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 否 |  |
+| `scriptId` | `string` | 否 |  |
+| `versionId` | `string` | 否 |  |
+| `trigger` | `string` | 否 |  |
+| `passed` | `boolean` | 否 |  |
+| `high` | `number` | 否 |  |
+| `medium` | `number` | 否 |  |
+| `low` | `number` | 否 |  |
+| `ruleCount` | `number` | 否 |  |
+| `hits` | `ComplianceHitOut[]` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
+### `ComplianceCheckSummaryOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `scriptId` | `string` | 否 |  |
+| `versionId` | `string` | 否 |  |
+| `trigger` | `string` | 否 |  |
+| `passed` | `boolean` | 否 |  |
+| `high` | `number` | 否 |  |
+| `medium` | `number` | 否 |  |
+| `low` | `number` | 否 |  |
+| `ruleCount` | `number` | 否 |  |
+| `createdBy` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+
+### `ComplianceHitOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 否 |  |
+| `ruleId` | `string` | 否 |  |
+| `ruleCode` | `string` | 否 |  |
+| `violationType` | `string` | 否 |  |
+| `riskLevel` | `string` | 否 |  |
+| `segmentKey` | `string` | 否 |  |
+| `field` | `string` | 否 |  |
+| `matchedText` | `string` | 否 |  |
+| `quote` | `string` | 否 |  |
+| `suggestion` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+
+### `ComplianceRuleImportOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `created` | `number` | 否 |  |
+| `codes` | `string[]` | 否 |  |
+
+### `ComplianceRuleIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `violationType` | `string` | 是 |  |
+| `riskLevel` | `"high" \| "medium" \| "low"` | 否 |  |
+| `matchType` | `"literal" \| "variant" \| "regex"` | 否 |  |
+| `terms` | `string[]` | 是 |  |
+| `fieldScope` | `("voiceover" \| "subtitle" \| "title" \| "visual_prompt")[]` | 否 |  |
+| `platforms` | `string[]` | 否 |  |
+| `industries` | `string[]` | 否 |  |
+| `basisCase` | `string` | 否 |  |
+| `safeReplacement` | `string` | 否 |  |
+| `effectiveFrom` | `string \| null` | 否 |  |
+| `effectiveTo` | `string \| null` | 否 |  |
+| `status` | `"active" \| "inactive"` | 否 |  |
+| `sourceChannel` | `string` | 否 |  |
+| `sourceRef` | `string` | 否 |  |
+
+### `ComplianceRuleListOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `ComplianceRuleOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+| `summary` | `ComplianceRuleSummaryOut` | 否 |  |
+
+### `ComplianceRuleOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `violationType` | `string` | 否 |  |
+| `riskLevel` | `string` | 否 |  |
+| `matchType` | `string` | 否 |  |
+| `terms` | `string[]` | 否 |  |
+| `fieldScope` | `string[]` | 否 |  |
+| `platforms` | `string[]` | 否 |  |
+| `industries` | `string[]` | 否 |  |
+| `basisCase` | `string` | 否 |  |
+| `safeReplacement` | `string` | 否 |  |
+| `effectiveFrom` | `string \| null` | 否 |  |
+| `effectiveTo` | `string \| null` | 否 |  |
+| `status` | `string` | 否 |  |
+| `sourceChannel` | `string` | 否 |  |
+| `sourceRef` | `string` | 否 |  |
+| `historyHits` | `number` | 否 |  |
+| `maintainerId` | `string` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+### `ComplianceRuleSummaryOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `total` | `number` | 否 |  |
+| `active` | `number` | 否 |  |
+| `high` | `number` | 否 |  |
+| `visual` | `number` | 否 |  |
+
+### `ComplianceRuleUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `violationType` | `string \| null` | 否 |  |
+| `riskLevel` | `"high" \| "medium" \| "low" \| null` | 否 |  |
+| `matchType` | `"literal" \| "variant" \| "regex" \| null` | 否 |  |
+| `terms` | `string[] \| null` | 否 |  |
+| `fieldScope` | `("voiceover" \| "subtitle" \| "title" \| "visual_prompt")[] \| null` | 否 |  |
+| `platforms` | `string[] \| null` | 否 |  |
+| `industries` | `string[] \| null` | 否 |  |
+| `basisCase` | `string \| null` | 否 |  |
+| `safeReplacement` | `string \| null` | 否 |  |
+| `effectiveFrom` | `string \| null` | 否 |  |
+| `effectiveTo` | `string \| null` | 否 |  |
+| `status` | `"active" \| "inactive" \| null` | 否 |  |
 
 ### `ConfigChoiceOut`
 
@@ -16146,6 +16715,15 @@ prepare 的计数与状态；`enabled` = 口播去重 ≠ off 或 自动字幕�
 | `accountCount` | `number` | 否 |  |
 | `reportSupported` | `boolean` | 否 |  |
 | `ok` | `boolean` | 否 |  |
+
+### `PrecheckSegmentIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key` | `string` | 否 |  |
+| `content` | `string` | 否 |  |
+| `subtitle` | `string` | 否 |  |
+| `visual` | `string` | 否 |  |
 
 ### `ProfileUpdateIn`
 

@@ -21,6 +21,7 @@ from modules.teardown.batch_router import router as batch_router
 from modules.teardown.capture_batch_router import router as capture_batch_router
 from modules.teardown.capture_router import router as capture_router
 from modules.teardown.clips import cleanup_clip
+from modules.teardown.compliance_router import router as compliance_router
 from modules.teardown.content_script_router import router as content_script_router
 from modules.teardown.exports import (
     JSONL_MEDIA_TYPE,
@@ -126,6 +127,7 @@ router.include_router(batch_router)
 router.include_router(performance_router)
 router.include_router(review_router)
 router.include_router(content_script_router)
+router.include_router(compliance_router)
 router.include_router(capture_batch_router)
 router.include_router(upload_router)
 router.include_router(youyou_router)

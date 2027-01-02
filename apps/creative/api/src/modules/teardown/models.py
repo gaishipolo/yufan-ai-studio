@@ -11,12 +11,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     Float,
     Index,
@@ -919,3 +920,116 @@ class TeardownContentScriptVersion(Base, UUIDMixin, TimestampMixin):
     #: 来源引用（F/D/V/N/E，后续批次「带来源另起」用）
     source_refs: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
     created_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+
+
+class TeardownObjectSequence(Base):
+    """业务编号序列（事务内取号）：K-0001、Q0001 …"""
+
+    __tablename__ = "teardown_object_sequences"
+
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
+    next_value: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+
+
+class TeardownComplianceRule(Base, UUIDMixin, TimestampMixin):
+    """卡审规则库 K（V9.2 10）：词表 / 变体 / 正则的文案预检规则。"""
+
+    __tablename__ = "teardown_compliance_rules"
+    __table_args__ = (
+        Index("ix_teardown_compliance_rules_status", "status"),
+        UniqueConstraint("code", name="uq_teardown_compliance_rules_code"),
+    )
+
+    code: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: 违规类型（如 广告法极限词）
+    violation_type: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    #: high / medium / low
+    risk_level: Mapped[str] = mapped_column(String(8), default="medium", nullable=False)
+    platforms: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    industries: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    #: literal / variant / regex（P1 再加 ai_semantic）
+    match_type: Mapped[str] = mapped_column(String(16), default="literal", nullable=False)
+    terms: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    #: voiceover / subtitle / title / visual_prompt（P0 只跑前三个文本字段）
+    field_scope: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    basis_case: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    safe_replacement: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    effective_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    #: active / inactive
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    #: historical / manual / rejection / inspection …
+    source_channel: Mapped[str] = mapped_column(String(32), default="manual", nullable=False)
+    source_ref: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    history_hits: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    maintainer_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+
+
+class TeardownComplianceCheck(Base, UUIDMixin, TimestampMixin):
+    """卡审预检记录：实时提示不落库，正式预检落库并供送审单绑定。"""
+
+    __tablename__ = "teardown_compliance_checks"
+    __table_args__ = (
+        Index("ix_teardown_compliance_checks_script", "script_id"),
+        Index("ix_teardown_compliance_checks_version", "version_id"),
+    )
+
+    script_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    version_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    target_kind: Mapped[str] = mapped_column(String(20), default="script_version", nullable=False)
+    #: realtime / formal
+    trigger: Mapped[str] = mapped_column(String(16), default="formal", nullable=False)
+    rule_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    high: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    medium: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    low: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    passed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+
+
+class TeardownComplianceHit(Base, UUIDMixin, TimestampMixin):
+    """预检命中明细：按段 + 字段定位，供前端逐条展示与清零。"""
+
+    __tablename__ = "teardown_compliance_hits"
+    __table_args__ = (Index("ix_teardown_compliance_hits_check", "check_id"),)
+
+    check_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    rule_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    risk_level: Mapped[str] = mapped_column(String(8), default="medium", nullable=False)
+    segment_key: Mapped[str] = mapped_column(String(8), default="", nullable=False)
+    #: voiceover / subtitle / title
+    field: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    matched_text: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    quote: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    suggestion: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    #: open / fixed（P0 以重检结果为准，保留字段供后续处置留痕）
+    status: Mapped[str] = mapped_column(String(12), default="open", nullable=False)
+    resolved_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TeardownCardSubmission(Base, UUIDMixin, TimestampMixin):
+    """送审单 Q：绑定脚本版本，记录平台 / 账号、绑定预检与通过 / 驳回结论。"""
+
+    __tablename__ = "teardown_card_submissions"
+    __table_args__ = (
+        Index("ix_teardown_card_submissions_script", "script_id"),
+        Index("ix_teardown_card_submissions_version", "version_id"),
+        Index("ix_teardown_card_submissions_status", "status"),
+        UniqueConstraint("code", name="uq_teardown_card_submissions_code"),
+    )
+
+    code: Mapped[str] = mapped_column(String(16), nullable=False)
+    script_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    version_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    platform: Mapped[str] = mapped_column(String(60), default="", nullable=False)
+    account: Mapped[str] = mapped_column(String(60), default="", nullable=False)
+    precheck_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    #: pending_submit / submitted / approved / rejected
+    status: Mapped[str] = mapped_column(String(20), default="submitted", nullable=False)
+    submitted_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    result_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    result_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reject_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    reject_attachments: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)

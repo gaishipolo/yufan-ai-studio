@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  CardSubmissionCreateIn,
+  CardSubmissionResultIn,
+  ComplianceCheckIn,
+  ComplianceRuleIn,
+  ComplianceRuleUpdateIn,
   ContentScriptCreateIn,
   ContentScriptVersionCreateIn,
   ReviewExperimentCreateIn,
@@ -1481,6 +1486,113 @@ export function useSaveContentScriptVersion() {
     onSuccess: (data) => {
       qc.setQueryData(contentScriptKeys.item(data.id), data);
       void qc.invalidateQueries({ queryKey: ['teardown', 'content-scripts', 'list'] });
+    },
+  });
+}
+
+/* ---------------- 卡审台（V9.2 10：规则库 K / 预检 / 送审单 Q） ---------------- */
+
+export const complianceKeys = {
+  root: ['teardown', 'compliance'] as const,
+  rulesRoot: ['teardown', 'compliance', 'rules'] as const,
+  rules: (params: Record<string, unknown>) =>
+    ['teardown', 'compliance', 'rules', 'list', params] as const,
+  checksRoot: ['teardown', 'compliance', 'checks'] as const,
+  checks: (params: Record<string, unknown>) =>
+    ['teardown', 'compliance', 'checks', 'list', params] as const,
+  check: (id: string) => ['teardown', 'compliance', 'checks', 'item', id] as const,
+  submissionsRoot: ['teardown', 'compliance', 'submissions'] as const,
+  submissions: (params: Record<string, unknown>) =>
+    ['teardown', 'compliance', 'submissions', 'list', params] as const,
+};
+
+export function useComplianceRules(params: Record<string, unknown>, enabled = true) {
+  return useQuery({
+    queryKey: complianceKeys.rules(params),
+    queryFn: () => teardownApi.compliance.listRules(params),
+    enabled,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useComplianceChecks(params: Record<string, unknown>, enabled = true) {
+  return useQuery({
+    queryKey: complianceKeys.checks(params),
+    queryFn: () => teardownApi.compliance.listChecks(params),
+    enabled,
+  });
+}
+
+export function useCardSubmissions(params: Record<string, unknown>, enabled = true) {
+  return useQuery({
+    queryKey: complianceKeys.submissions(params),
+    queryFn: () => teardownApi.compliance.listSubmissions(params),
+    enabled,
+  });
+}
+
+export function useCreateComplianceRule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ComplianceRuleIn) => teardownApi.compliance.createRule(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: complianceKeys.rulesRoot });
+    },
+  });
+}
+
+export function useUpdateComplianceRule() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ComplianceRuleUpdateIn }) =>
+      teardownApi.compliance.updateRule(id, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: complianceKeys.rulesRoot });
+    },
+  });
+}
+
+export function useImportComplianceRules() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => teardownApi.compliance.importRules(file),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: complianceKeys.rulesRoot });
+    },
+  });
+}
+
+export function useRunComplianceCheck() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ComplianceCheckIn) => teardownApi.compliance.runCheck(body),
+    onSuccess: (data) => {
+      if (data.id) {
+        void qc.invalidateQueries({ queryKey: complianceKeys.checksRoot });
+      }
+    },
+  });
+}
+
+export function useCreateCardSubmission() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CardSubmissionCreateIn) =>
+      teardownApi.compliance.createSubmission(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: complianceKeys.submissionsRoot });
+      void qc.invalidateQueries({ queryKey: complianceKeys.checksRoot });
+    },
+  });
+}
+
+export function useSubmitCardSubmissionResult() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: CardSubmissionResultIn }) =>
+      teardownApi.compliance.submitResult(id, body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: complianceKeys.submissionsRoot });
     },
   });
 }

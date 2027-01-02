@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, GitCompareArrows, Plus, Save } from 'lucide-react';
+import { ArrowLeft, GitCompareArrows, Plus, Save, Send } from 'lucide-react';
 import {
   Button,
   Chip,
@@ -14,14 +14,23 @@ import {
 import { useCan, useSubject } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
 import {
+  useCardSubmissions,
   useContentScript,
   useContentScriptVersion,
+  useRunComplianceCheck,
   useSaveContentScriptVersion,
 } from '@app/entities/teardown/api/teardown.queries';
-import type { ContentScriptDetailOut, ContentScriptBenchmarkIn } from '@/shared/api/schema';
+import type {
+  ComplianceCheckOut,
+  ContentScriptBenchmarkIn,
+  ContentScriptDetailOut,
+} from '@/shared/api/schema';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
+import { CheckStats, HitList } from '@app/features/teardown/compliance/ComplianceHits';
+import { submissionStatusMeta } from '@app/features/teardown/compliance/meta';
 import { ReferencePickerModal } from './ReferencePickerModal';
 import { SegmentCard } from './SegmentCard';
+import { SubmitCardModal } from './SubmitCardModal';
 import { VersionCompareModal } from './VersionCompareModal';
 import {
   SEGMENT_KEYS,
@@ -212,6 +221,19 @@ function ScriptEditor({
   );
   const [pickingUid, setPickingUid] = useState<string | null>(null);
   const save = useSaveContentScriptVersion();
+  const runCheck = useRunComplianceCheck();
+  const runCheckAsync = runCheck.mutateAsync;
+  const submissionsQ = useCardSubmissions({
+    scriptId,
+    versionId: version?.id ?? '',
+    page: 1,
+    pageSize: 10,
+  });
+  const latestSubmission = (submissionsQ.data?.items ?? [])[0];
+  const [realtime, setRealtime] = useState<ComplianceCheckOut | null>(null);
+  const [checkError, setCheckError] = useState('');
+  const [submitOpen, setSubmitOpen] = useState(false);
+  const requestSeq = useRef(0);
   const initialPayload = useMemo(
     () => JSON.stringify(segmentsPayload(segmentsFromVersion(version))),
     [version],
@@ -220,6 +242,36 @@ function ScriptEditor({
     () => JSON.stringify(segmentsPayload(segments)) !== initialPayload,
     [segments, initialPayload],
   );
+
+  useEffect(() => {
+    if (!version) return;
+    const seq = ++requestSeq.current;
+    const timer = window.setTimeout(() => {
+      void runCheckAsync({
+        title: data.title,
+        segments: segments.map((seg) => ({
+          key: seg.key,
+          content: seg.content,
+          subtitle: seg.subtitle,
+          visual: seg.visual,
+        })),
+        persist: false,
+      })
+        .then((res) => {
+          if (seq === requestSeq.current) {
+            setRealtime(res);
+            setCheckError('');
+          }
+        })
+        .catch((e: unknown) => {
+          if (seq === requestSeq.current) {
+            setCheckError(e instanceof Error ? e.message : '实时卡审失败');
+          }
+        });
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [version, data.title, segments, runCheckAsync]);
+
   if (!version) return null;
 
   const patchSegment = (uid: string, patch: Partial<EditableSegment>) => {
@@ -260,6 +312,8 @@ function ScriptEditor({
     }
   };
 
+  const submissionMeta = latestSubmission ? submissionStatusMeta(latestSubmission.status) : null;
+
   return (
     <div className="flex flex-col gap-3">
       {!canEdit && (
@@ -295,31 +349,93 @@ function ScriptEditor({
               保存新版本
             </Button>
           )}
+          {canEdit && (
+            <Button
+              size="sm"
+              icon={<Send size={13} />}
+              disabled={dirty}
+              title={dirty ? '请先保存新版本再提交卡审' : undefined}
+              onClick={() => setSubmitOpen(true)}
+            >
+              提交卡审
+            </Button>
+          )}
         </div>
       </div>
 
-      {segments.length === 0 ? (
-        <div className="rounded-card border border-dashed border-line p-6 text-center text-meta text-ink-mute">
-          还没有段落，点上方「添加…」开始写
-        </div>
-      ) : (
+      <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex flex-col gap-3">
-          {segments.map((segment, index) => (
-            <SegmentCard
-              key={segment.uid}
-              segment={segment}
-              index={index}
-              readOnly={!canEdit}
-              onChange={(patch) => patchSegment(segment.uid, patch)}
-              onRemove={() => removeSegment(segment.uid)}
-              onPickBenchmark={() => setPickingUid(segment.uid)}
-              onRemoveBenchmark={(benchmarkIndex) =>
-                removeBenchmark(segment.uid, benchmarkIndex)
-              }
-            />
-          ))}
+          {segments.length === 0 ? (
+            <div className="rounded-card border border-dashed border-line p-6 text-center text-meta text-ink-mute">
+              还没有段落，点上方「添加…」开始写
+            </div>
+          ) : (
+            segments.map((segment, index) => (
+              <SegmentCard
+                key={segment.uid}
+                segment={segment}
+                index={index}
+                readOnly={!canEdit}
+                onChange={(patch) => patchSegment(segment.uid, patch)}
+                onRemove={() => removeSegment(segment.uid)}
+                onPickBenchmark={() => setPickingUid(segment.uid)}
+                onRemoveBenchmark={(benchmarkIndex) =>
+                  removeBenchmark(segment.uid, benchmarkIndex)
+                }
+              />
+            ))
+          )}
         </div>
-      )}
+
+        <aside className="glass-panel rounded-card p-3.5" aria-label="卡审提示">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h2 className="text-xs font-medium text-ink">实时卡审</h2>
+            {realtime && (
+              <div className="ml-auto">
+                <CheckStats
+                  high={realtime.high}
+                  medium={realtime.medium}
+                  low={realtime.low}
+                  passed={realtime.passed}
+                />
+              </div>
+            )}
+          </div>
+          {checkError ? (
+            <p role="alert" className="mt-2 text-meta text-danger">
+              {checkError}
+            </p>
+          ) : realtime ? (
+            <div className="mt-2">
+              <HitList hits={realtime.hits} emptyText="没有命中" />
+            </div>
+          ) : (
+            <p className="mt-2 text-meta text-ink-mute">修改口播、字幕后自动检查</p>
+          )}
+
+          <div className="mt-3 border-t border-line-soft pt-3">
+            <h2 className="text-xs font-medium text-ink">当前版本送审单</h2>
+            {latestSubmission && submissionMeta ? (
+              <div className="mt-1.5 flex flex-col gap-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-meta text-ink-mute">{latestSubmission.code}</span>
+                  <Chip tone={submissionMeta.tone}>{submissionMeta.label}</Chip>
+                </div>
+                <p className="text-meta text-ink-mute">
+                  {[latestSubmission.platform, latestSubmission.account].filter(Boolean).join(' / ')}
+                </p>
+                {latestSubmission.status === 'rejected' && latestSubmission.rejectText && (
+                  <p className="rounded-md border border-danger-line bg-danger-soft/30 px-2 py-1.5 text-meta leading-relaxed text-ink-soft">
+                    {latestSubmission.rejectText}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="mt-1.5 text-meta text-ink-mute">当前版本还没有送审单</p>
+            )}
+          </div>
+        </aside>
+      </div>
 
       {pickingUid && (
         <ReferencePickerModal
@@ -330,6 +446,9 @@ function ScriptEditor({
             setPickingUid(null);
           }}
         />
+      )}
+      {submitOpen && (
+        <SubmitCardModal open versionId={version.id} onClose={() => setSubmitOpen(false)} />
       )}
     </div>
   );

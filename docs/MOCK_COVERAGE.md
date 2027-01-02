@@ -2,7 +2,7 @@
 
 # Mock 覆盖率（只记录，不作门禁）
 
-后端端点 473 条（来自 `schema.ts` 的 `EndpointData`），
+后端端点 484 条（来自 `schema.ts` 的 `EndpointData`），
 已注册 mock 路由 139 条（来自 `mockRouteTable()`），
 按「同方法 + 正则能匹配」判定疑似覆盖 142 条。
 
@@ -206,6 +206,10 @@
 | GET | `/api/v1/teardown/capture/me` |
 | GET | `/api/v1/teardown/capture/options` |
 | GET | `/api/v1/teardown/capture/templates` |
+| GET | `/api/v1/teardown/card-submissions` |
+| POST | `/api/v1/teardown/card-submissions` |
+| GET | `/api/v1/teardown/card-submissions/{}` |
+| POST | `/api/v1/teardown/card-submissions/{}/result` |
 | GET | `/api/v1/teardown/compare` |
 | POST | `/api/v1/teardown/compare` |
 | GET | `/api/v1/teardown/compare/{}` |
@@ -216,6 +220,13 @@
 | DELETE | `/api/v1/teardown/competitors/{}` |
 | PUT | `/api/v1/teardown/competitors/{}` |
 | POST | `/api/v1/teardown/competitors/{}/collect` |
+| GET | `/api/v1/teardown/compliance/checks` |
+| POST | `/api/v1/teardown/compliance/checks` |
+| GET | `/api/v1/teardown/compliance/checks/{}` |
+| GET | `/api/v1/teardown/compliance/rules` |
+| POST | `/api/v1/teardown/compliance/rules` |
+| PATCH | `/api/v1/teardown/compliance/rules/{}` |
+| POST | `/api/v1/teardown/compliance/rules/import` |
 | GET | `/api/v1/teardown/content-scripts` |
 | POST | `/api/v1/teardown/content-scripts` |
 | GET | `/api/v1/teardown/content-scripts/{}` |
@@ -366,4 +377,4 @@
 | GET | `/api/v1/yyt/tasks/report` |
 | GET | `/api/v1/yyt/tasks/states` |
 
-（未命中 331 条；已命中 142 条不在本表重复列出。）
+（未命中 342 条；已命中 142 条不在本表重复列出。）

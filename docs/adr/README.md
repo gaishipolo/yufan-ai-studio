@@ -4,7 +4,7 @@
 
 ## 怎么写
 
-1. 复制 `TEMPLATE.md` 为 `NNNN-kebab-case.md`，编号顺延（当前最大 0036）。
+1. 复制 `TEMPLATE.md` 为 `NNNN-kebab-case.md`，编号顺延（当前最大 0037）。
 2. 状态写 **提议 / 已接受 / 已被取代**（被取代时写清取代者）；实现后补实现状态与验证测试。
 3. 必须写「否决的替代方案」：哪怕只是「不做」也要写原因。
 4. 在本页索引表登记一行；`scripts/check_agents.py` 校验编号连续、索引齐全与模板章节。
@@ -50,3 +50,4 @@
 | [0034-inbox-send-message.md](0034-inbox-send-message.md) | 消息发布入口（inbox:send）与用户目录注入口 | 已接受并实现 |
 | [0035-creative-permissions-in-cloud-catalog.md](0035-creative-permissions-in-cloud-catalog.md) | 创意权限目录上云统一配置，创意服只信任云端 /identity/me | 已接受并实现 |
 | [0036-content-scripts-v92-per-segment-versions.md](0036-content-scripts-v92-per-segment-versions.md) | 内容中心 V9.2 按页批次落地，创意脚本改为按段脚本与只增版本快照 | 已接受并实现（第 1 批：创意脚本页） |
+| [0037-compliance-console-p0-rules-checks-card-submissions.md](0037-compliance-console-p0-rules-checks-card-submissions.md) | 卡审台按 V9.2 10 落地 P0：规则库 K、文案预检与送审单 Q | 已接受并实现（第 2 批：卡审台文案版） |

@@ -1,6 +1,18 @@
 import { api } from '@/shared/api/http';
 import { uploadBlobChunked } from './chunkUpload';
 import type {
+  CardSubmissionCreateIn,
+  CardSubmissionListOut,
+  CardSubmissionOut,
+  CardSubmissionResultIn,
+  ComplianceCheckIn,
+  ComplianceCheckListOut,
+  ComplianceCheckOut,
+  ComplianceRuleImportOut,
+  ComplianceRuleIn,
+  ComplianceRuleListOut,
+  ComplianceRuleOut,
+  ComplianceRuleUpdateIn,
   ContentScriptCreateIn,
   ContentScriptDetailOut,
   ContentScriptListOut,
@@ -508,6 +520,38 @@ export const teardownApi = {
       api.post<ContentScriptDetailOut>(p.contentScripts.versions(id), body),
     version: (id: string, versionId: string) =>
       api.get<ContentScriptVersionOut>(p.contentScripts.version(id, versionId)),
+  },
+  compliance: {
+    listRules: (params?: Record<string, unknown>) =>
+      api.get<ComplianceRuleListOut>(p.compliance.rules, params),
+    createRule: (body: ComplianceRuleIn) =>
+      api.post<ComplianceRuleOut>(p.compliance.rules, body),
+    updateRule: (id: string, body: ComplianceRuleUpdateIn) =>
+      api.patch<ComplianceRuleOut>(p.compliance.rule(id), body),
+    importRules: (file: File) =>
+      api.post<ComplianceRuleImportOut>(p.compliance.rulesImport, file, {
+        headers: {
+          'Content-Type':
+            file.name.toLowerCase().endsWith('.csv')
+              ? file.type || 'text/csv'
+              : file.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'X-File-Name': encodeURIComponent(file.name),
+        },
+        timeout: 60_000,
+      }),
+    runCheck: (body: ComplianceCheckIn) =>
+      api.post<ComplianceCheckOut>(p.compliance.checks, body),
+    listChecks: (params?: Record<string, unknown>) =>
+      api.get<ComplianceCheckListOut>(p.compliance.checks, params),
+    getCheck: (id: string) => api.get<ComplianceCheckOut>(p.compliance.check(id)),
+    listSubmissions: (params?: Record<string, unknown>) =>
+      api.get<CardSubmissionListOut>(p.compliance.submissions, params),
+    createSubmission: (body: CardSubmissionCreateIn) =>
+      api.post<CardSubmissionOut>(p.compliance.submissions, body),
+    getSubmission: (id: string) =>
+      api.get<CardSubmissionOut>(p.compliance.submission(id)),
+    submitResult: (id: string, body: CardSubmissionResultIn) =>
+      api.post<CardSubmissionOut>(p.compliance.submissionResult(id), body),
   },
 
   exports: {

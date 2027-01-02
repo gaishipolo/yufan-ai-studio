@@ -7588,6 +7588,701 @@
         }
       }
     },
+    "/api/v1/teardown/compliance/rules": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·卡审台"
+        ],
+        "summary": "卡审规则库 K 列表（搜索/筛选/分页）",
+        "operationId": "list_compliance_rules_api_v1_teardown_compliance_rules_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80,
+              "description": "搜编号/违规类型/词条/依据",
+              "default": "",
+              "title": "Q"
+            },
+            "description": "搜编号/违规类型/词条/依据"
+          },
+          {
+            "name": "riskLevel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "",
+                "high",
+                "medium",
+                "low"
+              ],
+              "type": "string",
+              "description": "风险等级筛选",
+              "default": "",
+              "title": "Risklevel"
+            },
+            "description": "风险等级筛选"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "",
+                "active",
+                "inactive"
+              ],
+              "type": "string",
+              "description": "生效状态筛选",
+              "default": "",
+              "title": "Status"
+            },
+            "description": "生效状态筛选"
+          },
+          {
+            "name": "visual",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "只看画面类规则",
+              "default": false,
+              "title": "Visual"
+            },
+            "description": "只看画面类规则"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Pagesize"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ComplianceRuleListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·卡审台"
+        ],
+        "summary": "新建卡审规则（K 编号自动生成）",
+        "operationId": "create_compliance_rule_api_v1_teardown_compliance_rules_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComplianceRuleIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ComplianceRuleOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/compliance/rules/{rule_id}": {
+      "patch": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·卡审台"
+        ],
+        "summary": "编辑 / 上下架卡审规则",
+        "operationId": "update_compliance_rule_api_v1_teardown_compliance_rules__rule_id__patch",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rule Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComplianceRuleUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ComplianceRuleOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/compliance/rules/import": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·卡审台"
+        ],
+        "summary": "批量导入卡审规则表（xlsx / csv 原始字节流）",
+        "operationId": "import_compliance_rules_api_v1_teardown_compliance_rules_import_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-File-Name",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "default": "",
+              "title": "X-File-Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ComplianceRuleImportOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/compliance/checks": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·卡审台"
+        ],
+        "summary": "文案预检（persist=false 实时提示；persist=true 正式预检落库）",
+        "operationId": "run_compliance_check_api_v1_teardown_compliance_checks_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComplianceCheckIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ComplianceCheckOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·卡审台"
+        ],
+        "summary": "预检记录列表（按版本 / 脚本）",
+        "operationId": "list_compliance_checks_api_v1_teardown_compliance_checks_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "versionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Versionid"
+            }
+          },
+          {
+            "name": "scriptId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Scriptid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ComplianceCheckListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/compliance/checks/{check_id}": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·卡审台"
+        ],
+        "summary": "预检详情（含命中明细）",
+        "operationId": "get_compliance_check_api_v1_teardown_compliance_checks__check_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "check_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Check Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ComplianceCheckOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/card-submissions": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·卡审台"
+        ],
+        "summary": "送审单 Q 列表",
+        "operationId": "list_card_submissions_api_v1_teardown_card_submissions_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "pending_submit",
+                "submitted",
+                "approved",
+                "rejected"
+              ],
+              "type": "string",
+              "description": "状态筛选",
+              "default": "all",
+              "title": "Status"
+            },
+            "description": "状态筛选"
+          },
+          {
+            "name": "scriptId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Scriptid"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Versionid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Pagesize"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CardSubmissionListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·卡审台"
+        ],
+        "summary": "提交送审单 Q（正式预检高/中风险清零才可提交）",
+        "operationId": "create_card_submission_api_v1_teardown_card_submissions_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardSubmissionCreateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CardSubmissionOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/card-submissions/{submission_id}": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·卡审台"
+        ],
+        "summary": "送审单 Q 详情",
+        "operationId": "get_card_submission_api_v1_teardown_card_submissions__submission_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Submission Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CardSubmissionOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/card-submissions/{submission_id}/result": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·卡审台"
+        ],
+        "summary": "录入送审单结果（通过 / 驳回）",
+        "operationId": "submit_card_submission_result_api_v1_teardown_card_submissions__submission_id__result_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Submission Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardSubmissionResultIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CardSubmissionOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/capture/batches": {
       "get": {
         "tags": [
@@ -27702,6 +28397,195 @@
         "type": "object",
         "title": "ApiResponse[BulkOut]"
       },
+      "ApiResponse_CardSubmissionListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardSubmissionListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[CardSubmissionListOut]"
+      },
+      "ApiResponse_CardSubmissionOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardSubmissionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[CardSubmissionOut]"
+      },
+      "ApiResponse_ComplianceCheckListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComplianceCheckListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ComplianceCheckListOut]"
+      },
+      "ApiResponse_ComplianceCheckOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComplianceCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ComplianceCheckOut]"
+      },
+      "ApiResponse_ComplianceRuleImportOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComplianceRuleImportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ComplianceRuleImportOut]"
+      },
+      "ApiResponse_ComplianceRuleListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComplianceRuleListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ComplianceRuleListOut]"
+      },
+      "ApiResponse_ComplianceRuleOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComplianceRuleOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[ComplianceRuleOut]"
+      },
       "ApiResponse_ConfigListOut_": {
         "properties": {
           "code": {
@@ -35476,6 +36360,253 @@
         "title": "Capability",
         "description": "生成能力。新增能力（如 3D、配音）只需在此加一项。"
       },
+      "CardSubmissionCountsOut": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "pendingSubmit": {
+            "type": "integer",
+            "title": "Pendingsubmit",
+            "default": 0
+          },
+          "submitted": {
+            "type": "integer",
+            "title": "Submitted",
+            "default": 0
+          },
+          "approved": {
+            "type": "integer",
+            "title": "Approved",
+            "default": 0
+          },
+          "rejected": {
+            "type": "integer",
+            "title": "Rejected",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "CardSubmissionCountsOut"
+      },
+      "CardSubmissionCreateIn": {
+        "properties": {
+          "versionId": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Versionid"
+          },
+          "platform": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Platform"
+          },
+          "account": {
+            "type": "string",
+            "maxLength": 60,
+            "title": "Account",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "versionId",
+          "platform"
+        ],
+        "title": "CardSubmissionCreateIn"
+      },
+      "CardSubmissionListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CardSubmissionOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 20
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CardSubmissionCountsOut"
+          }
+        },
+        "type": "object",
+        "title": "CardSubmissionListOut"
+      },
+      "CardSubmissionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "scriptId": {
+            "type": "string",
+            "title": "Scriptid"
+          },
+          "scriptTitle": {
+            "type": "string",
+            "title": "Scripttitle",
+            "default": ""
+          },
+          "versionId": {
+            "type": "string",
+            "title": "Versionid"
+          },
+          "versionNo": {
+            "type": "integer",
+            "title": "Versionno",
+            "default": 0
+          },
+          "platform": {
+            "type": "string",
+            "title": "Platform",
+            "default": ""
+          },
+          "account": {
+            "type": "string",
+            "title": "Account",
+            "default": ""
+          },
+          "precheckId": {
+            "type": "string",
+            "title": "Precheckid",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "submitted"
+          },
+          "submittedBy": {
+            "type": "string",
+            "title": "Submittedby",
+            "default": ""
+          },
+          "submittedByName": {
+            "type": "string",
+            "title": "Submittedbyname",
+            "default": ""
+          },
+          "submittedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submittedat"
+          },
+          "resultBy": {
+            "type": "string",
+            "title": "Resultby",
+            "default": ""
+          },
+          "resultByName": {
+            "type": "string",
+            "title": "Resultbyname",
+            "default": ""
+          },
+          "resultAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resultat"
+          },
+          "rejectText": {
+            "type": "string",
+            "title": "Rejecttext",
+            "default": ""
+          },
+          "rejectAttachments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Rejectattachments"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "scriptId",
+          "versionId",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "CardSubmissionOut"
+      },
+      "CardSubmissionResultIn": {
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "rejected"
+            ],
+            "title": "Result"
+          },
+          "rejectText": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Rejecttext",
+            "default": ""
+          },
+          "rejectAttachments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Rejectattachments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "title": "CardSubmissionResultIn"
+      },
       "ClassificationIn": {
         "properties": {
           "productId": {
@@ -35828,6 +36959,784 @@
         ],
         "title": "CompiledSlotOut",
         "description": "哪几张素材拿到了哪个编号 —— 只给前端画角标，不参与提交。"
+      },
+      "ComplianceCheckIn": {
+        "properties": {
+          "versionId": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Versionid",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 160,
+            "title": "Title",
+            "default": ""
+          },
+          "segments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PrecheckSegmentIn"
+                },
+                "type": "array",
+                "maxItems": 30
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segments"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 8000,
+            "title": "Text",
+            "default": ""
+          },
+          "persist": {
+            "type": "boolean",
+            "title": "Persist",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "ComplianceCheckIn"
+      },
+      "ComplianceCheckListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ComplianceCheckSummaryOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ComplianceCheckListOut"
+      },
+      "ComplianceCheckOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "default": ""
+          },
+          "scriptId": {
+            "type": "string",
+            "title": "Scriptid",
+            "default": ""
+          },
+          "versionId": {
+            "type": "string",
+            "title": "Versionid",
+            "default": ""
+          },
+          "trigger": {
+            "type": "string",
+            "title": "Trigger",
+            "default": "realtime"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed",
+            "default": false
+          },
+          "high": {
+            "type": "integer",
+            "title": "High",
+            "default": 0
+          },
+          "medium": {
+            "type": "integer",
+            "title": "Medium",
+            "default": 0
+          },
+          "low": {
+            "type": "integer",
+            "title": "Low",
+            "default": 0
+          },
+          "ruleCount": {
+            "type": "integer",
+            "title": "Rulecount",
+            "default": 0
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/ComplianceHitOut"
+            },
+            "type": "array",
+            "title": "Hits"
+          },
+          "createdBy": {
+            "type": "string",
+            "title": "Createdby",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "createdAt"
+        ],
+        "title": "ComplianceCheckOut"
+      },
+      "ComplianceCheckSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "scriptId": {
+            "type": "string",
+            "title": "Scriptid",
+            "default": ""
+          },
+          "versionId": {
+            "type": "string",
+            "title": "Versionid",
+            "default": ""
+          },
+          "trigger": {
+            "type": "string",
+            "title": "Trigger",
+            "default": "formal"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed",
+            "default": false
+          },
+          "high": {
+            "type": "integer",
+            "title": "High",
+            "default": 0
+          },
+          "medium": {
+            "type": "integer",
+            "title": "Medium",
+            "default": 0
+          },
+          "low": {
+            "type": "integer",
+            "title": "Low",
+            "default": 0
+          },
+          "ruleCount": {
+            "type": "integer",
+            "title": "Rulecount",
+            "default": 0
+          },
+          "createdBy": {
+            "type": "string",
+            "title": "Createdby",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "createdAt"
+        ],
+        "title": "ComplianceCheckSummaryOut"
+      },
+      "ComplianceHitOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "default": ""
+          },
+          "ruleId": {
+            "type": "string",
+            "title": "Ruleid",
+            "default": ""
+          },
+          "ruleCode": {
+            "type": "string",
+            "title": "Rulecode",
+            "default": ""
+          },
+          "violationType": {
+            "type": "string",
+            "title": "Violationtype",
+            "default": ""
+          },
+          "riskLevel": {
+            "type": "string",
+            "title": "Risklevel",
+            "default": "medium"
+          },
+          "segmentKey": {
+            "type": "string",
+            "title": "Segmentkey",
+            "default": ""
+          },
+          "field": {
+            "type": "string",
+            "title": "Field",
+            "default": ""
+          },
+          "matchedText": {
+            "type": "string",
+            "title": "Matchedtext",
+            "default": ""
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote",
+            "default": ""
+          },
+          "suggestion": {
+            "type": "string",
+            "title": "Suggestion",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "open"
+          }
+        },
+        "type": "object",
+        "title": "ComplianceHitOut"
+      },
+      "ComplianceRuleImportOut": {
+        "properties": {
+          "created": {
+            "type": "integer",
+            "title": "Created",
+            "default": 0
+          },
+          "codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Codes"
+          }
+        },
+        "type": "object",
+        "title": "ComplianceRuleImportOut"
+      },
+      "ComplianceRuleIn": {
+        "properties": {
+          "violationType": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Violationtype"
+          },
+          "riskLevel": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Risklevel",
+            "default": "medium"
+          },
+          "matchType": {
+            "type": "string",
+            "enum": [
+              "literal",
+              "variant",
+              "regex"
+            ],
+            "title": "Matchtype",
+            "default": "literal"
+          },
+          "terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Terms"
+          },
+          "fieldScope": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "voiceover",
+                "subtitle",
+                "title",
+                "visual_prompt"
+              ]
+            },
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Fieldscope"
+          },
+          "platforms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Platforms"
+          },
+          "industries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Industries"
+          },
+          "basisCase": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Basiscase",
+            "default": ""
+          },
+          "safeReplacement": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Safereplacement",
+            "default": ""
+          },
+          "effectiveFrom": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effectivefrom"
+          },
+          "effectiveTo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effectiveto"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ],
+            "title": "Status",
+            "default": "active"
+          },
+          "sourceChannel": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Sourcechannel",
+            "default": "manual"
+          },
+          "sourceRef": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Sourceref",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "violationType",
+          "terms"
+        ],
+        "title": "ComplianceRuleIn"
+      },
+      "ComplianceRuleListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ComplianceRuleOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 20
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ComplianceRuleSummaryOut"
+          }
+        },
+        "type": "object",
+        "title": "ComplianceRuleListOut"
+      },
+      "ComplianceRuleOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "violationType": {
+            "type": "string",
+            "title": "Violationtype",
+            "default": ""
+          },
+          "riskLevel": {
+            "type": "string",
+            "title": "Risklevel",
+            "default": "medium"
+          },
+          "matchType": {
+            "type": "string",
+            "title": "Matchtype",
+            "default": "literal"
+          },
+          "terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Terms"
+          },
+          "fieldScope": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fieldscope"
+          },
+          "platforms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Platforms"
+          },
+          "industries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Industries"
+          },
+          "basisCase": {
+            "type": "string",
+            "title": "Basiscase",
+            "default": ""
+          },
+          "safeReplacement": {
+            "type": "string",
+            "title": "Safereplacement",
+            "default": ""
+          },
+          "effectiveFrom": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effectivefrom"
+          },
+          "effectiveTo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effectiveto"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "active"
+          },
+          "sourceChannel": {
+            "type": "string",
+            "title": "Sourcechannel",
+            "default": "manual"
+          },
+          "sourceRef": {
+            "type": "string",
+            "title": "Sourceref",
+            "default": ""
+          },
+          "historyHits": {
+            "type": "integer",
+            "title": "Historyhits",
+            "default": 0
+          },
+          "maintainerId": {
+            "type": "string",
+            "title": "Maintainerid",
+            "default": ""
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "ComplianceRuleOut"
+      },
+      "ComplianceRuleSummaryOut": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "active": {
+            "type": "integer",
+            "title": "Active",
+            "default": 0
+          },
+          "high": {
+            "type": "integer",
+            "title": "High",
+            "default": 0
+          },
+          "visual": {
+            "type": "integer",
+            "title": "Visual",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ComplianceRuleSummaryOut"
+      },
+      "ComplianceRuleUpdateIn": {
+        "properties": {
+          "violationType": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Violationtype"
+          },
+          "riskLevel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risklevel"
+          },
+          "matchType": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "literal",
+                  "variant",
+                  "regex"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matchtype"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms"
+          },
+          "fieldScope": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "voiceover",
+                    "subtitle",
+                    "title",
+                    "visual_prompt"
+                  ]
+                },
+                "type": "array",
+                "maxItems": 4
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fieldscope"
+          },
+          "platforms": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platforms"
+          },
+          "industries": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industries"
+          },
+          "basisCase": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basiscase"
+          },
+          "safeReplacement": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safereplacement"
+          },
+          "effectiveFrom": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effectivefrom"
+          },
+          "effectiveTo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effectiveto"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "inactive"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "title": "ComplianceRuleUpdateIn"
       },
       "ConfigChoiceOut": {
         "properties": {
@@ -47682,6 +49591,36 @@
           "label"
         ],
         "title": "PlatformOut"
+      },
+      "PrecheckSegmentIn": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 8,
+            "title": "Key",
+            "default": ""
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 8000,
+            "title": "Content",
+            "default": ""
+          },
+          "subtitle": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Subtitle",
+            "default": ""
+          },
+          "visual": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Visual",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "PrecheckSegmentIn"
       },
       "ProfileUpdateIn": {
         "properties": {

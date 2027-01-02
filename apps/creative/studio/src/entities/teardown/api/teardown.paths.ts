@@ -156,6 +156,18 @@ export const teardownPaths = {
       P + '/content-scripts/' + enc(id) + '/versions/' + enc(versionId),
   },
 
+  /* 卡审台（V9.2 10）：规则库 K / 预检 / 送审单 Q */
+  compliance: {
+    rules: P + '/compliance/rules',
+    rule: (id: string) => P + '/compliance/rules/' + enc(id),
+    rulesImport: P + '/compliance/rules/import',
+    checks: P + '/compliance/checks',
+    check: (id: string) => P + '/compliance/checks/' + enc(id),
+    submissions: P + '/card-submissions',
+    submission: (id: string) => P + '/card-submissions/' + enc(id),
+    submissionResult: (id: string) => P + '/card-submissions/' + enc(id) + '/result',
+  },
+
   shareLinks: P + '/share-links',
   shareLink: (id: string) => P + '/share-links/' + enc(id),
   shareLinkRevoke: (id: string) => P + '/share-links/' + enc(id) + '/revoke',

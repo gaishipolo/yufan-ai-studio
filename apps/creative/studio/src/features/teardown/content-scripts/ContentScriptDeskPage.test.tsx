@@ -4,6 +4,8 @@ import type * as RouterDom from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
+  CardSubmissionOut,
+  ComplianceCheckOut,
   ContentScriptDetailOut,
   ContentScriptVersionOut,
 } from '@/shared/api/schema';
@@ -17,6 +19,9 @@ const spies = vi.hoisted(() => ({
   toast: vi.fn(),
   libraryItems: { current: [] as unknown[] },
   report: { current: undefined as unknown },
+  checkMutateAsync: vi.fn(),
+  submissions: { current: [] as CardSubmissionOut[] },
+  createSubmissionMutateAsync: vi.fn(),
 }));
 
 vi.mock('react-router-dom', async (importOriginal) => {
@@ -64,7 +69,48 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
     error: null,
     refetch: vi.fn(),
   }),
+  useRunComplianceCheck: () => ({
+    mutateAsync: spies.checkMutateAsync,
+    isPending: false,
+  }),
+  useCardSubmissions: () => ({
+    data: {
+      items: spies.submissions.current,
+      total: spies.submissions.current.length,
+      page: 1,
+      pageSize: 10,
+      counts: {
+        total: spies.submissions.current.length,
+        submitted: spies.submissions.current.filter((item) => item.status === 'submitted').length,
+        approved: spies.submissions.current.filter((item) => item.status === 'approved').length,
+        rejected: spies.submissions.current.filter((item) => item.status === 'rejected').length,
+      },
+    },
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useCreateCardSubmission: () => ({
+    mutateAsync: spies.createSubmissionMutateAsync,
+    isPending: false,
+  }),
 }));
+
+const CLEAN_CHECK: ComplianceCheckOut = {
+  id: '',
+  scriptId: 's-1',
+  versionId: 'v-2',
+  trigger: 'realtime',
+  passed: true,
+  high: 0,
+  medium: 0,
+  low: 0,
+  ruleCount: 8,
+  hits: [],
+  createdBy: 'u-1',
+  createdAt: '2027-01-02T08:00:00Z',
+};
 
 const V1: ContentScriptVersionOut = {
   id: 'v-1',
@@ -142,6 +188,10 @@ beforeEach(() => {
   spies.toast.mockReset();
   spies.libraryItems.current = [];
   spies.report.current = undefined;
+  spies.checkMutateAsync.mockReset();
+  spies.checkMutateAsync.mockResolvedValue(CLEAN_CHECK);
+  spies.submissions.current = [];
+  spies.createSubmissionMutateAsync.mockReset();
 });
 
 describe('创意脚本写作台', () => {
@@ -227,5 +277,160 @@ describe('创意脚本写作台', () => {
     renderPage(['*'], 'u-other');
     expect(screen.getByText('只读：只能编辑自己的脚本')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '保存新版本' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '提交卡审' })).toBeNull();
+  });
+
+  it('写作台实时卡审：加载后自动检查，按段展示命中与改法；改动后再次检查', async () => {
+    spies.detail.current = {
+      ...detail(),
+      currentVersion: {
+        ...V2,
+        segments: [{ ...V2.segments![0], content: '全网最低价外套', subtitle: '三天见效' }],
+      },
+    };
+    spies.checkMutateAsync.mockResolvedValue({
+      ...CLEAN_CHECK,
+      passed: false,
+      high: 1,
+      hits: [
+        {
+          ruleId: 'r-1',
+          ruleCode: 'K-0008',
+          violationType: '广告法极限词',
+          riskLevel: 'high',
+          segmentKey: 'A',
+          field: 'voiceover',
+          matchedText: '全网最低价',
+          quote: '“全网最低价外套”',
+          suggestion: '改为可核实的客观描述',
+          status: 'open',
+        },
+      ],
+    });
+    renderPage();
+    expect(screen.getByLabelText('卡审提示')).toBeInTheDocument();
+    await waitFor(() => expect(spies.checkMutateAsync).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    const first = spies.checkMutateAsync.mock.calls[0][0] as {
+      title: string;
+      persist: boolean;
+      segments: { key: string; content: string; subtitle: string }[];
+    };
+    expect(first.persist).toBe(false);
+    expect(first.title).toBe('通勤外套 · 按段脚本');
+    expect(first.segments[0]).toMatchObject({
+      key: 'A',
+      content: '全网最低价外套',
+      subtitle: '三天见效',
+    });
+    await waitFor(() => expect(screen.getByText('未通过')).toBeInTheDocument());
+    expect(screen.getByText('K-0008')).toBeInTheDocument();
+    expect(screen.getByText('A 段 · 口播')).toBeInTheDocument();
+    expect(screen.getByText('全网最低价')).toBeInTheDocument();
+    expect(screen.getByText('改法：改为可核实的客观描述')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('第 1 段口播'), { target: { value: '改干净的口播' } });
+    await waitFor(() => expect(spies.checkMutateAsync.mock.calls.length).toBeGreaterThanOrEqual(2), {
+      timeout: 2000,
+    });
+    const second = spies.checkMutateAsync.mock.calls[1][0] as {
+      segments: { content: string }[];
+    };
+    expect(second.segments[0].content).toBe('改干净的口播');
+  });
+
+  it('显示当前版本最新送审单状态；有未保存修改时不能提交卡审', async () => {
+    spies.saveMutateAsync.mockResolvedValue(detail());
+    spies.createSubmissionMutateAsync.mockResolvedValue({
+      id: 'q-1',
+      code: 'Q0001',
+      scriptId: 's-1',
+      scriptTitle: '通勤外套 · 按段脚本',
+      versionId: 'v-2',
+      versionNo: 2,
+      platform: '抖音',
+      account: '小店账号',
+      status: 'submitted',
+      createdAt: '2027-01-02T08:00:00Z',
+      updatedAt: '2027-01-02T08:00:00Z',
+    });
+    spies.submissions.current = [
+      {
+        id: 'q-0',
+        code: 'Q0000',
+        scriptId: 's-1',
+        versionId: 'v-2',
+        versionNo: 2,
+        platform: '小红书',
+        account: '种草号',
+        status: 'rejected',
+        rejectText: '第 1 段口播“最低价”表述违规',
+        createdAt: '2027-01-01T08:00:00Z',
+        updatedAt: '2027-01-01T08:00:00Z',
+      },
+    ];
+    renderPage();
+    expect(screen.getByText('当前版本送审单')).toBeInTheDocument();
+    expect(screen.getByText('Q0000')).toBeInTheDocument();
+    expect(screen.getByText('驳回')).toBeInTheDocument();
+    expect(screen.getByText('第 1 段口播“最低价”表述违规')).toBeInTheDocument();
+
+    const submitButton = screen.getByRole('button', { name: '提交卡审' });
+    fireEvent.change(screen.getByLabelText('第 1 段口播'), { target: { value: '脏数据' } });
+    expect(submitButton).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '保存新版本' }));
+    await waitFor(() =>
+      expect(spies.saveMutateAsync).toHaveBeenCalledWith({
+        id: 's-1',
+        body: expect.objectContaining({
+          segments: expect.arrayContaining([expect.objectContaining({ content: '脏数据' })]),
+        }),
+      }),
+    );
+  });
+
+  it('提交卡审：填写平台和账号后创建送审单；预检未通过时展示错误', async () => {
+    spies.createSubmissionMutateAsync.mockResolvedValue({
+      id: 'q-1',
+      code: 'Q0001',
+      scriptId: 's-1',
+      versionId: 'v-2',
+      status: 'submitted',
+      createdAt: '2027-01-02T08:00:00Z',
+      updatedAt: '2027-01-02T08:00:00Z',
+    });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: '提交卡审' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('提交卡审');
+    fireEvent.click(screen.getByRole('button', { name: '提交送审' }));
+    expect(screen.getByText('请填写送审平台')).toBeInTheDocument();
+    expect(spies.createSubmissionMutateAsync).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/^送审平台/), { target: { value: '抖音' } });
+    fireEvent.change(screen.getByLabelText('账号'), { target: { value: '小店账号' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交送审' }));
+    await waitFor(() =>
+      expect(spies.createSubmissionMutateAsync).toHaveBeenCalledWith({
+        versionId: 'v-2',
+        platform: '抖音',
+        account: '小店账号',
+      }),
+    );
+    await waitFor(() =>
+      expect(spies.toast).toHaveBeenCalledWith('已提交送审单 Q0001', 'success'),
+    );
+  });
+
+  it('提交卡审预检未通过：保留弹窗并显示后端错误', async () => {
+    spies.createSubmissionMutateAsync.mockRejectedValue(
+      new Error('预检未通过：高风险 1 项、中风险 0 项未清零，请先修改再提交'),
+    );
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: '提交卡审' }));
+    fireEvent.change(screen.getByLabelText(/^送审平台/), { target: { value: '抖音' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交送审' }));
+    await waitFor(() =>
+      expect(screen.getByText('预检未通过：高风险 1 项、中风险 0 项未清零，请先修改再提交')).toBeInTheDocument(),
+    );
+    expect(screen.getByRole('dialog')).toHaveTextContent('提交卡审');
   });
 });

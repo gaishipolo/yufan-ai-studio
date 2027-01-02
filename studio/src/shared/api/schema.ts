@@ -394,6 +394,62 @@ export interface BulkOut {
   results?: BulkItemResult[];
 }
 
+/** CardSubmissionCountsOut */
+export interface CardSubmissionCountsOut {
+  total?: number;
+  pendingSubmit?: number;
+  submitted?: number;
+  approved?: number;
+  rejected?: number;
+}
+
+/** CardSubmissionCreateIn */
+export interface CardSubmissionCreateIn {
+  versionId: string;
+  platform: string;
+  account?: string;
+}
+
+/** CardSubmissionListOut */
+export interface CardSubmissionListOut {
+  items?: CardSubmissionOut[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  counts?: CardSubmissionCountsOut;
+}
+
+/** CardSubmissionOut */
+export interface CardSubmissionOut {
+  id: string;
+  code: string;
+  scriptId: string;
+  scriptTitle?: string;
+  versionId: string;
+  versionNo?: number;
+  platform?: string;
+  account?: string;
+  precheckId?: string;
+  status?: string;
+  submittedBy?: string;
+  submittedByName?: string;
+  submittedAt?: string | null;
+  resultBy?: string;
+  resultByName?: string;
+  resultAt?: string | null;
+  rejectText?: string;
+  rejectAttachments?: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** CardSubmissionResultIn */
+export interface CardSubmissionResultIn {
+  result: "approved" | "rejected";
+  rejectText?: string;
+  rejectAttachments?: string[];
+}
+
 /** ClassificationIn */
 export interface ClassificationIn {
   productId?: string | null;
@@ -471,6 +527,148 @@ export interface CompiledSlotOut {
   key: string;
   tokens?: string[];
   assetIds?: string[];
+}
+
+/** ComplianceCheckIn */
+export interface ComplianceCheckIn {
+  versionId?: string;
+  title?: string;
+  segments?: PrecheckSegmentIn[] | null;
+  text?: string;
+  persist?: boolean;
+}
+
+/** ComplianceCheckListOut */
+export interface ComplianceCheckListOut {
+  items?: ComplianceCheckSummaryOut[];
+  total?: number;
+}
+
+/** ComplianceCheckOut */
+export interface ComplianceCheckOut {
+  id?: string;
+  scriptId?: string;
+  versionId?: string;
+  trigger?: string;
+  passed?: boolean;
+  high?: number;
+  medium?: number;
+  low?: number;
+  ruleCount?: number;
+  hits?: ComplianceHitOut[];
+  createdBy?: string;
+  createdAt: string;
+}
+
+/** ComplianceCheckSummaryOut */
+export interface ComplianceCheckSummaryOut {
+  id: string;
+  scriptId?: string;
+  versionId?: string;
+  trigger?: string;
+  passed?: boolean;
+  high?: number;
+  medium?: number;
+  low?: number;
+  ruleCount?: number;
+  createdBy?: string;
+  createdAt: string;
+}
+
+/** ComplianceHitOut */
+export interface ComplianceHitOut {
+  id?: string;
+  ruleId?: string;
+  ruleCode?: string;
+  violationType?: string;
+  riskLevel?: string;
+  segmentKey?: string;
+  field?: string;
+  matchedText?: string;
+  quote?: string;
+  suggestion?: string;
+  status?: string;
+}
+
+/** ComplianceRuleImportOut */
+export interface ComplianceRuleImportOut {
+  created?: number;
+  codes?: string[];
+}
+
+/** ComplianceRuleIn */
+export interface ComplianceRuleIn {
+  violationType: string;
+  riskLevel?: "high" | "medium" | "low";
+  matchType?: "literal" | "variant" | "regex";
+  terms: string[];
+  fieldScope?: ("voiceover" | "subtitle" | "title" | "visual_prompt")[];
+  platforms?: string[];
+  industries?: string[];
+  basisCase?: string;
+  safeReplacement?: string;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  status?: "active" | "inactive";
+  sourceChannel?: string;
+  sourceRef?: string;
+}
+
+/** ComplianceRuleListOut */
+export interface ComplianceRuleListOut {
+  items?: ComplianceRuleOut[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  summary?: ComplianceRuleSummaryOut;
+}
+
+/** ComplianceRuleOut */
+export interface ComplianceRuleOut {
+  id: string;
+  code: string;
+  violationType?: string;
+  riskLevel?: string;
+  matchType?: string;
+  terms?: string[];
+  fieldScope?: string[];
+  platforms?: string[];
+  industries?: string[];
+  basisCase?: string;
+  safeReplacement?: string;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  status?: string;
+  sourceChannel?: string;
+  sourceRef?: string;
+  historyHits?: number;
+  maintainerId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** ComplianceRuleSummaryOut */
+export interface ComplianceRuleSummaryOut {
+  total?: number;
+  active?: number;
+  high?: number;
+  visual?: number;
+}
+
+/** ComplianceRuleUpdateIn */
+export interface ComplianceRuleUpdateIn {
+  violationType?: string | null;
+  riskLevel?: "high" | "medium" | "low" | null;
+  matchType?: "literal" | "variant" | "regex" | null;
+  terms?: string[] | null;
+  fieldScope?: ("voiceover" | "subtitle" | "title" | "visual_prompt")[] | null;
+  platforms?: string[] | null;
+  industries?: string[] | null;
+  basisCase?: string | null;
+  safeReplacement?: string | null;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  status?: "active" | "inactive" | null;
 }
 
 /** select 项的一个互斥选项。 */
@@ -3283,6 +3481,14 @@ export interface PlatformOut {
   accountCount?: number;
   reportSupported?: boolean;
   ok?: boolean;
+}
+
+/** PrecheckSegmentIn */
+export interface PrecheckSegmentIn {
+  key?: string;
+  content?: string;
+  subtitle?: string;
+  visual?: string;
 }
 
 /** `PATCH /identity/me` 的自助可写字段。
@@ -8137,6 +8343,14 @@ export interface EndpointData {
   "GET /api/v1/teardown/capture/options": TeardownCaptureOptionsOut;
   /** 采集扩展可用的拆解模板列表 */
   "GET /api/v1/teardown/capture/templates": TeardownCaptureTemplatesOut;
+  /** 送审单 Q 列表 */
+  "GET /api/v1/teardown/card-submissions": CardSubmissionListOut;
+  /** 提交送审单 Q（正式预检高/中风险清零才可提交） */
+  "POST /api/v1/teardown/card-submissions": CardSubmissionOut;
+  /** 送审单 Q 详情 */
+  "GET /api/v1/teardown/card-submissions/{submission_id}": CardSubmissionOut;
+  /** 录入送审单结果（通过 / 驳回） */
+  "POST /api/v1/teardown/card-submissions/{submission_id}/result": CardSubmissionOut;
   /** 拆片对比历史（可按报告对筛选） */
   "GET /api/v1/teardown/compare": TeardownComparisonHistoryOut[];
   /** 创建拆片对比（异步生成结论） */
@@ -8157,6 +8371,20 @@ export interface EndpointData {
   "PUT /api/v1/teardown/competitors/{competitor_id}": TeardownCompetitorOut;
   /** 收录创意到竞品 */
   "POST /api/v1/teardown/competitors/{competitor_id}/collect": TeardownUpdatedOut;
+  /** 预检记录列表（按版本 / 脚本） */
+  "GET /api/v1/teardown/compliance/checks": ComplianceCheckListOut;
+  /** 文案预检（persist=false 实时提示；persist=true 正式预检落库） */
+  "POST /api/v1/teardown/compliance/checks": ComplianceCheckOut;
+  /** 预检详情（含命中明细） */
+  "GET /api/v1/teardown/compliance/checks/{check_id}": ComplianceCheckOut;
+  /** 卡审规则库 K 列表（搜索/筛选/分页） */
+  "GET /api/v1/teardown/compliance/rules": ComplianceRuleListOut;
+  /** 新建卡审规则（K 编号自动生成） */
+  "POST /api/v1/teardown/compliance/rules": ComplianceRuleOut;
+  /** 批量导入卡审规则表（xlsx / csv 原始字节流） */
+  "POST /api/v1/teardown/compliance/rules/import": ComplianceRuleImportOut;
+  /** 编辑 / 上下架卡审规则 */
+  "PATCH /api/v1/teardown/compliance/rules/{rule_id}": ComplianceRuleOut;
   /** 创意脚本列表（全部 / 我的、标题搜索） */
   "GET /api/v1/teardown/content-scripts": ContentScriptListOut;
   /** 新建创意脚本（生成 v1 版本） */

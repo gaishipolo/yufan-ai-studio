@@ -940,7 +940,7 @@ def test_scene_boundaries_table_upgrades_and_downgrades(migrated: Path) -> None:
     command.upgrade(config, "head")
     assert table_exists()
     heads = ScriptDirectory.from_config(config).get_heads()
-    assert heads == ["c7f4e2a9b1d3"], heads
+    assert heads == ["e3b9a1c7d5f2"], heads
 
 
 def test_cut_effects_column_is_nullable_and_old_rows_stay_null(
@@ -1453,3 +1453,41 @@ def test_template_frame_batches_columns_upgrade_and_downgrade(
     finally:
         reload_settings()
         db_session.reset_state_for_tests()
+
+
+def test_compliance_rules_seeded_on_migration(migrated: Path) -> None:
+    """卡审台迁移：建 5 张表，并把旧 script_audit 的 12 条规则种子写入 K 表。"""
+    import json
+    import sqlite3
+
+    conn = sqlite3.connect(migrated)
+    try:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        rows = conn.execute(
+            "SELECT code, risk_level, match_type, field_scope, source_channel, source_ref,"
+            " terms FROM teardown_compliance_rules ORDER BY code"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert {
+        "teardown_object_sequences",
+        "teardown_compliance_rules",
+        "teardown_compliance_checks",
+        "teardown_compliance_hits",
+        "teardown_card_submissions",
+    } <= tables
+    assert len(rows) == 12
+    assert [row[0] for row in rows] == [f"K-{i:04d}" for i in range(1, 13)]
+    assert all(row[1] in ("high", "medium", "low") for row in rows)
+    assert all(row[2] == "regex" for row in rows)
+    assert all(row[4] == "historical" for row in rows)
+    visual = [row for row in rows if "visual_prompt" in row[3]]
+    assert len(visual) == 4
+    assert all("visual_prompt" not in row[3] for row in rows if row not in visual)
+    assert rows[7][0] == "K-0008" and rows[7][5] == "extreme_word"
+    assert any("最低价" in term for term in json.loads(rows[7][6]))
