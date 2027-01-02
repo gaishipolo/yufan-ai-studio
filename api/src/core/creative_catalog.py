@@ -141,6 +141,7 @@ TEARDOWN_PERMISSIONS: tuple[PermissionSpec, ...] = (
             "page:teardown-compliance",
             "page:teardown-reviews",
             "page:teardown-work-orders",
+            "page:teardown-deliverables",
             "page:teardown-remake",
             "page:teardown-templates",
             "page:teardown-performance",
@@ -181,7 +182,7 @@ TEARDOWN_PERMISSIONS: tuple[PermissionSpec, ...] = (
         "teardown:produce",
         "新建制作单、维护段位派发与成片回填",
         group="创意拆解",
-        pages=("page:teardown-work-orders",),
+        pages=("page:teardown-work-orders", "page:teardown-deliverables"),
     ),
 )
 
@@ -200,6 +201,7 @@ TEARDOWN_PAGES: tuple[PageSpec, ...] = (
     PageSpec(code="page:teardown-compliance", name="卡审台", route="/teardown/compliance"),
     PageSpec(code="page:teardown-reviews", name="审稿台", route="/teardown/reviews"),
     PageSpec(code="page:teardown-work-orders", name="制作单", route="/teardown/work-orders"),
+    PageSpec(code="page:teardown-deliverables", name="成片", route="/teardown/deliverables"),
     PageSpec(code="page:teardown-remake", name="翻拍片单", route="/teardown/remake"),
     PageSpec(code="page:teardown-templates", name="拆解模板", route="/teardown/templates"),
 )
@@ -280,6 +282,7 @@ CREATIVE_EDITOR_DEFAULTS: tuple[str, ...] = (
     "page:teardown-compliance",
     "page:teardown-reviews",
     "page:teardown-work-orders",
+    "page:teardown-deliverables",
     "page:teardown-remake",
     "page:teardown-templates",
     "page:teardown-performance",
@@ -302,6 +305,7 @@ CREATIVE_VIEWER_DEFAULTS: tuple[str, ...] = (
     "page:teardown-compliance",
     "page:teardown-reviews",
     "page:teardown-work-orders",
+    "page:teardown-deliverables",
     "page:teardown-remake",
     "page:teardown-templates",
     "page:teardown-performance",

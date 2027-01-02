@@ -189,6 +189,15 @@ export const teardownPaths = {
     segments: (id: string) => P + '/work-orders/' + enc(id) + '/segments',
   },
 
+  /* 成片（V9.2 06）：成片 F / 文件上传 */
+  deliverables: {
+    list: P + '/deliverables',
+    upload: P + '/deliverables/upload',
+    create: P + '/deliverables',
+    item: (id: string) => P + '/deliverables/' + enc(id),
+    file: (id: string) => P + '/deliverables/' + enc(id) + '/file',
+  },
+
   shareLinks: P + '/share-links',
   shareLink: (id: string) => P + '/share-links/' + enc(id),
   shareLinkRevoke: (id: string) => P + '/share-links/' + enc(id) + '/revoke',

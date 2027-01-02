@@ -11,6 +11,8 @@ import type {
   WorkOrderCreateIn,
   WorkOrderSegmentsUpdateIn,
   WorkOrderUpdateIn,
+  DeliverableCreateIn,
+  DeliverableUpdateIn,
   ContentScriptCreateIn,
   ContentScriptVersionCreateIn,
   ReviewExperimentCreateIn,
@@ -1749,5 +1751,71 @@ export function useUpdateWorkOrderSegments() {
     mutationFn: ({ id, body }: { id: string; body: WorkOrderSegmentsUpdateIn }) =>
       teardownApi.workOrders.updateSegments(id, body),
     onSuccess: (data) => syncWorkOrderDetail(qc, data),
+  });
+}
+
+/* ---------------- 成片（V9.2 06：成片 F / 文件上传 / 谱系） ---------------- */
+
+export const deliverableKeys = {
+  root: ['teardown', 'deliverables'] as const,
+  list: (params: Record<string, unknown>) =>
+    ['teardown', 'deliverables', 'list', params] as const,
+  item: (id: string) => ['teardown', 'deliverables', 'item', id] as const,
+};
+
+function syncDeliverableDetail(
+  qc: ReturnType<typeof useQueryClient>,
+  data: { id: string },
+): void {
+  qc.setQueryData(deliverableKeys.item(data.id), data);
+  void qc.invalidateQueries({ queryKey: ['teardown', 'deliverables', 'list'] });
+}
+
+export function useDeliverables(params: Record<string, unknown>, enabled = true) {
+  return useQuery({
+    queryKey: deliverableKeys.list(params),
+    queryFn: () => teardownApi.deliverables.list(params),
+    enabled,
+  });
+}
+
+export function useDeliverable(id: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: deliverableKeys.item(id ?? ''),
+    queryFn: () => teardownApi.deliverables.get(id as string),
+    enabled: Boolean(id) && enabled,
+  });
+}
+
+export function useUploadDeliverableFile() {
+  return useMutation({
+    mutationFn: (file: File) => teardownApi.deliverables.uploadFile(file),
+  });
+}
+
+export function useCreateDeliverable() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: DeliverableCreateIn) => teardownApi.deliverables.create(body),
+    onSuccess: (data) => {
+      qc.setQueryData(deliverableKeys.item(data.id), data);
+      void qc.invalidateQueries({ queryKey: ['teardown', 'deliverables', 'list'] });
+      void qc.invalidateQueries({ queryKey: ['teardown', 'work-orders'] });
+    },
+  });
+}
+
+export function useUpdateDeliverable() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: DeliverableUpdateIn }) =>
+      teardownApi.deliverables.update(id, body),
+    onSuccess: (data) => syncDeliverableDetail(qc, data),
+  });
+}
+
+export function useDownloadDeliverableFile() {
+  return useMutation({
+    mutationFn: (id: string) => teardownApi.deliverables.file(id),
   });
 }

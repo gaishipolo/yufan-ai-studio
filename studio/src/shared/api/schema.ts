@@ -1070,6 +1070,103 @@ export interface DeleteTasksOut {
   skipped?: string[];
 }
 
+/** DeliverableCreateIn */
+export interface DeliverableCreateIn {
+  workOrderId: string;
+  linkUrl?: string;
+  storageKey?: string;
+  fileName?: string;
+  actualMethod: "mixcut" | "live" | "aigc" | "other";
+  durationSec?: number | null;
+  note?: string;
+}
+
+/** DeliverableDetailOut */
+export interface DeliverableDetailOut {
+  id: string;
+  code: string;
+  workOrderId: string;
+  workOrderCode?: string;
+  scriptId?: string;
+  scriptTitle?: string;
+  versionId?: string;
+  versionNo?: number;
+  frameworkCode?: string;
+  linkUrl?: string;
+  storageKey?: string;
+  fileName?: string;
+  actualMethod?: string;
+  durationSec?: number | null;
+  deliveredBy?: string;
+  deliveredByName?: string;
+  deliveredAt?: string | null;
+  note?: string;
+  recheckStatus?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  lineage?: DeliverableLineageOut;
+}
+
+/** DeliverableLineageOut */
+export interface DeliverableLineageOut {
+  workOrder?: LineageWorkOrderOut | null;
+  reviewOrder?: LineageReviewOut | null;
+  submission?: LineageSubmissionOut | null;
+  script?: LineageScriptOut | null;
+  version?: LineageVersionOut | null;
+  references?: ContentScriptBenchmarkOut[];
+}
+
+/** DeliverableListOut */
+export interface DeliverableListOut {
+  items?: DeliverableOut[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+}
+
+/** DeliverableOut */
+export interface DeliverableOut {
+  id: string;
+  code: string;
+  workOrderId: string;
+  workOrderCode?: string;
+  scriptId?: string;
+  scriptTitle?: string;
+  versionId?: string;
+  versionNo?: number;
+  frameworkCode?: string;
+  linkUrl?: string;
+  storageKey?: string;
+  fileName?: string;
+  actualMethod?: string;
+  durationSec?: number | null;
+  deliveredBy?: string;
+  deliveredByName?: string;
+  deliveredAt?: string | null;
+  note?: string;
+  recheckStatus?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** DeliverableUpdateIn */
+export interface DeliverableUpdateIn {
+  linkUrl?: string | null;
+  storageKey?: string | null;
+  fileName?: string | null;
+  actualMethod?: "mixcut" | "live" | "aigc" | "other" | null;
+  durationSec?: number | null;
+  note?: string | null;
+}
+
+/** DeliverableUploadOut */
+export interface DeliverableUploadOut {
+  storageKey: string;
+  fileName?: string;
+  sizeBytes?: number;
+}
+
 /** 发起打包。上限在服务层判：请求最多 200 个 id（封装要展开），
 **展开后**的条目数与总字节数才是真正的闸门（100 项 / 2GB）。 */
 export interface DownloadIn {
@@ -2102,6 +2199,72 @@ export interface LibraryTagStatOut {
   assetCount?: number;
   childCount?: number;
   createdAt: string;
+}
+
+/** LineageReviewOut */
+export interface LineageReviewOut {
+  id: string;
+  code: string;
+  roundNo?: number;
+  status?: string;
+  assigneeId?: string;
+  assigneeName?: string;
+  finishedAt?: string | null;
+  summaryNote?: string;
+  comments?: ReviewCommentOut[];
+}
+
+/** LineageScriptOut */
+export interface LineageScriptOut {
+  id: string;
+  title?: string;
+  category?: string;
+  ownerId?: string;
+  ownerName?: string;
+}
+
+/** LineageSubmissionOut */
+export interface LineageSubmissionOut {
+  id: string;
+  code: string;
+  status?: string;
+  platform?: string;
+  account?: string;
+  submittedAt?: string | null;
+  resultAt?: string | null;
+  rejectText?: string;
+}
+
+/** LineageVersionOut */
+export interface LineageVersionOut {
+  id: string;
+  versionNo?: number;
+  frameworkCode?: string;
+  segments?: ContentScriptSegmentOut[];
+}
+
+/** LineageWorkOrderOut */
+export interface LineageWorkOrderOut {
+  id: string;
+  code: string;
+  status?: string;
+  ownerId?: string;
+  ownerName?: string;
+  dueAt?: string;
+  note?: string;
+  segments?: LineageWorkOrderSegmentOut[];
+}
+
+/** LineageWorkOrderSegmentOut */
+export interface LineageWorkOrderSegmentOut {
+  segmentKey?: string;
+  seq?: number;
+  title?: string;
+  method?: string;
+  assigneeId?: string;
+  status?: string;
+  libraryAssetId?: string;
+  note?: string;
 }
 
 /** 一个模型：平台 id、上游名、能力标记。
@@ -8718,6 +8881,18 @@ export interface EndpointData {
   "PUT /api/v1/teardown/creative/youmi/status": TeardownYoumiStatusOut;
   /** 从柚柚兔素材明细批量发起拆解（同步投放数据快照） */
   "POST /api/v1/teardown/creative/yyt-batch": TeardownYytBatchOut;
+  /** 成片列表（可按制作单/脚本筛选 + 分页） */
+  "GET /api/v1/teardown/deliverables": DeliverableListOut;
+  /** 回填成片（挂制作单，链接与上传文件至少填一个） */
+  "POST /api/v1/teardown/deliverables": DeliverableDetailOut;
+  /** 上传成片文件到现有存储（原始字节流 + X-File-Name） */
+  "POST /api/v1/teardown/deliverables/upload": DeliverableUploadOut;
+  /** 成片详情（含谱系） */
+  "GET /api/v1/teardown/deliverables/{deliverable_id}": DeliverableDetailOut;
+  /** 修改成片回填内容 */
+  "PATCH /api/v1/teardown/deliverables/{deliverable_id}": DeliverableDetailOut;
+  /** 读取成片上传文件 */
+  "GET /api/v1/teardown/deliverables/{deliverable_id}/file": unknown;
   /** 创建一次性入口票据（60 秒有效） */
   "POST /api/v1/teardown/entry-tickets": TeardownEntryTicketOut;
   /** 兑换一次性入口票据（票据放请求体，仅创建账号或其已配对设备，二次使用失败） */

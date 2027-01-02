@@ -2,7 +2,7 @@
 
 > 此文件由 `app export-openapi` 自动生成，请勿手工编辑。
 >
-> 版本 `0.2.0`｜共 **497** 个接口 / **18** 个模块
+> 版本 `0.2.0`｜共 **503** 个接口 / **18** 个模块
 >
 > 重新生成：`cd api && .venv/Scripts/python -m cli export-openapi`
 
@@ -244,6 +244,7 @@ Authorization: Bearer <accessToken>
 | `page:teardown-compare` | 拆片对比 | 关联接口：teardown:analyze, teardown:read |
 | `page:teardown-competitors` | 竞品 | 关联接口：teardown:read |
 | `page:teardown-compliance` | 卡审台 | 关联接口：teardown:compliance_manage, teardown:read, teardown:script_write |
+| `page:teardown-deliverables` | 成片 | 关联接口：teardown:produce, teardown:read |
 | `page:teardown-library` | 创意库 | 创意库列表与视频拆解详情 |
 | `page:teardown-performance` | 表现分析 | 表现分析看板：达标口径、排行、元素透视、阈值复盘与素材明细 |
 | `page:teardown-products` | 产品 | 关联接口：teardown:read |
@@ -389,7 +390,7 @@ Authorization: Bearer <accessToken>
 | 分镜模板 | 1 | 见下方 `4.5` |
 | 系统 | 2 | 见下方 `4.6` |
 | 混剪 | 70 | 见下方 `4.7` |
-| 创意拆解 | 201 | 见下方 `4.8` |
+| 创意拆解 | 207 | 见下方 `4.8` |
 | 数据复盘 | 18 | 见下方 `4.9` |
 | 语音识别配置 | 4 | 见下方 `4.10` |
 | 导出 | 6 | 见下方 `4.11` |
@@ -3588,7 +3589,7 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `[].correct` | `string` | 是 |  |
 | `[].note` | `string` | 否 |  |
 
-### 4.8 创意拆解（201 个）
+### 4.8 创意拆解（207 个）
 
 | 方法 | 路径 | 说明 | 鉴权 |
 |---|---|---|---|
@@ -3673,6 +3674,12 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `GET` | `/api/v1/teardown/creative/youmi/status` | 有米云采集状态 | 🔒 |
 | `PUT` | `/api/v1/teardown/creative/youmi/status` | 设置有米云采集状态 | 🔒 |
 | `POST` | `/api/v1/teardown/creative/yyt-batch` | 从柚柚兔素材明细批量发起拆解（同步投放数据快照） | 🔒 |
+| `GET` | `/api/v1/teardown/deliverables` | 成片列表（可按制作单/脚本筛选 + 分页） | 🔒 |
+| `POST` | `/api/v1/teardown/deliverables` | 回填成片（挂制作单，链接与上传文件至少填一个） | 🔒 |
+| `POST` | `/api/v1/teardown/deliverables/upload` | 上传成片文件到现有存储（原始字节流 + X-File-Name） | 🔒 |
+| `GET` | `/api/v1/teardown/deliverables/{deliverable_id}` | 成片详情（含谱系） | 🔒 |
+| `PATCH` | `/api/v1/teardown/deliverables/{deliverable_id}` | 修改成片回填内容 | 🔒 |
+| `GET` | `/api/v1/teardown/deliverables/{deliverable_id}/file` | 读取成片上传文件 | 🔒 |
 | `POST` | `/api/v1/teardown/entry-tickets` | 创建一次性入口票据（60 秒有效） | 🔒 |
 | `POST` | `/api/v1/teardown/entry-tickets/exchange` | 兑换一次性入口票据（票据放请求体，仅创建账号或其已配对设备，二次使用失败） | 🔒 |
 | `GET` | `/api/v1/teardown/feedback` | 运维：拆解结果反馈队列（点踩，按处理状态筛选） | 🔒 |
@@ -6050,6 +6057,176 @@ ASR 校对中反复出现的错误形式 → 正确形式（ADR-0010 决策 5）
 | `skipped` | `number` | 否 |  |
 | `failed` | `number` | 否 |  |
 | `items` | `TeardownYytBatchItemOut[]` | 否 |  |
+
+#### `GET /api/v1/teardown/deliverables`
+
+**成片列表（可按制作单/脚本筛选 + 分页）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `workOrderId` | query | `string` | 否 |  |
+| `scriptId` | query | `string` | 否 |  |
+| `page` | query | `number` | 否 |  |
+| `pageSize` | query | `number` | 否 |  |
+
+**响应** `ApiResponse<DeliverableListOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `DeliverableOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+
+#### `POST /api/v1/teardown/deliverables`
+
+**回填成片（挂制作单，链接与上传文件至少填一个）**
+
+**请求体** `DeliverableCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `workOrderId` | `string` | 是 |  |
+| `linkUrl` | `string` | 否 |  |
+| `storageKey` | `string` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `actualMethod` | `"mixcut" \| "live" \| "aigc" \| "other"` | 是 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `note` | `string` | 否 |  |
+
+**响应** `ApiResponse<DeliverableDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `workOrderId` | `string` | 是 |  |
+| `workOrderCode` | `string` | 否 |  |
+| `scriptId` | `string` | 否 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 否 |  |
+| `versionNo` | `number` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `linkUrl` | `string` | 否 |  |
+| `storageKey` | `string` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `actualMethod` | `string` | 否 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `deliveredBy` | `string` | 否 |  |
+| `deliveredByName` | `string` | 否 |  |
+| `deliveredAt` | `string \| null` | 否 |  |
+| `note` | `string` | 否 |  |
+| `recheckStatus` | `string \| null` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `lineage` | `DeliverableLineageOut` | 否 |  |
+
+#### `POST /api/v1/teardown/deliverables/upload`
+
+**上传成片文件到现有存储（原始字节流 + X-File-Name）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `X-File-Name` | header | `string` | 否 |  |
+
+**响应** `ApiResponse<DeliverableUploadOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `storageKey` | `string` | 是 |  |
+| `fileName` | `string` | 否 |  |
+| `sizeBytes` | `number` | 否 |  |
+
+#### `GET /api/v1/teardown/deliverables/{deliverable_id}`
+
+**成片详情（含谱系）**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `deliverable_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<DeliverableDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `workOrderId` | `string` | 是 |  |
+| `workOrderCode` | `string` | 否 |  |
+| `scriptId` | `string` | 否 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 否 |  |
+| `versionNo` | `number` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `linkUrl` | `string` | 否 |  |
+| `storageKey` | `string` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `actualMethod` | `string` | 否 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `deliveredBy` | `string` | 否 |  |
+| `deliveredByName` | `string` | 否 |  |
+| `deliveredAt` | `string \| null` | 否 |  |
+| `note` | `string` | 否 |  |
+| `recheckStatus` | `string \| null` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `lineage` | `DeliverableLineageOut` | 否 |  |
+
+#### `PATCH /api/v1/teardown/deliverables/{deliverable_id}`
+
+**修改成片回填内容**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `deliverable_id` | path | `string` | 是 |  |
+
+**请求体** `DeliverableUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `linkUrl` | `string \| null` | 否 |  |
+| `storageKey` | `string \| null` | 否 |  |
+| `fileName` | `string \| null` | 否 |  |
+| `actualMethod` | `"mixcut" \| "live" \| "aigc" \| "other" \| null` | 否 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `note` | `string \| null` | 否 |  |
+
+**响应** `ApiResponse<DeliverableDetailOut>`（前端取 `res.data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `workOrderId` | `string` | 是 |  |
+| `workOrderCode` | `string` | 否 |  |
+| `scriptId` | `string` | 否 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 否 |  |
+| `versionNo` | `number` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `linkUrl` | `string` | 否 |  |
+| `storageKey` | `string` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `actualMethod` | `string` | 否 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `deliveredBy` | `string` | 否 |  |
+| `deliveredByName` | `string` | 否 |  |
+| `deliveredAt` | `string \| null` | 否 |  |
+| `note` | `string` | 否 |  |
+| `recheckStatus` | `string \| null` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `lineage` | `DeliverableLineageOut` | 否 |  |
+
+#### `GET /api/v1/teardown/deliverables/{deliverable_id}/file`
+
+**读取成片上传文件**
+
+| 参数 | 位置 | 类型 | 必填 | 说明 |
+|---|---|---|---|---|
+| `deliverable_id` | path | `string` | 是 |  |
+
+**响应** `ApiResponse<unknown>`（前端取 `res.data`）
 
 #### `POST /api/v1/teardown/entry-tickets`
 
@@ -14698,6 +14875,110 @@ select 项的一个互斥选项。
 | `deleted` | `number` | 是 | 实际删除的条数 |
 | `skipped` | `string[]` | 否 | 被跳过的任务 ID：不存在，或属于他人且没有 `task:read:all` |
 
+### `DeliverableCreateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `workOrderId` | `string` | 是 |  |
+| `linkUrl` | `string` | 否 |  |
+| `storageKey` | `string` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `actualMethod` | `"mixcut" \| "live" \| "aigc" \| "other"` | 是 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `note` | `string` | 否 |  |
+
+### `DeliverableDetailOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `workOrderId` | `string` | 是 |  |
+| `workOrderCode` | `string` | 否 |  |
+| `scriptId` | `string` | 否 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 否 |  |
+| `versionNo` | `number` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `linkUrl` | `string` | 否 |  |
+| `storageKey` | `string` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `actualMethod` | `string` | 否 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `deliveredBy` | `string` | 否 |  |
+| `deliveredByName` | `string` | 否 |  |
+| `deliveredAt` | `string \| null` | 否 |  |
+| `note` | `string` | 否 |  |
+| `recheckStatus` | `string \| null` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+| `lineage` | `DeliverableLineageOut` | 否 |  |
+
+### `DeliverableLineageOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `workOrder` | `LineageWorkOrderOut \| null` | 否 |  |
+| `reviewOrder` | `LineageReviewOut \| null` | 否 |  |
+| `submission` | `LineageSubmissionOut \| null` | 否 |  |
+| `script` | `LineageScriptOut \| null` | 否 |  |
+| `version` | `LineageVersionOut \| null` | 否 |  |
+| `references` | `ContentScriptBenchmarkOut[]` | 否 |  |
+
+### `DeliverableListOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `items` | `DeliverableOut[]` | 否 |  |
+| `total` | `number` | 否 |  |
+| `page` | `number` | 否 |  |
+| `pageSize` | `number` | 否 |  |
+
+### `DeliverableOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `workOrderId` | `string` | 是 |  |
+| `workOrderCode` | `string` | 否 |  |
+| `scriptId` | `string` | 否 |  |
+| `scriptTitle` | `string` | 否 |  |
+| `versionId` | `string` | 否 |  |
+| `versionNo` | `number` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `linkUrl` | `string` | 否 |  |
+| `storageKey` | `string` | 否 |  |
+| `fileName` | `string` | 否 |  |
+| `actualMethod` | `string` | 否 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `deliveredBy` | `string` | 否 |  |
+| `deliveredByName` | `string` | 否 |  |
+| `deliveredAt` | `string \| null` | 否 |  |
+| `note` | `string` | 否 |  |
+| `recheckStatus` | `string \| null` | 否 |  |
+| `createdAt` | `string` | 是 |  |
+| `updatedAt` | `string` | 是 |  |
+
+### `DeliverableUpdateIn`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `linkUrl` | `string \| null` | 否 |  |
+| `storageKey` | `string \| null` | 否 |  |
+| `fileName` | `string \| null` | 否 |  |
+| `actualMethod` | `"mixcut" \| "live" \| "aigc" \| "other" \| null` | 否 |  |
+| `durationSec` | `number \| null` | 否 |  |
+| `note` | `string \| null` | 否 |  |
+
+### `DeliverableUploadOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `storageKey` | `string` | 是 |  |
+| `fileName` | `string` | 否 |  |
+| `sizeBytes` | `number` | 否 |  |
+
 ### `DownloadIn`
 
 发起打包。上限在服务层判：请求最多 200 个 id（封装要展开），
@@ -15711,6 +15992,78 @@ M3 补齐详情页六个区的数据源（设计 §7.2）：
 ### `LibraryVisibility`（枚举）
 
 取值：`personal`、`group`、`team`
+
+### `LineageReviewOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `roundNo` | `number` | 否 |  |
+| `status` | `string` | 否 |  |
+| `assigneeId` | `string` | 否 |  |
+| `assigneeName` | `string` | 否 |  |
+| `finishedAt` | `string \| null` | 否 |  |
+| `summaryNote` | `string` | 否 |  |
+| `comments` | `ReviewCommentOut[]` | 否 |  |
+
+### `LineageScriptOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `title` | `string` | 否 |  |
+| `category` | `string` | 否 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+
+### `LineageSubmissionOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `status` | `string` | 否 |  |
+| `platform` | `string` | 否 |  |
+| `account` | `string` | 否 |  |
+| `submittedAt` | `string \| null` | 否 |  |
+| `resultAt` | `string \| null` | 否 |  |
+| `rejectText` | `string` | 否 |  |
+
+### `LineageVersionOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `versionNo` | `number` | 否 |  |
+| `frameworkCode` | `string` | 否 |  |
+| `segments` | `ContentScriptSegmentOut[]` | 否 |  |
+
+### `LineageWorkOrderOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | `string` | 是 |  |
+| `code` | `string` | 是 |  |
+| `status` | `string` | 否 |  |
+| `ownerId` | `string` | 否 |  |
+| `ownerName` | `string` | 否 |  |
+| `dueAt` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
+| `segments` | `LineageWorkOrderSegmentOut[]` | 否 |  |
+
+### `LineageWorkOrderSegmentOut`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `segmentKey` | `string` | 否 |  |
+| `seq` | `number` | 否 |  |
+| `title` | `string` | 否 |  |
+| `method` | `string` | 否 |  |
+| `assigneeId` | `string` | 否 |  |
+| `status` | `string` | 否 |  |
+| `libraryAssetId` | `string` | 否 |  |
+| `note` | `string` | 否 |  |
 
 ### `LlmModelOut`
 

@@ -1143,3 +1143,32 @@ class TeardownWorkOrderSegment(Base, UUIDMixin, TimestampMixin):
     #: P1 M-ID，本批固定留空
     material_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
     note: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+
+
+class TeardownDeliverable(Base, UUIDMixin, TimestampMixin):
+    """成片 F（V9.2 06）：挂在制作单 W 与锁定版本上的实际交付成片（同一 W 可多条）。"""
+
+    __tablename__ = "teardown_deliverables"
+    __table_args__ = (
+        Index("ix_teardown_deliverables_work_order", "work_order_id"),
+        Index("ix_teardown_deliverables_script", "script_id"),
+        UniqueConstraint("code", name="uq_teardown_deliverables_code"),
+    )
+
+    code: Mapped[str] = mapped_column(String(16), nullable=False)
+    work_order_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    script_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    version_id: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    #: 成片链接（与上传文件至少填一个）
+    link_url: Mapped[str] = mapped_column(String(1000), default="", nullable=False)
+    #: 上传成片在对象存储里的 key（复用现有存储）
+    storage_key: Mapped[str] = mapped_column(String(300), default="", nullable=False)
+    file_name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    #: 实际做法：mixcut / live / aigc / other（必填，可与计划不同）
+    actual_method: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    duration_sec: Mapped[float | None] = mapped_column(Float, nullable=True)
+    delivered_by: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    note: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    #: P1 成片复检状态预留字段（P0 为空）
+    recheck_status: Mapped[str | None] = mapped_column(String(16), nullable=True)

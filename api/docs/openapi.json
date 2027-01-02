@@ -9028,6 +9028,335 @@
         }
       }
     },
+    "/api/v1/teardown/deliverables": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·成片"
+        ],
+        "summary": "成片列表（可按制作单/脚本筛选 + 分页）",
+        "operationId": "list_deliverables_api_v1_teardown_deliverables_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workOrderId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Workorderid"
+            }
+          },
+          {
+            "name": "scriptId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "default": "",
+              "title": "Scriptid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Pagesize"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DeliverableListOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·成片"
+        ],
+        "summary": "回填成片（挂制作单，链接与上传文件至少填一个）",
+        "operationId": "create_deliverable_api_v1_teardown_deliverables_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliverableCreateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DeliverableDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/deliverables/upload": {
+      "post": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·成片"
+        ],
+        "summary": "上传成片文件到现有存储（原始字节流 + X-File-Name）",
+        "operationId": "upload_deliverable_file_api_v1_teardown_deliverables_upload_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-File-Name",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "default": "",
+              "title": "X-File-Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DeliverableUploadOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/deliverables/{deliverable_id}": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·成片"
+        ],
+        "summary": "成片详情（含谱系）",
+        "operationId": "get_deliverable_api_v1_teardown_deliverables__deliverable_id__get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deliverable_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Deliverable Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DeliverableDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·成片"
+        ],
+        "summary": "修改成片回填内容",
+        "operationId": "update_deliverable_api_v1_teardown_deliverables__deliverable_id__patch",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deliverable_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Deliverable Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliverableUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DeliverableDetailOut_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teardown/deliverables/{deliverable_id}/file": {
+      "get": {
+        "tags": [
+          "创意拆解",
+          "创意拆解·成片"
+        ],
+        "summary": "读取成片上传文件",
+        "operationId": "get_deliverable_file_api_v1_teardown_deliverables__deliverable_id__file_get",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "deliverable_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Deliverable Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teardown/capture/batches": {
       "get": {
         "tags": [
@@ -29574,6 +29903,87 @@
         "type": "object",
         "title": "ApiResponse[DeleteTasksOut]"
       },
+      "ApiResponse_DeliverableDetailOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliverableDetailOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[DeliverableDetailOut]"
+      },
+      "ApiResponse_DeliverableListOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliverableListOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[DeliverableListOut]"
+      },
+      "ApiResponse_DeliverableUploadOut_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "0 表示成功，其余为业务错误码",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "OK"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliverableUploadOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ApiResponse[DeliverableUploadOut]"
+      },
       "ApiResponse_DownloadJobOut_": {
         "properties": {
           "code": {
@@ -40290,6 +40700,538 @@
         ],
         "title": "DeleteTasksOut"
       },
+      "DeliverableCreateIn": {
+        "properties": {
+          "workOrderId": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Workorderid"
+          },
+          "linkUrl": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Linkurl",
+            "default": ""
+          },
+          "storageKey": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Storagekey",
+            "default": ""
+          },
+          "fileName": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Filename",
+            "default": ""
+          },
+          "actualMethod": {
+            "type": "string",
+            "enum": [
+              "mixcut",
+              "live",
+              "aigc",
+              "other"
+            ],
+            "title": "Actualmethod"
+          },
+          "durationSec": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 36000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationsec"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "workOrderId",
+          "actualMethod"
+        ],
+        "title": "DeliverableCreateIn"
+      },
+      "DeliverableDetailOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "workOrderId": {
+            "type": "string",
+            "title": "Workorderid"
+          },
+          "workOrderCode": {
+            "type": "string",
+            "title": "Workordercode",
+            "default": ""
+          },
+          "scriptId": {
+            "type": "string",
+            "title": "Scriptid",
+            "default": ""
+          },
+          "scriptTitle": {
+            "type": "string",
+            "title": "Scripttitle",
+            "default": ""
+          },
+          "versionId": {
+            "type": "string",
+            "title": "Versionid",
+            "default": ""
+          },
+          "versionNo": {
+            "type": "integer",
+            "title": "Versionno",
+            "default": 0
+          },
+          "frameworkCode": {
+            "type": "string",
+            "title": "Frameworkcode",
+            "default": ""
+          },
+          "linkUrl": {
+            "type": "string",
+            "title": "Linkurl",
+            "default": ""
+          },
+          "storageKey": {
+            "type": "string",
+            "title": "Storagekey",
+            "default": ""
+          },
+          "fileName": {
+            "type": "string",
+            "title": "Filename",
+            "default": ""
+          },
+          "actualMethod": {
+            "type": "string",
+            "title": "Actualmethod",
+            "default": ""
+          },
+          "durationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationsec"
+          },
+          "deliveredBy": {
+            "type": "string",
+            "title": "Deliveredby",
+            "default": ""
+          },
+          "deliveredByName": {
+            "type": "string",
+            "title": "Deliveredbyname",
+            "default": ""
+          },
+          "deliveredAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deliveredat"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "recheckStatus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheckstatus"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "lineage": {
+            "$ref": "#/components/schemas/DeliverableLineageOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "workOrderId",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "DeliverableDetailOut"
+      },
+      "DeliverableLineageOut": {
+        "properties": {
+          "workOrder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LineageWorkOrderOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewOrder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LineageReviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "submission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LineageSubmissionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "script": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LineageScriptOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LineageVersionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/ContentScriptBenchmarkOut"
+            },
+            "type": "array",
+            "title": "References"
+          }
+        },
+        "type": "object",
+        "title": "DeliverableLineageOut"
+      },
+      "DeliverableListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeliverableOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "title": "Pagesize",
+            "default": 20
+          }
+        },
+        "type": "object",
+        "title": "DeliverableListOut"
+      },
+      "DeliverableOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "workOrderId": {
+            "type": "string",
+            "title": "Workorderid"
+          },
+          "workOrderCode": {
+            "type": "string",
+            "title": "Workordercode",
+            "default": ""
+          },
+          "scriptId": {
+            "type": "string",
+            "title": "Scriptid",
+            "default": ""
+          },
+          "scriptTitle": {
+            "type": "string",
+            "title": "Scripttitle",
+            "default": ""
+          },
+          "versionId": {
+            "type": "string",
+            "title": "Versionid",
+            "default": ""
+          },
+          "versionNo": {
+            "type": "integer",
+            "title": "Versionno",
+            "default": 0
+          },
+          "frameworkCode": {
+            "type": "string",
+            "title": "Frameworkcode",
+            "default": ""
+          },
+          "linkUrl": {
+            "type": "string",
+            "title": "Linkurl",
+            "default": ""
+          },
+          "storageKey": {
+            "type": "string",
+            "title": "Storagekey",
+            "default": ""
+          },
+          "fileName": {
+            "type": "string",
+            "title": "Filename",
+            "default": ""
+          },
+          "actualMethod": {
+            "type": "string",
+            "title": "Actualmethod",
+            "default": ""
+          },
+          "durationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationsec"
+          },
+          "deliveredBy": {
+            "type": "string",
+            "title": "Deliveredby",
+            "default": ""
+          },
+          "deliveredByName": {
+            "type": "string",
+            "title": "Deliveredbyname",
+            "default": ""
+          },
+          "deliveredAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deliveredat"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "recheckStatus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recheckstatus"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "workOrderId",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "DeliverableOut"
+      },
+      "DeliverableUpdateIn": {
+        "properties": {
+          "linkUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linkurl"
+          },
+          "storageKey": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Storagekey"
+          },
+          "fileName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "actualMethod": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mixcut",
+                  "live",
+                  "aigc",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actualmethod"
+          },
+          "durationSec": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 36000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationsec"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "title": "DeliverableUpdateIn"
+      },
+      "DeliverableUploadOut": {
+        "properties": {
+          "storageKey": {
+            "type": "string",
+            "title": "Storagekey"
+          },
+          "fileName": {
+            "type": "string",
+            "title": "Filename",
+            "default": ""
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "title": "Sizebytes",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "storageKey"
+        ],
+        "title": "DeliverableUploadOut"
+      },
       "DownloadIn": {
         "properties": {
           "ids": {
@@ -44484,6 +45426,289 @@
         ],
         "title": "LibraryVisibility",
         "description": "可见范围。`personal` 是唯一允许草稿与回收站存在的范围。"
+      },
+      "LineageReviewOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "roundNo": {
+            "type": "integer",
+            "title": "Roundno",
+            "default": 1
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "approved"
+          },
+          "assigneeId": {
+            "type": "string",
+            "title": "Assigneeid",
+            "default": ""
+          },
+          "assigneeName": {
+            "type": "string",
+            "title": "Assigneename",
+            "default": ""
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          },
+          "summaryNote": {
+            "type": "string",
+            "title": "Summarynote",
+            "default": ""
+          },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewCommentOut"
+            },
+            "type": "array",
+            "title": "Comments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "code"
+        ],
+        "title": "LineageReviewOut"
+      },
+      "LineageScriptOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": ""
+          },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid",
+            "default": ""
+          },
+          "ownerName": {
+            "type": "string",
+            "title": "Ownername",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "LineageScriptOut"
+      },
+      "LineageSubmissionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "approved"
+          },
+          "platform": {
+            "type": "string",
+            "title": "Platform",
+            "default": ""
+          },
+          "account": {
+            "type": "string",
+            "title": "Account",
+            "default": ""
+          },
+          "submittedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submittedat"
+          },
+          "resultAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resultat"
+          },
+          "rejectText": {
+            "type": "string",
+            "title": "Rejecttext",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "code"
+        ],
+        "title": "LineageSubmissionOut"
+      },
+      "LineageVersionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "versionNo": {
+            "type": "integer",
+            "title": "Versionno",
+            "default": 0
+          },
+          "frameworkCode": {
+            "type": "string",
+            "title": "Frameworkcode",
+            "default": ""
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/ContentScriptSegmentOut"
+            },
+            "type": "array",
+            "title": "Segments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "LineageVersionOut"
+      },
+      "LineageWorkOrderOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "pending_dispatch"
+          },
+          "ownerId": {
+            "type": "string",
+            "title": "Ownerid",
+            "default": ""
+          },
+          "ownerName": {
+            "type": "string",
+            "title": "Ownername",
+            "default": ""
+          },
+          "dueAt": {
+            "type": "string",
+            "title": "Dueat",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/LineageWorkOrderSegmentOut"
+            },
+            "type": "array",
+            "title": "Segments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "code"
+        ],
+        "title": "LineageWorkOrderOut"
+      },
+      "LineageWorkOrderSegmentOut": {
+        "properties": {
+          "segmentKey": {
+            "type": "string",
+            "title": "Segmentkey",
+            "default": ""
+          },
+          "seq": {
+            "type": "integer",
+            "title": "Seq",
+            "default": 0
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "method": {
+            "type": "string",
+            "title": "Method",
+            "default": ""
+          },
+          "assigneeId": {
+            "type": "string",
+            "title": "Assigneeid",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "pending"
+          },
+          "libraryAssetId": {
+            "type": "string",
+            "title": "Libraryassetid",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "LineageWorkOrderSegmentOut"
       },
       "LlmModelOut": {
         "properties": {

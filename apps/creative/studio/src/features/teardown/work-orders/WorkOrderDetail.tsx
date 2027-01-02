@@ -16,12 +16,16 @@ import {
 import { useCan } from '@/shared/access';
 import { toast } from '@/shared/lib/toast';
 import {
+  useDeliverables,
   useUpdateWorkOrder,
   useUpdateWorkOrderSegments,
   useWorkOrder,
 } from '@app/entities/teardown/api/teardown.queries';
 import { LibraryPicker } from '@/entities/library/ui/LibraryPicker';
+import { formatDateTime } from '@app/entities/teardown/model/format';
 import { TeardownShell } from '@app/features/teardown/ui/TeardownShell';
+import { CreateDeliverableModal } from '@app/features/teardown/deliverables/CreateDeliverableModal';
+import { actualMethodLabel } from '@app/features/teardown/deliverables/meta';
 import {
   SEGMENT_METHOD_OPTIONS,
   SEGMENT_STATUS_OPTIONS,
@@ -78,6 +82,14 @@ function WorkOrderDetailBody({
   );
   const [assetNames, setAssetNames] = useState<Record<string, string>>({});
   const [pickingSegmentId, setPickingSegmentId] = useState<string | null>(null);
+  const [createDeliverableOpen, setCreateDeliverableOpen] = useState(false);
+  const deliverablesQ = useDeliverables({
+    workOrderId: data.id,
+    scriptId: '',
+    page: 1,
+    pageSize: 20,
+  });
+  const deliverables = deliverablesQ.data?.items ?? [];
   const statusMeta = workOrderStatusMeta(orderStatus);
   const canEdit = canProduce && data.status !== 'cancelled';
   const pickingSegment = segments.find((item) => item.id === pickingSegmentId);
@@ -366,6 +378,55 @@ function WorkOrderDetailBody({
         )}
       </Panel>
 
+      <Panel>
+        <PanelHeader
+          title="本单成片"
+          meta={`${deliverablesQ.data?.total ?? 0} 条`}
+          actions={
+            canEdit ? (
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => setCreateDeliverableOpen(true)}
+              >
+                回填成片
+              </Button>
+            ) : undefined
+          }
+        />
+        {deliverables.length === 0 ? (
+          <p className="text-meta text-ink-mute">本单还没有成片。</p>
+        ) : (
+          <ul className="flex flex-col gap-1.5">
+            {deliverables.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  aria-label={`${item.code} ${item.scriptTitle ?? ''}`}
+                  onClick={() =>
+                    navigate(`/teardown/deliverables/${encodeURIComponent(item.id)}`)
+                  }
+                  className="w-full rounded-md border border-line-soft px-2.5 py-2 text-left text-meta transition-colors hover:bg-panel-soft/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                >
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-ink-mute">{item.code}</span>
+                    <span className="text-ink-soft">{actualMethodLabel(item.actualMethod)}</span>
+                    {item.deliveredAt && (
+                      <span className="ml-auto text-ink-mute">
+                        {formatDateTime(item.deliveredAt)}
+                      </span>
+                    )}
+                  </span>
+                  {item.note && (
+                    <span className="mt-0.5 block text-ink-soft">{item.note}</span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+
       {pickingSegmentId && pickingSegment && (
         <LibraryPicker
           open
@@ -381,6 +442,12 @@ function WorkOrderDetailBody({
             }
             setPickingSegmentId(null);
           }}
+        />
+      )}
+      {createDeliverableOpen && (
+        <CreateDeliverableModal
+          fixedWorkOrderId={data.id}
+          onClose={() => setCreateDeliverableOpen(false)}
         />
       )}
     </div>

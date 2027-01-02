@@ -24,6 +24,11 @@ import type {
   WorkOrderOut,
   WorkOrderSegmentsUpdateIn,
   WorkOrderUpdateIn,
+  DeliverableCreateIn,
+  DeliverableDetailOut,
+  DeliverableListOut,
+  DeliverableUpdateIn,
+  DeliverableUploadOut,
   ContentScriptCreateIn,
   ContentScriptDetailOut,
   ContentScriptListOut,
@@ -592,6 +597,29 @@ export const teardownApi = {
       api.patch<WorkOrderOut>(p.workOrders.item(id), body),
     updateSegments: (id: string, body: WorkOrderSegmentsUpdateIn) =>
       api.patch<WorkOrderOut>(p.workOrders.segments(id), body),
+  },
+
+  deliverables: {
+    list: (params?: Record<string, unknown>) =>
+      api.get<DeliverableListOut>(p.deliverables.list, params),
+    uploadFile: (file: File) =>
+      api.post<DeliverableUploadOut>(p.deliverables.upload, file, {
+        headers: {
+          'Content-Type': file.type || 'application/octet-stream',
+          'X-File-Name': encodeURIComponent(file.name),
+        },
+        timeout: 600_000,
+      }),
+    create: (body: DeliverableCreateIn) =>
+      api.post<DeliverableDetailOut>(p.deliverables.create, body),
+    get: (id: string) => api.get<DeliverableDetailOut>(p.deliverables.item(id)),
+    update: (id: string, body: DeliverableUpdateIn) =>
+      api.patch<DeliverableDetailOut>(p.deliverables.item(id), body),
+    file: (id: string) =>
+      api.get<Blob>(p.deliverables.file(id), undefined, {
+        responseType: 'blob',
+        timeout: 300_000,
+      }),
   },
 
   exports: {

@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type * as RouterDom from 'react-router-dom';
 import { AccessProvider, GUEST_SUBJECT } from '@/shared/access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WorkOrderOut } from '@/shared/api/schema';
+import type { DeliverableOut, WorkOrderOut } from '@/shared/api/schema';
 import WorkOrderDetailPage from './WorkOrderDetail';
 
 const spies = vi.hoisted(() => ({
@@ -12,6 +12,9 @@ const spies = vi.hoisted(() => ({
   updateSegments: vi.fn(),
   navigate: vi.fn(),
   toast: vi.fn(),
+  deliverables: { current: [] as DeliverableOut[] },
+  createDeliverable: vi.fn(),
+  uploadDeliverable: vi.fn(),
 }));
 
 vi.mock('react-router-dom', async (importOriginal) => {
@@ -32,6 +35,30 @@ vi.mock('@app/entities/teardown/api/teardown.queries', () => ({
   }),
   useUpdateWorkOrder: () => ({ mutateAsync: spies.updateOrder, isPending: false }),
   useUpdateWorkOrderSegments: () => ({ mutateAsync: spies.updateSegments, isPending: false }),
+  useDeliverables: () => ({
+    data: {
+      items: spies.deliverables.current,
+      total: spies.deliverables.current.length,
+      page: 1,
+      pageSize: 20,
+    },
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useCreateDeliverable: () => ({ mutateAsync: spies.createDeliverable, isPending: false }),
+  useUploadDeliverableFile: () => ({
+    mutateAsync: spies.uploadDeliverable,
+    isPending: false,
+  }),
+  useWorkOrders: () => ({
+    data: { items: [], total: 0 },
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
 }));
 vi.mock('@/entities/library/ui/LibraryPicker', () => ({
   LibraryPicker: ({
@@ -150,6 +177,9 @@ beforeEach(() => {
   spies.updateSegments.mockReset();
   spies.navigate.mockReset();
   spies.toast.mockReset();
+  spies.deliverables.current = [];
+  spies.createDeliverable.mockReset();
+  spies.uploadDeliverable.mockReset();
 });
 
 describe('制作单详情', () => {
@@ -264,5 +294,37 @@ describe('制作单详情', () => {
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: '返回列表' }));
     expect(spies.navigate).toHaveBeenCalledWith('/teardown/work-orders');
+  });
+
+  it('本单成片列表与回填成片入口', () => {
+    spies.deliverables.current = [
+      {
+        id: 'f-1',
+        code: 'F0001',
+        workOrderId: 'w-1',
+        workOrderCode: 'W0001',
+        scriptId: 's-1',
+        scriptTitle: '通勤外套 · 按段脚本',
+        versionId: 'v-2',
+        versionNo: 2,
+        actualMethod: 'mixcut',
+        deliveredByName: '老大',
+        deliveredAt: '2027-01-02T10:00:00Z',
+        note: '第一版',
+        createdAt: '2027-01-02T10:00:00Z',
+        updatedAt: '2027-01-02T10:00:00Z',
+      },
+    ];
+    renderPage();
+    expect(screen.getByText('本单成片')).toBeInTheDocument();
+    expect(screen.getByText('1 条')).toBeInTheDocument();
+    const row = screen.getByRole('button', { name: /F0001/ });
+    expect(row).toHaveTextContent('F0001');
+    expect(row).toHaveTextContent('剪辑混剪');
+    expect(row).toHaveTextContent('第一版');
+    fireEvent.click(screen.getByRole('button', { name: /F0001/ }));
+    expect(spies.navigate).toHaveBeenCalledWith('/teardown/deliverables/f-1');
+    fireEvent.click(screen.getByRole('button', { name: '回填成片' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('回填成片');
   });
 });

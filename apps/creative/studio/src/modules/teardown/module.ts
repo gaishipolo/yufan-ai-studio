@@ -1,4 +1,4 @@
-import { Activity, Clapperboard, ClipboardCheck, ClipboardList, GitCompareArrows, NotebookPen, Package, ShieldCheck, Sparkles, Swords } from 'lucide-react';
+import { Activity, Clapperboard, ClipboardCheck, ClipboardList, Film, GitCompareArrows, NotebookPen, Package, ShieldCheck, Sparkles, Swords } from 'lucide-react';
 import { defineModule } from '@/shared/registry/define-module';
 import ReportFeedbackOpsSection from '@app/features/teardown/ui/ReportFeedbackOpsSection';
 
@@ -78,10 +78,21 @@ export default defineModule({
       permissions: ['page:teardown-work-orders'],
     },
     {
+      path: 'teardown/deliverables',
+      load: () => import('@app/pages/teardown/DeliverablesPage'),
+      permissions: ['page:teardown-deliverables'],
+      nav: { label: '成片', icon: Film, group: '创意拆解', groupOrder: 10, order: 10 },
+    },
+    {
+      path: 'teardown/deliverables/:deliverableId',
+      load: () => import('@app/pages/teardown/DeliverableDetailPage'),
+      permissions: ['page:teardown-deliverables'],
+    },
+    {
       path: 'teardown/jobs',
       load: () => import('@app/pages/teardown/JobsPage'),
       permissions: ['page:teardown-library'],
-      nav: { label: '任务进度', icon: Activity, group: '创意拆解', groupOrder: 10, order: 10 },
+      nav: { label: '任务进度', icon: Activity, group: '创意拆解', groupOrder: 10, order: 11 },
     },
     {
       path: 'teardown/remake',
